@@ -3047,8 +3047,8 @@ strings! {
         | "إعدادات الميكروفون";
     rec_mic_silent_dismiss: "Dismiss"
         | "إغلاق";
-    rec_sound_toggle: "PC sound"
-        | "صوت الجهاز";
+    rec_sound_toggle: "Record PC sound"
+        | "تسجيل صوت الجهاز";
     rec_options: "Recording options"
         | "خيارات التسجيل";
     rec_fps_h: "Frame rate"

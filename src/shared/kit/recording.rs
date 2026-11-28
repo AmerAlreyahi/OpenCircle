@@ -643,8 +643,9 @@ pub fn mic_control<'a, M: Clone + 'a>(
 /// Dedicated PC sound button: icon + live 4-bar loopback meter; click toggles PC sound on/off.
 pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> Element<'a, M> {
     let ink = if on { c().accent } else { c().text_muted };
+    let glyph = if on { Icon::Volume2 } else { Icon::VolumeX };
     let face = row![
-        icon(Icon::Waveform, size::ICON_SMALL).color(ink),
+        icon(glyph, size::ICON_SMALL).color(ink),
         mini_meter(level, on),
     ]
     .spacing(5)

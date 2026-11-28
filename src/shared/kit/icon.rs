@@ -106,6 +106,9 @@ pub enum Icon {
     MicOff,
     Video,
     Waveform,
+    /// lucide "volume-2" / "volume-x": the recording bar's PC sound toggle.
+    Volume2,
+    VolumeX,
     /// lucide "plus" (Add a language pair).
     Plus,
     /// lucide "camera" (Snip's pick switch: Picture).
@@ -117,7 +120,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 58] = [
+    pub const ALL: [Icon; 60] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -172,6 +175,8 @@ impl Icon {
         Icon::MicOff,
         Icon::Video,
         Icon::Waveform,
+        Icon::Volume2,
+        Icon::VolumeX,
         Icon::Plus,
         Icon::Camera,
         Icon::Focus,
@@ -245,6 +250,8 @@ impl Icon {
             Icon::MicOff => '\u{e11c}',
             Icon::Video => '\u{e1a4}',
             Icon::Waveform => '\u{e55e}',
+            Icon::Volume2 => '\u{e1aa}',
+            Icon::VolumeX => '\u{e1ab}',
             Icon::Plus => '\u{e140}',
             Icon::Camera => '\u{e068}',
             Icon::Globe => '\u{e0eb}',

@@ -378,13 +378,15 @@ impl Bar {
 
     /// The PC sound button's tooltip: the device and whether it is recorded.
     fn sound_tip(&self) -> String {
-        let name = self.sound.as_deref().unwrap_or_default();
         let state = if self.sound_on {
             t!(rec_on)
         } else {
             t!(rec_off)
         };
-        format!("{} · {} · {}", t!(rec_sound_toggle), state, name)
+        match self.sound.as_deref().filter(|n| !n.is_empty()) {
+            Some(name) => format!("{} · {} · {}", t!(rec_sound_toggle), state, name),
+            None => format!("{} · {}", t!(rec_sound_toggle), state),
+        }
     }
 
     fn audio_segment(&self) -> Vec<Element<'_, Msg>> {
@@ -855,6 +857,25 @@ mod tests {
 
     /// U02-2: Mic toggle, PC sound toggle, dedicated Hide button, and Options popover (fps 24/30/60,
     /// cursor on/off, countdown 0/3 s) are all reachable and emit their messages; Hide is out of Audio menu.
+    /// U04-2: PC sound tooltip names what it does ("Record PC sound · On/Off · <device>") in EN + AR,
+    /// and its icon differs between ON (volume-2) and OFF (volume-x).
+    #[test]
+    fn u04_2_pc_sound_icon_and_tooltip() {
+        let mut b = bar(Phase::Ready, false);
+        b.sound = Some("Speakers (Realtek)".into());
+        b.sound_on = true;
+        assert_eq!(b.sound_tip(), "Record PC sound · On · Speakers (Realtek)");
+        b.sound_on = false;
+        assert_eq!(b.sound_tip(), "Record PC sound · Off · Speakers (Realtek)");
+        {
+            let _ar = arabic();
+            assert!(b.sound_tip().contains("تسجيل صوت الجهاز"));
+        }
+        let on_px = shot::render(parts::sound_control(true, 0.0, Msg::ToggleSound), 72, 34);
+        let off_px = shot::render(parts::sound_control(false, 0.0, Msg::ToggleSound), 72, 34);
+        assert_ne!(on_px, off_px, "ON and OFF PC sound icons must differ");
+    }
+
     #[test]
     fn u02_2_bar_controls_and_options_popover() {
         let ready = bar(Phase::Ready, false);
