@@ -5,7 +5,7 @@
 //! `accent_soft` fill (no ring); no `on_press` = dimmed,
 //! no hover. Every state keeps the same layout.
 use iced::widget::{button, container, text};
-use iced::{Border, Element, Fill};
+use iced::{Border, Color, Element, Fill};
 
 use super::button::faded;
 use super::icon::FONT;
@@ -154,6 +154,46 @@ pub fn tray_tool<'a, Message: Clone + 'a>(
     made(glyph_text(glyph), look, state, on_press)
 }
 
+/// Quiet hover style shared across floating-widget controls (Snip toolbar, recording bar,
+/// result widgets): transparent at rest, `c().hover` under the cursor, `c().accent_soft` +
+/// `c().accent` only when `active` (ON), with the control's own `corner` radius and a 2 px
+/// inset press border.
+pub fn quiet_style(
+    active: bool,
+    open: bool,
+    corner: f32,
+    rest_ink: Color,
+    status: button::Status,
+) -> button::Style {
+    use button::Status;
+    let hot = matches!(status, Status::Hovered | Status::Pressed);
+    let fill = if active {
+        Some(c().accent_soft)
+    } else if open || hot {
+        Some(c().hover)
+    } else {
+        None
+    };
+    let text_color = if active {
+        c().accent
+    } else if open || hot {
+        c().text
+    } else {
+        rest_ink
+    };
+    let (width, edge) = if status == Status::Pressed {
+        (2.0, c().widget)
+    } else {
+        (0.0, c().widget)
+    };
+    button::Style {
+        background: fill.map(Into::into),
+        text_color,
+        border: Border::default().rounded(corner).width(width).color(edge),
+        ..button::Style::default()
+    }
+}
+
 fn glyph_text<'a>(glyph: char) -> iced::widget::Text<'a> {
     text(glyph).font(FONT).size(size::ICON)
 }
@@ -241,6 +281,59 @@ mod tests {
     use super::*;
     use crate::shared::kit::testing::shot;
     use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+
+    #[test]
+    fn u04_1_quiet_style_is_transparent_at_rest_hover_on_cursor_accent_only_when_on() {
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            let rest = quiet_style(
+                false,
+                false,
+                radius::FULL,
+                c().text_sub,
+                button::Status::Active,
+            );
+            assert!(
+                rest.background.is_none(),
+                "{}: rest must have no fill",
+                theme.id
+            );
+            assert_eq!(rest.text_color, c().text_sub);
+            assert_eq!(rest.border.radius, radius::FULL.into());
+
+            let hovered = quiet_style(
+                false,
+                false,
+                radius::FULL,
+                c().text_sub,
+                button::Status::Hovered,
+            );
+            assert_eq!(hovered.background, Some(c().hover.into()));
+            assert_eq!(hovered.text_color, c().text);
+            assert_eq!(hovered.border.radius, radius::FULL.into());
+
+            let on_rest = quiet_style(
+                true,
+                false,
+                radius::FULL,
+                c().text_sub,
+                button::Status::Active,
+            );
+            assert_eq!(on_rest.background, Some(c().accent_soft.into()));
+            assert_eq!(on_rest.text_color, c().accent);
+
+            let on_hover = quiet_style(
+                true,
+                false,
+                radius::FULL,
+                c().text_sub,
+                button::Status::Hovered,
+            );
+            assert_eq!(on_hover.background, Some(c().accent_soft.into()));
+            assert_eq!(on_hover.text_color, c().accent);
+        }
+        themes::set(&SAPPHIRE);
+    }
 
     #[test]
     fn style_e_icon_buttons_render_and_fire() {

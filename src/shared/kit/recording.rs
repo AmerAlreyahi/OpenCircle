@@ -11,7 +11,8 @@ use super::button::faded;
 use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
-use super::surface::{Join, segment_card, segment_edge, segment_row_pad, tray};
+use super::icon_button::quiet_style;
+use super::surface::{Join, segment_card, segment_row_pad, tray};
 use super::text;
 use super::themes::{c, current};
 use super::tokens::{Role, fixed, radius, size, space, widget_e};
@@ -252,13 +253,8 @@ pub fn device<'a, M: Clone + 'a>(
         button(container(face).center_y(Fill))
             .height(SIDE)
             .padding([0.0, 10.0])
-            .style(move |_, status| button::Style {
-                background: (open || hot(status)).then(|| c().hover.into()),
-                text_color: c().text,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
-            }),
-        radius::TRACK,
+            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text, status)),
+        radius::FULL,
         Some(on_press),
     )
     .into()
@@ -368,19 +364,19 @@ pub fn action<'a, M: Clone + 'a>(glyph: char, primary: bool, on_press: M) -> Ele
             .height(30)
             .padding(0)
             .style(move |_, status| {
-                let (fill, ink) = match (primary, hot(status)) {
-                    (true, _) => (c().accent, Color::WHITE),
-                    (false, true) => (c().elevated_hover, c().text),
-                    (false, false) => (c().widget, c().text),
-                };
-                button::Style {
-                    background: Some(fill.into()),
-                    text_color: ink,
-                    border: Border::default()
-                        .rounded(radius::TRACK)
-                        .width(1)
-                        .color(segment_edge()),
-                    ..button::Style::default()
+                if primary {
+                    button::Style {
+                        background: Some(
+                            c().accent
+                                .scale_alpha(if hot(status) { 0.88 } else { 1.0 })
+                                .into(),
+                        ),
+                        text_color: Color::WHITE,
+                        border: Border::default().rounded(radius::TRACK),
+                        ..button::Style::default()
+                    }
+                } else {
+                    quiet_style(false, false, radius::TRACK, c().text_sub, status)
                 }
             }),
         radius::TRACK,
@@ -447,14 +443,11 @@ pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a,
     .spacing(5)
     .align_y(Center);
     focus::press(
-        button(face)
-            .padding([2.0, 4.0])
-            .style(|_, status| button::Style {
-                background: hot(status).then(|| c().hover.into()),
-                text_color: c().accent,
-                border: Border::default().rounded(6),
-                ..button::Style::default()
-            }),
+        button(face).padding([2.0, 4.0]).style(|_, status| {
+            let mut st = quiet_style(false, false, 6.0, c().accent, status);
+            st.text_color = c().accent;
+            st
+        }),
         6.0,
         Some(on_press),
     )
@@ -471,19 +464,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
                 .wrapping(iced::widget::text::Wrapping::None),
         )
         .padding([3.0, 10.0])
-        .style(|_, status| button::Style {
-            background: Some(
-                if hot(status) {
-                    c().hover
-                } else {
-                    c().accent_soft
-                }
-                .into(),
-            ),
-            text_color: c().accent,
-            border: Border::default().rounded(radius::FULL),
-            ..button::Style::default()
-        }),
+        .style(|_, status| quiet_style(true, false, radius::FULL, c().accent, status)),
         radius::FULL,
         Some(on_press),
     )
@@ -629,13 +610,14 @@ pub fn mic_control<'a, M: Clone + 'a>(
             .width(SIDE)
             .height(SIDE)
             .padding(0)
-            .style(move |_, status| button::Style {
-                background: hot(status).then(|| c().hover.into()),
-                text_color: ink,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
+            .style(move |_, status| {
+                let mut st = quiet_style(false, false, radius::FULL, ink, status);
+                if muted {
+                    st.text_color = fixed::DANGER;
+                }
+                st
             }),
-        radius::TRACK,
+        radius::FULL,
         Some(on_toggle),
     );
     let pick_face = row![
@@ -648,13 +630,8 @@ pub fn mic_control<'a, M: Clone + 'a>(
         button(container(pick_face).center_y(Fill))
             .height(SIDE)
             .padding([0.0, 6.0])
-            .style(move |_, status| button::Style {
-                background: (open || hot(status)).then(|| c().hover.into()),
-                text_color: c().text,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
-            }),
-        radius::TRACK,
+            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text_sub, status)),
+        radius::FULL,
         Some(on_menu),
     );
     dir::row(vec![toggle.into(), pick.into()])
@@ -676,24 +653,8 @@ pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> E
         button(container(face).center_y(Fill))
             .height(SIDE)
             .padding([0.0, 8.0])
-            .style(move |_, status| button::Style {
-                background: if on {
-                    Some(
-                        if hot(status) {
-                            c().hover
-                        } else {
-                            c().accent_soft
-                        }
-                        .into(),
-                    )
-                } else {
-                    hot(status).then(|| c().hover.into())
-                },
-                text_color: ink,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
-            }),
-        radius::TRACK,
+            .style(move |_, status| quiet_style(on, false, radius::FULL, ink, status)),
+        radius::FULL,
         Some(on_toggle),
     )
     .into()
@@ -717,24 +678,8 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
         button(container(face).center_y(Fill))
             .height(SIDE)
             .padding([0.0, 8.0])
-            .style(move |_, status| button::Style {
-                background: if active {
-                    Some(
-                        if hot(status) {
-                            c().hover
-                        } else {
-                            c().accent_soft
-                        }
-                        .into(),
-                    )
-                } else {
-                    hot(status).then(|| c().hover.into())
-                },
-                text_color: ink,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
-            }),
-        radius::TRACK,
+            .style(move |_, status| quiet_style(active, false, radius::FULL, c().text_sub, status)),
+        radius::FULL,
         Some(on_press),
     )
     .into()
@@ -776,13 +721,8 @@ pub fn meta_button<'a, M: Clone + 'a>(
         button(container(face).center_y(Fill))
             .height(SIDE)
             .padding([0.0, 8.0])
-            .style(move |_, status| button::Style {
-                background: (open || hot(status)).then(|| c().hover.into()),
-                text_color: c().text_sub,
-                border: Border::default().rounded(radius::TRACK),
-                ..button::Style::default()
-            }),
-        radius::TRACK,
+            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text_sub, status)),
+        radius::FULL,
         Some(msg),
     )
     .into()
