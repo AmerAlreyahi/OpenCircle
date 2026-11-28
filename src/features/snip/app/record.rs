@@ -883,13 +883,14 @@ impl App {
                         }
                     }
                 } else {
+                    self.windows.pin_record_thumb();
                     std::thread::spawn(move || {
                         if let Err(e) = platform::sys::open::open_file(&file) {
                             crate::log!("[opencircle] Play recording failed: {e}");
                         }
                     });
                 }
-                return Task::none();
+                Task::none()
             }
             Act::Copy => {
                 if tools::copy_file(&file) {
@@ -899,22 +900,23 @@ impl App {
                         .toast(t!(rec_copied), Tone::Neutral, None, 2000)
                         .map(Message::Windows);
                 }
-                return Task::none();
+                Task::none()
             }
             Act::Save => {
                 let rc = crate::shared::config::current().snip.recording;
                 let dir =
                     files::save_folder(self.rec.bar.audio_only, &rc).or_else(tools::save_folder);
-                return self.record_save(dir);
+                self.record_save(dir)
             }
             Act::ShowInFolder => {
                 self.rec.in_use = true;
+                self.windows.pin_record_thumb();
                 std::thread::spawn(move || {
                     if let Err(e) = platform::sys::open::show_in_folder(&file) {
                         crate::log!("[opencircle] Show in folder failed: {e}");
                     }
                 });
-                return Task::none();
+                Task::none()
             }
             Act::Delete => {
                 let audio_only = self.rec.bar.audio_only;
@@ -923,18 +925,19 @@ impl App {
                 self.rec.in_use = false;
                 self.rec.saved_label = None;
                 let undo = self.record_discard_later(file, audio_only);
-                return Task::batch([undo, self.record_event(Event::Dismiss, Instant::now())]);
+                Task::batch([undo, self.record_event(Event::Dismiss, Instant::now())])
             }
             Act::OpenWith => {
                 self.rec.in_use = true;
+                self.windows.pin_record_thumb();
                 std::thread::spawn(move || {
                     if let Err(e) = platform::sys::open::open_with(&file) {
                         crate::log!("[opencircle] Open with failed: {e}");
                     }
                 });
+                Task::none()
             }
         }
-        self.record_event(Event::Dismiss, Instant::now())
     }
 
     /// Save: the file moves into `folder` (None: there is none). A failure keeps the card up and
@@ -1184,11 +1187,24 @@ impl App {
                     }
                 }
                 match self.windows.tick_record_thumb(dt) {
-                    // slid away by itself (an unsaved recording goes to Recent captures, Q4)
+                    // slid away by itself (an unsaved recording goes to Recent captures or
+                    // Discard+Undo; an auto-saved one leaves a calm "Saved to ..." pill)
                     (true, closed) => {
                         self.rec.player = None;
+                        let pill = match self.rec.saved_label.clone() {
+                            Some(folder) => self
+                                .windows
+                                .toast(
+                                    &t!(rec_saved_in).replace("{}", &folder),
+                                    Tone::Neutral,
+                                    None,
+                                    4000,
+                                )
+                                .map(Message::Windows),
+                            None => Task::none(),
+                        };
                         let idle = self.record_event(Event::Dismiss, at);
-                        Task::batch([closed.map(Message::Windows), idle])
+                        Task::batch([closed.map(Message::Windows), pill, idle])
                     }
                     (false, task) => task.map(Message::Windows),
                 }
@@ -2460,5 +2476,39 @@ mod tests {
             Fake::wave(30),
             "chip must never fall back to Fake::wave"
         );
+    }
+
+    /// U04-4: Open with / Show in folder / Play of a video keep the result widget pinned so it
+    /// does not slide away while the other app has focus; an unpinned slide-away still dismisses.
+    #[test]
+    fn u04_4_external_actions_keep_result_widget_pinned() {
+        for act in [
+            thumb::Msg::OpenWith,
+            thumb::Msg::ShowInFolder,
+            thumb::Msg::Play,
+        ] {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(PathBuf::from("/nowhere/u04-4-test.mp4"));
+            assert_eq!(app.rec.state, State::Result { audio_only: false });
+            let t0 = app.rec.last_beat;
+            let _ = app.on_record_result(act);
+            assert_eq!(
+                app.rec.state,
+                State::Result { audio_only: false },
+                "{act:?} must keep the result widget open"
+            );
+            assert!(
+                app.windows.record_thumb().is_some_and(|t| t.pinned),
+                "{act:?} must pin the result widget"
+            );
+            let _ = app.on_record_tick(t0 + thumb::SLIDE * 4);
+            assert_eq!(
+                app.rec.state,
+                State::Result { audio_only: false },
+                "{act:?}: pinned result widget must not slide away while another app has focus"
+            );
+        }
     }
 }

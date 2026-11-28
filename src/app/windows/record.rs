@@ -199,6 +199,14 @@ impl Windows {
         }
     }
 
+    /// Pins the result widget so it stays put while another app has focus (Play video,
+    /// Show in folder, Open with).
+    pub fn pin_record_thumb(&mut self) {
+        if let Some((_, thumb)) = &mut self.record_thumb {
+            thumb.pinned = true;
+        }
+    }
+
     /// Syncs the audio result chip's playback state and progress with the in-process player.
     pub fn sync_record_audio(&mut self, playing: bool, pos: std::time::Duration) {
         if let Some((_, thumb)) = &mut self.record_thumb
