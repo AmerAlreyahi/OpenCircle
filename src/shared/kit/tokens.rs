@@ -316,6 +316,27 @@ pub mod fixed {
     pub const PREVIEW_WHITE_78: Color = Color::from_rgba8(255, 255, 255, 0.78);
     pub const PREVIEW_WHITE_82: Color = Color::from_rgba8(255, 255, 255, 0.82);
     pub const PREVIEW_WHITE_86: Color = Color::from_rgba8(255, 255, 255, 0.86);
+    /// Simple trim player (D-07 B: same dark panel family as Settings preview popup).
+    pub const TRIM_PANEL_TOP: Color = Color::from_rgb8(0x12, 0x1b, 0x33);
+    pub const TRIM_PANEL_BOT: Color = Color::from_rgb8(0x0c, 0x13, 0x26);
+    pub const TRIM_TEXT: Color = Color::from_rgb8(0xf1, 0xf5, 0xf9);
+    pub const TRIM_SUB: Color = Color::from_rgba8(226, 232, 240, 0.72);
+    pub const TRIM_ACCENT: Color = Color::from_rgb8(0x60, 0xa5, 0xfa);
+    pub const TRIM_ACCENT_TEXT: Color = Color::from_rgb8(0x06, 0x10, 0x1f);
+    pub const TRIM_ACCENT_GLOW: Color = Color::from_rgba8(96, 165, 250, 0.55);
+    pub const TRIM_LINE: Color = Color::from_rgba8(255, 255, 255, 0.10);
+    pub const TRIM_RING: Color = Color::from_rgba8(255, 255, 255, 0.16);
+    pub const TRIM_BORDER: Color = Color::from_rgba8(255, 255, 255, 0.08);
+    pub const TRIM_FIELD_BG: Color = Color::from_rgba8(255, 255, 255, 0.08);
+    pub const TRIM_WAVE_BG: Color = Color::from_rgba8(255, 255, 255, 0.04);
+    pub const TRIM_WAVE_OFF: Color = Color::from_rgba8(255, 255, 255, 0.20);
+    pub const TRIM_SHADE: Color = Color::from_rgba8(8, 12, 24, 0.42);
+    pub const TRIM_PLAY_OVERLAY: Color = Color::from_rgba8(8, 12, 24, 0.55);
+    pub const TRIM_PLAY_INK: Color = Color::from_rgb8(0x0b, 0x12, 0x20);
+    pub const TRIM_GRIP: Color = Color::from_rgb8(0x64, 0x74, 0x8b);
+    pub const TRIM_MEDIA_TOP: Color = Color::from_rgb8(0x1e, 0x3a, 0x8a);
+    pub const TRIM_MEDIA_BOT: Color = Color::from_rgb8(0x0f, 0x17, 0x2a);
+    pub const TRIM_SPINNER_TRACK: Color = Color::from_rgba8(96, 165, 250, 0.30);
     /// `.oc-code-surface`: (background, text) on dark and on light themes.
     pub const CODE_DARK: (Color, Color) = (
         Color::from_rgba8(12, 16, 26, 0.72),

@@ -30,6 +30,9 @@ pub(crate) struct Gst {
     query_position: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
     query_duration: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
     seek_simple: unsafe extern "C" fn(*mut c_void, c_int, c_int, i64) -> c_int,
+    get_state: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, u64) -> c_int,
+    element_seek:
+        unsafe extern "C" fn(*mut c_void, f64, c_int, c_int, c_int, i64, c_int, i64) -> c_int,
 }
 
 /// GstMapInfo (ABI-stable since GStreamer 1.0).
@@ -49,6 +52,9 @@ const STATE_PAUSED: c_int = 3;
 const STATE_PLAYING: c_int = 4;
 const FORMAT_TIME: c_int = 3;
 const SEEK_FLAG_FLUSH: c_int = 1;
+const SEEK_FLAG_ACCURATE: c_int = 4;
+const SEEK_TYPE_SET: c_int = 1;
+const STATE_CHANGE_FAILURE: c_int = 0;
 const MAP_READ: c_int = 1;
 const MAP_WRITE: c_int = 2;
 const MESSAGE_EOS: c_int = 1;
@@ -127,6 +133,8 @@ impl Gst {
                 query_position: f!(c"gst_element_query_position"),
                 query_duration: f!(c"gst_element_query_duration"),
                 seek_simple: f!(c"gst_element_seek_simple"),
+                get_state: f!(c"gst_element_get_state"),
+                element_seek: f!(c"gst_element_seek"),
             };
             if init(
                 std::ptr::null_mut(),
@@ -551,6 +559,19 @@ impl Play {
         self.eos = false;
     }
 
+    pub(crate) fn seek(&mut self, to: Duration) {
+        // SAFETY: `pipe` is live until Drop.
+        unsafe {
+            (self.gst.seek_simple)(
+                self.pipe,
+                FORMAT_TIME,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
+                to.as_nanos().min(i64::MAX as u128) as i64,
+            );
+        }
+        self.eos = false;
+    }
+
     pub(crate) fn is_playing(&self) -> bool {
         self.playing && !self.eos
     }
@@ -606,6 +627,328 @@ impl Drop for Play {
         // SAFETY: `pipe` is ours from `play_file`, freed once.
         unsafe {
             (self.gst.set_state)(self.pipe, STATE_NULL);
+            (self.gst.object_unref)(self.pipe);
+        }
+    }
+}
+
+impl Gst {
+    /// Checks whether `path` has a decodable audio stream (short preroll, no output device).
+    pub(crate) fn has_audio(&'static self, path: &std::path::Path) -> bool {
+        let loc = quote_location(path);
+        let line = format!("filesrc location={loc} ! decodebin ! audioconvert ! fakesink");
+        let Ok(pipe) = self.parse(&line) else {
+            return false;
+        };
+        unsafe {
+            (self.set_state)(pipe, STATE_PAUSED);
+            let mut cur = 0;
+            let mut pend = 0;
+            let st = (self.get_state)(pipe, &mut cur, &mut pend, 2_000_000_000);
+            let has = st != STATE_CHANGE_FAILURE && cur == STATE_PAUSED;
+            (self.set_state)(pipe, STATE_NULL);
+            (self.object_unref)(pipe);
+            has
+        }
+    }
+
+    /// Re-encodes `[start, end]` of `src` to `dst` with exact-frame seeking (`GST_SEEK_FLAG_ACCURATE`),
+    /// reporting progress `0.0..=1.0` and aborting cleanly if `cancel` becomes `true`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn trim_file(
+        &'static self,
+        src: &std::path::Path,
+        dst: &std::path::Path,
+        start: Duration,
+        end: Duration,
+        audio_only: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+        progress: &mut dyn FnMut(f32),
+    ) -> Result<(), String> {
+        let src_loc = quote_location(src);
+        let dst_loc = quote_location(dst);
+        let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as u32;
+        let line = if audio_only {
+            format!(
+                "filesrc location={src_loc} ! decodebin ! audioconvert ! audioresample !                  opusenc bitrate=128000 ! oggmux ! filesink location={dst_loc}"
+            )
+        } else {
+            let (enc, mux) = match ext {
+                "mp4" if self.has("x264enc") && self.has("mp4mux") => (
+                    "x264enc speed-preset=veryfast bitrate=5000 key-int-max=60".to_string(),
+                    "mp4mux name=mux fragment-duration=1000 fragment-mode=first-moov-then-finalise",
+                ),
+                _ => (
+                    format!(
+                        "vp8enc deadline=1 cpu-used=6 threads={threads} target-bitrate=5000000 keyframe-max-dist=60"
+                    ),
+                    "webmmux name=mux",
+                ),
+            };
+            if self.has_audio(src) {
+                format!(
+                    "filesrc location={src_loc} ! decodebin name=d                      d. ! queue ! videoconvert ! video/x-raw,format=I420 ! {enc} ! mux.                      d. ! queue ! audioconvert ! audioresample ! opusenc bitrate=128000 ! mux.                      {mux} ! filesink location={dst_loc}"
+                )
+            } else {
+                format!(
+                    "filesrc location={src_loc} ! decodebin ! queue ! videoconvert !                      video/x-raw,format=I420 ! {enc} ! {mux} ! filesink location={dst_loc}"
+                )
+            }
+        };
+
+        let pipe = self.parse(&line)?;
+        struct Guard(&'static Gst, *mut c_void);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                unsafe {
+                    (self.0.set_state)(self.1, STATE_NULL);
+                    (self.0.object_unref)(self.1);
+                }
+            }
+        }
+        let _guard = Guard(self, pipe);
+
+        let start_ns = start.as_nanos().min(i64::MAX as u128) as i64;
+        let end_ns = end.as_nanos().min(i64::MAX as u128) as i64;
+        let span = end.saturating_sub(start).as_secs_f64().max(0.001);
+
+        // Preroll to PAUSED so decodebin links pads, then seek accurately to [start, end].
+        unsafe {
+            if (self.set_state)(pipe, STATE_PAUSED) == STATE_CHANGE_FAILURE {
+                return Err("GStreamer could not open the recording for trimming".into());
+            }
+            let mut cur = 0;
+            let mut pend = 0;
+            if (self.get_state)(pipe, &mut cur, &mut pend, 10_000_000_000) == STATE_CHANGE_FAILURE {
+                return Err("GStreamer could not preroll the recording".into());
+            }
+            if (self.element_seek)(
+                pipe,
+                1.0,
+                FORMAT_TIME,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
+                SEEK_TYPE_SET,
+                start_ns,
+                SEEK_TYPE_SET,
+                end_ns,
+            ) == 0
+            {
+                return Err("GStreamer could not seek to the trim range".into());
+            }
+            if (self.set_state)(pipe, STATE_PLAYING) == STATE_CHANGE_FAILURE {
+                return Err("GStreamer could not start trimming".into());
+            }
+        }
+
+        let bus = unsafe { (self.element_get_bus)(pipe) };
+        if bus.is_null() {
+            return Err("GStreamer bus unavailable".into());
+        }
+        struct BusGuard(&'static Gst, *mut c_void);
+        impl Drop for BusGuard {
+            fn drop(&mut self) {
+                unsafe {
+                    (self.0.object_unref)(self.1);
+                }
+            }
+        }
+        let _bus_guard = BusGuard(self, bus);
+
+        loop {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            let msg = unsafe {
+                (self.bus_timed_pop_filtered)(bus, 50_000_000, MESSAGE_EOS | MESSAGE_ERROR)
+            };
+            if !msg.is_null() {
+                let kind = unsafe { *(msg.cast::<u8>().add(MESSAGE_TYPE) as *const c_int) };
+                if kind == MESSAGE_ERROR {
+                    let mut err: *mut glib::ffi::GError = std::ptr::null_mut();
+                    let mut dbg: *mut c_char = std::ptr::null_mut();
+                    let words = unsafe {
+                        (self.message_parse_error)(msg, &mut err, &mut dbg);
+                        let s = if !err.is_null() && !(*err).message.is_null() {
+                            CStr::from_ptr((*err).message)
+                                .to_string_lossy()
+                                .into_owned()
+                        } else {
+                            "trim encoding failed".into()
+                        };
+                        if !err.is_null() {
+                            glib::ffi::g_error_free(err);
+                        }
+                        if !dbg.is_null() {
+                            glib::ffi::g_free(dbg.cast());
+                        }
+                        s
+                    };
+                    unsafe { (self.mini_object_unref)(msg) };
+                    return Err(words);
+                }
+                unsafe { (self.mini_object_unref)(msg) };
+                progress(1.0);
+                return Ok(());
+            }
+            let mut pos: i64 = 0;
+            if unsafe { (self.query_position)(pipe, FORMAT_TIME, &mut pos) } != 0 && pos >= start_ns
+            {
+                let done = Duration::from_nanos((pos - start_ns) as u64).as_secs_f64();
+                progress((done / span).clamp(0.0, 0.99) as f32);
+            }
+        }
+    }
+
+    /// Opens a video file paused for in-process playback and frame scrubbing in the trim player.
+    pub(crate) fn open_video(&'static self, path: &std::path::Path) -> Result<VideoPlay, String> {
+        let loc = quote_location(path);
+        let with_audio = self.has_audio(path);
+        let line = if with_audio {
+            format!(
+                "filesrc location={loc} ! decodebin name=d                  d. ! queue ! videoconvert ! video/x-raw,format=RGBA !                  appsink name=sink max-buffers=2 drop=true sync=true                  d. ! queue ! audioconvert ! audioresample ! autoaudiosink"
+            )
+        } else {
+            format!(
+                "filesrc location={loc} ! decodebin ! queue ! videoconvert !                  video/x-raw,format=RGBA ! appsink name=sink max-buffers=2 drop=true sync=true"
+            )
+        };
+        let pipe = self.parse(&line)?;
+        let sink = unsafe { (self.bin_get_by_name)(pipe, c"sink".as_ptr()) };
+        if sink.is_null() {
+            unsafe { (self.object_unref)(pipe) };
+            return Err("GStreamer video sink missing".into());
+        }
+        unsafe {
+            (self.set_state)(pipe, STATE_PAUSED);
+            let mut cur = 0;
+            let mut pend = 0;
+            (self.get_state)(pipe, &mut cur, &mut pend, 3_000_000_000);
+        }
+        Ok(VideoPlay {
+            gst: self,
+            pipe,
+            sink,
+            playing: false,
+            eos: false,
+        })
+    }
+}
+
+/// In-process video playback + frame scrubbing pipeline (`appsink` RGBA + optional audio).
+pub(crate) struct VideoPlay {
+    gst: &'static Gst,
+    pipe: *mut c_void,
+    sink: *mut c_void,
+    playing: bool,
+    eos: bool,
+}
+
+unsafe impl Send for VideoPlay {}
+
+impl VideoPlay {
+    pub(crate) fn play(&mut self) {
+        if !self.playing {
+            unsafe { (self.gst.set_state)(self.pipe, STATE_PLAYING) };
+            self.playing = true;
+            self.eos = false;
+        }
+    }
+
+    pub(crate) fn pause(&mut self) {
+        if self.playing {
+            unsafe { (self.gst.set_state)(self.pipe, STATE_PAUSED) };
+            self.playing = false;
+        }
+    }
+
+    pub(crate) fn seek(&mut self, to: Duration) {
+        unsafe {
+            (self.gst.seek_simple)(
+                self.pipe,
+                FORMAT_TIME,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
+                to.as_nanos().min(i64::MAX as u128) as i64,
+            );
+        }
+        self.eos = false;
+    }
+
+    pub(crate) fn is_playing(&self) -> bool {
+        self.playing && !self.eos
+    }
+
+    pub(crate) fn position(&self) -> Duration {
+        let mut pos: i64 = 0;
+        let ok = unsafe { (self.gst.query_position)(self.pipe, FORMAT_TIME, &mut pos) };
+        if ok != 0 && pos > 0 {
+            Duration::from_nanos(pos as u64)
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    pub(crate) fn poll_frame(&self) -> Option<(u32, u32, Vec<u8>)> {
+        let mut sample: *mut c_void = std::ptr::null_mut();
+        let sig = if self.playing {
+            c"try-pull-sample".as_ptr()
+        } else {
+            c"try-pull-preroll".as_ptr()
+        };
+        unsafe {
+            glib::gobject_ffi::g_signal_emit_by_name(
+                self.sink as *mut _,
+                sig,
+                0u64,
+                &mut sample as *mut *mut c_void,
+            );
+        }
+        if sample.is_null() {
+            return None;
+        }
+        unsafe {
+            let res = self.gst.read(sample, |bytes, w, h| {
+                let need = (w as usize).saturating_mul(h as usize).saturating_mul(4);
+                if w > 0 && h > 0 && bytes.len() >= need {
+                    Ok((w, h, bytes[..need].to_vec()))
+                } else {
+                    Err("short frame".into())
+                }
+            });
+            (self.gst.mini_object_unref)(sample);
+            res.ok()
+        }
+    }
+
+    pub(crate) fn poll_finished(&mut self) -> bool {
+        if self.eos {
+            return true;
+        }
+        unsafe {
+            let bus = (self.gst.element_get_bus)(self.pipe);
+            if bus.is_null() {
+                return false;
+            }
+            let msg = (self.gst.bus_timed_pop_filtered)(bus, 0, MESSAGE_EOS | MESSAGE_ERROR);
+            (self.gst.object_unref)(bus);
+            if !msg.is_null() {
+                (self.gst.mini_object_unref)(msg);
+                self.eos = true;
+                self.playing = false;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl Drop for VideoPlay {
+    fn drop(&mut self) {
+        unsafe {
+            (self.gst.set_state)(self.pipe, STATE_NULL);
+            if !self.sink.is_null() {
+                (self.gst.object_unref)(self.sink);
+            }
             (self.gst.object_unref)(self.pipe);
         }
     }

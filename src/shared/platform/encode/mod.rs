@@ -89,6 +89,23 @@ pub fn plan(video: bool) -> Result<Plan, String> {
     imp::plan(video)
 }
 
+/// Re-encodes `[start, end]` of `src` into `dst` (exact-frame cut), reporting progress `0.0..=1.0`
+/// and aborting if `cancel` becomes `true`.
+pub fn trim_file(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    if end <= start {
+        return Err("trim range is empty".into());
+    }
+    imp::trim_file(src, dst, start, end, audio_only, cancel, progress)
+}
+
 /// A file being written. `video` is none for audio only, `audio` none for a silent recording.
 pub struct FileSink(imp::Imp);
 

@@ -43,6 +43,8 @@ pub enum Msg {
     Hover(bool),
     /// A press on the video poster: a drag takes the file out.
     DragOut,
+    /// Open / expand the audio chip into the simple trim player.
+    Expand,
 }
 
 #[derive(Debug, Clone)]
@@ -249,9 +251,16 @@ impl Thumb {
         } else {
             clock::short(self.duration)
         };
+        let wave = tip(
+            mouse_area(parts::wave(&self.wave, played))
+                .on_press(Msg::Expand)
+                .interaction(mouse::Interaction::Pointer),
+            t!(trim_audio_title),
+            top,
+        );
         let player = parts::audio_player(
             tip(parts::action(glyph, true, Msg::Play), t!(rec_play), top),
-            parts::wave(&self.wave, played),
+            wave,
             parts::time(time_str),
         );
         let footer = parts::result_footer(self.save_link(), Some(self.audio_actions()));

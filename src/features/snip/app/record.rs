@@ -19,10 +19,12 @@ use crate::features::snip::record::files;
 use crate::features::snip::record::placement::{self, Ctx, Row, Surface, Target};
 use crate::features::snip::record::real::{Failure, Flushed, Real, Request};
 use crate::features::snip::record::state::{Effect, Event, Fault, State};
+use crate::features::snip::record::trim;
 use crate::features::snip::record::zones::{Zone, Zones};
 use crate::features::snip::screens::record_bar::{self, Bar, Menu, Phase};
 use crate::features::snip::screens::record_result::{self as thumb, Thumb};
-use crate::shared::platform::audio::player::{Open, Player, WAVE_BARS};
+use crate::features::snip::screens::trim_player::{self, TrimPlayer};
+use crate::shared::platform::audio::player::{Open, Player, VideoPlayer, WAVE_BARS};
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
 use crate::t;
 
@@ -87,6 +89,19 @@ pub(crate) struct Recording {
     /// Where the pick put this recording (its screen and area), for `record_start_on`: set by
     /// `record_picked`, cleared by every start that has no pick (audio, a whole-screen key).
     pick: Option<(platform::monitor::Place, Option<Rectangle>)>,
+    /// In-process playback and background re-encode for the simple trim player (C-03).
+    trim_video: Option<VideoPlayer>,
+    trim_audio: Option<Player>,
+    trim_wave: Option<Receiver<Vec<f32>>>,
+    trim_job: Option<TrimJob>,
+}
+
+struct TrimJob {
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    progress: Receiver<f32>,
+    done: Receiver<Result<PathBuf, String>>,
+    replace_original: bool,
+    kept_duration: Duration,
 }
 
 impl Default for Recording {
@@ -125,6 +140,10 @@ impl Default for Recording {
             count_audio: false,
             area: None,
             pick: None,
+            trim_video: None,
+            trim_audio: None,
+            trim_wave: None,
+            trim_job: None,
         }
     }
 }
@@ -684,7 +703,9 @@ impl App {
             }
             State::Idle => {
                 self.rec.player = None;
+                self.stop_trim_session();
                 tasks.push(self.windows.close_record_thumb());
+                tasks.push(self.windows.close_trim_player());
             }
             _ => {}
         }
@@ -948,6 +969,7 @@ impl App {
             thumb::Msg::ShowInFolder => Act::ShowInFolder,
             thumb::Msg::Delete => Act::Delete,
             thumb::Msg::OpenWith => Act::OpenWith,
+            thumb::Msg::Expand => return self.open_trim_player(),
         };
         self.record_action(act)
     }
@@ -990,12 +1012,7 @@ impl App {
                         }
                     }
                 } else {
-                    self.windows.pin_record_thumb();
-                    std::thread::spawn(move || {
-                        if let Err(e) = platform::sys::open::open_file(&file) {
-                            crate::log!("[opencircle] Play recording failed: {e}");
-                        }
-                    });
+                    return self.open_trim_player();
                 }
                 Task::none()
             }
@@ -1302,7 +1319,8 @@ impl App {
     pub(crate) fn on_record_tick(&mut self, at: Instant) -> Task<Message> {
         let dt = at.saturating_duration_since(self.rec.last_beat);
         self.rec.last_beat = at;
-        match self.rec.state {
+        let trim_task = self.tick_trim_player();
+        let main = match self.rec.state {
             State::Result { audio_only } => {
                 let mut failed = Task::none();
                 if audio_only && let Some(player) = self.rec.player.as_mut() {
@@ -1394,9 +1412,9 @@ impl App {
                 }
             }
             _ => Task::none(),
-        }
+        };
+        Task::batch([trim_task, main])
     }
-
     /// A recording is on (or being picked / counted down): the beat must run, bar or no bar.
     pub(crate) fn record_beating(&self) -> bool {
         !matches!(self.rec.state, State::Idle)
@@ -1464,6 +1482,360 @@ enum Settled {
     Moved,
     Deleted,
     Kept,
+}
+
+impl App {
+    /// Opens the simple trim player (C-03) for the current recording (video Play or audio expand).
+    pub(crate) fn open_trim_player(&mut self) -> Task<Message> {
+        let Some(file) = self.rec.file.clone() else {
+            return Task::none();
+        };
+        let audio_only = self.rec.bar.audio_only;
+        self.rec.in_use = true;
+        self.windows.pin_record_thumb();
+        // Stop inline audio chip playback so the trim player owns audio output.
+        if let Some(p) = &mut self.rec.player {
+            p.pause();
+            self.windows.sync_record_audio(false, p.position());
+        }
+        self.stop_trim_session();
+
+        let dur = self
+            .windows
+            .record_thumb()
+            .map(|t| t.duration)
+            .unwrap_or_else(|| {
+                self.rec
+                    .clock
+                    .elapsed(Instant::now().saturating_duration_since(self.rec.t0))
+            });
+        let mut tp = TrimPlayer::new(audio_only, dur.max(Duration::from_secs(1)));
+        if audio_only {
+            // Seed immediately from the chip's waveform (or quiet baseline), then decode 110 bars off the UI thread.
+            tp.wave = if self.rec.wave.is_empty() {
+                platform::audio::player::wave_bars(&[], trim_player::WAVE_BARS)
+            } else {
+                platform::audio::player::wave_bars(&self.rec.wave, trim_player::WAVE_BARS)
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            let path = file.clone();
+            let _ = std::thread::Builder::new()
+                .name("trim-wave".into())
+                .spawn(move || {
+                    let bars = platform::audio::player::waveform(&path, trim_player::WAVE_BARS);
+                    let _ = tx.send(bars);
+                });
+            self.rec.trim_wave = Some(rx);
+            self.rec.trim_audio = Some(Player::open(&file));
+        } else {
+            if let Some((w, h, px)) = &self.rec.poster {
+                tp.frame = Some(iced::widget::image::Handle::from_rgba(*w, *h, px.clone()));
+            }
+            if let Some((_, _, w, h)) = self.rec.region {
+                tp.resolution = Some((w, h));
+            } else if self.rec.place.px.0 > 0 && self.rec.place.px.1 > 0 {
+                tp.resolution = Some(self.rec.place.px);
+            }
+            self.rec.trim_video = Some(VideoPlayer::open(&file));
+        }
+
+        self.windows
+            .show_trim_player(tp, self.rec.screen)
+            .map(Message::Windows)
+    }
+
+    /// Handles UI and keyboard messages from the simple trim player.
+    pub(crate) fn on_trim_player(&mut self, msg: trim_player::Msg) -> Task<Message> {
+        let Some(tp) = self.windows.trim_player_mut() else {
+            return Task::none();
+        };
+        let action = tp.update(msg);
+        let range = tp.range;
+        let audio_only = tp.audio_only;
+
+        match action {
+            trim_player::Action::None => Task::none(),
+            trim_player::Action::TogglePlay => {
+                if audio_only {
+                    if let Some(p) = &mut self.rec.trim_audio {
+                        if p.is_playing() {
+                            p.pause();
+                            if let Some(tp) = self.windows.trim_player_mut() {
+                                tp.playing = false;
+                            }
+                        } else {
+                            p.seek(range.playhead);
+                            p.resume();
+                            if let Some(tp) = self.windows.trim_player_mut() {
+                                tp.playing = true;
+                            }
+                        }
+                    }
+                } else if let Some(v) = &mut self.rec.trim_video {
+                    if v.is_playing() {
+                        v.pause();
+                        if let Some(tp) = self.windows.trim_player_mut() {
+                            tp.playing = false;
+                        }
+                    } else {
+                        v.seek(range.playhead);
+                        v.play();
+                        if let Some(tp) = self.windows.trim_player_mut() {
+                            tp.playing = true;
+                        }
+                    }
+                }
+                Task::none()
+            }
+            trim_player::Action::Seek(to) => {
+                if audio_only {
+                    if let Some(p) = &mut self.rec.trim_audio {
+                        p.seek(to);
+                    }
+                } else if let Some(v) = &mut self.rec.trim_video {
+                    v.seek(to);
+                }
+                Task::none()
+            }
+            trim_player::Action::Cancel => {
+                self.stop_trim_session();
+                self.windows.close_trim_player().map(Message::Windows)
+            }
+            trim_player::Action::StopSaving => {
+                if let Some(job) = self.rec.trim_job.take() {
+                    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(tp) = self.windows.trim_player_mut() {
+                    tp.saving = None;
+                }
+                Task::none()
+            }
+            trim_player::Action::SaveCopy => self.start_trim_save(false, range, audio_only),
+            trim_player::Action::SaveTrimmed => self.start_trim_save(true, range, audio_only),
+        }
+    }
+
+    fn start_trim_save(
+        &mut self,
+        replace_original: bool,
+        range: trim::TrimRange,
+        audio_only: bool,
+    ) -> Task<Message> {
+        let Some(src) = self.rec.file.clone() else {
+            if let Some(tp) = self.windows.trim_player_mut() {
+                tp.saving = None;
+            }
+            return self
+                .windows
+                .toast(t!(trim_failed), Tone::Error, None, 3200)
+                .map(Message::Windows);
+        };
+        // Release open playback handles before replacing the original file (Windows locks open files).
+        self.rec.trim_video = None;
+        self.rec.trim_audio = None;
+        self.rec.player = None;
+
+        let target = if replace_original {
+            src.clone()
+        } else {
+            trim::copy_name(&src)
+        };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let cancel_worker = cancel.clone();
+        let (ptx, prx) = std::sync::mpsc::channel();
+        let (dtx, drx) = std::sync::mpsc::channel();
+        let start = range.start;
+        let end = range.end;
+        let _ = std::thread::Builder::new()
+            .name("trim-encode".into())
+            .spawn(move || {
+                let res = trim::run_safe_commit(
+                    &target,
+                    |tmp| {
+                        platform::encode::trim_file(
+                            &src,
+                            tmp,
+                            start,
+                            end,
+                            audio_only,
+                            &cancel_worker,
+                            &mut |p| {
+                                let _ = ptx.send(p);
+                            },
+                        )
+                    },
+                    trim::commit_replace,
+                );
+                let _ = dtx.send(res);
+            });
+        self.rec.trim_job = Some(TrimJob {
+            cancel,
+            progress: prx,
+            done: drx,
+            replace_original,
+            kept_duration: range.keeping(),
+        });
+        Task::none()
+    }
+
+    fn tick_trim_player(&mut self) -> Task<Message> {
+        if self.windows.trim_player().is_none() {
+            return Task::none();
+        }
+        // 1. Poll 110-bar audio waveform decode
+        if let Some(rx) = &self.rec.trim_wave
+            && let Ok(bars) = rx.try_recv()
+        {
+            self.rec.trim_wave = None;
+            if let Some(tp) = self.windows.trim_player_mut() {
+                tp.wave = bars;
+            }
+        }
+        // 2. Poll audio player
+        if let Some(p) = &mut self.rec.trim_audio {
+            if p.is_opening() {
+                match p.poll_open() {
+                    Open::Loading => {}
+                    Open::Ready => {
+                        // Start paused in the trim player until the user presses Play.
+                        p.pause();
+                        if let Some(tp) = self.windows.trim_player() {
+                            p.seek(tp.range.playhead);
+                        }
+                    }
+                    Open::Failed(e) => {
+                        crate::log!("[opencircle] trim audio open failed: {e}");
+                        self.rec.trim_audio = None;
+                    }
+                }
+            } else if p.is_playing() {
+                let pos = p.position();
+                let finished = p.poll_finished();
+                if let Some(tp) = self.windows.trim_player_mut() {
+                    if finished || pos >= tp.range.end {
+                        p.pause();
+                        p.seek(tp.range.start);
+                        tp.playing = false;
+                        tp.range.playhead = tp.range.start;
+                    } else {
+                        tp.range.playhead = pos.clamp(tp.range.start, tp.range.end);
+                    }
+                }
+            }
+        }
+        // 3. Poll video player
+        if let Some(v) = &mut self.rec.trim_video {
+            match v.poll_open() {
+                Open::Loading => {}
+                Open::Ready => {
+                    if let Some((w, h, rgba)) = v.poll_frame()
+                        && let Some(tp) = self.windows.trim_player_mut()
+                    {
+                        tp.frame = Some(iced::widget::image::Handle::from_rgba(w, h, rgba));
+                    }
+                    if v.is_playing() {
+                        let pos = v.position();
+                        let finished = v.poll_finished();
+                        if let Some(tp) = self.windows.trim_player_mut() {
+                            if finished || pos >= tp.range.end {
+                                v.pause();
+                                v.seek(tp.range.start);
+                                tp.playing = false;
+                                tp.range.playhead = tp.range.start;
+                            } else {
+                                tp.range.playhead = pos.clamp(tp.range.start, tp.range.end);
+                            }
+                        }
+                    }
+                }
+                Open::Failed(e) => {
+                    crate::log!("[opencircle] trim video open failed: {e}");
+                    self.rec.trim_video = None;
+                }
+            }
+        }
+        // 4. Poll background trim save job
+        let mut finished_job = None;
+        if let Some(job) = &self.rec.trim_job {
+            let mut latest_p = None;
+            while let Ok(p) = job.progress.try_recv() {
+                latest_p = Some(p);
+            }
+            if let Some(p) = latest_p
+                && let Some(tp) = self.windows.trim_player_mut()
+            {
+                tp.saving = Some(p);
+            }
+            match job.done.try_recv() {
+                Ok(res) => {
+                    finished_job = Some((res, job.replace_original, job.kept_duration));
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    finished_job = Some((
+                        Err(trim::WORKER_STOPPED.into()),
+                        job.replace_original,
+                        job.kept_duration,
+                    ));
+                }
+            }
+        }
+        if let Some((res, replace_original, kept_duration)) = finished_job {
+            self.rec.trim_job = None;
+            match res {
+                Ok(saved_path) => {
+                    if replace_original {
+                        if let Some(thumb) = self.windows.record_thumb_mut() {
+                            thumb.duration = kept_duration;
+                            thumb.play_pos = Duration::ZERO;
+                            thumb.playing = false;
+                        }
+                        if self.rec.bar.audio_only {
+                            self.rec.wave_for = Some(saved_path.clone());
+                            let wave = self.record_wave_task(saved_path);
+                            self.stop_trim_session();
+                            return Task::batch([
+                                self.windows.close_trim_player().map(Message::Windows),
+                                self.windows
+                                    .toast(t!(trim_saved), Tone::Neutral, None, 2200)
+                                    .map(Message::Windows),
+                                wave,
+                            ]);
+                        }
+                    }
+                    self.stop_trim_session();
+                    return Task::batch([
+                        self.windows.close_trim_player().map(Message::Windows),
+                        self.windows
+                            .toast(t!(trim_saved), Tone::Neutral, None, 2200)
+                            .map(Message::Windows),
+                    ]);
+                }
+                Err(why) => {
+                    if let Some(tp) = self.windows.trim_player_mut() {
+                        tp.saving = None;
+                    }
+                    if why != "cancelled" {
+                        crate::log!("[opencircle] trim save failed: {why}");
+                        return self
+                            .windows
+                            .toast(t!(trim_failed), Tone::Error, None, 3600)
+                            .map(Message::Windows);
+                    }
+                }
+            }
+        }
+        Task::none()
+    }
+
+    fn stop_trim_session(&mut self) {
+        if let Some(job) = self.rec.trim_job.take() {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.rec.trim_video = None;
+        self.rec.trim_audio = None;
+        self.rec.trim_wave = None;
+    }
 }
 
 #[cfg(test)]
@@ -2793,5 +3165,45 @@ mod tests {
                 "{act:?}: pinned result widget must not slide away while another app has focus"
             );
         }
+    }
+
+    #[test]
+    fn c03_video_play_and_audio_expand_open_trim_player() {
+        // Video result widget Play opens the trim player
+        let mut a1 = app();
+        recording(&mut a1);
+        let _ = a1.on_record_bar(B::Stop);
+        a1.rec.file = Some(PathBuf::from("/nowhere/c03-video.mp4"));
+        let _ = a1.on_record_result(thumb::Msg::Play);
+        let tp = a1
+            .windows
+            .trim_player()
+            .expect("video Play opens trim player");
+        assert!(!tp.audio_only);
+        // Esc cancels and closes the trim player
+        let _ = a1.on_trim_player(trim_player::Msg::Key(trim_player::TrimKey::Esc));
+        assert!(a1.windows.trim_player().is_none());
+
+        // Audio chip Expand opens the audio trim player
+        let mut app2 = app();
+        let _ = app2.record_start_on(true, Target::WholeScreen, true);
+        app2.rec.state = State::Stopping { audio_only: true };
+        let _ = app2.record_flushed(
+            Flushed {
+                file: None,
+                poster: None,
+                wave: vec![0.4; 30],
+                error: None,
+            },
+            Instant::now(),
+        );
+        app2.rec.file = Some(PathBuf::from("/nowhere/c03-audio.ogg"));
+        let _ = app2.on_record_result(thumb::Msg::Expand);
+        let tp2 = app2
+            .windows
+            .trim_player()
+            .expect("audio Expand opens trim player");
+        assert!(tp2.audio_only);
+        assert_eq!(tp2.wave.len(), trim_player::WAVE_BARS);
     }
 }

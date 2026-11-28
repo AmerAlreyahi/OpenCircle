@@ -62,6 +62,19 @@ pub(super) fn plan(video: bool) -> Result<Plan, String> {
     plan_with(|e| gst.has(e), video)
 }
 
+pub(super) fn trim_file(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
+    gst.trim_file(src, dst, start, end, audio_only, cancel, progress)
+}
+
 /// The pipeline for `path` (its extension picks the muxer).
 fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> String {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");

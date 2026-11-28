@@ -248,3 +248,245 @@ impl Imp {
         done
     }
 }
+
+pub(super) fn trim_file(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    use crate::shared::platform::audio::resample::Resampler;
+    use std::sync::atomic::Ordering;
+
+    thread_init();
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(why)?;
+    struct MfGuard;
+    impl Drop for MfGuard {
+        fn drop(&mut self) {
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+    let _guard = MfGuard;
+
+    let url = HSTRING::from(src.as_os_str());
+    let reader: IMFSourceReader =
+        unsafe { MFCreateSourceReaderFromURL(&url, None) }.map_err(why)?;
+
+    let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+    let audio_idx = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+
+    let mut video_fmt: Option<VideoFmt> = None;
+    if !audio_only {
+        let vtype = media(true).map_err(why)?;
+        guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
+        if unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) }.is_ok()
+            && let Ok(actual) = unsafe { reader.GetCurrentMediaType(video_idx) }
+        {
+            let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+            let w = (packed >> 32) as u32;
+            let h = (packed & 0xFFFF_FFFF) as u32;
+            let rate = unsafe { actual.GetUINT64(&MF_MT_FRAME_RATE) }.unwrap_or(0);
+            let num = (rate >> 32) as u32;
+            let den = (rate & 0xFFFF_FFFF) as u32;
+            let fps = if den > 0 && num > 0 {
+                (num / den).clamp(1, 120)
+            } else {
+                30
+            };
+            if w >= 2 && h >= 2 {
+                video_fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
+            }
+        }
+    }
+
+    let mut audio_info: Option<(u32, u16)> = None;
+    let atype = media(false).map_err(why)?;
+    guid(&atype, &MF_MT_SUBTYPE, &MFAudioFormat_Float).map_err(why)?;
+    if unsafe { reader.SetCurrentMediaType(audio_idx, None, &atype) }.is_ok()
+        && let Ok(actual) = unsafe { reader.GetCurrentMediaType(audio_idx) }
+    {
+        let rate = unsafe { actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND) }
+            .unwrap_or(48_000)
+            .max(1);
+        let ch =
+            (unsafe { actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS) }.unwrap_or(2) as u16).max(1);
+        audio_info = Some((rate, ch));
+    }
+
+    if video_fmt.is_none() && audio_info.is_none() {
+        return Err("could not decode any audio or video stream".into());
+    }
+
+    let mut sink = super::FileSink::open(dst, video_fmt, audio_info.is_some())?;
+    let start_hns = (start.as_nanos() / 100) as i64;
+    let end_hns = (end.as_nanos() / 100) as i64;
+    let span_hns = (end_hns - start_hns).max(1) as f64;
+
+    let mut resampler = audio_info.map(|(r, c)| Resampler::new(r, c, 48_000));
+    let mut audio_frames_out: u64 = 0;
+
+    // Decode video stream (if video recording)
+    if let Some(vf) = video_fmt {
+        let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+        let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
+        let expected_bytes = vf.frame_bytes();
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            let mut flags: u32 = 0;
+            let mut ts: i64 = 0;
+            let mut samp: Option<IMFSample> = None;
+            unsafe {
+                reader.ReadSample(
+                    video_idx,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut ts),
+                    Some(&mut samp),
+                )
+            }
+            .map_err(why)?;
+            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                break;
+            }
+            if ts >= end_hns {
+                break;
+            }
+            let Some(samp) = samp else {
+                continue;
+            };
+            if ts < start_hns {
+                continue;
+            }
+            let buf = unsafe { samp.ConvertToContiguousBuffer() }.map_err(why)?;
+            let mut ptr: *mut u8 = std::ptr::null_mut();
+            let mut cur_len: u32 = 0;
+            unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.map_err(why)?;
+            let mut rgba = Vec::new();
+            if !ptr.is_null() && cur_len as usize >= expected_bytes {
+                rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, expected_bytes) });
+                for px in rgba.as_chunks_mut::<4>().0 {
+                    px.swap(0, 2);
+                }
+            }
+            let _ = unsafe { buf.Unlock() };
+            if rgba.len() == expected_bytes {
+                let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+                sink.video(&rgba, pts)?;
+            }
+            let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
+            progress(p);
+        }
+    }
+
+    // Decode audio stream (if present) using a fresh reader so video & audio both start cleanly
+    if let Some((rate, ch)) = audio_info {
+        let areader: IMFSourceReader =
+            unsafe { MFCreateSourceReaderFromURL(&url, None) }.map_err(why)?;
+        let _ = unsafe { areader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+        let _ = unsafe { areader.SetStreamSelection(audio_idx, true) };
+        let atype2 = media(false).map_err(why)?;
+        guid(&atype2, &MF_MT_SUBTYPE, &MFAudioFormat_Float).map_err(why)?;
+        unsafe { areader.SetCurrentMediaType(audio_idx, None, &atype2) }.map_err(why)?;
+
+        let mut pcm_in: Vec<f32> = Vec::new();
+        let mut stereo_out: Vec<f32> = Vec::new();
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            let mut flags: u32 = 0;
+            let mut ts: i64 = 0;
+            let mut samp: Option<IMFSample> = None;
+            unsafe {
+                areader.ReadSample(
+                    audio_idx,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut ts),
+                    Some(&mut samp),
+                )
+            }
+            .map_err(why)?;
+            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                break;
+            }
+            if ts >= end_hns {
+                break;
+            }
+            let Some(samp) = samp else {
+                continue;
+            };
+            let buf = unsafe { samp.ConvertToContiguousBuffer() }.map_err(why)?;
+            let mut ptr: *mut u8 = std::ptr::null_mut();
+            let mut cur_len: u32 = 0;
+            pcm_in.clear();
+            unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.map_err(why)?;
+            if !ptr.is_null() && cur_len >= 4 {
+                let bytes = unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) };
+                pcm_in.extend(
+                    bytes
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|b| f32::from_le_bytes(*b)),
+                );
+            }
+            let _ = unsafe { buf.Unlock() };
+            let frames_in = pcm_in.len() / usize::from(ch);
+            if frames_in == 0 {
+                continue;
+            }
+            let buf_dur_hns = (frames_in as i64) * HNS / i64::from(rate);
+            let buf_end_hns = ts + buf_dur_hns;
+            if buf_end_hns <= start_hns {
+                continue;
+            }
+            let skip_frames = if ts < start_hns {
+                (((start_hns - ts) * i64::from(rate)) / HNS).clamp(0, frames_in as i64) as usize
+            } else {
+                0
+            };
+            let take_end = if buf_end_hns > end_hns {
+                (((end_hns - ts) * i64::from(rate)) / HNS).clamp(0, frames_in as i64) as usize
+            } else {
+                frames_in
+            };
+            if take_end <= skip_frames {
+                continue;
+            }
+            let slice = &pcm_in[skip_frames * usize::from(ch)..take_end * usize::from(ch)];
+            stereo_out.clear();
+            if let Some(r) = &mut resampler {
+                r.push(slice.iter().copied(), &mut stereo_out);
+            }
+            if !stereo_out.is_empty() {
+                let pts = Duration::from_nanos(audio_frames_out * 1_000_000_000 / 48_000);
+                sink.audio(&stereo_out, pts)?;
+                audio_frames_out += (stereo_out.len() / 2) as u64;
+            }
+            if video_fmt.is_none() {
+                let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.99) as f32;
+                progress(p);
+            }
+        }
+        if let Some(r) = &mut resampler {
+            stereo_out.clear();
+            r.flush(&mut stereo_out);
+            if !stereo_out.is_empty() {
+                let pts = Duration::from_nanos(audio_frames_out * 1_000_000_000 / 48_000);
+                sink.audio(&stereo_out, pts)?;
+            }
+        }
+    }
+
+    sink.finish()?;
+    progress(1.0);
+    Ok(())
+}

@@ -175,6 +175,11 @@ pub enum Msg {
     /// the beat their timers run on.
     Record(crate::features::snip::screens::record_bar::Msg),
     RecordResult(crate::features::snip::screens::record_result::Msg),
+    TrimPlayer(crate::features::snip::screens::trim_player::Msg),
+    TrimKey(
+        window::Id,
+        crate::features::snip::screens::trim_player::TrimKey,
+    ),
     RecordTick(Instant),
 }
 
@@ -223,6 +228,10 @@ pub struct Windows {
     record_thumb: Option<(
         window::Id,
         crate::features::snip::screens::record_result::Thumb,
+    )>,
+    trim_player: Option<(
+        window::Id,
+        crate::features::snip::screens::trim_player::TrimPlayer,
     )>,
     record_spot: Option<Point>,
     record_grabbed: bool,
@@ -620,6 +629,26 @@ fn steps_events() -> Subscription<Msg> {
                 _ => return None,
             };
             Some(Msg::StepKey(window, key))
+        }
+        _ => None,
+    })
+}
+
+fn trim_events() -> Subscription<Msg> {
+    use crate::features::snip::screens::trim_player::TrimKey;
+    use iced::keyboard::key::Named;
+    iced::event::listen_with(|event, _, window| match event {
+        iced::Event::Keyboard(keyboard::Event::KeyPressed { key, modifiers, .. }) => {
+            let coarse = modifiers.shift();
+            let k = match key {
+                keyboard::Key::Named(Named::Space) => TrimKey::Space,
+                keyboard::Key::Named(Named::Escape) => TrimKey::Esc,
+                keyboard::Key::Named(Named::ArrowLeft) => TrimKey::Left { coarse },
+                keyboard::Key::Named(Named::ArrowRight) => TrimKey::Right { coarse },
+                keyboard::Key::Named(Named::Tab) => TrimKey::Tab,
+                _ => return None,
+            };
+            Some(Msg::TrimKey(window, k))
         }
         _ => None,
     })
@@ -1916,7 +1945,11 @@ impl Windows {
             }
             Msg::StepKey(..) | Msg::Moved(..) | Msg::EditStep(_) => {}
             // the recording's are the App's (`snip::app::record`): it takes them first
-            Msg::Record(_) | Msg::RecordResult(_) | Msg::RecordTick(_) => {}
+            Msg::Record(_)
+            | Msg::RecordResult(_)
+            | Msg::TrimPlayer(_)
+            | Msg::TrimKey(..)
+            | Msg::RecordTick(_) => {}
             Msg::Studio(msg) => return self.on_studio(msg),
             Msg::StudioEvent(id, msg) if self.studio_window() == Some(id) => {
                 return self.on_studio(msg);
@@ -2136,6 +2169,9 @@ impl Windows {
                 }
                 if self.record_thumb_window() == Some(id) {
                     self.record_thumb = None;
+                }
+                if self.trim_player_window() == Some(id) {
+                    self.trim_player = None;
                 }
                 self.zone_outlines.retain(|(w, _)| *w != id);
                 self.toasts.retain(|(t, ..)| *t != id);
@@ -2541,6 +2577,7 @@ impl Windows {
         }
         if self.record_bar_window() == Some(window)
             || self.record_thumb_window() == Some(window)
+            || self.trim_player_window() == Some(window)
             || self.zone_outlines.iter().any(|(w, _)| *w == window)
         {
             return crate::t!(win_t_record);
@@ -2635,9 +2672,16 @@ impl Windows {
                 }
                 _ => Subscription::none(),
             },
-            // the recording's timer and the thumbnail's slide-away run on a slow beat
-            match (&self.record_bar, &self.record_thumb) {
-                (None, None) if !self.record_beat => Subscription::none(),
+            match self.trim_player_window() {
+                Some(_) => trim_events(),
+                None => Subscription::none(),
+            },
+            // the recording's timer, thumbnail slide-away and trim player playback/saving
+            match (&self.record_bar, &self.record_thumb, &self.trim_player) {
+                (_, _, Some((_, tp))) if tp.playing => {
+                    crate::shared::kit::motion::frames().map(Msg::RecordTick)
+                }
+                (None, None, None) if !self.record_beat => Subscription::none(),
                 _ => crate::shared::kit::motion::beats().map(Msg::RecordTick),
             },
             // the Updating pill's logo turns (a frame clock only while it shows)

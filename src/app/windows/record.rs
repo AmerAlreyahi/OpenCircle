@@ -9,6 +9,7 @@ use super::{Msg, POPUP, Windows, appear, close, floating, platform, shape};
 use crate::features::circle::screens::bar::geometry::dock;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
+use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -44,9 +45,12 @@ impl Windows {
         self.record_bar.as_ref().map(|(id, _)| *id)
     }
 
-    #[cfg(test)]
     pub fn record_thumb(&self) -> Option<&Thumb> {
         self.record_thumb.as_ref().map(|(_, t)| t)
+    }
+
+    pub fn record_thumb_mut(&mut self) -> Option<&mut Thumb> {
+        self.record_thumb.as_mut().map(|(_, t)| t)
     }
 
     #[cfg(test)]
@@ -317,11 +321,59 @@ impl Windows {
         if let Some((_, bar)) = self.record_bar.as_ref().filter(|(w, _)| *w == window) {
             return Some(bar.view(shape::radius(record_bar::RADIUS)).map(Msg::Record));
         }
+        if let Some((_, tp)) = self.trim_player.as_ref().filter(|(w, _)| *w == window) {
+            return Some(
+                tp.view(shape::radius(trim_player::RADIUS))
+                    .map(Msg::TrimPlayer),
+            );
+        }
         let (_, thumb) = self.record_thumb.as_ref().filter(|(w, _)| *w == window)?;
         Some(
             thumb
                 .view(shape::radius(thumb.radius()))
                 .map(Msg::RecordResult),
         )
+    }
+
+    pub fn trim_player(&self) -> Option<&TrimPlayer> {
+        self.trim_player.as_ref().map(|(_, tp)| tp)
+    }
+
+    pub fn trim_player_mut(&mut self) -> Option<&mut TrimPlayer> {
+        self.trim_player.as_mut().map(|(_, tp)| tp)
+    }
+
+    pub fn trim_player_window(&self) -> Option<window::Id> {
+        self.trim_player.as_ref().map(|(id, _)| *id)
+    }
+
+    /// Opens the simple trim player centred on `screen` (replacing any open one).
+    pub fn show_trim_player(&mut self, player: TrimPlayer, screen: Rectangle) -> Task<Msg> {
+        let size = player.size();
+        let at = Point::new(
+            screen.x + ((screen.width - size.width) / 2.0).max(0.0),
+            screen.y + ((screen.height - size.height) / 2.0).max(0.0),
+        );
+        let gone = self.close_trim_player();
+        let (id, open) = floating(
+            window::Settings {
+                size,
+                position: Position::Specific(at),
+                visible: false,
+                resizable: false,
+                ..window::Settings::default()
+            },
+            trim_player::RADIUS,
+            POPUP,
+        );
+        self.trim_player = Some((id, player));
+        Task::batch([gone, open.then(move |id| appear::<Msg>(id, POPUP))])
+    }
+
+    pub fn close_trim_player(&mut self) -> Task<Msg> {
+        match self.trim_player.take() {
+            Some((id, _)) => close(id),
+            None => Task::none(),
+        }
     }
 }

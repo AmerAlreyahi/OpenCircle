@@ -3127,4 +3127,34 @@ strings! {
         | "تكبير";
     c_rm_still: "Reduced motion: still picture"
         | "الحركة المخفّضة: صورة ثابتة";
+    trim_eyebrow: "Trim"
+        | "قص";
+    trim_video_title: "Trim recording"
+        | "قص التسجيل";
+    trim_audio_title: "Trim audio"
+        | "قص التسجيل الصوتي";
+    trim_video_kind: "Recording"
+        | "تسجيل";
+    trim_audio_kind: "Audio recording"
+        | "تسجيل صوتي";
+    trim_start: "Start"
+        | "البداية";
+    trim_end: "End"
+        | "النهاية";
+    trim_keeping: "Keeping"
+        | "سيُحفظ";
+    trim_of: "of"
+        | "من";
+    trim_save_copy: "Save as copy"
+        | "حفظ كنسخة";
+    trim_save: "Save trimmed"
+        | "حفظ بعد القص";
+    trim_saving: "Saving the trimmed recording…"
+        | "جارٍ حفظ التسجيل المقصوص…";
+    trim_stop: "Stop"
+        | "إيقاف";
+    trim_saved: "Saved"
+        | "تم الحفظ";
+    trim_failed: "The trimmed recording could not be saved. The original is kept."
+        | "تعذّر حفظ التسجيل المقصوص. بقي الملف الأصلي كما هو.";
 }

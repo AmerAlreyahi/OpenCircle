@@ -1,0 +1,425 @@
+//! Simple trim player (C-03, D-07 B): opened from the video result widget's Play
+//! and from the audio chip's open/expand. Nothing else (no editor): video or
+//! real audio waveform, Play/Pause, time, ONE timeline with two trim handles,
+//! and Cancel | Save as copy | Save trimmed (or Saving progress + Stop).
+use std::time::Duration;
+
+use iced::widget::image;
+use iced::{Element, Size};
+
+use crate::features::snip::record::clock;
+use crate::features::snip::record::trim::{Handle, NUDGE, NUDGE_COARSE, TrimRange};
+use crate::shared::kit::dir;
+use crate::shared::kit::recording::{self as parts, TrimTarget, TrimTimeline};
+use crate::t;
+
+pub const WIDTH: f32 = 860.0;
+pub const VIDEO_HEIGHT: f32 = 624.0;
+pub const AUDIO_HEIGHT: f32 = 434.0;
+pub const RADIUS: f32 = 22.0;
+/// Number of bars in the audio trim player's full-width waveform.
+pub const WAVE_BARS: usize = 110;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimKey {
+    Space,
+    Esc,
+    Left { coarse: bool },
+    Right { coarse: bool },
+    Tab,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Msg {
+    TogglePlay,
+    DragStart(TrimTarget, f32),
+    DragMove(f32),
+    DragEnd,
+    FocusHandle(Handle),
+    Cancel,
+    SaveCopy,
+    SaveTrimmed,
+    StopSaving,
+    Key(TrimKey),
+}
+
+/// Side effect returned by `TrimPlayer::update` so the App can drive playback,
+/// seeking, closing, or the background re-encoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    None,
+    TogglePlay,
+    Seek(Duration),
+    Cancel,
+    SaveCopy,
+    SaveTrimmed,
+    StopSaving,
+}
+
+#[derive(Debug, Clone)]
+pub struct TrimPlayer {
+    pub audio_only: bool,
+    pub range: TrimRange,
+    pub resolution: Option<(u32, u32)>,
+    pub frame: Option<image::Handle>,
+    pub wave: Vec<f32>,
+    pub playing: bool,
+    pub focused: Handle,
+    pub dragging: Option<TrimTarget>,
+    /// `Some(0.0..=1.0)` while re-encoding (handles and play locked).
+    pub saving: Option<f32>,
+}
+
+impl TrimPlayer {
+    pub fn new(audio_only: bool, duration: Duration) -> Self {
+        Self {
+            audio_only,
+            range: TrimRange::full(duration),
+            resolution: None,
+            frame: None,
+            wave: Vec::new(),
+            playing: false,
+            focused: Handle::Start,
+            dragging: None,
+            saving: None,
+        }
+    }
+
+    pub fn size(&self) -> Size {
+        Size::new(
+            WIDTH,
+            if self.audio_only {
+                AUDIO_HEIGHT
+            } else {
+                VIDEO_HEIGHT
+            },
+        )
+    }
+
+    pub fn is_saving(&self) -> bool {
+        self.saving.is_some()
+    }
+
+    fn subtitle(&self) -> String {
+        let dur = clock::short(self.range.duration);
+        let kind = if self.audio_only {
+            t!(trim_audio_kind)
+        } else {
+            t!(trim_video_kind)
+        };
+        crate::features::snip::record::trim::subtitle(
+            kind,
+            &dur,
+            (!self.audio_only).then_some(self.resolution).flatten(),
+        )
+    }
+
+    pub fn update(&mut self, msg: Msg) -> Action {
+        let locked = self.is_saving();
+        match msg {
+            Msg::Key(TrimKey::Esc) => {
+                if locked {
+                    Action::StopSaving
+                } else {
+                    Action::Cancel
+                }
+            }
+            Msg::Cancel => {
+                if locked {
+                    Action::StopSaving
+                } else {
+                    Action::Cancel
+                }
+            }
+            Msg::StopSaving => Action::StopSaving,
+            _ if locked => Action::None,
+            Msg::TogglePlay | Msg::Key(TrimKey::Space) => {
+                if self.range.playhead >= self.range.end || self.range.playhead < self.range.start {
+                    self.range.playhead = self.range.start;
+                }
+                Action::TogglePlay
+            }
+            Msg::FocusHandle(h) => {
+                self.focused = h;
+                Action::None
+            }
+            Msg::Key(TrimKey::Tab) => {
+                self.focused = match self.focused {
+                    Handle::Start => Handle::End,
+                    Handle::End => Handle::Start,
+                };
+                Action::None
+            }
+            Msg::Key(TrimKey::Left { coarse }) => {
+                let step = if coarse { NUDGE_COARSE } else { NUDGE };
+                self.range.nudge(self.focused, false, dir::rtl(), step);
+                Action::Seek(self.range.playhead)
+            }
+            Msg::Key(TrimKey::Right { coarse }) => {
+                let step = if coarse { NUDGE_COARSE } else { NUDGE };
+                self.range.nudge(self.focused, true, dir::rtl(), step);
+                Action::Seek(self.range.playhead)
+            }
+            Msg::DragStart(target, vf) => {
+                self.dragging = Some(target);
+                match target {
+                    TrimTarget::Start => self.focused = Handle::Start,
+                    TrimTarget::End => self.focused = Handle::End,
+                    TrimTarget::Playhead => {}
+                }
+                self.apply_drag(target, vf)
+            }
+            Msg::DragMove(vf) => {
+                if let Some(target) = self.dragging {
+                    self.apply_drag(target, vf)
+                } else {
+                    Action::None
+                }
+            }
+            Msg::DragEnd => {
+                self.dragging = None;
+                Action::None
+            }
+            Msg::SaveCopy => {
+                self.playing = false;
+                self.dragging = None;
+                self.saving = Some(0.0);
+                Action::SaveCopy
+            }
+            Msg::SaveTrimmed => {
+                self.playing = false;
+                self.dragging = None;
+                self.saving = Some(0.0);
+                Action::SaveTrimmed
+            }
+        }
+    }
+
+    fn apply_drag(&mut self, target: TrimTarget, visual_frac: f32) -> Action {
+        let t = self.range.time_at(visual_frac, dir::rtl());
+        match target {
+            TrimTarget::Start => {
+                self.range.set_start(t);
+                Action::Seek(self.range.start)
+            }
+            TrimTarget::End => {
+                self.range.set_end(t);
+                Action::Seek(self.range.playhead)
+            }
+            TrimTarget::Playhead => {
+                self.range.set_playhead(t);
+                Action::Seek(self.range.playhead)
+            }
+        }
+    }
+
+    pub fn view(&self, corners: f32) -> Element<'_, Msg> {
+        let locked = self.is_saving();
+        let header = parts::trim_header(
+            t!(trim_eyebrow),
+            if self.audio_only {
+                t!(trim_audio_title)
+            } else {
+                t!(trim_video_title)
+            },
+            self.subtitle(),
+            Msg::Cancel,
+        );
+
+        let bubble = self.dragging.map(|target| {
+            let t = match target {
+                TrimTarget::Start => self.range.start,
+                TrimTarget::End => self.range.end,
+                TrimTarget::Playhead => self.range.playhead,
+            };
+            clock::short(t)
+        });
+
+        let timeline_spec = TrimTimeline {
+            wave: self.audio_only.then_some(self.wave.as_slice()),
+            start_frac: self.range.frac(self.range.start),
+            end_frac: self.range.frac(self.range.end),
+            playhead_frac: self.range.frac(self.range.playhead),
+            focused_start: self.focused == Handle::Start,
+            dragging: self.dragging,
+            bubble,
+            locked,
+            on_press: Msg::DragStart,
+            on_move: Msg::DragMove,
+            on_release: Msg::DragEnd,
+        };
+
+        let play_btn = parts::trim_play_button(self.playing, locked, Msg::TogglePlay);
+        let time_el = parts::trim_time_readout(
+            clock::short(self.range.playhead),
+            clock::short(self.range.duration),
+        );
+
+        let (media, controls) = if self.audio_only {
+            (
+                parts::trim_timeline(timeline_spec),
+                parts::trim_controls_row(play_btn, time_el, None),
+            )
+        } else {
+            (
+                parts::trim_video_stage(self.frame.as_ref(), self.playing, locked, Msg::TogglePlay),
+                parts::trim_controls_row(
+                    play_btn,
+                    time_el,
+                    Some(parts::trim_timeline(timeline_spec)),
+                ),
+            )
+        };
+
+        let info = parts::trim_info_row(
+            t!(trim_start),
+            clock::short(self.range.start),
+            t!(trim_end),
+            clock::short(self.range.end),
+            self.focused == Handle::Start,
+            locked,
+            t!(trim_keeping),
+            clock::short(self.range.keeping()),
+            t!(trim_of),
+            clock::short(self.range.duration),
+            Msg::FocusHandle(Handle::Start),
+            Msg::FocusHandle(Handle::End),
+        );
+
+        let actions = match self.saving {
+            Some(progress) => {
+                parts::trim_saving_row(t!(trim_saving), progress, t!(trim_stop), Msg::StopSaving)
+            }
+            None => parts::trim_actions(
+                t!(rec_cancel),
+                t!(trim_save_copy),
+                t!(trim_save),
+                Msg::Cancel,
+                Msg::SaveCopy,
+                Msg::SaveTrimmed,
+            ),
+        };
+
+        parts::trim_panel(corners, header, media, controls, info, actions)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::kit::testing::{arabic, golden};
+
+    fn sample_wave() -> Vec<f32> {
+        (0..WAVE_BARS)
+            .map(|i| {
+                let f = i as f32;
+                let h = 0.14
+                    + 0.70 * (f * 0.37).sin().abs() * (f * 0.11 + 1.0).sin().abs()
+                    + 0.12 * (f * 1.7).sin().abs();
+                h.clamp(0.08, 1.0)
+            })
+            .collect()
+    }
+
+    fn video_ready() -> TrimPlayer {
+        let mut p = TrimPlayer::new(false, Duration::from_secs(80));
+        p.resolution = Some((1920, 1080));
+        p.range.set_start(Duration::from_secs(8));
+        p.range.set_end(Duration::from_secs(62));
+        p.range.set_playhead(Duration::from_secs(20));
+        p
+    }
+
+    fn video_trimming() -> TrimPlayer {
+        let mut p = video_ready();
+        p.range.set_start(Duration::from_secs(14));
+        p.dragging = Some(TrimTarget::Start);
+        p
+    }
+
+    fn audio_ready() -> TrimPlayer {
+        let mut p = TrimPlayer::new(true, Duration::from_secs(80));
+        p.wave = sample_wave();
+        p.range.set_start(Duration::from_secs(8));
+        p.range.set_end(Duration::from_secs(62));
+        p.range.set_playhead(Duration::from_secs(20));
+        p
+    }
+
+    fn video_saving() -> TrimPlayer {
+        let mut p = video_ready();
+        p.range.set_playhead(p.range.start);
+        p.saving = Some(0.62);
+        p
+    }
+
+    #[test]
+    fn c03_keyboard_controls_play_pause_cancel_and_nudge() {
+        let mut p = video_ready();
+        assert_eq!(p.update(Msg::Key(TrimKey::Space)), Action::TogglePlay);
+        assert_eq!(p.update(Msg::Key(TrimKey::Esc)), Action::Cancel);
+
+        // Focus starts on Start; Right nudges +1s in LTR
+        let start_before = p.range.start;
+        assert!(matches!(
+            p.update(Msg::Key(TrimKey::Right { coarse: false })),
+            Action::Seek(_)
+        ));
+        assert_eq!(p.range.start, start_before + Duration::from_secs(1));
+
+        // Tab switches to End; Left nudges -1s in LTR
+        assert_eq!(p.update(Msg::Key(TrimKey::Tab)), Action::None);
+        assert_eq!(p.focused, Handle::End);
+        let end_before = p.range.end;
+        assert!(matches!(
+            p.update(Msg::Key(TrimKey::Left { coarse: false })),
+            Action::Seek(_)
+        ));
+        assert_eq!(p.range.end, end_before - Duration::from_secs(1));
+
+        // While saving, Space and Arrows are locked, Esc stops saving
+        assert_eq!(p.update(Msg::SaveTrimmed), Action::SaveTrimmed);
+        assert!(p.is_saving());
+        assert_eq!(p.update(Msg::Key(TrimKey::Space)), Action::None);
+        assert_eq!(
+            p.update(Msg::Key(TrimKey::Left { coarse: false })),
+            Action::None
+        );
+        assert_eq!(p.update(Msg::Key(TrimKey::Esc)), Action::StopSaving);
+    }
+
+    #[test]
+    fn c03_arabic_mirrors_arrow_nudge() {
+        let _ar = arabic();
+        let mut p = video_ready();
+        let start_before = p.range.start;
+        // In RTL, Right moves visually right = earlier in time (-1s)
+        let _ = p.update(Msg::Key(TrimKey::Right { coarse: false }));
+        assert_eq!(p.range.start, start_before - Duration::from_secs(1));
+        // Left moves visually left = later in time (+1s)
+        let _ = p.update(Msg::Key(TrimKey::Left { coarse: false }));
+        assert_eq!(p.range.start, start_before);
+    }
+
+    #[test]
+    fn c03_trim_player_matches_its_golden_images() {
+        golden::each_theme(|theme, failed| {
+            for rtl in [false, true] {
+                let _ar = rtl.then(arabic);
+                let cases = [
+                    ("video", video_ready()),
+                    ("trimming", video_trimming()),
+                    ("audio", audio_ready()),
+                    ("saving", video_saving()),
+                ];
+                let ar = if rtl { "-ar" } else { "" };
+                for (name, p) in cases {
+                    let file = format!("trim-player-{name}{ar}-{}", theme.id);
+                    failed.extend(golden::check("screens", &file, p.size(), &[1.0], || {
+                        p.view(RADIUS)
+                    }));
+                }
+            }
+        });
+    }
+}

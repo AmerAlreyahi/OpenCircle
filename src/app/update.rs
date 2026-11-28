@@ -122,6 +122,12 @@ impl App {
             Message::Windows(windows::Msg::UpdatePill(msg)) => self.on_update_pill(msg),
             Message::Windows(windows::Msg::Record(msg)) => self.on_record_bar(msg),
             Message::Windows(windows::Msg::RecordResult(msg)) => self.on_record_result(msg),
+            Message::Windows(windows::Msg::TrimPlayer(msg)) => self.on_trim_player(msg),
+            Message::Windows(windows::Msg::TrimKey(id, key))
+                if self.windows.trim_player_window() == Some(id) =>
+            {
+                self.on_trim_player(crate::features::snip::screens::trim_player::Msg::Key(key))
+            }
             Message::Windows(windows::Msg::RecordTick(at)) => self.on_record_tick(at),
             Message::Trigger(Trigger::Record(row)) => self.on_record_row(row),
             Message::Windows(msg) => self.windows.update(msg).map(Message::Windows),

@@ -766,6 +766,981 @@ pub fn result_footer<'a, M: 'a>(
     dir::row(items).spacing(6).align_y(Center).into()
 }
 
+// ---------------- Simple trim player (D-07 B) ----------------
+
+/// Which trim handle or playhead is being interacted with on the trim timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrimTarget {
+    Start,
+    End,
+    Playhead,
+}
+
+/// Outer dark panel for the simple trim player (matches Settings preview popup look).
+pub fn trim_panel<'a, M: 'a>(
+    corners: f32,
+    header: Element<'a, M>,
+    media: Element<'a, M>,
+    controls: Element<'a, M>,
+    info: Element<'a, M>,
+    actions: Element<'a, M>,
+) -> Element<'a, M> {
+    let body = column![header, media, controls, info, actions].spacing(16);
+    let grad = iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+        .add_stop(0.0, fixed::TRIM_PANEL_TOP)
+        .add_stop(1.0, fixed::TRIM_PANEL_BOT);
+    container(body)
+        .width(Fill)
+        .height(Fill)
+        .padding(iced::Padding {
+            top: 20.0,
+            right: 24.0,
+            bottom: 22.0,
+            left: 24.0,
+        })
+        .style(move |_| container::Style {
+            background: Some(iced::Background::Gradient(iced::Gradient::Linear(grad))),
+            text_color: Some(fixed::TRIM_TEXT),
+            border: Border {
+                color: fixed::TRIM_BORDER,
+                width: 1.0,
+                radius: corners.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// Header of the trim player: eyebrow, title, subtitle, and (always on the right) Esc keycap + round close.
+pub fn trim_header<'a, M: Clone + 'a>(
+    eyebrow: &'a str,
+    title: &'a str,
+    subtitle: String,
+    on_close: M,
+) -> Element<'a, M> {
+    let rtl = dir::rtl();
+    let eye_text = if rtl {
+        eyebrow.to_string()
+    } else {
+        eyebrow.to_uppercase()
+    };
+    let title_col = column![
+        iced::widget::text(eye_text)
+            .size(if rtl { 11.5 } else { 10.5 })
+            .font(text::font(Role::SECTION))
+            .color(fixed::PREVIEW_EYEBROW),
+        iced::widget::text(title)
+            .size(20.0)
+            .font(text::font(Role::PREVIEW_MAX_TITLE))
+            .color(fixed::TRIM_TEXT),
+        iced::widget::text(subtitle)
+            .size(12.5)
+            .font(text::font(Role::ROW_DESC))
+            .color(fixed::TRIM_SUB),
+    ]
+    .spacing(3)
+    .width(Fill)
+    .align_x(dir::start());
+
+    let esc_chip = container(
+        iced::widget::text("Esc")
+            .size(10.5)
+            .font(text::MONO)
+            .color(fixed::TRIM_TEXT),
+    )
+    .padding([3, 7])
+    .style(|_| container::Style {
+        background: Some(fixed::TRIM_FIELD_BG.into()),
+        border: Border::default()
+            .rounded(radius::KEYCAP)
+            .width(1)
+            .color(fixed::PREVIEW_WHITE_20),
+        ..container::Style::default()
+    });
+
+    let close_btn = focus::press(
+        button(container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill))
+            .width(34)
+            .height(34)
+            .padding(0)
+            .style(|_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        if hot {
+                            fixed::TRIM_LINE
+                        } else {
+                            Color::TRANSPARENT
+                        }
+                        .into(),
+                    ),
+                    text_color: fixed::TRIM_TEXT,
+                    border: Border::default()
+                        .rounded(17.0)
+                        .width(1)
+                        .color(fixed::TRIM_RING),
+                    ..button::Style::default()
+                }
+            }),
+        17.0,
+        Some(on_close),
+    );
+
+    // Title bars are never mirrored: close stays on the right.
+    row![
+        title_col,
+        row![esc_chip, close_btn].spacing(10).align_y(Center),
+    ]
+    .spacing(12)
+    .align_y(iced::Alignment::Start)
+    .into()
+}
+
+/// Video viewport (340 px tall, 14 px rounded) with centred 64x64 translucent Play button when paused.
+pub fn trim_video_stage<'a, M: Clone + 'a>(
+    frame: Option<&image::Handle>,
+    playing: bool,
+    locked: bool,
+    on_toggle: M,
+) -> Element<'a, M> {
+    let media: Element<'a, M> = match frame {
+        Some(handle) => container(
+            image(handle.clone())
+                .width(Fill)
+                .height(Fill)
+                .content_fit(ContentFit::Contain),
+        )
+        .width(Fill)
+        .height(Fill)
+        .center(Fill)
+        .style(|_| container::Style {
+            background: Some(fixed::TRIM_PLAY_INK.into()),
+            border: Border::default().rounded(14.0),
+            ..container::Style::default()
+        })
+        .into(),
+        None => {
+            let grad = iced::gradient::Linear::new(iced::Radians(2.35))
+                .add_stop(0.0, fixed::TRIM_MEDIA_TOP)
+                .add_stop(1.0, fixed::TRIM_MEDIA_BOT);
+            container(Space::new().width(Fill).height(Fill))
+                .width(Fill)
+                .height(Fill)
+                .style(move |_| container::Style {
+                    background: Some(iced::Background::Gradient(iced::Gradient::Linear(grad))),
+                    border: Border::default().rounded(14.0),
+                    ..container::Style::default()
+                })
+                .into()
+        }
+    };
+
+    let content: Element<'a, M> = if !playing {
+        let alpha = if locked { 0.4 } else { 1.0 };
+        let big_play = focus::press(
+            button(
+                container(icon(Icon::Play, 28.0).color(Color::WHITE.scale_alpha(alpha)))
+                    .center(Fill),
+            )
+            .width(64)
+            .height(64)
+            .padding(0)
+            .style(move |_, status| {
+                let hot =
+                    !locked && matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        fixed::TRIM_PLAY_OVERLAY
+                            .scale_alpha(if hot { 0.85 } else { 1.0 })
+                            .into(),
+                    ),
+                    border: Border::default().rounded(32.0),
+                    ..button::Style::default()
+                }
+            }),
+            32.0,
+            (!locked).then_some(on_toggle),
+        );
+        stack![media, container(big_play).center(Fill)].into()
+    } else if !locked {
+        iced::widget::mouse_area(media).on_press(on_toggle).into() // mouse only: Space toggles play/pause
+    } else {
+        media
+    };
+
+    container(content)
+        .width(Fill)
+        .height(340)
+        .clip(true)
+        .style(|_| container::Style {
+            border: Border::default().rounded(14.0),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// 44x44 round white Play/Pause button (dimmed while saving).
+pub fn trim_play_button<'a, M: Clone + 'a>(
+    playing: bool,
+    locked: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let alpha = if locked { 0.4 } else { 1.0 };
+    let glyph = if playing { Icon::Pause } else { Icon::Play };
+    focus::press(
+        button(container(icon(glyph, 20.0).color(fixed::TRIM_PLAY_INK)).center(Fill))
+            .width(44)
+            .height(44)
+            .padding(0)
+            .style(move |_, status| {
+                let hot =
+                    !locked && matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        Color::WHITE
+                            .scale_alpha(if hot { 0.92 } else { alpha })
+                            .into(),
+                    ),
+                    border: Border::default().rounded(22.0),
+                    ..button::Style::default()
+                }
+            }),
+        22.0,
+        (!locked).then_some(on_press),
+    )
+    .into()
+}
+
+/// LTR mono time readout: `0:20 / 1:20` (Western digits always, never mirrored).
+pub fn trim_time_readout<'a, M: 'a>(current: String, total: String) -> Element<'a, M> {
+    row![
+        iced::widget::text(current)
+            .size(12.5)
+            .font(iced::Font {
+                weight: Weight::Semibold,
+                ..text::MONO
+            })
+            .color(fixed::TRIM_TEXT),
+        iced::widget::text(format!(" / {total}"))
+            .size(12.5)
+            .font(text::MONO)
+            .color(fixed::TRIM_SUB),
+    ]
+    .align_y(Center)
+    .into()
+}
+
+/// Controls row: Play/Pause button, time readout, and (for video) the slim timeline.
+pub fn trim_controls_row<'a, M: 'a>(
+    play: Element<'a, M>,
+    time: Element<'a, M>,
+    timeline: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut items = vec![play, time];
+    if let Some(tl) = timeline {
+        items.push(tl);
+    }
+    dir::row(items).spacing(14).align_y(Center).into()
+}
+
+/// Data for the interactive trim timeline (slim bar for video, 150 px waveform for audio).
+pub struct TrimTimeline<'a, M> {
+    pub wave: Option<&'a [f32]>,
+    pub start_frac: f32,
+    pub end_frac: f32,
+    pub playhead_frac: f32,
+    pub focused_start: bool,
+    pub dragging: Option<TrimTarget>,
+    pub bubble: Option<String>,
+    pub locked: bool,
+    pub on_press: fn(TrimTarget, f32) -> M,
+    pub on_move: fn(f32) -> M,
+    pub on_release: M,
+}
+
+/// Interactive timeline canvas (video slim track or audio waveform-as-timeline).
+pub fn trim_timeline<'a, M: Clone + 'a>(spec: TrimTimeline<'a, M>) -> Element<'a, M> {
+    let audio = spec.wave.is_some();
+    let h = if audio { 150.0 } else { 34.0 };
+    let prog = TrimTimelineCanvas {
+        wave: spec.wave.map(|w| w.to_vec()),
+        start_frac: spec.start_frac,
+        end_frac: spec.end_frac,
+        playhead_frac: spec.playhead_frac,
+        focused_start: spec.focused_start,
+        dragging: spec.dragging,
+        bubble: spec.bubble,
+        locked: spec.locked,
+        rtl: dir::rtl(),
+        on_press: spec.on_press,
+        on_move: spec.on_move,
+        on_release: spec.on_release,
+    };
+    iced::widget::canvas(prog).width(Fill).height(h).into()
+}
+
+struct TrimTimelineCanvas<M> {
+    wave: Option<Vec<f32>>,
+    start_frac: f32,
+    end_frac: f32,
+    playhead_frac: f32,
+    focused_start: bool,
+    dragging: Option<TrimTarget>,
+    bubble: Option<String>,
+    locked: bool,
+    rtl: bool,
+    on_press: fn(TrimTarget, f32) -> M,
+    on_move: fn(f32) -> M,
+    on_release: M,
+}
+
+impl<M: Clone> TrimTimelineCanvas<M> {
+    fn visual_x(&self, frac: f32, pad: f32, span: f32) -> f32 {
+        let f = frac.clamp(0.0, 1.0);
+        let vx = if self.rtl { 1.0 - f } else { f };
+        pad + vx * span
+    }
+
+    fn visual_frac(&self, x: f32, pad: f32, span: f32) -> f32 {
+        if span <= 1.0 {
+            return 0.0;
+        }
+        ((x - pad) / span).clamp(0.0, 1.0)
+    }
+}
+
+impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
+    type State = ();
+
+    fn update(
+        &self,
+        _state: &mut Self::State,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> Option<iced::widget::canvas::Action<M>> {
+        if self.locked {
+            return None;
+        }
+        let pad = 10.0;
+        let span = (bounds.width - pad * 2.0).max(1.0);
+        match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                let pos = cursor.position_in(bounds)?;
+                let sx = self.visual_x(self.start_frac, pad, span);
+                let ex = self.visual_x(self.end_frac, pad, span);
+                let ds = (pos.x - sx).abs();
+                let de = (pos.x - ex).abs();
+                let target = if ds <= 14.0 && ds <= de {
+                    TrimTarget::Start
+                } else if de <= 14.0 {
+                    TrimTarget::End
+                } else {
+                    TrimTarget::Playhead
+                };
+                let vf = self.visual_frac(pos.x, pad, span);
+                Some(
+                    iced::widget::canvas::Action::publish((self.on_press)(target, vf))
+                        .and_capture(),
+                )
+            }
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { .. })
+                if self.dragging.is_some() =>
+            {
+                let pos = cursor.position()?;
+                let rel_x = pos.x - bounds.x;
+                let vf = self.visual_frac(rel_x, pad, span);
+                Some(iced::widget::canvas::Action::publish((self.on_move)(vf)).and_capture())
+            }
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                if self.dragging.is_some() =>
+            {
+                Some(iced::widget::canvas::Action::publish(self.on_release.clone()).and_capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        _state: &Self::State,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> iced::mouse::Interaction {
+        if self.locked {
+            return iced::mouse::Interaction::default();
+        }
+        if self.dragging.is_some() {
+            return iced::mouse::Interaction::Grabbing;
+        }
+        if let Some(pos) = cursor.position_in(bounds) {
+            let pad = 10.0;
+            let span = (bounds.width - pad * 2.0).max(1.0);
+            let sx = self.visual_x(self.start_frac, pad, span);
+            let ex = self.visual_x(self.end_frac, pad, span);
+            if (pos.x - sx).abs() <= 14.0 || (pos.x - ex).abs() <= 14.0 {
+                return iced::mouse::Interaction::ResizingHorizontally;
+            }
+            return iced::mouse::Interaction::Pointer;
+        }
+        iced::mouse::Interaction::default()
+    }
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let pad = 10.0;
+        let span = (bounds.width - pad * 2.0).max(1.0);
+        let sx = self.visual_x(self.start_frac, pad, span);
+        let ex = self.visual_x(self.end_frac, pad, span);
+        let px = self.visual_x(self.playhead_frac, pad, span);
+        let (lo_x, hi_x) = if sx <= ex { (sx, ex) } else { (ex, sx) };
+
+        if let Some(wave) = &self.wave {
+            // Audio waveform-as-timeline (150 px)
+            let bg = Path::rounded_rectangle(iced::Point::ORIGIN, bounds.size(), 14.0.into());
+            frame.fill(&bg, fixed::TRIM_WAVE_BG);
+
+            let n = wave.len().max(1);
+            let gap = 2.0;
+            let bar_w = ((span - gap * (n.saturating_sub(1) as f32)) / n as f32).max(2.0);
+            let mid_y = bounds.height * 0.5;
+            let max_h = bounds.height - 28.0;
+            for (i, &lv) in wave.iter().enumerate() {
+                let frac = (i as f32 + 0.5) / n as f32;
+                let inside = frac >= self.start_frac && frac <= self.end_frac;
+                let bx = if self.rtl {
+                    pad + span - (i as f32 + 1.0) * bar_w - i as f32 * gap
+                } else {
+                    pad + i as f32 * (bar_w + gap)
+                };
+                let bh = (lv.clamp(0.08, 1.0) * max_h).max(8.0);
+                let rect = Path::rounded_rectangle(
+                    iced::Point::new(bx, mid_y - bh * 0.5),
+                    iced::Size::new(bar_w, bh),
+                    2.0.into(),
+                );
+                frame.fill(
+                    &rect,
+                    if inside {
+                        fixed::TRIM_ACCENT
+                    } else {
+                        fixed::TRIM_WAVE_OFF
+                    },
+                );
+            }
+
+            // Cut-off part dim overlays
+            if lo_x > 0.0 {
+                let left_shade =
+                    Path::rectangle(iced::Point::ORIGIN, iced::Size::new(lo_x, bounds.height));
+                frame.fill(&left_shade, fixed::TRIM_SHADE);
+            }
+            if hi_x < bounds.width {
+                let right_shade = Path::rectangle(
+                    iced::Point::new(hi_x, 0.0),
+                    iced::Size::new(bounds.width - hi_x, bounds.height),
+                );
+                frame.fill(&right_shade, fixed::TRIM_SHADE);
+            }
+        } else {
+            // Video slim timeline (34 px)
+            let track = Path::rounded_rectangle(
+                iced::Point::new(pad, 12.0),
+                iced::Size::new(span, 10.0),
+                5.0.into(),
+            );
+            frame.fill(&track, fixed::TRIM_LINE);
+
+            let rng = Path::rounded_rectangle(
+                iced::Point::new(lo_x, 12.0),
+                iced::Size::new((hi_x - lo_x).max(2.0), 10.0),
+                2.0.into(),
+            );
+            frame.fill(&rng, fixed::TRIM_ACCENT);
+        }
+
+        // Playhead
+        let (ph_top, ph_h) = if self.wave.is_some() {
+            (10.0, bounds.height - 20.0)
+        } else {
+            (6.0, 22.0)
+        };
+        let ph_line = Path::rounded_rectangle(
+            iced::Point::new(px - 1.0, ph_top),
+            iced::Size::new(2.0, ph_h),
+            1.0.into(),
+        );
+        frame.fill(&ph_line, Color::WHITE);
+        let ph_dot = Path::circle(iced::Point::new(px, ph_top), 4.0);
+        frame.fill(&ph_dot, Color::WHITE);
+
+        // Handles (Start and End)
+        let (hd_top, hd_h) = if self.wave.is_some() {
+            (8.0, bounds.height - 16.0)
+        } else {
+            (2.0, 30.0)
+        };
+        let alpha = if self.locked { 0.45 } else { 1.0 };
+        for (is_start, hx) in [(true, sx), (false, ex)] {
+            let active =
+                match self.dragging {
+                    Some(TrimTarget::Start) => is_start,
+                    Some(TrimTarget::End) => !is_start,
+                    _ => false,
+                } || (self.dragging.is_none() && self.focused_start == is_start && !self.locked);
+            if active && self.dragging.is_some() {
+                let glow = Path::rounded_rectangle(
+                    iced::Point::new(hx - 10.0, hd_top - 3.0),
+                    iced::Size::new(20.0, hd_h + 6.0),
+                    8.0.into(),
+                );
+                frame.fill(&glow, fixed::TRIM_ACCENT_GLOW);
+            }
+            let body = Path::rounded_rectangle(
+                iced::Point::new(hx - 7.0, hd_top),
+                iced::Size::new(14.0, hd_h),
+                6.0.into(),
+            );
+            frame.fill(&body, Color::WHITE.scale_alpha(alpha));
+            let grip = Path::rounded_rectangle(
+                iced::Point::new(hx - 1.0, hd_top + (hd_h - 12.0) * 0.5),
+                iced::Size::new(2.0, 12.0),
+                1.0.into(),
+            );
+            frame.fill(&grip, fixed::TRIM_GRIP.scale_alpha(alpha));
+        }
+
+        // Time bubble while dragging a handle
+        if let (Some(target), Some(label)) = (self.dragging, &self.bubble) {
+            let bx_center = match target {
+                TrimTarget::Start => sx,
+                TrimTarget::End => ex,
+                TrimTarget::Playhead => px,
+            };
+            let bw = (label.len() as f32 * 7.5 + 18.0).max(46.0);
+            let bh = 22.0;
+            let bx = (bx_center - bw * 0.5).clamp(2.0, (bounds.width - bw - 2.0).max(2.0));
+            let by = if self.wave.is_some() { 14.0 } else { 0.0 };
+            let pill = Path::rounded_rectangle(
+                iced::Point::new(bx, by),
+                iced::Size::new(bw, bh),
+                8.0.into(),
+            );
+            frame.fill(&pill, Color::WHITE);
+            frame.fill_text(iced::widget::canvas::Text {
+                content: label.clone(),
+                position: iced::Point::new(bx + bw * 0.5, by + bh * 0.5),
+                color: fixed::TRIM_PLAY_INK,
+                size: 11.5.into(),
+                font: iced::Font {
+                    weight: Weight::Semibold,
+                    ..text::MONO
+                },
+                align_x: iced::alignment::Horizontal::Center.into(),
+                align_y: iced::alignment::Vertical::Center,
+                ..iced::widget::canvas::Text::default()
+            });
+        }
+
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Start / End pills + "Keeping 0:54 of 1:20" readout row.
+#[allow(clippy::too_many_arguments)]
+pub fn trim_info_row<'a, M: Clone + 'a>(
+    start_label: &'a str,
+    start_val: String,
+    end_label: &'a str,
+    end_val: String,
+    focused_start: bool,
+    locked: bool,
+    keeping_prefix: &'a str,
+    keeping_val: String,
+    keeping_of: &'a str,
+    total_val: String,
+    on_focus_start: M,
+    on_focus_end: M,
+) -> Element<'a, M> {
+    let field_pill = |label: &'a str, val: String, active: bool, msg: M| -> Element<'a, M> {
+        let inner = dir::row(vec![
+            iced::widget::text(label)
+                .size(12.0)
+                .font(text::font(Role::ROW_DESC))
+                .color(fixed::TRIM_SUB)
+                .into(),
+            iced::widget::text(val)
+                .size(12.5)
+                .font(iced::Font {
+                    weight: Weight::Semibold,
+                    ..text::MONO
+                })
+                .color(fixed::TRIM_TEXT)
+                .into(),
+        ])
+        .spacing(8)
+        .align_y(Center);
+        focus::press(
+            button(inner)
+                .height(32)
+                .padding([0, 12])
+                .style(move |_, status| {
+                    let hot = !locked
+                        && matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style {
+                        background: Some(
+                            if hot {
+                                fixed::TRIM_LINE
+                            } else {
+                                fixed::TRIM_FIELD_BG
+                            }
+                            .into(),
+                        ),
+                        text_color: fixed::TRIM_TEXT,
+                        border: Border::default()
+                            .rounded(10.0)
+                            .width(if active && !locked { 1.0 } else { 0.0 })
+                            .color(fixed::TRIM_ACCENT),
+                        ..button::Style::default()
+                    }
+                }),
+            10.0,
+            (!locked).then_some(msg),
+        )
+        .into()
+    };
+
+    let keep = dir::row(vec![
+        iced::widget::text(keeping_prefix)
+            .size(12.5)
+            .font(text::font(Role::ROW_DESC))
+            .color(fixed::TRIM_SUB)
+            .into(),
+        iced::widget::text(keeping_val)
+            .size(12.5)
+            .font(iced::Font {
+                weight: Weight::Semibold,
+                ..text::MONO
+            })
+            .color(fixed::TRIM_TEXT)
+            .into(),
+        iced::widget::text(keeping_of)
+            .size(12.5)
+            .font(text::font(Role::ROW_DESC))
+            .color(fixed::TRIM_SUB)
+            .into(),
+        iced::widget::text(total_val)
+            .size(12.5)
+            .font(text::MONO)
+            .color(fixed::TRIM_SUB)
+            .into(),
+    ])
+    .spacing(5)
+    .align_y(Center);
+
+    dir::row(vec![
+        field_pill(start_label, start_val, focused_start, on_focus_start),
+        field_pill(end_label, end_val, !focused_start, on_focus_end),
+        Space::new().width(Fill).into(),
+        keep.into(),
+    ])
+    .spacing(12)
+    .align_y(Center)
+    .into()
+}
+
+/// Action row: Cancel | Save as copy | Save trimmed.
+pub fn trim_actions<'a, M: Clone + 'a>(
+    cancel_label: &'a str,
+    copy_label: &'a str,
+    save_label: &'a str,
+    on_cancel: M,
+    on_copy: M,
+    on_save: M,
+) -> Element<'a, M> {
+    let cancel = focus::press(
+        button(
+            container(
+                iced::widget::text(cancel_label)
+                    .size(13.0)
+                    .font(text::font(Role::ROW_TITLE))
+                    .color(fixed::TRIM_SUB),
+            )
+            .center_y(Fill),
+        )
+        .height(40)
+        .padding([0, 18])
+        .style(|_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(
+                    if hot {
+                        fixed::TRIM_FIELD_BG
+                    } else {
+                        Color::TRANSPARENT
+                    }
+                    .into(),
+                ),
+                text_color: fixed::TRIM_SUB,
+                border: Border::default().rounded(12.0),
+                ..button::Style::default()
+            }
+        }),
+        12.0,
+        Some(on_cancel),
+    );
+
+    let copy = focus::press(
+        button(
+            container(
+                dir::row(vec![
+                    iced::widget::text('\u{e0a2}')
+                        .font(FONT)
+                        .size(16.0)
+                        .color(fixed::TRIM_TEXT)
+                        .into(),
+                    iced::widget::text(copy_label)
+                        .size(13.0)
+                        .font(text::font(Role::CHOICE_TITLE))
+                        .color(fixed::TRIM_TEXT)
+                        .into(),
+                ])
+                .spacing(8)
+                .align_y(Center),
+            )
+            .center_y(Fill),
+        )
+        .height(40)
+        .padding([0, 18])
+        .style(|_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(
+                    if hot {
+                        fixed::TRIM_RING
+                    } else {
+                        fixed::TRIM_LINE
+                    }
+                    .into(),
+                ),
+                text_color: fixed::TRIM_TEXT,
+                border: Border::default().rounded(12.0),
+                ..button::Style::default()
+            }
+        }),
+        12.0,
+        Some(on_copy),
+    );
+
+    let save = focus::press(
+        button(
+            container(
+                dir::row(vec![
+                    icon(Icon::Check, 16.0)
+                        .color(fixed::TRIM_ACCENT_TEXT)
+                        .into(),
+                    iced::widget::text(save_label)
+                        .size(13.0)
+                        .font(text::font(Role::CHOICE_TITLE))
+                        .color(fixed::TRIM_ACCENT_TEXT)
+                        .into(),
+                ])
+                .spacing(8)
+                .align_y(Center),
+            )
+            .center_y(Fill),
+        )
+        .height(40)
+        .padding([0, 18])
+        .style(|_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(
+                    fixed::TRIM_ACCENT
+                        .scale_alpha(if hot { 0.9 } else { 1.0 })
+                        .into(),
+                ),
+                text_color: fixed::TRIM_ACCENT_TEXT,
+                border: Border::default().rounded(12.0),
+                ..button::Style::default()
+            }
+        }),
+        12.0,
+        Some(on_save),
+    );
+
+    dir::row(vec![
+        Space::new().width(Fill).into(),
+        cancel.into(),
+        copy.into(),
+        save.into(),
+    ])
+    .spacing(10)
+    .align_y(Center)
+    .into()
+}
+
+/// Saving row: progress spinner + label + percentage + 6 px progress bar + quiet Stop button.
+pub fn trim_saving_row<'a, M: Clone + 'a>(
+    label: &'a str,
+    progress: f32,
+    stop_label: &'a str,
+    on_stop: M,
+) -> Element<'a, M> {
+    let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
+    let spinner: Element<'a, M> = iced::widget::canvas(TrimSpinner)
+        .width(14)
+        .height(14)
+        .into();
+    let top = dir::row(vec![
+        spinner,
+        iced::widget::text(label)
+            .size(12.5)
+            .font(text::font(Role::ROW_DESC))
+            .color(fixed::TRIM_TEXT)
+            .into(),
+        Space::new().width(Fill).into(),
+        iced::widget::text(format!("{pct}%"))
+            .size(12.0)
+            .font(iced::Font {
+                weight: Weight::Semibold,
+                ..text::MONO
+            })
+            .color(fixed::TRIM_SUB)
+            .into(),
+    ])
+    .spacing(9)
+    .align_y(Center);
+
+    let bar: Element<'a, M> = iced::widget::canvas(TrimProgressBar {
+        progress: progress.clamp(0.0, 1.0),
+        rtl: dir::rtl(),
+    })
+    .width(Fill)
+    .height(6)
+    .into();
+
+    let prog_col = column![top, bar].spacing(7).width(Fill);
+
+    let stop = focus::press(
+        button(
+            container(
+                iced::widget::text(stop_label)
+                    .size(13.0)
+                    .font(text::font(Role::ROW_TITLE))
+                    .color(fixed::TRIM_SUB),
+            )
+            .center_y(Fill),
+        )
+        .height(40)
+        .padding([0, 18])
+        .style(|_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(
+                    if hot {
+                        fixed::TRIM_FIELD_BG
+                    } else {
+                        Color::TRANSPARENT
+                    }
+                    .into(),
+                ),
+                text_color: fixed::TRIM_SUB,
+                border: Border::default().rounded(12.0),
+                ..button::Style::default()
+            }
+        }),
+        12.0,
+        Some(on_stop),
+    );
+
+    dir::row(vec![prog_col.into(), stop.into()])
+        .spacing(10)
+        .align_y(Center)
+        .into()
+}
+
+struct TrimSpinner;
+
+impl<M> iced::widget::canvas::Program<M> for TrimSpinner {
+    type State = ();
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path, Stroke, path::Arc};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let center = iced::Point::new(bounds.width * 0.5, bounds.height * 0.5);
+        let r = (bounds.width.min(bounds.height) * 0.5 - 1.5).max(2.0);
+        frame.stroke(
+            &Path::circle(center, r),
+            Stroke::default()
+                .with_width(2.0)
+                .with_color(fixed::TRIM_SPINNER_TRACK),
+        );
+        let arc = Path::new(|b| {
+            b.arc(Arc {
+                center,
+                radius: r,
+                start_angle: iced::Radians(-std::f32::consts::FRAC_PI_2),
+                end_angle: iced::Radians(0.4),
+            });
+        });
+        frame.stroke(
+            &arc,
+            Stroke::default()
+                .with_width(2.0)
+                .with_color(fixed::TRIM_ACCENT),
+        );
+        vec![frame.into_geometry()]
+    }
+}
+
+struct TrimProgressBar {
+    progress: f32,
+    rtl: bool,
+}
+
+impl<M> iced::widget::canvas::Program<M> for TrimProgressBar {
+    type State = ();
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let track = Path::rounded_rectangle(iced::Point::ORIGIN, bounds.size(), 3.0.into());
+        frame.fill(&track, fixed::TRIM_LINE);
+        let fw = (bounds.width * self.progress).max(0.0);
+        if fw > 0.5 {
+            let x = if self.rtl { bounds.width - fw } else { 0.0 };
+            let fill = Path::rounded_rectangle(
+                iced::Point::new(x, 0.0),
+                iced::Size::new(fw, bounds.height),
+                3.0.into(),
+            );
+            frame.fill(&fill, fixed::TRIM_ACCENT);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::widget_scale;

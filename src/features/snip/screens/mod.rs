@@ -12,3 +12,4 @@ pub(crate) mod snip_toolbar;
 pub(crate) mod steps;
 pub(crate) mod studio;
 pub(crate) mod tools;
+pub mod trim_player;

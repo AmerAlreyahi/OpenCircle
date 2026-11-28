@@ -190,6 +190,12 @@ impl Player {
         }
     }
 
+    pub fn seek(&mut self, to: Duration) {
+        if let Some(imp) = &mut self.imp {
+            imp.seek(to);
+        }
+    }
+
     pub fn is_playing(&self) -> bool {
         self.imp.as_ref().is_some_and(Backend::is_playing)
     }
@@ -481,6 +487,14 @@ mod win {
             self.state.playing.store(true, Ordering::SeqCst);
         }
 
+        pub(crate) fn seek(&mut self, to: Duration) {
+            let total_frames = self.state.samples.len() / 2;
+            let frame = ((to.as_secs_f64() * f64::from(self.state.rate)).round() as usize)
+                .min(total_frames);
+            self.state.cursor.store(frame, Ordering::SeqCst);
+            self.state.finished.store(false, Ordering::SeqCst);
+        }
+
         pub(crate) fn is_playing(&self) -> bool {
             self.state.playing.load(Ordering::SeqCst) && !self.state.finished.load(Ordering::SeqCst)
         }
@@ -519,6 +533,391 @@ mod win {
             st.playing.store(false, Ordering::SeqCst);
             st.finished.store(true, Ordering::SeqCst);
         }
+    }
+
+    pub(crate) struct WinVideoPlay {
+        audio: Option<WinPlay>,
+        frames: mpsc::Receiver<(u32, u32, Vec<u8>)>,
+        cmd: Sender<VideoCmd>,
+        playing: Arc<AtomicBool>,
+        pos_ms: Arc<std::sync::atomic::AtomicU64>,
+        finished: Arc<AtomicBool>,
+    }
+
+    enum VideoCmd {
+        Play,
+        Pause,
+        Seek(Duration),
+        Stop,
+    }
+
+    pub(super) fn open_video(path: &Path) -> Result<WinVideoPlay, String> {
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (frame_tx, frame_rx) = mpsc::channel();
+        let playing = Arc::new(AtomicBool::new(false));
+        let pos_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let finished = Arc::new(AtomicBool::new(false));
+
+        let p_flag = playing.clone();
+        let p_ms = pos_ms.clone();
+        let p_fin = finished.clone();
+        let path_buf = path.to_path_buf();
+
+        // Try opening accompanying audio (silent recordings just have None).
+        let (atx, arx) = mpsc::channel();
+        let apath = path.to_path_buf();
+        let _ = std::thread::Builder::new()
+            .name("trim-video-audio".into())
+            .spawn(move || run(&apath, &atx));
+        let mut audio = arx.recv().ok().and_then(Result::ok);
+        if let Some(a) = &mut audio {
+            a.pause();
+        }
+
+        std::thread::Builder::new()
+            .name("trim-video-decode".into())
+            .spawn(move || {
+                video_worker(&path_buf, cmd_rx, frame_tx, p_flag, p_ms, p_fin);
+            })
+            .map_err(|e| format!("video worker: {e}"))?;
+
+        Ok(WinVideoPlay {
+            audio,
+            frames: frame_rx,
+            cmd: cmd_tx,
+            playing,
+            pos_ms,
+            finished,
+        })
+    }
+
+    fn video_worker(
+        path: &Path,
+        cmd_rx: mpsc::Receiver<VideoCmd>,
+        frame_tx: Sender<(u32, u32, Vec<u8>)>,
+        playing: Arc<AtomicBool>,
+        pos_ms: Arc<std::sync::atomic::AtomicU64>,
+        finished: Arc<AtomicBool>,
+    ) {
+        let _com = Com::init();
+        if unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_err() {
+            return;
+        }
+        struct MfDown;
+        impl Drop for MfDown {
+            fn drop(&mut self) {
+                let _ = unsafe { MFShutdown() };
+            }
+        }
+        let _mf = MfDown;
+
+        let url = HSTRING::from(path.as_os_str());
+        let Ok(reader): Result<IMFSourceReader, _> =
+            (unsafe { MFCreateSourceReaderFromURL(&url, None) })
+        else {
+            return;
+        };
+        let vidx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+        let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+        let _ = unsafe { reader.SetStreamSelection(vidx, true) };
+        let Ok(vtype) = (unsafe { MFCreateMediaType() }) else {
+            return;
+        };
+        let _ = unsafe { vtype.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video) };
+        let _ = unsafe { vtype.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32) };
+        if unsafe { reader.SetCurrentMediaType(vidx, None, &vtype) }.is_err() {
+            return;
+        }
+        let Ok(actual) = (unsafe { reader.GetCurrentMediaType(vidx) }) else {
+            return;
+        };
+        let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+        let w = (packed >> 32) as u32;
+        let h = (packed & 0xFFFF_FFFF) as u32;
+        if w == 0 || h == 0 {
+            return;
+        }
+        let need = (w as usize) * (h as usize) * 4;
+
+        let read_next = |min_hns: Option<i64>| -> Option<(i64, Vec<u8>)> {
+            loop {
+                let mut flags: u32 = 0;
+                let mut ts: i64 = 0;
+                let mut samp: Option<IMFSample> = None;
+                if unsafe {
+                    reader.ReadSample(
+                        vidx,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut samp),
+                    )
+                }
+                .is_err()
+                {
+                    return None;
+                }
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    finished.store(true, Ordering::SeqCst);
+                    playing.store(false, Ordering::SeqCst);
+                    return None;
+                }
+                let Some(samp) = samp else {
+                    continue;
+                };
+                if let Some(target) = min_hns
+                    && ts < target
+                {
+                    continue;
+                }
+                let Ok(buf) = (unsafe { samp.ConvertToContiguousBuffer() }) else {
+                    continue;
+                };
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                let mut cur_len: u32 = 0;
+                if unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.is_err() {
+                    continue;
+                }
+                let mut rgba = Vec::new();
+                if !ptr.is_null() && cur_len as usize >= need {
+                    rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, need) });
+                    for px in rgba.as_chunks_mut::<4>().0 {
+                        px.swap(0, 2);
+                    }
+                }
+                let _ = unsafe { buf.Unlock() };
+                if rgba.len() == need {
+                    return Some((ts, rgba));
+                }
+            }
+        };
+
+        // Emit first frame immediately
+        if let Some((ts, rgba)) = read_next(None) {
+            pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
+            let _ = frame_tx.send((w, h, rgba));
+        }
+
+        let mut is_play = false;
+        let mut base_wall = std::time::Instant::now();
+        let mut base_hns: i64 = 0;
+        loop {
+            let cmd = if is_play {
+                match cmd_rx.try_recv() {
+                    Ok(c) => Some(c),
+                    Err(mpsc::TryRecvError::Empty) => None,
+                    Err(mpsc::TryRecvError::Disconnected) => break,
+                }
+            } else {
+                match cmd_rx.recv() {
+                    Ok(c) => Some(c),
+                    Err(_) => break,
+                }
+            };
+            if let Some(c) = cmd {
+                match c {
+                    VideoCmd::Stop => break,
+                    VideoCmd::Play => {
+                        is_play = true;
+                        finished.store(false, Ordering::SeqCst);
+                        playing.store(true, Ordering::SeqCst);
+                        base_wall = std::time::Instant::now();
+                        base_hns = (pos_ms.load(Ordering::SeqCst) as i64) * 10_000;
+                    }
+                    VideoCmd::Pause => {
+                        is_play = false;
+                        playing.store(false, Ordering::SeqCst);
+                    }
+                    VideoCmd::Seek(to) => {
+                        let target_hns = (to.as_nanos() / 100) as i64;
+                        let prop =
+                            windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(0i64);
+                        let _ = unsafe {
+                            reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &prop)
+                        };
+                        finished.store(false, Ordering::SeqCst);
+                        if let Some((ts, rgba)) = read_next(Some(target_hns)) {
+                            pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
+                            base_wall = std::time::Instant::now();
+                            base_hns = ts;
+                            let _ = frame_tx.send((w, h, rgba));
+                        }
+                    }
+                }
+            }
+            if is_play {
+                if let Some((ts, rgba)) = read_next(None) {
+                    let target_elapsed =
+                        Duration::from_nanos(((ts - base_hns).max(0) as u64) * 100);
+                    let now_elapsed = base_wall.elapsed();
+                    if target_elapsed > now_elapsed {
+                        std::thread::sleep(
+                            (target_elapsed - now_elapsed).min(Duration::from_millis(50)),
+                        );
+                    }
+                    pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
+                    let _ = frame_tx.send((w, h, rgba));
+                } else {
+                    is_play = false;
+                }
+            }
+        }
+    }
+
+    impl WinVideoPlay {
+        pub(crate) fn play(&mut self) {
+            self.finished.store(false, Ordering::SeqCst);
+            self.playing.store(true, Ordering::SeqCst);
+            if let Some(a) = &mut self.audio {
+                a.resume();
+            }
+            let _ = self.cmd.send(VideoCmd::Play);
+        }
+
+        pub(crate) fn pause(&mut self) {
+            self.playing.store(false, Ordering::SeqCst);
+            if let Some(a) = &mut self.audio {
+                a.pause();
+            }
+            let _ = self.cmd.send(VideoCmd::Pause);
+        }
+
+        pub(crate) fn seek(&mut self, to: Duration) {
+            self.finished.store(false, Ordering::SeqCst);
+            self.pos_ms.store(to.as_millis() as u64, Ordering::SeqCst);
+            if let Some(a) = &mut self.audio {
+                a.seek(to);
+            }
+            let _ = self.cmd.send(VideoCmd::Seek(to));
+        }
+
+        pub(crate) fn is_playing(&self) -> bool {
+            self.playing.load(Ordering::SeqCst) && !self.finished.load(Ordering::SeqCst)
+        }
+
+        pub(crate) fn position(&self) -> Duration {
+            Duration::from_millis(self.pos_ms.load(Ordering::SeqCst))
+        }
+
+        pub(crate) fn poll_frame(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+            let mut latest = None;
+            while let Ok(f) = self.frames.try_recv() {
+                latest = Some(f);
+            }
+            latest
+        }
+
+        pub(crate) fn poll_finished(&mut self) -> bool {
+            self.finished.load(Ordering::SeqCst)
+        }
+    }
+
+    impl Drop for WinVideoPlay {
+        fn drop(&mut self) {
+            let _ = self.cmd.send(VideoCmd::Stop);
+        }
+    }
+}
+
+/// Cross-platform in-process video player for the trim player (opens off the UI thread).
+#[cfg(target_os = "linux")]
+type VideoBackend = crate::shared::platform::gst::VideoPlay;
+#[cfg(windows)]
+type VideoBackend = win::WinVideoPlay;
+
+pub struct VideoPlayer {
+    imp: Option<VideoBackend>,
+    opening: Option<Receiver<Result<VideoBackend, String>>>,
+}
+
+impl VideoPlayer {
+    pub fn open(path: &Path) -> Self {
+        let (tx, rx) = mpsc::channel();
+        let path = path.to_path_buf();
+        if let Err(e) = std::thread::Builder::new()
+            .name("video-open".into())
+            .spawn(move || {
+                #[cfg(target_os = "linux")]
+                let res = crate::shared::platform::gst::Gst::get()
+                    .ok_or_else(|| "GStreamer is not available".to_string())
+                    .and_then(|gst| gst.open_video(&path));
+                #[cfg(windows)]
+                let res = win::WinVideoPlay::open(&path);
+                let _ = tx.send(res);
+            })
+        {
+            crate::log!("[opencircle] cannot start the video thread: {e}");
+        }
+        Self {
+            imp: None,
+            opening: Some(rx),
+        }
+    }
+
+    pub fn poll_open(&mut self) -> Open {
+        let Some(rx) = &self.opening else {
+            return match self.imp {
+                Some(_) => Open::Ready,
+                None => Open::Failed("not open".into()),
+            };
+        };
+        let done = match rx.try_recv() {
+            Ok(done) => done,
+            Err(TryRecvError::Empty) => return Open::Loading,
+            Err(TryRecvError::Disconnected) => Err("the video thread stopped".into()),
+        };
+        self.opening = None;
+        match done {
+            Ok(imp) => {
+                self.imp = Some(imp);
+                Open::Ready
+            }
+            Err(e) => Open::Failed(e),
+        }
+    }
+
+    pub fn play(&mut self) {
+        if let Some(imp) = &mut self.imp {
+            imp.play();
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if let Some(imp) = &mut self.imp {
+            imp.pause();
+        }
+    }
+
+    pub fn seek(&mut self, to: Duration) {
+        if let Some(imp) = &mut self.imp {
+            imp.seek(to);
+        }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.imp.as_ref().is_some_and(VideoBackend::is_playing)
+    }
+
+    pub fn position(&self) -> Duration {
+        self.imp
+            .as_ref()
+            .map_or(Duration::ZERO, VideoBackend::position)
+    }
+
+    pub fn poll_frame(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        self.imp.as_mut().and_then(|imp| imp.poll_frame())
+    }
+
+    pub fn poll_finished(&mut self) -> bool {
+        self.imp.as_mut().is_some_and(VideoBackend::poll_finished)
+    }
+}
+
+#[cfg(windows)]
+impl win::WinVideoPlay {
+    pub(super) fn open(path: &Path) -> Result<Self, String> {
+        win::open_video(path)
     }
 }
 
