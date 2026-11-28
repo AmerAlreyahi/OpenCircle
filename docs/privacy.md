@@ -13,7 +13,7 @@ Every network action is something you start.
 | Click **Load models from** (your provider) in Settings > Ask AI > Model | Your key, to ask for the provider's list of models; nothing of your screen or chats | That provider only, only on that click |
 | Ask AI with **Web search** on (an AI provider; the chat asks once, **Settings > Ask AI > Web search** changes it) | The search words the AI picks (never your screen or your chat); then the pages it opens from those results or from links you wrote | DuckDuckGo, then Wikipedia's API if DuckDuckGo has no answer; the result pages' own sites (public addresses only). No account, no key |
 | Click **Sign in with OpenRouter** in Settings > AI and Search | Nothing of your screen or chats: your browser signs in at OpenRouter, then OpenCircle exchanges the one-time code for your key | OpenRouter (`openrouter.ai`), only on that click; the key goes to your system keyring |
-| Record video or audio (`Alt+Shift+R` / `Alt+Shift+M`) | Nothing. Recordings stay on your PC; microphone and PC sound are captured only while switched on | Nobody |
+| Record video or audio (`Alt+Shift+R` / `Alt+Shift+M`) | Nothing. Recordings stay on your PC; the microphone and PC sound go into a recording only while they are on | Nobody |
 | Translate with AI (only if you pick **AI** as the engine in Settings > Translate) | The text read from the screen (text only, not the image) | The AI provider you configured |
 | Translate with the **Local** engine (the default) | Nothing. The model runs on your PC | Nobody |
 | Translate with the **Online** engine (only when you pick **Online** as the engine in Settings > Translate; one-shot Translate only) | The text read from the screen (text only, not the image) | Google (its free web translator, `translate.googleapis.com`; unofficial: when it doesn't answer, the offline model translates) |
@@ -73,17 +73,17 @@ only to the server of the provider it belongs to. A remote server must use `http
   (and Windows' clipboard history) can see it. **Settings > Privacy and data >
   Recent captures** (off by default) keeps the last 20 on this PC; turning it
   off deletes them.
-- **Recordings.** Because video and audio recordings are too large for memory,
-  an active recording writes to a temporary file in `recordings-tmp/` inside
-  your local data folder. Your microphone and PC sound are captured only while
-  their switches are on, and any Hide blur zones (an area or an app's main
-  window) are painted out in every frame before the encoder sees them, so the
-  file never holds the hidden pixels. Pressing **Save** moves the file into your
-  Save folder (Settings > General > Saving). Nothing is uploaded. If you close
-  the result widget without saving, the recording moves to Recent captures when
-  Recent captures is on, or is deleted after a short **Undo** pill when it is
-  off; a discarded recording is deleted right away (and any file left behind by
-  a crash is cleaned up or offered on the next start).
+- **Recordings.** A recording is too large for memory, so it is written to a
+  temporary file in `recordings-tmp/` inside your local data folder while it
+  runs. Your microphone and PC sound go into it only while they are on, and any
+  area or app window you hide is painted out in every frame before the encoder
+  sees it, so the file never holds the hidden pixels. When you press Stop, the
+  file moves to `Videos/OpenCircle` (video) or `Music/OpenCircle` (audio) in your
+  system folders, unless you turned off **Settings > General > Save recordings
+  when they stop**; then **Save** does it. Nothing is uploaded. A recording you
+  close without saving moves to Recent captures when that is on, or is deleted
+  after a short **Undo** pill when it is off; **Delete** removes it at once. A
+  file a crash left behind is cleaned up or offered on the next start.
 - **Lens page.** The web page that carries the image to Lens (and, for Ask AI
   in the browser, your question) is never written to disk: OpenCircle serves it
   from memory to your browser once, on this PC only (127.0.0.1, a random port

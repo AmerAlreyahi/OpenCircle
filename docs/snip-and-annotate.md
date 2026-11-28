@@ -262,33 +262,60 @@ clickable).
 
 ## Record video and audio
 
-Record a video of any area, window or screen, or record audio on its own:
+Start with `Alt+Shift+R` (video) or `Alt+Shift+M` (audio), the **Record video**
+and **Record audio** rows of the tray menu, or the **Video** and **Audio** choices
+on Snip's pick screen. Change the keys in Settings > Shortcuts.
 
-- **Start:** press `Alt+Shift+R` (or choose **Record video** in the tray) to
-  pick an area, window or full screen, then press **Record** on the bar. Press
-  `Alt+Shift+M` (or **Record audio** in the tray) to start an audio-only
-  recording right away.
-- **Recording bar:** a draggable bar at the top centre shows the red dot and
-  timer, **Pause / Resume**, **Stop**, **Discard**, microphone on/off with a
-  device picker, PC sound on/off, and the capture size and fps (or live audio
-  level bars for audio-only). On Linux whole-screen recording, the bar steps
-  into the tray icon and its menu so it never appears in the video.
-- **Hide (blur zones):** open the bar's menu before pressing Record (or while
-  paused) to hide an area (drag a box) or hide an app's main window (followed
-  while it moves). Hidden zones are painted out in every frame before the
-  encoder sees them, so the file never holds the hidden pixels.
-- **After Stop:** a small corner thumbnail (video: first frame, duration and a
-  short timer line that pauses on hover) or waveform chip (audio) offers
-  **Copy**, **Save**, **Open with** (your system's app chooser), and drag-out
-  straight into another app.
-- **Saving and Recent:** **Save** writes `OpenCircle-<date>_<time>.<ext>`
-  into your Save folder (**Settings > General > Saving**). If you do not save,
-  the recording moves to Recent captures when **Recent captures** is on (and
-  Studio's empty start screen shows **Show recordings**), or is deleted after a
-  short **Undo** pill when Recent captures is off.
-- **Formats:** Windows records MP4 (H.264 + AAC) for video and `.m4a` for
-  audio. Linux records MP4 (H.264 via `x264enc` + Opus) when installed, else
-  WebM (VP8 + Opus), and `.ogg` (Opus) for audio.
+**Video.** The pick screen opens: choose an area, a window or the full screen
+(`Enter`). A bar with a red **Record** button appears at the top centre. Check
+the microphone, PC sound, size and frame rate, then press **Record**. A 3, 2, 1
+countdown runs first (it can be turned off in the recording options).
+
+**Audio.** Recording starts at once, with nothing to pick.
+
+**While it records**, the bar at the top centre (drag it by its body) has:
+
+- the red dot and the time, **Pause** / **Resume**, **Stop** and **Discard**;
+- the **microphone**: click its icon to turn it on or off, click its name to pick
+  a device; a level meter moves with your voice;
+- **PC sound**, the sound your PC plays. It is off until you turn it on, and
+  OpenCircle remembers your choice;
+- **Hide**: cover an area, or one app's main window (it is followed when it
+  moves). Covered pixels are painted out in every frame before the encoder sees
+  them, so the file never holds them. **Show everything again** clears them.
+  An app's dialogs and other windows are not followed;
+- the size and the frame rate in a video (24, 30 or 60), the level bars in audio;
+- **Recording options**: frame rate, show the mouse cursor, and the countdown.
+
+Press the same record key again to stop and save. `Esc` does nothing while it
+records. On Linux, when the whole screen is recorded, the bar would be in the
+picture, so Pause, Resume, Stop, Discard and the microphone are in the tray menu
+instead, and the tray icon shows a red dot and the time.
+
+**After Stop** a small result widget appears. For a video it shows the first
+frame with its length, **Play**, **Copy**, **Show in folder** (**Save** when it
+is not saved yet), **Open with** (your system's own chooser) and **Delete**. Drag
+the picture into another app to drop the file there. For audio it is a chip with
+a waveform, **Play**, **Copy**, **Show in folder** (or **Save**) and **Delete**.
+It goes away by itself after a while, but not while the pointer is on it or it
+is playing.
+
+**Where it is saved.** With **Settings > General > Save recordings when they
+stop** on (the default), Stop saves a video to `Videos/OpenCircle` and audio to
+`Music/OpenCircle` (your system's Videos and Music folders). The widget then
+shows a "Saved to ..." link that opens the folder. With the setting off, it says
+**Not saved** and **Save** writes the file. A recording you close without saving
+goes to Recent captures when **Recent captures** is on (Settings > Privacy and
+data), and is deleted, with a short **Undo** pill, when it is off. **Delete**
+removes it at once.
+
+**Formats.** Windows: MP4 (H.264 video, AAC sound), or `.m4a` for audio only.
+Linux: MP4 when the x264 encoder is installed, else WebM (VP8 video, Opus
+sound); audio only is `.ogg` (Opus). If a GStreamer plugin is missing, a card
+says so.
+
+A video needs about 2 GB of free disk to begin. If something goes wrong while it
+records, what was recorded so far is kept.
 
 ## Save
 

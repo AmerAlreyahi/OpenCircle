@@ -57,9 +57,10 @@ All tool keys are in [Snip and annotate](../snip-and-annotate.md).
 
 ## Record video and audio
 
-- Press `Alt+Shift+R` (or **Record video** in the tray) to pick an area, window or full screen, then press **Record** on the bar. Press `Alt+Shift+M` (or **Record audio**) to record audio right away.
-- The draggable top bar has the timer, **Pause / Resume**, **Stop**, **Discard**, mic toggle and device picker, PC sound toggle, and **Hide** blur zones (hide an area or an app's main window before recording or while paused). On Linux whole-screen recording, controls move to the tray.
-- After **Stop**, hover the corner thumbnail (or audio waveform chip) for **Copy**, **Save** and **Open with**, or drag it straight into another app. Windows saves MP4 / `.m4a`; Linux saves MP4 (with x264) or WebM / `.ogg`.
+- Press `Alt+Shift+R` (or **Record video** in the tray) to pick an area, window or full screen, then press **Record** on the bar. Press `Alt+Shift+M` (or **Record audio**) to record audio right away. On the pick screen, `V` and `A` do the same from the **Picture | Video | Audio** switch.
+- The draggable bar at the top centre has the timer, **Pause / Resume**, **Stop**, **Discard**, the microphone (on / off, device list), PC sound (off until you turn it on) and **Hide**, which covers an area or an app's window in the recording. On Linux, when the whole screen is recorded, the controls move to the tray.
+- After **Stop**, a small widget shows the first frame (or an audio waveform) with **Play**, **Copy**, **Show in folder** (or **Save**), **Open with** (video) and **Delete**. Drag a video out of it into another app.
+- Videos are saved to `Videos/OpenCircle`, audio to `Music/OpenCircle`. Windows records MP4 / `.m4a`; Linux records MP4 (with x264) or WebM, and `.ogg` for audio. More in [Snip and annotate](../snip-and-annotate.md#record-video-and-audio).
 
 ## Tips
 

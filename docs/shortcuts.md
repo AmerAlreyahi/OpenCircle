@@ -13,14 +13,14 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Copy text | `Ctrl+Shift+X` | Circle something; its text is copied |
 | Search in browser | unset | Circle something; it opens in Google Lens in your browser |
 | Snip | `Alt+A` | Hover a window and click, or drag an area; `Enter` = full screen |
-| Record video | `Alt+Shift+R` | Pick an area, window or screen, then record video |
-| Record audio | `Alt+Shift+M` | Start an audio-only recording right away |
+| Record video | `Alt+Shift+R` | Pick an area, window or screen, then record video; the same key stops and saves |
+| Record audio | `Alt+Shift+M` | Start an audio-only recording right away; the same key stops and saves |
 | Colour picker | unset | Pick a colour from anywhere on screen |
 | Screen ruler | unset | Measure distances on screen |
 | Live pin (Labs) | unset | Pin a window's area, updating live (Windows: clicks pass through; hold `Ctrl` to use it) |
 
-In any OpenCircle window: `F1` opens the **What can I do?** card (every core
-feature with your own keys; `Esc` closes it).
+In any OpenCircle window: `F1` opens the **What can I do?** card (the core
+features with your own keys; `Esc` closes it). The tray menu has it too.
 
 In Settings: `Ctrl+K` (or `Ctrl+F`) searches settings; `Ctrl+B` collapses or
 expands the sidebar.
@@ -44,7 +44,7 @@ chose yourself stays. On KDE Plasma, which remembers a key it already stored, ch
 Snip also opens from the tray menu (**Snip**), the bar's Snip button, and with
 `opencircle run snip`. The colour picker and ruler have no default key, because
 no combination is free on every PC; give them one in **Settings > Shortcuts**.
-While Snip is open: `Enter` full screen (`Shift+Enter` all screens), `Esc` clears
+On Snip's pick screen, `P`, `V` and `A` choose Picture, Video or Audio and `Tab` goes to the next (after a pick the same letters are the tool keys). While Snip is open: `Enter` full screen (`Shift+Enter` all screens), `Esc` clears
 the area and then closes, arrows nudge the area. After a pick: `Ctrl+C` copies,
 `Ctrl+S` saves, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+V` pastes a picture on the clipboard as an image, else its text
 (into the text being typed, else as a new text), `Ctrl+Enter` adds to steps, `Ctrl+P` pins. The tool keys are in
