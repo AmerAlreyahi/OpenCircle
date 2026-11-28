@@ -20,16 +20,16 @@ use crate::shared::kit::icon::Icon;
 use crate::shared::kit::option_list;
 use crate::shared::kit::tokens::Role;
 use crate::shared::kit::tooltip::tip;
-use crate::shared::kit::{dir, icon_button, recording as parts, text};
+use crate::shared::kit::{dir, grip, icon_button, recording as parts, text};
 use crate::t;
 
 /// The bar's corners (`.rec`: 26).
 pub const RADIUS: f32 = 26.0;
 /// The bar's width by what it shows, so it does not breathe as the time counts.
-const W_VIDEO: f32 = 540.0;
-const W_AUDIO: f32 = 480.0;
-const W_PAUSED: f32 = 76.0;
-const W_READY: f32 = 500.0;
+const W_VIDEO: f32 = 620.0;
+const W_AUDIO: f32 = 544.0;
+const W_PAUSED: f32 = 88.0;
+const W_READY: f32 = 564.0;
 /// The error card's width and the gap under the bar.
 const CARD_W: f32 = 420.0;
 const GAP: f32 = parts::GAP;
@@ -220,83 +220,87 @@ impl Bar {
 
     fn bar(&self, corners: f32) -> Element<'_, Msg> {
         let below = iced::widget::tooltip::Position::Bottom;
-        let mut items: Vec<Element<'_, Msg>> = Vec::new();
-        match self.phase {
-            Phase::Ready => {
-                items.push(parts::meta(self.size.0, self.size.1, self.fps_words()));
-                items.push(parts::group_line());
-                items.push(self.device_button());
-                items.push(parts::record_button(
-                    match self.count {
-                        Some(3) => "3",
-                        Some(2) => "2",
-                        Some(1) => "1",
-                        _ => t!(rec_record),
-                    },
-                    Msg::Record,
-                ));
-                items.push(tip(
-                    icon_button::quiet_close(false, Some(Msg::Cancel)),
-                    t!(rec_cancel),
-                    below,
-                ));
-            }
+        let segments: Vec<Vec<Element<'_, Msg>>> = match self.phase {
+            Phase::Ready => vec![
+                vec![
+                    parts::record_button(
+                        match self.count {
+                            Some(3) => "3",
+                            Some(2) => "2",
+                            Some(1) => "1",
+                            _ => t!(rec_record),
+                        },
+                        Msg::Record,
+                    ),
+                    tip(
+                        icon_button::quiet_close(false, Some(Msg::Cancel)),
+                        t!(rec_cancel),
+                        below,
+                    ),
+                ],
+                vec![self.device_button()],
+                vec![parts::meta(self.size.0, self.size.1, self.fps_words())],
+            ],
             _ => {
                 let paused = matches!(self.phase, Phase::Paused | Phase::Error(_));
                 let live = matches!(self.phase, Phase::Recording | Phase::Paused);
-                items.push(parts::dot(paused));
-                items.push(parts::timer(&clock::format(self.elapsed)));
+                let mut status = vec![
+                    parts::dot(paused),
+                    parts::timer(&clock::format(self.elapsed)),
+                ];
                 if self.phase == Phase::Paused {
-                    items.push(parts::paused_tag(t!(rec_paused)));
+                    status.push(parts::paused_tag(t!(rec_paused)));
                 }
-                items.push(parts::group_line());
-                items.push(match self.phase {
-                    Phase::Paused => tip(
-                        icon_button::pill_icon(
-                            Icon::Play.glyph(),
-                            icon_button::State {
-                                active: true,
-                                focused: false,
-                            },
-                            Some(Msg::Resume),
+                let transport = vec![
+                    match self.phase {
+                        Phase::Paused => tip(
+                            icon_button::pill_icon(
+                                Icon::Play.glyph(),
+                                icon_button::State {
+                                    active: true,
+                                    focused: false,
+                                },
+                                Some(Msg::Resume),
+                            ),
+                            t!(rec_resume),
+                            below,
                         ),
-                        t!(rec_resume),
-                        below,
-                    ),
-                    _ => tip(
+                        _ => tip(
+                            icon_button::tool_icon(
+                                Icon::Pause.glyph(),
+                                icon_button::State::default(),
+                                (self.phase == Phase::Recording).then_some(Msg::Pause),
+                            ),
+                            t!(rec_pause),
+                            below,
+                        ),
+                    },
+                    tip(parts::stop(live.then_some(Msg::Stop)), t!(rec_stop), below),
+                    tip(
                         icon_button::tool_icon(
-                            Icon::Pause.glyph(),
+                            Icon::Trash.glyph(),
                             icon_button::State::default(),
-                            (self.phase == Phase::Recording).then_some(Msg::Pause),
+                            live.then_some(Msg::Discard),
                         ),
-                        t!(rec_pause),
+                        t!(rec_discard),
                         below,
                     ),
-                });
-                items.push(tip(
-                    parts::stop(live.then_some(Msg::Stop)),
-                    t!(rec_stop),
-                    below,
-                ));
-                items.push(tip(
-                    icon_button::tool_icon(
-                        Icon::Trash.glyph(),
-                        icon_button::State::default(),
-                        live.then_some(Msg::Discard),
-                    ),
-                    t!(rec_discard),
-                    below,
-                ));
-                items.push(parts::group_line());
-                items.push(self.device_button());
-                items.push(parts::group_line());
-                items.push(match self.audio_only {
+                ];
+                let audio = vec![self.device_button()];
+                let tail = vec![match self.audio_only {
                     true => parts::levels(&self.levels),
                     false => parts::meta(self.size.0, self.size.1, self.fps_words()),
-                });
+                }];
+                vec![status, transport, audio, tail]
             }
-        }
-        parts::bar(corners, self.bar_width(), items)
+        };
+        parts::bar(
+            corners,
+            self.bar_width(),
+            false,
+            Some(grip::small(Msg::Grab)),
+            segments,
+        )
     }
 
     fn device_button(&self) -> Element<'_, Msg> {

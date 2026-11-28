@@ -11,10 +11,10 @@ use super::button::faded;
 use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
-use super::surface::{Material, segment_edge, surface};
+use super::surface::{Join, segment_card, segment_edge, segment_row_pad, tray};
 use super::text::{self, cut, font};
 use super::themes::{c, current};
-use super::tokens::{Role, fixed, radius, size};
+use super::tokens::{Role, fixed, radius, size, space, widget_e};
 
 /// The recording red (`--rec`) and the paused amber (`--amber`) of the design.
 pub fn red() -> Color {
@@ -46,12 +46,25 @@ fn hot(status: button::Status) -> bool {
 }
 
 /// The bar: a pill `width` wide of `items` (in the reading direction), 4 px apart.
-pub fn bar<'a, M: 'a>(corners: f32, width: f32, items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    let content = dir::row(items)
-        .spacing(4)
-        .align_y(Center)
-        .padding([0.0, 10.0]);
-    surface(Material::Widget, corners, content)
+pub fn bar<'a, M: 'a>(
+    corners: f32,
+    width: f32,
+    held: bool,
+    lead: Option<Element<'a, M>>,
+    segments: Vec<Vec<Element<'a, M>>>,
+) -> Element<'a, M> {
+    let mut parts: Vec<Element<'a, M>> = Vec::with_capacity(segments.len() + 1);
+    if let Some(l) = lead {
+        parts.push(l);
+    }
+    for group in segments {
+        if !group.is_empty() {
+            parts.push(segment_row_pad(widget_e::SEGMENT_PAD_Y_SNIP, group));
+        }
+    }
+    let content = dir::row(parts).spacing(space::GAP).align_y(Center);
+    tray(held, corners, Join::None, content)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
         .width(width)
         .height(BAR_H)
         .center_y(BAR_H)
@@ -69,8 +82,11 @@ pub fn hung<'a, M: 'a>(bar: Element<'a, M>, under: Option<Element<'a, M>>) -> El
 
 /// A card under the bar, `width` wide.
 pub fn card_under<'a, M: 'a>(width: f32, content: Element<'a, M>) -> Element<'a, M> {
-    surface(Material::Widget, radius::DROPDOWN, content)
+    let body = segment_card(radius::TRACK, content)
         .padding(12.0)
+        .width(Fill);
+    tray(false, radius::DROPDOWN, Join::None, body)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
         .width(width)
         .into()
 }
@@ -391,14 +407,14 @@ pub fn thumb<'a, M: 'a>(
             .width(Fill)
             .height(Fill)
             .content_fit(ContentFit::Cover)
-            .border_radius(corners)
+            .border_radius(radius::TRACK)
             .into(),
         None => container(Space::new())
             .width(Fill)
             .height(Fill)
             .style(move |_| container::Style {
                 background: Some(c().track.into()),
-                border: Border::default().rounded(corners),
+                border: Border::default().rounded(radius::TRACK),
                 ..container::Style::default()
             })
             .into(),
@@ -424,7 +440,12 @@ pub fn thumb<'a, M: 'a>(
     .height(3)
     .style(move |_| container::Style::default().background(rest));
     let foot = column![Space::new().height(Fill), line];
-    surface(Material::Widget, corners, stack![picture, chip, top, foot])
+    let inner = segment_card(radius::TRACK, stack![picture, chip, top, foot])
+        .width(Fill)
+        .height(Fill)
+        .clip(true);
+    tray(false, corners, Join::None, inner)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
         .width(Fill)
         .height(Fill)
         .into()
@@ -442,15 +463,14 @@ pub fn chip<'a, M: 'a>(corners: f32, wave: Element<'a, M>, end: Element<'a, M>) 
     let line = dir::row(vec![tile.into(), wave, end])
         .spacing(10)
         .align_y(Center);
-    surface(Material::Widget, corners, line)
+    let inner = segment_card(radius::TRACK, line)
         .padding([0.0, 10.0])
         .width(Fill)
         .height(Fill)
-        .center_y(Fill)
+        .center_y(Fill);
+    tray(false, corners, Join::None, inner)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .width(Fill)
+        .height(Fill)
         .into()
-}
-
-/// A vertical hairline of the bar's groups (22 px).
-pub fn group_line<'a, M: 'a>() -> Element<'a, M> {
-    super::divider::vertical(Length::Fixed(22.0))
 }
