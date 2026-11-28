@@ -17,6 +17,20 @@ pub const NUDGE_COARSE: Duration = Duration::from_secs(5);
 /// Internal error label when the background trim worker channel disconnects.
 pub const WORKER_STOPPED: &str = "trim worker stopped";
 
+/// The words of a save that was stopped (never shown as a failure).
+pub const CANCELLED: &str = "cancelled";
+
+/// The commit step of a save: refuses (and `run_safe_commit` removes the temp file) when `stop`
+/// is set by then, so Stop after the encoding never replaces the file.
+pub fn commit_unless_stopped(
+    stop: &std::sync::atomic::AtomicBool,
+) -> impl FnMut(&Path, &Path) -> io::Result<()> + '_ {
+    move |tmp, target| match stop.load(Ordering::Relaxed) {
+        true => Err(io::Error::from(io::ErrorKind::Interrupted)),
+        false => commit_replace(tmp, target),
+    }
+}
+
 /// Formats the trim player's subtitle (`Recording · 1:20 · 1920×1080` or `Audio recording · 1:20`).
 pub fn subtitle(kind: &str, dur: &str, resolution: Option<(u32, u32)>) -> String {
     match resolution {
@@ -230,7 +244,10 @@ where
         return Err(e);
     }
     if let Err(e) = commit_replace_with(&tmp, target, rename_fn) {
-        return Err(format!("could not save trimmed recording: {e}"));
+        return Err(match e.kind() {
+            io::ErrorKind::Interrupted => CANCELLED.into(),
+            _ => format!("could not save trimmed recording: {e}"),
+        });
     }
     Ok(target.to_path_buf())
 }
@@ -323,6 +340,29 @@ mod tests {
 
         let c3 = copy_name(&orig);
         assert_eq!(c3, d.join("rec-1-trimmed-3.mp4"));
+    }
+
+    /// Stop after the encoding finished but before the commit: nothing is replaced.
+    #[test]
+    fn stop_after_encoding_never_replaces_the_file() {
+        let d = test_dir("trim-stop-before-commit");
+        let orig = d.join("rec-1.mp4");
+        std::fs::write(&orig, b"original-bytes").unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut seen_tmp = None;
+        let res = run_safe_commit(
+            &orig,
+            |tmp| {
+                std::fs::write(tmp, b"trimmed-bytes").unwrap();
+                seen_tmp = Some(tmp.to_path_buf());
+                stop.store(true, Ordering::Relaxed); // Stop, just as the encoder finishes
+                Ok(())
+            },
+            commit_unless_stopped(&stop),
+        );
+        assert_eq!(res, Err(CANCELLED.to_string()));
+        assert_eq!(std::fs::read(&orig).unwrap(), b"original-bytes");
+        assert!(!seen_tmp.unwrap().exists());
     }
 
     #[test]

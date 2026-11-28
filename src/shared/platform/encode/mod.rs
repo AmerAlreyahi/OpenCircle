@@ -159,6 +159,102 @@ impl Sink for FileSink {
 mod tests {
     use super::*;
 
+    /// A clip of `frames` frames at 30 fps (a moving pattern, a 440 Hz tone) written with the
+    /// recorder's own `FileSink`, stamped the way a session stamps (no waiting needed).
+    pub(super) fn write_clip(path: &Path, video: bool, frames: u32) {
+        let mut sink =
+            FileSink::open(path, video.then(|| VideoFmt::of(640, 360, 30)), true).expect("a sink");
+        let mut tone = 0u64;
+        for n in 0..frames {
+            let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
+            if video {
+                let mut frame = vec![255u8; 640 * 360 * 4];
+                for (i, px) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    px[0] = ((i % 640) as u32 * 255 / 640) as u8;
+                    px[1] = (n * 2) as u8;
+                }
+                sink.video(&frame, pts).unwrap();
+            }
+            // 1600 stereo frames = 33 ms of the tone
+            let mut pcm = Vec::with_capacity(3200);
+            for _ in 0..1600 {
+                let s = (tone as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
+                pcm.extend([s, s]);
+                tone += 1;
+            }
+            sink.audio(&pcm, pts).unwrap();
+        }
+        sink.finish().unwrap();
+    }
+
+    /// The file's length in seconds (`ffprobe`), or none when it is not installed.
+    fn length_of(path: &Path) -> Option<f64> {
+        let out = std::process::Command::new("ffprobe")
+            .args([
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "csv=p=0",
+            ])
+            .arg(path)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+    }
+
+    /// U05B-2: about 2 s are recorded with `FileSink`, 0.5-1.5 s of them are trimmed by this
+    /// OS's backend: the copy is one second long (within a frame and a sound buffer), the
+    /// original is byte for byte as it was, and a stopped trim fails as "cancelled".
+    /// The caller checks that this PC has the plugins or codecs for `ext`.
+    pub(super) fn trim_a_real_clip(ext: &str, video: bool) {
+        let dir = std::env::temp_dir().join(format!("oc-trim-{}-{ext}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join(format!("rec.{ext}"));
+        write_clip(&src, video, 60);
+        let before = std::fs::read(&src).unwrap();
+        let copy = dir.join(format!("rec-trimmed.{ext}"));
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut last = 0.0;
+        trim_file(
+            &src,
+            &copy,
+            Duration::from_millis(500),
+            Duration::from_millis(1500),
+            !video,
+            &stop,
+            &mut |p| last = p,
+        )
+        .unwrap();
+        assert_eq!(last, 1.0, "progress ends at 1");
+        assert_eq!(
+            std::fs::read(&src).unwrap(),
+            before,
+            "the original is untouched"
+        );
+        match (length_of(&copy), length_of(&src)) {
+            (Some(kept), Some(whole)) => {
+                assert!((kept - 1.0).abs() <= 0.06, "{kept} s kept of 0.5-1.5 s");
+                assert!((whole - 2.0).abs() <= 0.1, "{whole} s recorded");
+            }
+            _ => eprintln!("{ext}: no ffprobe, the length was not checked"),
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let other = dir.join(format!("stopped.{ext}"));
+        let why = trim_file(
+            &src,
+            &other,
+            Duration::ZERO,
+            Duration::from_secs(1),
+            !video,
+            &stop,
+            &mut |_| {},
+        );
+        assert_eq!(why, Err("cancelled".to_string()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn the_bitrate_follows_the_pixels_and_stays_in_range() {
         let hd = |fps| VideoFmt::of(1920, 1080, fps);

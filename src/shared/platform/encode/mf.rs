@@ -490,3 +490,13 @@ pub(super) fn trim_file(
     progress(1.0);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
+    #[test]
+    fn a_real_trim_keeps_the_range_and_leaves_the_original() {
+        super::super::tests::trim_a_real_clip("mp4", true);
+        super::super::tests::trim_a_real_clip("m4a", false);
+    }
+}

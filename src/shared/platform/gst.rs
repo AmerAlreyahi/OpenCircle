@@ -31,8 +31,8 @@ pub(crate) struct Gst {
     query_duration: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
     seek_simple: unsafe extern "C" fn(*mut c_void, c_int, c_int, i64) -> c_int,
     get_state: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, u64) -> c_int,
-    element_seek:
-        unsafe extern "C" fn(*mut c_void, f64, c_int, c_int, c_int, i64, c_int, i64) -> c_int,
+    structure_get_fraction:
+        unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_int, *mut c_int) -> c_int,
 }
 
 /// GstMapInfo (ABI-stable since GStreamer 1.0).
@@ -53,7 +53,6 @@ const STATE_PLAYING: c_int = 4;
 const FORMAT_TIME: c_int = 3;
 const SEEK_FLAG_FLUSH: c_int = 1;
 const SEEK_FLAG_ACCURATE: c_int = 4;
-const SEEK_TYPE_SET: c_int = 1;
 const STATE_CHANGE_FAILURE: c_int = 0;
 const MAP_READ: c_int = 1;
 const MAP_WRITE: c_int = 2;
@@ -134,7 +133,7 @@ impl Gst {
                 query_duration: f!(c"gst_element_query_duration"),
                 seek_simple: f!(c"gst_element_seek_simple"),
                 get_state: f!(c"gst_element_get_state"),
-                element_seek: f!(c"gst_element_seek"),
+                structure_get_fraction: f!(c"gst_structure_get_fraction"),
             };
             if init(
                 std::ptr::null_mut(),
@@ -233,32 +232,44 @@ unsafe impl Send for Pipe {}
 impl Pipe {
     /// The sink's next sample within `wait` (null: none came; the caller unrefs it).
     pub(crate) fn pull(&self, wait: Duration) -> *mut c_void {
+        self.gst.pull_sample(self.sink, wait)
+    }
+
+    /// The stream ended (the user stopped sharing in the desktop's menu).
+    pub(crate) fn ended(&self) -> bool {
+        sink_ended(self.sink)
+    }
+}
+
+/// Whether the appsink `sink` has reached the end of its stream.
+fn sink_ended(sink: *mut c_void) -> bool {
+    let mut eos: glib::ffi::gboolean = 0;
+    // SAFETY: a live appsink; "eos" is its boolean property, the list ends with NULL.
+    unsafe {
+        glib::gobject_ffi::g_object_get(
+            sink as *mut _,
+            c"eos".as_ptr(),
+            &mut eos as *mut glib::ffi::gboolean,
+            std::ptr::null::<c_char>(),
+        );
+    }
+    eos != 0
+}
+
+impl Gst {
+    /// The appsink's next sample within `wait` (null: none came; the caller unrefs it).
+    fn pull_sample(&self, sink: *mut c_void, wait: Duration) -> *mut c_void {
         let mut sample: *mut c_void = std::ptr::null_mut();
-        // SAFETY: `sink` is a live appsink (`launch`).
+        // SAFETY: `sink` is a live appsink.
         unsafe {
             glib::gobject_ffi::g_signal_emit_by_name(
-                self.sink as *mut _,
+                sink as *mut _,
                 c"try-pull-sample".as_ptr(),
                 wait.as_nanos() as u64,
                 &mut sample as *mut *mut c_void,
             );
         }
         sample
-    }
-
-    /// The stream ended (the user stopped sharing in the desktop's menu).
-    pub(crate) fn ended(&self) -> bool {
-        let mut eos: glib::ffi::gboolean = 0;
-        // SAFETY: a live appsink; "eos" is its boolean property, the list ends with NULL.
-        unsafe {
-            glib::gobject_ffi::g_object_get(
-                self.sink as *mut _,
-                c"eos".as_ptr(),
-                &mut eos as *mut glib::ffi::gboolean,
-                std::ptr::null::<c_char>(),
-            );
-        }
-        eos != 0
     }
 }
 
@@ -269,6 +280,125 @@ impl Drop for Pipe {
             (self.gst.set_state)(self.pipe, STATE_NULL);
             if !self.sink.is_null() {
                 (self.gst.object_unref)(self.sink);
+            }
+            (self.gst.object_unref)(self.pipe);
+        }
+    }
+}
+
+/// One decoded buffer (an appsink's sample), unreffed on drop.
+pub(crate) struct Sample {
+    gst: &'static Gst,
+    raw: *mut c_void,
+}
+
+impl Sample {
+    /// When the buffer starts in the file's own time; none when it carries no time.
+    pub(crate) fn pts(&self) -> Option<Duration> {
+        // SAFETY: a live sample; its buffer is borrowed, the pts is read at the public offset.
+        unsafe {
+            let buf = (self.gst.sample_get_buffer)(self.raw);
+            if buf.is_null() {
+                return None;
+            }
+            let pts = buf.cast::<u8>().add(BUFFER_PTS).cast::<u64>().read();
+            (pts != u64::MAX).then(|| Duration::from_nanos(pts))
+        }
+    }
+
+    /// A video buffer's width, height and whole frames per second (30 when the caps give none).
+    pub(crate) fn video_caps(&self) -> (u32, u32, u32) {
+        let (mut w, mut h, mut num, mut den) = (0, 0, 0, 0);
+        // SAFETY: a live sample; the caps and structure are borrowed from it.
+        unsafe {
+            let caps = (self.gst.sample_get_caps)(self.raw);
+            if !caps.is_null() {
+                let s = (self.gst.caps_get_structure)(caps, 0);
+                (self.gst.structure_get_int)(s, c"width".as_ptr(), &mut w);
+                (self.gst.structure_get_int)(s, c"height".as_ptr(), &mut h);
+                (self.gst.structure_get_fraction)(s, c"framerate".as_ptr(), &mut num, &mut den);
+            }
+        }
+        let fps = if num > 0 && den > 0 { num / den } else { 30 };
+        (w.max(0) as u32, h.max(0) as u32, fps.clamp(1, 120) as u32)
+    }
+
+    /// `take` over the buffer's bytes (none when they cannot be read).
+    pub(crate) fn bytes<T>(&self, take: impl FnOnce(&[u8]) -> T) -> Option<T> {
+        // SAFETY: a live sample.
+        unsafe { self.gst.read(self.raw, |b, _, _| Ok(take(b))) }.ok()
+    }
+}
+
+impl Drop for Sample {
+    fn drop(&mut self) {
+        // SAFETY: ours from `Decode::pull`, freed once.
+        unsafe { (self.gst.mini_object_unref)(self.raw) };
+    }
+}
+
+/// A playing decode pipeline ending in up to two appsinks, `vsink` (picture) and `asink`
+/// (sound); stopped and freed on drop.
+pub(crate) struct Decode {
+    gst: &'static Gst,
+    pipe: *mut c_void,
+    /// picture, sound (null when the line has none)
+    sinks: [*mut c_void; 2],
+}
+
+// SAFETY: as `Pipe`.
+unsafe impl Send for Decode {}
+
+impl Gst {
+    /// `line` parsed and playing; the sinks it names `vsink` / `asink` are pulled with `Decode`.
+    pub(crate) fn decode(&'static self, line: &str) -> Result<Decode, String> {
+        let pipe = self.parse(line)?;
+        // SAFETY: a live pipeline; each sink found is unreffed in `Decode::drop`.
+        let sinks =
+            unsafe { [c"vsink", c"asink"].map(|n| (self.bin_get_by_name)(pipe, n.as_ptr())) };
+        let dec = Decode {
+            gst: self,
+            pipe,
+            sinks,
+        };
+        // SAFETY: as above.
+        if unsafe { (self.set_state)(pipe, STATE_PLAYING) } == STATE_CHANGE_FAILURE {
+            return Err("GStreamer could not open the recording".into());
+        }
+        Ok(dec)
+    }
+}
+
+impl Decode {
+    /// The next sample of the sound (`audio`) or picture sink within `wait`.
+    pub(crate) fn pull(&self, audio: bool, wait: Duration) -> Option<Sample> {
+        let sink = self.sinks[usize::from(audio)];
+        if sink.is_null() {
+            return None;
+        }
+        let raw = self.gst.pull_sample(sink, wait);
+        (!raw.is_null()).then_some(Sample { gst: self.gst, raw })
+    }
+
+    /// That sink has no more samples to give (or the line has no such sink).
+    pub(crate) fn ended(&self, audio: bool) -> bool {
+        let sink = self.sinks[usize::from(audio)];
+        sink.is_null() || sink_ended(sink)
+    }
+
+    /// The pipeline's first error message, if it posted one.
+    pub(crate) fn error(&self) -> Option<String> {
+        self.gst.bus_error(self.pipe)
+    }
+}
+
+impl Drop for Decode {
+    fn drop(&mut self) {
+        // SAFETY: ours from `decode`, freed once.
+        unsafe {
+            (self.gst.set_state)(self.pipe, STATE_NULL);
+            for sink in self.sinks.into_iter().filter(|s| !s.is_null()) {
+                (self.gst.object_unref)(sink);
             }
             (self.gst.object_unref)(self.pipe);
         }
@@ -360,43 +490,9 @@ impl Feed {
         }
     }
 
-    /// The words of an error message (and the message freed).
-    ///
-    /// SAFETY: `msg` is a live GstMessage of type ERROR.
-    unsafe fn error_words(&self, msg: *mut c_void) -> String {
-        let g = self.gst;
-        unsafe {
-            let mut err = std::ptr::null_mut();
-            let mut debug: *mut c_char = std::ptr::null_mut();
-            (g.message_parse_error)(msg, &mut err, &mut debug);
-            let why = match err.is_null() {
-                true => "unknown".to_string(),
-                false => CStr::from_ptr((*err).message)
-                    .to_string_lossy()
-                    .into_owned(),
-            };
-            if !err.is_null() {
-                glib::ffi::g_error_free(err);
-            }
-            glib::ffi::g_free(debug as *mut c_void);
-            (g.mini_object_unref)(msg);
-            format!("GStreamer: {why}")
-        }
-    }
-
     /// The pipeline's first error message, if it posted one (a push that failed asks).
     pub(crate) fn error(&self) -> Option<String> {
-        let g = self.gst;
-        // SAFETY: the bus and message are ours, unreffed.
-        unsafe {
-            let bus = (g.element_get_bus)(self.pipe);
-            if bus.is_null() {
-                return None;
-            }
-            let msg = (g.bus_timed_pop_filtered)(bus, 0, MESSAGE_ERROR);
-            (g.object_unref)(bus);
-            (!msg.is_null()).then(|| self.error_words(msg))
-        }
+        self.gst.bus_error(self.pipe)
     }
 
     /// Ends every source and waits (at most `wait`) until the muxer wrote and closed the file.
@@ -426,7 +522,7 @@ impl Feed {
                 if !msg.is_null() {
                     let kind = (msg as *const u8).add(MESSAGE_TYPE).cast::<u32>().read();
                     break match kind as c_int & MESSAGE_ERROR != 0 {
-                        true => Err(self.error_words(msg)),
+                        true => Err(g.error_words(msg)),
                         false => {
                             (g.mini_object_unref)(msg);
                             Ok(())
@@ -439,6 +535,45 @@ impl Feed {
             };
             (g.object_unref)(bus);
             done
+        }
+    }
+}
+
+impl Gst {
+    /// The words of an error message (and the message freed).
+    ///
+    /// SAFETY: `msg` is a live GstMessage of type ERROR.
+    unsafe fn error_words(&self, msg: *mut c_void) -> String {
+        unsafe {
+            let mut err = std::ptr::null_mut();
+            let mut debug: *mut c_char = std::ptr::null_mut();
+            (self.message_parse_error)(msg, &mut err, &mut debug);
+            let why = match err.is_null() {
+                true => "unknown".to_string(),
+                false => CStr::from_ptr((*err).message)
+                    .to_string_lossy()
+                    .into_owned(),
+            };
+            if !err.is_null() {
+                glib::ffi::g_error_free(err);
+            }
+            glib::ffi::g_free(debug as *mut c_void);
+            (self.mini_object_unref)(msg);
+            format!("GStreamer: {why}")
+        }
+    }
+
+    /// The first error message `pipe` posted, if any.
+    fn bus_error(&self, pipe: *mut c_void) -> Option<String> {
+        // SAFETY: the bus and message are ours, unreffed.
+        unsafe {
+            let bus = (self.element_get_bus)(pipe);
+            if bus.is_null() {
+                return None;
+            }
+            let msg = (self.bus_timed_pop_filtered)(bus, 0, MESSAGE_ERROR);
+            (self.object_unref)(bus);
+            (!msg.is_null()).then(|| self.error_words(msg))
         }
     }
 }
@@ -457,7 +592,7 @@ impl Drop for Feed {
 }
 
 /// Quotes a path for a GStreamer `filesrc location="..."` launch string.
-fn quote_location(path: &std::path::Path) -> String {
+pub(crate) fn quote_location(path: &std::path::Path) -> String {
     let raw = path.to_string_lossy();
     let escaped = raw.replace('\\', "\\\\").replace('"', "\\\"");
     format!("\"{escaped}\"")
@@ -649,154 +784,6 @@ impl Gst {
             (self.set_state)(pipe, STATE_NULL);
             (self.object_unref)(pipe);
             has
-        }
-    }
-
-    /// Re-encodes `[start, end]` of `src` to `dst` with exact-frame seeking (`GST_SEEK_FLAG_ACCURATE`),
-    /// reporting progress `0.0..=1.0` and aborting cleanly if `cancel` becomes `true`.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn trim_file(
-        &'static self,
-        src: &std::path::Path,
-        dst: &std::path::Path,
-        start: Duration,
-        end: Duration,
-        audio_only: bool,
-        cancel: &std::sync::atomic::AtomicBool,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<(), String> {
-        let src_loc = quote_location(src);
-        let dst_loc = quote_location(dst);
-        let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as u32;
-        let line = if audio_only {
-            format!(
-                "filesrc location={src_loc} ! decodebin ! audioconvert ! audioresample !                  opusenc bitrate=128000 ! oggmux ! filesink location={dst_loc}"
-            )
-        } else {
-            let (enc, mux) = match ext {
-                "mp4" if self.has("x264enc") && self.has("mp4mux") => (
-                    "x264enc speed-preset=veryfast bitrate=5000 key-int-max=60".to_string(),
-                    "mp4mux name=mux fragment-duration=1000 fragment-mode=first-moov-then-finalise",
-                ),
-                _ => (
-                    format!(
-                        "vp8enc deadline=1 cpu-used=6 threads={threads} target-bitrate=5000000 keyframe-max-dist=60"
-                    ),
-                    "webmmux name=mux",
-                ),
-            };
-            if self.has_audio(src) {
-                format!(
-                    "filesrc location={src_loc} ! decodebin name=d                      d. ! queue ! videoconvert ! video/x-raw,format=I420 ! {enc} ! mux.                      d. ! queue ! audioconvert ! audioresample ! opusenc bitrate=128000 ! mux.                      {mux} ! filesink location={dst_loc}"
-                )
-            } else {
-                format!(
-                    "filesrc location={src_loc} ! decodebin ! queue ! videoconvert !                      video/x-raw,format=I420 ! {enc} ! {mux} ! filesink location={dst_loc}"
-                )
-            }
-        };
-
-        let pipe = self.parse(&line)?;
-        struct Guard(&'static Gst, *mut c_void);
-        impl Drop for Guard {
-            fn drop(&mut self) {
-                unsafe {
-                    (self.0.set_state)(self.1, STATE_NULL);
-                    (self.0.object_unref)(self.1);
-                }
-            }
-        }
-        let _guard = Guard(self, pipe);
-
-        let start_ns = start.as_nanos().min(i64::MAX as u128) as i64;
-        let end_ns = end.as_nanos().min(i64::MAX as u128) as i64;
-        let span = end.saturating_sub(start).as_secs_f64().max(0.001);
-
-        // Preroll to PAUSED so decodebin links pads, then seek accurately to [start, end].
-        unsafe {
-            if (self.set_state)(pipe, STATE_PAUSED) == STATE_CHANGE_FAILURE {
-                return Err("GStreamer could not open the recording for trimming".into());
-            }
-            let mut cur = 0;
-            let mut pend = 0;
-            if (self.get_state)(pipe, &mut cur, &mut pend, 10_000_000_000) == STATE_CHANGE_FAILURE {
-                return Err("GStreamer could not preroll the recording".into());
-            }
-            if (self.element_seek)(
-                pipe,
-                1.0,
-                FORMAT_TIME,
-                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
-                SEEK_TYPE_SET,
-                start_ns,
-                SEEK_TYPE_SET,
-                end_ns,
-            ) == 0
-            {
-                return Err("GStreamer could not seek to the trim range".into());
-            }
-            if (self.set_state)(pipe, STATE_PLAYING) == STATE_CHANGE_FAILURE {
-                return Err("GStreamer could not start trimming".into());
-            }
-        }
-
-        let bus = unsafe { (self.element_get_bus)(pipe) };
-        if bus.is_null() {
-            return Err("GStreamer bus unavailable".into());
-        }
-        struct BusGuard(&'static Gst, *mut c_void);
-        impl Drop for BusGuard {
-            fn drop(&mut self) {
-                unsafe {
-                    (self.0.object_unref)(self.1);
-                }
-            }
-        }
-        let _bus_guard = BusGuard(self, bus);
-
-        loop {
-            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-                return Err("cancelled".into());
-            }
-            let msg = unsafe {
-                (self.bus_timed_pop_filtered)(bus, 50_000_000, MESSAGE_EOS | MESSAGE_ERROR)
-            };
-            if !msg.is_null() {
-                let kind = unsafe { *(msg.cast::<u8>().add(MESSAGE_TYPE) as *const c_int) };
-                if kind == MESSAGE_ERROR {
-                    let mut err: *mut glib::ffi::GError = std::ptr::null_mut();
-                    let mut dbg: *mut c_char = std::ptr::null_mut();
-                    let words = unsafe {
-                        (self.message_parse_error)(msg, &mut err, &mut dbg);
-                        let s = if !err.is_null() && !(*err).message.is_null() {
-                            CStr::from_ptr((*err).message)
-                                .to_string_lossy()
-                                .into_owned()
-                        } else {
-                            "trim encoding failed".into()
-                        };
-                        if !err.is_null() {
-                            glib::ffi::g_error_free(err);
-                        }
-                        if !dbg.is_null() {
-                            glib::ffi::g_free(dbg.cast());
-                        }
-                        s
-                    };
-                    unsafe { (self.mini_object_unref)(msg) };
-                    return Err(words);
-                }
-                unsafe { (self.mini_object_unref)(msg) };
-                progress(1.0);
-                return Ok(());
-            }
-            let mut pos: i64 = 0;
-            if unsafe { (self.query_position)(pipe, FORMAT_TIME, &mut pos) } != 0 && pos >= start_ns
-            {
-                let done = Duration::from_nanos((pos - start_ns) as u64).as_secs_f64();
-                progress((done / span).clamp(0.0, 0.99) as f32);
-            }
         }
     }
 

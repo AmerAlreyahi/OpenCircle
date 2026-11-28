@@ -235,6 +235,29 @@ fn channel_sample(channels: usize, i: usize, l: f32, r: f32) -> f32 {
     }
 }
 
+/// What the Windows video worker is asked to do.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VideoCmd {
+    Play,
+    Pause,
+    Seek(Duration),
+    Stop,
+}
+
+/// `first` and the commands queued behind it, with only the newest `Seek` kept (a drag queues
+/// many; each would decode to its target): the rest stay in order.
+#[cfg(any(windows, test))]
+fn coalesce_seeks(first: VideoCmd, queued: impl Iterator<Item = VideoCmd>) -> Vec<VideoCmd> {
+    let all: Vec<VideoCmd> = std::iter::once(first).chain(queued).collect();
+    let newest = all.iter().rposition(|c| matches!(c, VideoCmd::Seek(_)));
+    (all.iter().copied().enumerate())
+        .filter(|(i, c)| !matches!(c, VideoCmd::Seek(_)) || Some(*i) == newest)
+        .map(|(_, c)| c)
+        .collect()
+}
+
 #[cfg(windows)]
 mod win {
     use std::path::Path;
@@ -248,6 +271,7 @@ mod win {
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
     use windows::core::HSTRING;
 
+    use super::{VideoCmd, coalesce_seeks};
     use crate::shared::platform::audio::resample::Resampler;
 
     /// COM for the worker thread that decodes (never the UI thread: OLE drag-out needs that one
@@ -544,13 +568,6 @@ mod win {
         finished: Arc<AtomicBool>,
     }
 
-    enum VideoCmd {
-        Play,
-        Pause,
-        Seek(Duration),
-        Stop,
-    }
-
     pub(super) fn open_video(path: &Path) -> Result<WinVideoPlay, String> {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let (frame_tx, frame_rx) = mpsc::channel();
@@ -715,9 +732,12 @@ mod win {
                     Err(_) => break,
                 }
             };
-            if let Some(c) = cmd {
+            for c in cmd
+                .into_iter()
+                .flat_map(|c| coalesce_seeks(c, cmd_rx.try_iter()))
+            {
                 match c {
-                    VideoCmd::Stop => break,
+                    VideoCmd::Stop => return,
                     VideoCmd::Play => {
                         is_play = true;
                         finished.store(false, Ordering::SeqCst);
@@ -730,9 +750,13 @@ mod win {
                         playing.store(false, Ordering::SeqCst);
                     }
                     VideoCmd::Seek(to) => {
+                        // straight to the target (the reader lands on the keyframe before it,
+                        // the frames up to it are dropped): never a rewind to the start
                         let target_hns = (to.as_nanos() / 100) as i64;
                         let prop =
-                            windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(0i64);
+                            windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(
+                                target_hns,
+                            );
                         let _ = unsafe {
                             reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &prop)
                         };
@@ -924,6 +948,19 @@ impl win::WinVideoPlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U05B-5: a drag's queued seeks become the newest one; the other commands keep their order.
+    #[test]
+    fn u05b_5_queued_seeks_keep_only_the_newest() {
+        use VideoCmd::*;
+        let ms = Duration::from_millis;
+        let queued = [Seek(ms(20)), Pause, Seek(ms(30)), Play].into_iter();
+        assert_eq!(
+            coalesce_seeks(Seek(ms(10)), queued),
+            [Pause, Seek(ms(30)), Play]
+        );
+        assert_eq!(coalesce_seeks(Play, std::iter::empty()), [Play]);
+    }
 
     #[test]
     fn u04_3_wave_bars_reflect_real_audio_levels_not_fake_pattern() {

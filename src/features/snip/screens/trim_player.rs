@@ -16,7 +16,7 @@ use crate::t;
 pub const WIDTH: f32 = 860.0;
 pub const VIDEO_HEIGHT: f32 = 624.0;
 pub const AUDIO_HEIGHT: f32 = 434.0;
-pub const RADIUS: f32 = 22.0;
+pub const RADIUS: f32 = crate::shared::kit::tokens::settings::PREVIEW_MAX_RADIUS;
 /// Number of bars in the audio trim player's full-width waveform.
 pub const WAVE_BARS: usize = 110;
 

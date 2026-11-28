@@ -975,7 +975,7 @@ pub fn trim_header<'a, M: Clone + 'a>(
     )
     .padding([3, 7])
     .style(|_| container::Style {
-        background: Some(fixed::TRIM_FIELD_BG.into()),
+        background: Some(fixed::TRIM_BORDER.into()),
         border: Border::default()
             .rounded(radius::KEYCAP)
             .width(1)
@@ -1357,7 +1357,7 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
                     if inside {
                         fixed::TRIM_ACCENT
                     } else {
-                        fixed::TRIM_WAVE_OFF
+                        fixed::PREVIEW_WHITE_20
                     },
                 );
             }
@@ -1525,7 +1525,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                             if hot {
                                 fixed::TRIM_LINE
                             } else {
-                                fixed::TRIM_FIELD_BG
+                                fixed::TRIM_BORDER
                             }
                             .into(),
                         ),
@@ -1608,7 +1608,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
             button::Style {
                 background: Some(
                     if hot {
-                        fixed::TRIM_FIELD_BG
+                        fixed::TRIM_BORDER
                     } else {
                         Color::TRANSPARENT
                     }
@@ -1772,7 +1772,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
             button::Style {
                 background: Some(
                     if hot {
-                        fixed::TRIM_FIELD_BG
+                        fixed::TRIM_BORDER
                     } else {
                         Color::TRANSPARENT
                     }

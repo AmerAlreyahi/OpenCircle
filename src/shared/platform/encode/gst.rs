@@ -4,10 +4,11 @@
 //! no `h264parse` for `mp4mux`; `mp4mux` fragments only with `first-moov-then-finalise` on
 //! 1.20 (a crash leaves a playable file); `vp8enc` wants an explicit bitrate and threads.
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::{Plan, VideoFmt, bitrate};
-use crate::shared::platform::gst::{Feed, Gst};
+use super::{FileSink, Plan, VideoFmt, bitrate};
+use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, quote_location};
 
 /// How long closing the file may take.
 const CLOSE: Duration = Duration::from_secs(20);
@@ -62,17 +63,164 @@ pub(super) fn plan(video: bool) -> Result<Plan, String> {
     plan_with(|e| gst.has(e), video)
 }
 
+/// One stream of a trim's decode: the buffer held back, whether the stream ended (`done`) and
+/// whether it is past the range's end (`past`: still drained, so the demuxer never stalls on it).
+struct Lane {
+    held: Option<(Sample, Duration)>,
+    done: bool,
+    past: bool,
+}
+
+impl Lane {
+    /// Takes the next timed buffer when none is held; notes the end of the stream, or fails with
+    /// the pipeline's own words.
+    fn fill(&mut self, dec: &Decode, audio: bool) -> Result<(), String> {
+        if self.held.is_some() || self.done {
+            return Ok(());
+        }
+        match dec.pull(audio, Duration::from_millis(50)) {
+            Some(s) => self.held = s.pts().map(|t| (s, t)),
+            None if dec.ended(audio) => self.done = true,
+            None => {
+                if let Some(why) = dec.error() {
+                    return Err(why);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Decodes `src` to an appsink for the picture and one for the sound, keeps what lies in
+/// `[start, end]` by its time stamps and writes it with the recorder's own `FileSink` (as the
+/// Windows side does): no seek reaches the muxer, and the size, bitrate and container are the
+/// recorder's.
 pub(super) fn trim_file(
     src: &Path,
     dst: &Path,
     start: Duration,
     end: Duration,
     audio_only: bool,
-    cancel: &std::sync::atomic::AtomicBool,
+    cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), String> {
+    const RATE: u128 = 48_000;
     let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
-    gst.trim_file(src, dst, start, end, audio_only, cancel, progress)
+    let loc = quote_location(src);
+    let audio = audio_only || gst.has_audio(src);
+    let v_branch =
+        "videoconvert ! video/x-raw,format=RGBA ! appsink name=vsink sync=false max-buffers=4";
+    let a_branch = "audioconvert ! audioresample ! \
+         audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! \
+         appsink name=asink sync=false max-buffers=64";
+    let line = match (audio_only, audio) {
+        (true, _) => format!("filesrc location={loc} ! decodebin ! {a_branch}"),
+        (false, true) => format!(
+            "filesrc location={loc} ! decodebin name=d \
+             d. ! queue ! {v_branch} d. ! queue ! {a_branch}"
+        ),
+        (false, false) => format!("filesrc location={loc} ! decodebin ! queue ! {v_branch}"),
+    };
+    let dec = gst.decode(&line)?;
+    let check = || match cancel.load(Ordering::Relaxed) {
+        true => Err("cancelled".to_string()),
+        false => Ok(()),
+    };
+    let mut video = Lane {
+        held: None,
+        done: audio_only,
+        past: false,
+    };
+    let mut sound = Lane {
+        held: None,
+        done: !audio,
+        past: false,
+    };
+
+    // the first picture fixes the size and rate the file is written at
+    let mut fmt = None;
+    if !audio_only {
+        while video.held.is_none() && !video.done {
+            check()?;
+            video.fill(&dec, false)?;
+        }
+        let (first, _) = video.held.as_ref().ok_or("the recording has no picture")?;
+        let (w, h, fps) = first.video_caps();
+        if w < 2 || h < 2 {
+            return Err("the recording's picture has no size".into());
+        }
+        fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
+    }
+    let mut sink = FileSink::open(dst, fmt, audio)?;
+
+    let span = end.saturating_sub(start).as_secs_f64().max(0.001);
+    let mut sound_out: u128 = 0;
+    let mut waited = 0;
+    loop {
+        check()?;
+        video.fill(&dec, false)?;
+        sound.fill(&dec, true)?;
+        if (video.done || video.past) && (sound.done || sound.past) {
+            break;
+        }
+        // the earlier of the two goes first (the muxer wants them interleaved); one alone is
+        // written once the other has ended, or has been silent for ~200 ms (a stuck decode
+        // must not hang the save)
+        let take_video = match (&video.held, &sound.held) {
+            (Some((_, tv)), Some((_, ta))) => tv <= ta,
+            (Some(_), None) if sound.done || waited >= 4 => true,
+            (None, Some(_)) if video.done || waited >= 4 => false,
+            _ => {
+                waited += 1;
+                continue;
+            }
+        };
+        waited = 0;
+        let lane = if take_video { &mut video } else { &mut sound };
+        let (sample, t) = lane.held.take().expect("chosen because held");
+        if t >= end {
+            lane.past = true;
+            continue;
+        }
+        if take_video {
+            let want = fmt.expect("a picture").frame_bytes();
+            if t >= start {
+                let at = t - start;
+                sample
+                    .bytes(|b| (b.len() >= want).then(|| sink.video(&b[..want], at)))
+                    .flatten()
+                    .transpose()?;
+                progress((at.as_secs_f64() / span).clamp(0.0, 0.99) as f32);
+            }
+        } else {
+            // 8 bytes a stereo frame; cut the buffer to the range by whole frames
+            let frames = sample.bytes(|b| b.len() / 8).unwrap_or(0) as u128;
+            let ns = |f: u128| f * 1_000_000_000 / RATE;
+            let (t0, t1) = (t.as_nanos(), t.as_nanos() + ns(frames));
+            let skip = start.as_nanos().saturating_sub(t0) * RATE / 1_000_000_000;
+            let take = (end.as_nanos().min(t1) - t0) * RATE / 1_000_000_000;
+            if t1 > start.as_nanos() && take > skip {
+                let pcm = sample
+                    .bytes(|b| {
+                        b.as_chunks::<4>().0[skip as usize * 2..take as usize * 2]
+                            .iter()
+                            .map(|c| f32::from_le_bytes(*c))
+                            .collect::<Vec<f32>>()
+                    })
+                    .ok_or("a sound buffer could not be read")?;
+                sink.audio(&pcm, Duration::from_nanos(ns(sound_out) as u64))?;
+                sound_out += take - skip;
+                if audio_only {
+                    progress(
+                        (t.saturating_sub(start).as_secs_f64() / span).clamp(0.0, 0.99) as f32,
+                    );
+                }
+            }
+        }
+    }
+    sink.finish()?;
+    progress(1.0);
+    Ok(())
 }
 
 /// The pipeline for `path` (its extension picks the muxer).
@@ -171,7 +319,6 @@ impl Imp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::platform::encode::FileSink;
 
     fn hd() -> VideoFmt {
         VideoFmt::of(1280, 720, 30)
@@ -292,32 +439,8 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("oc-enc-{}-{ext}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join(format!("rec.{ext}"));
-            let fmt = VideoFmt::of(640, 360, 30);
-            let mut sink = FileSink::open(&path, video.then_some(fmt), true).unwrap();
-            let start = std::time::Instant::now();
-            let mut tone = 0u64;
-            for n in 0..90u32 {
-                let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
-                if video {
-                    let mut frame = vec![255u8; 640 * 360 * 4];
-                    for (i, px) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                        px[0] = ((i % 640) as u32 * 255 / 640) as u8;
-                        px[1] = (n * 2) as u8;
-                    }
-                    sink.video(&frame, pts).unwrap();
-                }
-                // 1600 stereo frames = 33 ms of a 440 Hz tone
-                let mut pcm = Vec::with_capacity(3200);
-                for _ in 0..1600 {
-                    let s = (tone as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
-                    pcm.extend([s, s]);
-                    tone += 1;
-                }
-                sink.audio(&pcm, pts).unwrap();
-                let due = Duration::from_millis(u64::from(n + 1) * 1000 / 30);
-                std::thread::sleep(due.saturating_sub(start.elapsed()));
-            }
-            sink.finish().unwrap();
+            // 3 s, in real time
+            super::super::tests::write_clip(&path, video, 90);
             let out = std::process::Command::new("gst-discoverer-1.0")
                 .arg(&path)
                 .output();
@@ -349,6 +472,25 @@ mod tests {
             );
             assert_eq!(text.contains("video"), video, "{text}");
             let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    /// U05B-2: the real trim on this backend, for every container this PC can write and read.
+    #[test]
+    fn a_real_trim_keeps_the_range_and_leaves_the_original() {
+        let Some(gst) = Gst::get().filter(|g| g.has("decodebin")) else {
+            return eprintln!("no GStreamer decoders: the real trim was not run");
+        };
+        let cases = [
+            (true, "mp4", gst.has("x264enc") && gst.has("mp4mux")),
+            (true, "webm", gst.has("vp8enc") && gst.has("webmmux")),
+            (false, "ogg", gst.has("oggmux") && gst.has("opusenc")),
+        ];
+        for (video, ext, there) in cases {
+            match there && gst.has("opusenc") {
+                true => super::super::tests::trim_a_real_clip(ext, video),
+                false => eprintln!("{ext}: plugins missing, the real trim was not run"),
+            }
         }
     }
 }

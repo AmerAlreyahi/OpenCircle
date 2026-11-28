@@ -327,9 +327,7 @@ pub mod fixed {
     pub const TRIM_LINE: Color = Color::from_rgba8(255, 255, 255, 0.10);
     pub const TRIM_RING: Color = Color::from_rgba8(255, 255, 255, 0.16);
     pub const TRIM_BORDER: Color = Color::from_rgba8(255, 255, 255, 0.08);
-    pub const TRIM_FIELD_BG: Color = Color::from_rgba8(255, 255, 255, 0.08);
     pub const TRIM_WAVE_BG: Color = Color::from_rgba8(255, 255, 255, 0.04);
-    pub const TRIM_WAVE_OFF: Color = Color::from_rgba8(255, 255, 255, 0.20);
     pub const TRIM_SHADE: Color = Color::from_rgba8(8, 12, 24, 0.42);
     pub const TRIM_PLAY_OVERLAY: Color = Color::from_rgba8(8, 12, 24, 0.55);
     pub const TRIM_PLAY_INK: Color = Color::from_rgb8(0x0b, 0x12, 0x20);
@@ -459,3 +457,29 @@ pub mod widget_e {
     pub const PIN_CORNER: f32 = super::radius::DROPDOWN;
 }
 // === end widgets style E ===
+
+#[cfg(test)]
+mod tests {
+    use super::fixed::*;
+
+    /// U05B-8: the trim player's colours are never copies of a preview colour (reuse the one).
+    #[test]
+    fn the_trim_colours_copy_no_preview_white() {
+        let whites = [
+            PREVIEW_WHITE_12,
+            PREVIEW_WHITE_14,
+            PREVIEW_WHITE_20,
+            PREVIEW_WHITE_22,
+            PREVIEW_WHITE_28,
+            PREVIEW_WHITE_38,
+            PREVIEW_WHITE_42,
+            PREVIEW_WHITE_78,
+            PREVIEW_WHITE_82,
+            PREVIEW_WHITE_86,
+        ];
+        let trim = [TRIM_LINE, TRIM_RING, TRIM_BORDER, TRIM_WAVE_BG];
+        for t in trim {
+            assert!(!whites.contains(&t), "{t:?} is a preview white");
+        }
+    }
+}

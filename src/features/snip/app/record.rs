@@ -93,6 +93,8 @@ pub(crate) struct Recording {
     trim_video: Option<VideoPlayer>,
     trim_audio: Option<Player>,
     trim_wave: Option<Receiver<Vec<f32>>>,
+    /// Reads the first frame of a just-trimmed video, for the result widget's new poster.
+    poster_probe: Option<VideoPlayer>,
     trim_job: Option<TrimJob>,
 }
 
@@ -143,6 +145,7 @@ impl Default for Recording {
             trim_video: None,
             trim_audio: None,
             trim_wave: None,
+            poster_probe: None,
             trim_job: None,
         }
     }
@@ -719,6 +722,7 @@ impl App {
             }
             _ => {
                 self.rec.player = None;
+                self.rec.poster_probe = None;
                 self.stop_trim_session();
                 tasks.push(self.windows.close_record_thumb());
                 tasks.push(self.windows.close_trim_player());
@@ -1346,6 +1350,7 @@ impl App {
         let dt = at.saturating_duration_since(self.rec.last_beat);
         self.rec.last_beat = at;
         let trim_task = self.tick_trim_player();
+        self.tick_poster_probe();
         let main = match self.rec.state {
             State::Result { audio_only } => {
                 let mut failed = Task::none();
@@ -1646,6 +1651,7 @@ impl App {
                 if let Some(tp) = self.windows.trim_player_mut() {
                     tp.saving = None;
                 }
+                self.reopen_trim_playback();
                 Task::none()
             }
             trim_player::Action::SaveCopy => self.start_trim_save(false, range, audio_only),
@@ -1668,10 +1674,13 @@ impl App {
                 .toast(t!(trim_failed), Tone::Error, None, 3200)
                 .map(Message::Windows);
         };
-        // Release open playback handles before replacing the original file (Windows locks open files).
-        self.rec.trim_video = None;
-        self.rec.trim_audio = None;
-        self.rec.player = None;
+        // Release open playback handles before replacing the original file (Windows locks open
+        // files). A copy leaves it alone; a failed or stopped save reopens them.
+        if replace_original {
+            self.rec.trim_video = None;
+            self.rec.trim_audio = None;
+            self.rec.player = None;
+        }
 
         let target = if replace_original {
             src.clone()
@@ -1702,7 +1711,7 @@ impl App {
                             },
                         )
                     },
-                    trim::commit_replace,
+                    trim::commit_unless_stopped(&cancel_worker),
                 );
                 let _ = dtx.send(res);
             });
@@ -1828,6 +1837,9 @@ impl App {
                             thumb.play_pos = Duration::ZERO;
                             thumb.playing = false;
                         }
+                        if !self.rec.bar.audio_only {
+                            self.rec.poster_probe = Some(VideoPlayer::open(&saved_path));
+                        }
                         if self.rec.bar.audio_only {
                             self.rec.wave_for = Some(saved_path.clone());
                             let wave = self.record_wave_task(saved_path);
@@ -1853,7 +1865,8 @@ impl App {
                     if let Some(tp) = self.windows.trim_player_mut() {
                         tp.saving = None;
                     }
-                    if why != "cancelled" {
+                    self.reopen_trim_playback();
+                    if why != trim::CANCELLED {
                         crate::log!("[opencircle] trim save failed: {why}");
                         return self
                             .windows
@@ -1864,6 +1877,52 @@ impl App {
             }
         }
         Task::none()
+    }
+
+    /// Puts the trimmed video's first frame on the result widget as its poster.
+    fn tick_poster_probe(&mut self) {
+        let Some(v) = &mut self.rec.poster_probe else {
+            return;
+        };
+        match v.poll_open() {
+            Open::Loading => {}
+            Open::Ready => {
+                if let Some((w, h, rgba)) = v.poll_frame() {
+                    self.set_poster(w, h, rgba);
+                }
+            }
+            Open::Failed(e) => {
+                crate::log!("[opencircle] poster after trim failed: {e}");
+                self.rec.poster_probe = None;
+            }
+        }
+    }
+
+    /// The result widget's poster, now (and for the next time it is shown).
+    fn set_poster(&mut self, w: u32, h: u32, rgba: Vec<u8>) {
+        self.rec.poster_probe = None;
+        if let Some(t) = self.windows.record_thumb_mut() {
+            t.poster = Some(iced::widget::image::Handle::from_rgba(w, h, rgba.clone()));
+        }
+        self.rec.poster = Some((w, h, rgba));
+    }
+
+    /// The trim player's own playback again, after a save that was stopped or failed released it.
+    /// (The audio chip's player opens itself on its next Play.)
+    fn reopen_trim_playback(&mut self) {
+        let (Some(file), true) = (self.rec.file.clone(), self.windows.trim_player().is_some())
+        else {
+            return;
+        };
+        match self.rec.bar.audio_only {
+            true if self.rec.trim_audio.is_none() => {
+                self.rec.trim_audio = Some(Player::open(&file));
+            }
+            false if self.rec.trim_video.is_none() => {
+                self.rec.trim_video = Some(VideoPlayer::open(&file));
+            }
+            _ => {}
+        }
     }
 
     fn stop_trim_session(&mut self) {
@@ -3243,6 +3302,104 @@ mod tests {
             .expect("audio Expand opens trim player");
         assert!(tp2.audio_only);
         assert_eq!(tp2.wave.len(), trim_player::WAVE_BARS);
+    }
+
+    /// U05B-4: Save as copy leaves the trim player's playback alone; Save trimmed releases the
+    /// file, and a stopped or failed save gives Play back (video and audio).
+    #[test]
+    fn u05b_4_a_stopped_or_failed_save_gives_play_back() {
+        let dir = crate::shared::paths::test_dir("u05b-4");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("u05b4.mp4");
+        std::fs::write(&file, b"not-a-real-mp4").unwrap();
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(file);
+        let _ = app.on_record_result(thumb::Msg::Play);
+        assert!(app.rec.trim_video.is_some());
+        let range = trim::TrimRange::full(Duration::from_secs(5));
+
+        let _ = app.start_trim_save(false, range, false);
+        assert!(app.rec.trim_video.is_some(), "a copy keeps the player");
+        app.rec
+            .trim_job
+            .take()
+            .unwrap()
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+
+        let _ = app.start_trim_save(true, range, false);
+        assert!(
+            app.rec.trim_video.is_none(),
+            "Save trimmed releases the file"
+        );
+        let _ = app.on_trim_player(trim_player::Msg::StopSaving);
+        assert!(app.rec.trim_video.is_some(), "Stop gives Play back");
+
+        // a failed save (the file is no recording): the same
+        let _ = app.start_trim_save(true, range, false);
+        assert!(app.rec.trim_video.is_none());
+        let mut at = app.rec.last_beat;
+        for _ in 0..200 {
+            at += Duration::from_millis(50);
+            let _ = app.on_record_tick(at);
+            if app.rec.trim_job.is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(app.rec.trim_job.is_none(), "the save ended");
+        assert!(
+            app.rec.trim_video.is_some(),
+            "a failed save gives Play back"
+        );
+    }
+
+    /// U05B-6: the real capture start (`App::capture`) closes an open result widget, and the
+    /// trim player beside it.
+    #[test]
+    fn u05b_6_the_capture_start_closes_the_result_widget() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/u05b-6.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        assert!(app.windows.record_thumb().is_some() && app.windows.trim_player().is_some());
+        let _ = app.capture(Instant::now(), None);
+        assert!(app.windows.record_thumb().is_none(), "the result widget");
+        assert!(app.windows.trim_player().is_none(), "the trim player");
+        assert_eq!(app.rec.state, State::Idle);
+    }
+
+    /// U05B-9: Save trimmed on a video reads the new first frame, and the widget's poster is
+    /// replaced by it.
+    #[test]
+    fn u05b_9_save_trimmed_refreshes_the_poster() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/u05b-9.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let (ptx, prx) = std::sync::mpsc::channel();
+        let (dtx, drx) = std::sync::mpsc::channel();
+        app.rec.trim_job = Some(TrimJob {
+            cancel: Default::default(),
+            progress: prx,
+            done: drx,
+            replace_original: true,
+            kept_duration: Duration::from_secs(2),
+        });
+        dtx.send(Ok(PathBuf::from("/nowhere/u05b-9.mp4"))).unwrap();
+        drop(ptx);
+        let _ = app.tick_trim_player();
+        assert!(app.rec.poster_probe.is_some(), "the first frame is read");
+        // the frame arrives
+        app.set_poster(2, 1, vec![9; 8]);
+        assert!(app.rec.poster_probe.is_none());
+        assert_eq!(app.rec.poster, Some((2, 1, vec![9; 8])));
+        assert!(app.windows.record_thumb().unwrap().poster.is_some());
     }
 
     /// U05-1: starting a new capture or recording closes any open result widget (an unsaved
