@@ -575,11 +575,13 @@ fn build(
             true => (tip(shown), Why::Icon),
             false => (tr(g.name()), Why::Keys(tip(shown))),
         };
-        tools.push(hinted(
-            icon_button::tool_icon(shown.icon, s, live(m)),
-            label,
-            why,
-        ));
+        let button = icon_button::tool_icon(shown.icon, s, live(m));
+        // Shapes and Hide hold more tools: the corner mark says so (the Pin button's is below)
+        let button = match matches!(g, Group::Shapes | Group::Hide) {
+            true => icon_button::group_mark(button),
+            false => button,
+        };
+        tools.push(hinted(button, label, why));
     }
     let colour_at = (1usize, tools.len());
     tools.push(hinted(
@@ -598,16 +600,17 @@ fn build(
     let seg_tools = segment_row_pad(widget_e::SEGMENT_PAD_Y_SNIP, tools);
 
     // Segment 2: Pin (one button: click = pin, its row picks Pin | Live pin), Long capture, More
-    let pin_btn = iced::widget::mouse_area(hinted(
-        icon_button::tool_icon(
-            PIN,
-            state(e.pin_row, &Act::Pin.message()),
-            Some(Act::Pin.message()),
-        ),
-        tr(Act::Pin.name()),
-        Why::Keys(Act::Pin.key()),
-    ))
-    .on_enter(Message::PinRow);
+    // (a click opens the row where Live pin is offered: the choice pins, nothing before it)
+    let pin_face = icon_button::tool_icon(
+        PIN,
+        state(e.pin_row, &Act::Pin.message()),
+        Some(Act::Pin.message()),
+    );
+    let pin_face = match crate::features::snip::capture::live::offered() {
+        true => icon_button::group_mark(pin_face),
+        false => pin_face,
+    };
+    let pin_btn = hinted(pin_face, tr(Act::Pin.name()), Why::Keys(Act::Pin.key()));
     let long = long_capture_on(e);
     let long_why = long_capture_why(e).map_or(Why::Icon, |why| Why::Cut(tr(why)));
     let long_btn = hinted(
@@ -625,7 +628,7 @@ fn build(
     let seg_more = segment_row_pad(
         widget_e::SEGMENT_PAD_Y_SNIP,
         [
-            pin_btn.into(),
+            pin_btn,
             long_btn,
             hinted(
                 icon_button::tool_icon(Icon::More.glyph(), s, Some(more)),
@@ -1464,7 +1467,7 @@ mod tests {
                     // R-10: the Pin button's row (Pin | Live pin on desktops that have it)
                     if name == "pin" {
                         e.scroll = true;
-                        e.update(Message::PinRow);
+                        e.open_pin_row(crate::features::snip::capture::live::offered());
                     }
                     let file = format!("snip-row-{name}{dir}-{}", theme.id);
                     let at = Size::new(1260.0, ROW_H);
@@ -1825,10 +1828,10 @@ mod tests {
         assert_eq!((cells(&e, false), cells(&e, true)), (1, 2));
         // single-choice rule: where Live pin is not offered the row never opens
         e.update(Message::Tool(Tool::Select)); // (no row of its own)
-        e.update(Message::PinRow);
+        e.open_pin_row(crate::features::snip::capture::live::offered());
         assert!(!e.pin_row && options_row(&e, 800.0).is_none());
         let _forced = crate::features::snip::capture::live::Forced::on();
-        e.update(Message::PinRow);
+        e.open_pin_row(crate::features::snip::capture::live::offered());
         assert!(e.pin_row && options_row(&e, 800.0).is_some());
         // More, Undo, the colour picker and tools close it
         for m in [
@@ -1837,7 +1840,7 @@ mod tests {
             Message::Picker,
             Message::Tool(Tool::Rect),
         ] {
-            e.update(Message::PinRow);
+            e.open_pin_row(crate::features::snip::capture::live::offered());
             assert!(e.pin_row);
             e.update(m);
             assert!(!e.pin_row);
@@ -1847,6 +1850,93 @@ mod tests {
         e.scroll = false;
         let on = crate::shared::kit::option_bar::scope(None, true, || Some(pin_row(&e, true))).1;
         assert_eq!(on.len(), 1, "only Pin is live");
+    }
+
+    /// C01-15: a click on Pin shows the Pin | Live pin choice and pins nothing; the choice pins
+    /// (and is remembered); a second click closes the row; with no Live pin offered a click pins.
+    #[test]
+    fn c01_15_pin_pins_only_after_the_choice() {
+        let mut e = editor();
+        e.scroll = true;
+        // not offered: the click pins at once
+        assert!(matches!(e.update(Message::PinButton), Some(Output::Pin(_))));
+        let _forced = crate::features::snip::capture::live::Forced::on();
+        assert!(
+            e.update(Message::PinButton).is_none(),
+            "the click only shows the choice"
+        );
+        assert!(e.pin_row);
+        assert!(
+            options_row(&e, 800.0).is_some(),
+            "Pin | Live pin is in the row"
+        );
+        assert!(e.update(Message::PinButton).is_none());
+        assert!(!e.pin_row, "a second click closes it");
+        e.update(Message::PinButton);
+        assert!(matches!(
+            e.update(Message::PinLive(false)),
+            Some(Output::Pin(_))
+        ));
+        e.update(Message::PinButton);
+        assert!(matches!(
+            e.update(Message::PinLive(true)),
+            Some(Output::LivePin)
+        ));
+        assert!(e.pin_live && !e.pin_row);
+    }
+
+    /// C01-16: a group button shows its last-used tool's icon and a tiny triangle in the bottom
+    /// end corner (the start corner stays bare; mirrored in Arabic).
+    #[test]
+    fn c01_16_group_buttons_carry_the_more_inside_mark() {
+        use crate::shared::kit::testing::shot;
+        let corner = |px: &[u8], w: usize, h: usize, left: bool| -> Vec<u8> {
+            let mut out = Vec::new();
+            for y in h - 10..h {
+                let x0 = if left { 0 } else { w - 10 };
+                out.extend_from_slice(&px[(y * w + x0) * 4..(y * w + x0 + 10) * 4]);
+            }
+            out
+        };
+        let (w, h) = (34usize, 34usize);
+        let bare = |rtl: bool| {
+            let _d = crate::shared::kit::dir::scope(rtl);
+            shot::render(
+                icon_button::tool_icon(PIN, State::default(), Some(Message::Undo)),
+                34,
+                34,
+            )
+        };
+        let marked = |rtl: bool| {
+            let _d = crate::shared::kit::dir::scope(rtl);
+            shot::render(
+                icon_button::group_mark(icon_button::tool_icon(
+                    PIN,
+                    State::default(),
+                    Some(Message::Undo),
+                )),
+                34,
+                34,
+            )
+        };
+        let (b, m) = (bare(false), marked(false));
+        assert_ne!(
+            corner(&b, w, h, false),
+            corner(&m, w, h, false),
+            "end corner marked"
+        );
+        assert_eq!(
+            corner(&b, w, h, true),
+            corner(&m, w, h, true),
+            "start corner bare"
+        );
+        let (b, m) = (bare(true), marked(true));
+        assert_ne!(
+            corner(&b, w, h, true),
+            corner(&m, w, h, true),
+            "mirrored in Arabic"
+        );
+        assert_eq!(corner(&b, w, h, false), corner(&m, w, h, false));
     }
 
     /// R-10: Tab onto Pin opens its row; its two cells are the next stops (Pin, then Live pin),
@@ -1883,8 +1973,8 @@ mod tests {
         t.update(Message::Focus(false));
         assert_eq!(t.annotator.focus, Some(pin + 2));
         t.update(Message::Activate);
-        assert!(t.annotator.pin_live, "Enter picked Live pin");
-        assert!(t.annotator.pin_row, "and the row stays");
+        assert!(t.annotator.pin_live, "Enter picked Live pin (and pinned)");
+        assert!(!t.annotator.pin_row, "the choice closes the row");
     }
 
     /// R-10: the choice routes the button (still vs live pin), is remembered, and Live pin

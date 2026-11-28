@@ -325,6 +325,10 @@ impl App {
                 .into()
         };
         layers = layers.push(top);
+        // the capture widget, where the main bar sits (`bar_at`)
+        if self.pick_switch_on() && self.bar_window() == self.overlay {
+            layers = layers.push(iced::widget::pin(self.capture_widget()).position(self.bar_at()));
+        }
         if self.bottom_bar_shown() {
             // slides up into place as the overlay opens
             let rise = (1.0 - self.appeared()) * SLIDE;

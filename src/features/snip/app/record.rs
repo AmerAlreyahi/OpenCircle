@@ -80,6 +80,10 @@ pub(crate) struct Recording {
     saved_show: Option<PathBuf>,
     /// In-process audio player for the audio result chip (U-04 item 3).
     player: Option<Player>,
+    /// The next audio start counts 3, 2, 1 (the capture widget's Audio).
+    count_audio: bool,
+    /// The picked area (logical desktop px) the bar docks next to; none = top centre.
+    pub(crate) area: Option<Rectangle>,
 }
 
 impl Default for Recording {
@@ -115,6 +119,8 @@ impl Default for Recording {
             wave_for: None,
             saved_show: None,
             player: None,
+            count_audio: false,
+            area: None,
         }
     }
 }
@@ -278,9 +284,10 @@ impl App {
         rec.mic_silent_dismissed = false;
         rec.t0 = Instant::now();
         rec.last_beat = rec.t0;
-        let ev = match audio_only {
-            true => Event::StartAudio,
-            false => Event::StartVideo,
+        let ev = match (audio_only, std::mem::take(&mut self.rec.count_audio)) {
+            (true, true) => Event::StartAudioCounted,
+            (true, false) => Event::StartAudio,
+            (false, _) => Event::StartVideo,
         };
         self.record_event(ev, Instant::now())
     }
@@ -305,12 +312,15 @@ impl App {
                 self.record_next = true; // (after: every capture clears it)
                 Task::batch([closed, task])
             }
-            // the key of what runs: stop and save (the countdown swallows it)
+            // the key of what runs: stop and save
             State::Recording { audio_only } | State::Paused { audio_only }
                 if audio_only == audio =>
             {
                 self.record_event(Event::Key, at)
             }
+            // the same key during 3, 2, 1 skips it (C-01)
+            State::Countdown(_) if !audio => self.record_skip(at),
+            State::AudioCountdown(_) if audio => self.record_skip(at),
             _ => Task::none(),
         }
     }
@@ -331,7 +341,60 @@ impl App {
         let begun = self.record_begin(false, target, Some(region));
         self.rec.place = on.place;
         self.rec.screen = Rectangle::new(on.place.logical_origin(), on.place.size());
-        Task::batch([closed, begun, self.record_show(Instant::now())])
+        // the bar docks next to the picked area (a whole screen: the top centre)
+        self.rec.area = (!whole).then(|| {
+            let (x, y, w, h) = region;
+            let k = on.place.scale;
+            Rectangle::new(
+                Point::new(x as f32 / k, y as f32 / k),
+                Size::new(w as f32 / k, h as f32 / k),
+            )
+        });
+        // the pick itself starts the recording: 3, 2, 1 with the bar already up
+        let go = self.record_go(Instant::now());
+        Task::batch([closed, begun, self.record_show(Instant::now()), go])
+    }
+
+    /// The widget's Audio (or A): 3, 2, 1, then the audio recording; the same flow as the
+    /// record-audio key apart from the countdown.
+    pub(crate) fn record_audio_counted(&mut self, at: Instant) -> Task<Message> {
+        if !matches!(
+            self.rec.state,
+            State::Idle | State::Result { .. } | State::Error(_)
+        ) {
+            return Task::none();
+        }
+        self.rec.count_audio = true;
+        let began = self.record_begin(true, Target::WholeScreen, None);
+        self.rec.area = None;
+        self.rec.count_at = at;
+        let go = match self.rec.bar.countdown > 0 {
+            true => Task::none(),
+            false => self.record_event(Event::Skip, at),
+        };
+        Task::batch([began, self.record_show(at), go])
+    }
+
+    /// Skips the 3, 2, 1: the recording starts now.
+    fn record_skip(&mut self, at: Instant) -> Task<Message> {
+        self.rec.count_at = at;
+        self.record_event(Event::Skip, at)
+    }
+
+    /// Record: 3, 2, 1 (a press during the countdown skips it); the fake recorder (the bar's
+    /// own tests) starts at once. A pick starts it by itself (`record_picked`).
+    fn record_go(&mut self, at: Instant) -> Task<Message> {
+        let ready = matches!(self.rec.state, State::Picking | State::Asking);
+        let picked = match ready {
+            true => self.record_event(Event::Picked { ask: false }, at),
+            false => Task::none(),
+        };
+        self.rec.count_at = at;
+        let count = self.rec.bar.countdown > 0;
+        match self.rec.real.is_some() && ready && count {
+            true => picked,
+            false => Task::batch([picked, self.record_event(Event::Skip, at)]),
+        }
     }
 
     /// The bar's Hide an area / Hide an app (before Record, or paused): Snip's pick opens over the
@@ -505,7 +568,9 @@ impl App {
         let now = at.saturating_duration_since(rec.t0);
         let elapsed = rec.clock.elapsed(now);
         let phase = match rec.state {
-            State::Picking | State::Asking | State::Countdown(_) => Some(Phase::Ready),
+            State::Picking | State::Asking | State::Countdown(_) | State::AudioCountdown(_) => {
+                Some(Phase::Ready)
+            }
             State::Recording { .. } => Some(Phase::Recording),
             State::Paused { .. } => Some(Phase::Paused),
             State::Stopping { .. } => Some(Phase::Saving),
@@ -534,7 +599,7 @@ impl App {
                     && rec.real.as_ref().is_some_and(|r| r.mic_silent());
                 b.zones = rec.zones.list().len();
                 b.count = match rec.state {
-                    State::Countdown(n) => Some(n),
+                    State::Countdown(n) | State::AudioCountdown(n) => Some(n),
                     _ => None,
                 };
                 b.mic_level = if b.muted {
@@ -561,7 +626,7 @@ impl App {
                 let bar = b.clone();
                 let scale =
                     crate::shared::kit::recording::widget_scale(rec.place.px, rec.place.scale);
-                tasks.push(self.windows.show_record_bar(bar, screen, scale));
+                tasks.push(self.windows.show_record_bar(bar, screen, rec.area, scale));
             }
             (Some(phase), Surface::Tray) => self.record_tray(phase, elapsed),
             (None, _) => {
@@ -682,19 +747,7 @@ impl App {
             M::Grab => return self.windows.grab_record_bar().map(Message::Windows),
             // Record: 3, 2, 1 (a press during the countdown skips it); the fake recorder (the
             // bar's own tests) starts at once
-            M::Record => {
-                let ready = matches!(self.rec.state, State::Picking | State::Asking);
-                let picked = match ready {
-                    true => self.record_event(Event::Picked { ask: false }, at),
-                    false => Task::none(),
-                };
-                self.rec.count_at = at;
-                let count = self.rec.bar.countdown > 0;
-                return match self.rec.real.is_some() && ready && count {
-                    true => picked,
-                    false => Task::batch([picked, self.record_event(Event::Skip, at)]),
-                };
-            }
+            M::Record => return self.record_go(at),
             M::Cancel => Event::Esc,
             M::Pause => Event::Pause,
             M::Resume => Event::Resume,
@@ -1290,7 +1343,7 @@ impl App {
                 }
             }
             // 3, 2, 1: one step a second
-            State::Countdown(_) if self.rec.real.is_some() => {
+            s if s.is_counting() && self.rec.real.is_some() => {
                 match at.saturating_duration_since(self.rec.count_at) >= Duration::from_secs(1) {
                     true => {
                         self.rec.count_at = at;
@@ -1683,11 +1736,15 @@ mod tests {
         assert_eq!(app.rec.state, State::Countdown(2));
         let shown = app.windows.record_bar().unwrap().count;
         assert_eq!(shown, Some(2));
+        // C01: the same key skips the countdown (a machine without the encoder: its error)
         let _ = app.record_key(false, at + Duration::from_secs(1));
-        assert_eq!(
-            app.rec.state,
-            State::Countdown(2),
-            "the start key is swallowed"
+        assert!(
+            matches!(
+                app.rec.state,
+                State::Recording { audio_only: false } | State::Error(_)
+            ),
+            "the start key skips: {:?}",
+            app.rec.state
         );
     }
 

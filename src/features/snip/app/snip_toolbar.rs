@@ -279,6 +279,8 @@ impl App {
                 self.o.edit = None;
                 self.o.selection = None;
                 self.o.stroke.clear();
+                // the capture widget comes back at the bar's spot, not where the toolbar was
+                (self.o.bar_now, self.o.bar_glide, self.o.bar_left) = (None, None, None);
                 Task::none()
             }
             Some(Output::Back) => {

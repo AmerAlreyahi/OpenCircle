@@ -417,23 +417,23 @@ fn the_snip_screens_match_their_golden_images() {
     });
 }
 
-/// The pick screen with its Picture | Video | Audio pill (the pointer on the wallpaper), English
-/// and Arabic (mirrored), Video selected too, both themes.
+/// The pick screen with the capture widget (the pointer on the wallpaper), English and Arabic
+/// (mirrored), Video and Audio (its Record button) selected too, both themes.
 #[test]
 fn the_pick_screen_switch_matches_its_golden_images() {
     let mut failed = Vec::new();
     for theme in [&SAPPHIRE, &DAYLIGHT] {
         themes::set(theme);
-        for (name, rtl, video) in [
+        for (name, rtl, mode) in [
             // English on Picture is snip-1-freeze (the same frame)
-            ("pickmode-video", false, true),
-            ("pickmode-ar", true, false),
+            ("pickmode-video", false, pick::Mode::Video),
+            ("pickmode-audio", false, pick::Mode::Audio),
+            ("pickmode-ar", true, pick::Mode::Picture),
+            ("pickmode-ar-audio", true, pick::Mode::Audio),
         ] {
             let _ar = rtl.then(crate::shared::kit::testing::arabic);
             let mut app = snipping();
-            if video {
-                let _ = app.on_pick_mode(pick::Mode::Video);
-            }
+            let _ = app.on_pick_mode(mode);
             let _ = app.on_overlay(Event::Hover(Point::new(1100.0, 640.0)));
             failed.extend(shoot(&format!("snip-{name}-{}", theme.id), &mut app).err());
         }

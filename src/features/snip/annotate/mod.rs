@@ -511,8 +511,6 @@ pub enum Message {
     LivePin,
     /// R-10: the toolbar's one Pin button: pins as the options row's choice says.
     PinButton,
-    /// The pointer is over the Pin button: its options row (Pin | Live pin) shows.
-    PinRow,
     /// The row's choice: `true` = Live pin (remembered).
     PinLive(bool),
     /// Snip's Share: the flattened image to the OS share sheet.
@@ -1144,7 +1142,6 @@ impl Annotator {
             Message::Slot(_)
                 | Message::Tool(_)
                 | Message::Pin
-                | Message::PinButton
                 | Message::Menu(_)
                 | Message::UndoClick
                 | Message::Picker
@@ -1508,11 +1505,22 @@ impl Annotator {
             // like Long capture: the area over the live screen (Snip in place)
             Message::LivePin if self.scroll => return Some(Output::LivePin),
             Message::LivePin => {}
-            Message::PinRow => self.open_pin_row(crate::features::snip::capture::live::offered()),
-            Message::PinLive(on) => self.pin_live = on,
-            // the one Pin button: Live pin only when chosen, shown (Labs) and over the live screen
+            // the row's choice pins (and is remembered)
+            Message::PinLive(on) => {
+                self.pin_live = on;
+                self.pin_row = false;
+                let offered = crate::features::snip::capture::live::offered();
+                return self.handle(self.pin_route(offered));
+            }
+            // the one Pin button: where Live pin is offered a click shows the choice (nothing
+            // pins before it is made); else it pins
             Message::PinButton => {
                 let offered = crate::features::snip::capture::live::offered();
+                if offered {
+                    self.pin_row = !self.pin_row;
+                    return None;
+                }
+                self.pin_row = false;
                 return self.handle(self.pin_route(offered));
             }
             Message::Copy | Message::Save | Message::Pin => {

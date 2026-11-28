@@ -94,8 +94,14 @@ impl Mode {
 
 #[derive(Debug, Clone)]
 pub enum Msg {
-    /// The switch: Picture / Video stay in this pick, Audio starts a recording at once.
+    /// The capture widget's switch: Picture / Video stay in this pick, Audio starts its 3-2-1.
     Mode(Mode),
+    /// The widget's Back arrow: to the main bar (from the bar's Snip), else cancel.
+    Back,
+    /// The widget's x: cancel.
+    Close,
+    /// The widget's Record (Audio chosen): 3, 2, 1, then the audio recording.
+    Record,
     /// Long capture ends so (Enter = Copy; the toolbar's Copy / Save / Pin /
     /// Share; Esc / close = Cancel).
     Finish(crate::features::snip::screens::long_capture::Finish),
@@ -300,6 +306,10 @@ pub struct Snip {
     /// Started by the recording bar's Hide: the picked area (`Some(false)`) or window (`Some(true)`)
     /// is hidden in the recording (R-06).
     pub hide: Option<bool>,
+    /// Started from the main bar (its Snip button): Back and Esc return to it.
+    pub from_bar: bool,
+    /// Audio is chosen on the widget (no pick leads anywhere: Record starts it).
+    audio: bool,
 }
 
 /// The pill window's size (logical px): countdown.
@@ -340,6 +350,8 @@ impl Snip {
             live_pin: false,
             record: false,
             hide: None,
+            from_bar: false,
+            audio: false,
         };
         snip.relocal();
         snip
@@ -814,15 +826,17 @@ impl Snip {
 
     /// What the switch shows: Video when the record-video key opened this pick.
     pub fn mode(&self) -> Mode {
-        match self.record {
-            true => Mode::Video,
-            false => Mode::Picture,
+        match (self.audio, self.record) {
+            (true, _) => Mode::Audio,
+            (_, true) => Mode::Video,
+            _ => Mode::Picture,
         }
     }
 
-    /// Picture / Video only mean something here (Audio leaves the pick at once).
+    /// Picture / Video change what the pick leads to; Audio shows the widget's Record.
     pub fn set_mode(&mut self, mode: Mode) {
         self.record = mode == Mode::Video;
+        self.audio = mode == Mode::Audio;
     }
 
     /// The hint and Recent, at the top of the screen.
@@ -831,30 +845,13 @@ impl Snip {
         self.view_with(true)
     }
 
-    /// `view`, with the switch only while `picking` (nothing picked yet).
+    /// `view`; `picking` (nothing picked yet): the capture widget is up (drawn by the app), so
+    /// no freeze hint.
     pub fn view_with(&self, picking: bool) -> Element<'_, Msg> {
         // No mode switch: hover + click picks a control or a window, a drag an
         // area, the wheel walks up to the screen (quick actions still start in
         // Window or Full mode).
         let mut top = column![].spacing(space::PAGE[0]).align_x(Center);
-        if picking && self.switch_shown() {
-            let options = [
-                (Mode::Picture, t!(sn_mode_picture)),
-                (Mode::Video, t!(sn_mode_video)),
-                (Mode::Audio, t!(sn_mode_audio)),
-            ];
-            let pill = crate::shared::kit::segmented::inline_keyed(
-                &options,
-                &[
-                    (Icon::Camera, "P"),
-                    (Icon::Video, "V"),
-                    (Icon::Waveform, "A"),
-                ],
-                self.mode(),
-                Msg::Mode,
-            );
-            top = top.push(surface(Material::Tray, radius::FULL, pill).padding(space::BAR_PAD));
-        }
         if !self.recent.is_empty() {
             let shots = (self.recent.iter()).map(|(path, picture)| {
                 let shown = image(picture.clone()).content_fit(iced::ContentFit::Contain);
@@ -884,9 +881,10 @@ impl Snip {
                 .padding(space::BAR_PAD),
             );
         }
-        // the freeze hint, 16 px from the top, for its 2 s
+        // the freeze hint, 16 px from the top, for its 2 s (the capture widget, drawn by the
+        // app at the bar's spot, replaces it while it is up)
         match self.kind {
-            _ if !self.hinting => {}
+            _ if !self.hinting || (picking && self.switch_shown()) => {}
             Kind::Region if self.desktop.is_empty() => {
                 top = top.push(surface::hint(t!(sn_hint_click_screen)));
             }
@@ -1197,7 +1195,7 @@ mod tests {
             let first = s.start(Kind::for_target(target), SCREEN);
             // Hover picks a window or a control, a drag an area, the wheel
             // the screen: no Region / Window / Full switch.
-            let texts = crate::shared::kit::testing::shot::texts(s.view());
+            let texts = crate::shared::kit::testing::shot::texts(s.view_with(false));
             for mode in ["Region", "Window", "Full"] {
                 assert!(!texts.iter().any(|t| t == mode), "{target:?}: {texts:?}");
             }
@@ -1391,11 +1389,11 @@ mod tests {
             true,
             None,
         );
-        let texts = crate::shared::kit::testing::shot::texts(s.view());
+        let texts = crate::shared::kit::testing::shot::texts(s.view_with(false));
         assert!(!texts.iter().any(|t| t == "Recent"), "{texts:?}");
         let picture = image::Handle::from_rgba(2, 1, vec![200; 8]);
         s.set_recent(vec![(PathBuf::from("a.png"), picture)]);
-        let texts = crate::shared::kit::testing::shot::texts(s.view());
+        let texts = crate::shared::kit::testing::shot::texts(s.view_with(false));
         assert!(texts.iter().any(|t| t == "Recent"), "{texts:?}");
         crate::shared::kit::testing::shot::save("snip-switch", s.view(), Size::new(1280.0, 260.0));
     }
@@ -1460,7 +1458,7 @@ mod tests {
         let screen = Rectangle::with_size(SCREEN);
         assert_eq!(w.outlined().unwrap().rect, screen);
         assert_eq!(w.pick(None, at, SCREEN), Some(Next::Edit(screen)));
-        let texts = crate::shared::kit::testing::shot::texts(w.view());
+        let texts = crate::shared::kit::testing::shot::texts(w.view_with(false));
         assert!(
             texts.iter().any(|t| t.contains("Click for this screen")),
             "{texts:?}"
@@ -1571,7 +1569,7 @@ mod tests {
     fn r08_the_pick_hint_says_enter_is_full_screen_and_wheel_up() {
         let s = wins(&[rect(0.0, 0.0, 10.0, 10.0)]);
         let s = Snip::new(s, flat(SCREEN), true, None);
-        let texts = crate::shared::kit::testing::shot::texts(s.view());
+        let texts = crate::shared::kit::testing::shot::texts(s.view_with(false));
         assert!(
             texts.iter().any(|t| t == "Full screen (or wheel up)"),
             "{texts:?}"
@@ -1706,7 +1704,7 @@ mod tests {
     #[test]
     fn the_freeze_hint_offers_all_screens_only_when_there_are_some_and_it_fits() {
         let says = |s: &Snip| {
-            let texts = crate::shared::kit::testing::shot::texts(s.view());
+            let texts = crate::shared::kit::testing::shot::texts(s.view_with(false));
             texts.iter().any(|t| t == "All screens")
         };
         let one = wins(&[rect(0.0, 0.0, 10.0, 10.0)]);

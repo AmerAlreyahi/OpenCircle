@@ -154,6 +154,14 @@ impl App {
             {
                 self.record_key(qa.action == QuickId::RecordAudio, at)
             }
+            // Esc during 3, 2, 1 cancels it (nothing is saved)
+            Message::Escape if self.rec.state.is_counting() && self.capturing.is_none() => {
+                self.record_esc()
+            }
+            // Esc on the capture widget (nothing picked) from the main bar goes back to it
+            Message::Escape if self.pick_switch_on() && self.capturing.is_none() => {
+                self.snip_back()
+            }
             // Esc while recording or paused does nothing (a pick over it still takes its Esc)
             Message::Escape if self.rec.state.is_live() && self.capturing.is_none() => {
                 self.record_esc()

@@ -43,6 +43,12 @@ impl App {
         if let pick::Msg::Mode(mode) = msg {
             return self.on_pick_mode(mode);
         }
+        match msg {
+            pick::Msg::Back => return self.snip_back(),
+            pick::Msg::Close => return self.cancel_snip(),
+            pick::Msg::Record => return self.on_pick_record(),
+            _ => {}
+        }
         if let pick::Msg::Tool(msg) = msg {
             return self.on_tool(msg);
         }
@@ -186,7 +192,12 @@ impl App {
                 Task::none()
             }
             pick::Msg::HintGone(_) => Task::none(),
-            pick::Msg::Tool(_) | pick::Msg::Progress(_) | pick::Msg::Mode(_) => Task::none(), // handled above
+            pick::Msg::Tool(_)
+            | pick::Msg::Progress(_)
+            | pick::Msg::Mode(_)
+            | pick::Msg::Back
+            | pick::Msg::Close
+            | pick::Msg::Record => Task::none(), // handled above
         }
     }
 
@@ -230,6 +241,7 @@ impl App {
             crate::features::snip::capture::scroll::can_scroll(),
             user,
         );
+        snip.from_bar = true;
         snip.set_monitors(self.monitors());
         let _ = snip.start(pick::Kind::Region, self.o.screen);
         let (reader, read) = std::sync::mpsc::channel();
@@ -431,27 +443,44 @@ impl App {
         self.select(area); // the overlay's dim and outline follow it
     }
 
-    /// The pick screen's Picture | Video | Audio switch. Picture and Video only change what the
-    /// pick leads to (`snip_next`: the editor, or `record_picked` = the R1 bar); Audio closes the
-    /// pick and starts the SAME flow as Alt+Shift+M (`record_key`); while a recording runs Audio
-    /// does nothing (the pick stays, never lost for a recording that can't start).
+    /// The capture widget's Picture | Video | Audio switch. Picture and Video only change what
+    /// the pick leads to (`snip_next`: the editor, or `record_picked` = the bar with its 3-2-1);
+    /// Audio shows the widget's Record button (`on_pick_record` starts the 3-2-1), no pick.
     pub(crate) fn on_pick_mode(&mut self, mode: pick::Mode) -> Task<Message> {
+        if let Purpose::Snip(snip) = &mut self.o.purpose {
+            snip.set_mode(mode);
+        }
+        Task::none()
+    }
+
+    /// The widget's Record (or Enter) with Audio chosen: the pick closes and the audio
+    /// recording counts 3, 2, 1. While a recording runs nothing starts (the pick stays).
+    pub(crate) fn on_pick_record(&mut self) -> Task<Message> {
         let can_record = matches!(
             self.rec.state,
             RecState::Idle | RecState::Result { .. } | RecState::Error(_)
         );
-        let Purpose::Snip(snip) = &mut self.o.purpose else {
-            return Task::none();
-        };
-        if mode == pick::Mode::Audio && !can_record {
-            return Task::none();
-        }
-        snip.set_mode(mode);
-        if mode != pick::Mode::Audio {
+        if !can_record
+            || !matches!(&self.o.purpose, Purpose::Snip(s) if s.mode() == pick::Mode::Audio)
+        {
             return Task::none();
         }
         let closed = self.close();
-        Task::batch([closed, self.record_key(true, Instant::now())])
+        Task::batch([closed, self.record_audio_counted(Instant::now())])
+    }
+
+    /// The widget's Back: to the main bar when Snip came from it (the screen is frozen again
+    /// with the bar), else it cancels like Esc.
+    pub(crate) fn snip_back(&mut self) -> Task<Message> {
+        let from_bar = matches!(&self.o.purpose, Purpose::Snip(s) if s.from_bar)
+            && self.o.translated_view.is_none();
+        match from_bar {
+            true => Task::batch([
+                self.close(),
+                Task::done(Message::Trigger(crate::Trigger::Capture(Instant::now()))),
+            ]),
+            false => self.cancel_snip(),
+        }
     }
 
     /// The pick screen's switch is up (and owns P / V / A and Tab): a Snip pick with nothing
@@ -460,6 +489,24 @@ impl App {
         matches!(&self.o.purpose, Purpose::Snip(s) if s.switch_shown())
             && self.o.selection.is_none()
             && self.o.edit.is_none()
+    }
+
+    /// The capture widget, drawn at the bar's spot (`bar_at`) while the pick screen's switch is up.
+    pub(crate) fn capture_widget(&self) -> iced::Element<'_, Message> {
+        use crate::features::snip::screens::capture_widget as widget;
+        let mode = match &self.o.purpose {
+            Purpose::Snip(s) => s.mode(),
+            _ => pick::Mode::Picture,
+        };
+        let send = widget::Send {
+            grab: Message::BarGrab,
+            back: Message::Snip(pick::Msg::Back),
+            close: Message::Snip(pick::Msg::Close),
+            record: Message::Snip(pick::Msg::Record),
+        };
+        iced::widget::opaque(widget::view(mode, send, |m| {
+            Message::Snip(pick::Msg::Mode(m))
+        }))
     }
 
     /// Where a snip pick leads: the editor on the area, or a scrolling capture.

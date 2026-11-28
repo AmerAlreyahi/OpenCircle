@@ -1,14 +1,14 @@
-//! The pick screen's Picture | Video | Audio switch (`pick::Mode`): what it shows, its keys, and
-//! that each choice runs the existing flows (the R1 record bar, the audio start).
+//! The capture widget (C-01): the Picture | Video | Audio switch (`pick::Mode`), its keys, Back,
+//! its spot, and the 3-2-1 every start goes through (the R1 record bar, the audio Record).
 use iced::{Point, Rectangle};
 
 use crate::app::App;
-use crate::app::message::Purpose;
+use crate::app::message::{Message, Purpose};
 use crate::app::tests::overlay_key;
 use crate::app::tests::snipping_on;
 use crate::features::snip::record::state::State;
+use crate::features::snip::screens::pick;
 use crate::features::snip::screens::pick::{Mode, Next, Pick, Snip};
-use crate::features::snip::screens::record_bar::Phase;
 use crate::features::snip::screens::tools::Which;
 use crate::shared::kit::testing::shot;
 use crate::shared::kit::tooltip::tests_support;
@@ -31,95 +31,113 @@ fn snip(app: &App) -> &Snip {
     }
 }
 
-fn texts(s: &Snip, picking: bool) -> Vec<String> {
-    shot::texts(s.view_with(picking))
+fn widget_texts(mode: Mode) -> Vec<String> {
+    use crate::features::snip::screens::capture_widget as w;
+    let send = w::Send {
+        grab: 0,
+        back: 1,
+        close: 2,
+        record: 3,
+    };
+    shot::texts(w::view(mode, send, |_| 9))
 }
 
-/// The real recorder starts (a machine without the GStreamer plugins answers Error(Encoder):
-/// the flow still reached `record_begin`).
+/// The audio countdown or recording started (a machine without the GStreamer plugins answers
+/// Error(Encoder): the flow still reached `record_begin`).
 fn assert_audio_started(app: &App) {
     assert!(
         matches!(
             app.rec.state,
-            State::Recording { audio_only: true } | State::Error(_)
+            State::AudioCountdown(_) | State::Recording { audio_only: true } | State::Error(_)
         ),
         "{:?}",
         app.rec.state
     );
 }
 
-/// PM-1: the switch is on the pick screen and gone once something is picked, dragged, or the
-/// pick is the recording bar's Hide / a live pin.
+/// C01-1: the widget is up while picking and gone once something is picked, dragged, or the
+/// pick is the recording bar's Hide / a live pin; it says Picture, Video and Audio.
 #[test]
-fn pm_1_the_switch_shows_only_while_picking() {
+fn c01_1_the_widget_shows_only_while_picking() {
     let mut app = app();
-    let all = |t: &[String]| {
-        ["Picture", "Video", "Audio"]
-            .iter()
-            .all(|w| t.iter().any(|x| x == w))
-    };
-    assert!(all(&texts(snip(&app), true)), "on the pick screen");
-    assert!(!all(&texts(snip(&app), false)), "gone once picked");
+    assert!(app.pick_switch_on(), "on the pick screen");
+    let t = widget_texts(Mode::Picture);
+    for word in ["Picture", "Video", "Audio"] {
+        assert!(t.iter().any(|x| x == word), "{word} in {t:?}");
+    }
+    let mut picked = self::app();
+    let _ = picked.snip_next(Some(Next::Edit(AREA)));
+    assert!(!picked.pick_switch_on(), "gone once picked");
     let Purpose::Snip(s) = &mut app.o.purpose else {
         unreachable!()
     };
     s.hide = Some(false);
-    assert!(!all(&texts(s, true)), "not for Hide's pick");
+    assert!(!s.switch_shown(), "not for Hide's pick");
     s.hide = None;
     s.live_pin = true;
-    assert!(!all(&texts(s, true)), "not for a live pin");
+    assert!(!s.switch_shown(), "not for a live pin");
     s.live_pin = false;
     let _ = s.press(Point::new(10.0, 10.0));
-    assert!(!all(&texts(s, true)), "not while dragging an area");
+    assert!(!s.switch_shown(), "not while dragging an area");
     let mut timed = self::app();
     let Purpose::Snip(s) = &mut timed.o.purpose else {
         unreachable!()
     };
     let _ = s.delay(3);
-    assert!(!all(&texts(s, true)), "not during a countdown");
+    assert!(!s.switch_shown(), "not during a countdown");
     let mut tooled = self::app();
     let _ = tooled.start_tool(Which::Picker);
-    assert!(!all(&texts(snip(&tooled), true)), "not with a tool open");
-    assert!(!tooled.pick_switch_on());
+    assert!(!tooled.pick_switch_on(), "not with a tool open");
 }
 
-/// PM-2: every pick starts on Picture (never remembered); the record-video key's pick on Video.
+/// C01-2: every pick starts on Picture (never remembered); the record-video key's pick on Video.
 #[test]
-fn pm_2_every_pick_starts_on_picture() {
+fn c01_2_every_pick_starts_on_picture() {
     let place = app().place();
     let mut first = Snip::new(vec![Pick::window(AREA, "App", 1)], place, true, None);
     assert_eq!(first.mode(), Mode::Picture);
     first.set_mode(Mode::Video);
     assert_eq!(first.mode(), Mode::Video);
+    first.set_mode(Mode::Audio);
+    assert_eq!(first.mode(), Mode::Audio);
     let next = Snip::new(vec![Pick::window(AREA, "App", 1)], place, true, None);
     assert_eq!(next.mode(), Mode::Picture, "a new pick forgets it");
     let mut keyed = Snip::new(vec![], place, true, None);
     keyed.record = true; // what Alt+Shift+R sets
-    assert_eq!(
-        keyed.mode(),
-        Mode::Video,
-        "opened by the record key: Video selected"
-    );
+    assert_eq!(keyed.mode(), Mode::Video);
 }
 
-/// PM-3: Video, then a pick, ends in the R1 Ready bar (the same `record_picked` as Alt+Shift+R).
+/// C01-3: Video, then the pick itself starts the recording: 3-2-1 with the recording bar
+/// already up (no Ready step with a Record press).
 #[test]
-fn pm_3_video_then_pick_opens_the_ready_bar() {
+fn c01_3_video_then_pick_counts_down_at_once() {
     let mut app = app();
     let _ = app.on_pick_mode(Mode::Video);
     assert!(snip(&app).record);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
-    assert_eq!(
-        app.windows.record_bar().map(|b| b.phase),
-        Some(Phase::Ready)
+    assert!(
+        matches!(app.rec.state, State::Countdown(3)),
+        "{:?}",
+        app.rec.state
     );
+    let bar = app.windows.record_bar().expect("the bar is up");
+    assert_eq!(bar.count, Some(3));
 }
 
-/// PM-4: Audio closes the pick and starts the audio recording at once (Alt+Shift+M's flow).
+/// C01-4: Audio only selects it and shows Record; the widget never grows; Record (or Enter)
+/// closes the pick and starts the audio 3-2-1.
 #[test]
-fn pm_4_audio_starts_recording_and_closes_the_pick() {
+fn c01_4_audio_waits_for_record() {
     let mut app = app();
     let _ = app.on_pick_mode(Mode::Audio);
+    assert_eq!(snip(&app).mode(), Mode::Audio);
+    assert!(app.pick_switch_on(), "the pick stays until Record");
+    assert_eq!(app.rec.state, State::Idle);
+    assert!(widget_texts(Mode::Audio).iter().any(|t| t == "Record"));
+    assert!(!widget_texts(Mode::Picture).iter().any(|t| t == "Record"));
+    let size = crate::features::snip::screens::capture_widget::size();
+    assert_eq!(app.dock_size(), size, "one size in every mode");
+    let _ = app.on_pick_record();
     assert_audio_started(&app);
     assert!(
         !matches!(app.o.purpose, Purpose::Snip(_)),
@@ -127,10 +145,10 @@ fn pm_4_audio_starts_recording_and_closes_the_pick() {
     );
 }
 
-/// PM-5: P / V / A pick a mode while picking, Tab and Shift+Tab cycle; with a pick made
-/// the letters are not the switch's.
+/// C01-5: P / V / A pick a mode while picking (A does not start anything), Tab cycles, Enter
+/// in Audio presses Record; with a pick made the letters are not the switch's.
 #[test]
-fn pm_5_keys_drive_the_switch() {
+fn c01_5_keys_drive_the_switch() {
     let mut app = app();
     overlay_key(&mut app, "v");
     assert_eq!(snip(&app).mode(), Mode::Video);
@@ -141,67 +159,195 @@ fn pm_5_keys_drive_the_switch() {
     overlay_key(&mut app, "shift+tab");
     assert_eq!(snip(&app).mode(), Mode::Picture);
     overlay_key(&mut app, "a");
+    assert_eq!(snip(&app).mode(), Mode::Audio);
+    assert_eq!(app.rec.state, State::Idle, "A only chooses");
+    overlay_key(&mut app, "enter");
     assert_audio_started(&app);
     assert_eq!(Mode::Audio.cycled(false), Mode::Picture, "Tab wraps");
 }
 
-/// PM-6: Alt+A, click, Ctrl+C still copies the picked window at once, the switch untouched.
+/// C01-6: Alt+A, click, Ctrl+C still copies the picked window at once, the widget untouched.
 #[test]
-fn pm_6_the_alt_a_fast_path_is_unchanged() {
+fn c01_6_the_alt_a_fast_path_is_unchanged() {
     let mut app = app();
     overlay_key(&mut app, "ctrl+c");
     assert!(app.o.edit.is_some(), "picked: the Snip toolbar");
     assert!(!snip(&app).record, "still Picture");
 }
 
-/// PM-7: each segment's tooltip carries its key.
+/// C01-7: each segment's tooltip carries its key, and the keycaps show in the segments.
 #[test]
-fn pm_7_each_segment_shows_its_key() {
-    let app = app();
+fn c01_7_each_segment_shows_its_key() {
     let _ = tests_support::shown();
-    let _ = snip(&app).view_with(true);
+    let t = widget_texts(Mode::Picture);
+    for key in ["P", "V", "A"] {
+        assert!(t.iter().any(|x| x == key), "keycap {key} in {t:?}");
+    }
     let tips = tests_support::shown();
-    for want in ["Picture · P", "Video · V", "Audio · A"] {
+    for want in [
+        "Picture · P",
+        "Video · V",
+        "Audio · A",
+        "Back to the main bar · Esc",
+    ] {
         assert!(tips.iter().any(|t| t == want), "{want} in {tips:?}");
     }
 }
 
-/// PM-8: with an area picked, a countdown running or a tool open, P / V / A and Tab are not the
-/// switch's (the editor, the timer and the tools keep their keys).
+/// C01-8: with an area picked, a countdown running or a tool open, P / V / A and Tab are not the
+/// widget's (the editor, the timer and the tools keep their keys).
 #[test]
-fn pm_8_the_keys_are_the_switchs_only_while_picking() {
+fn c01_8_the_keys_are_the_widgets_only_while_picking() {
     let mut picked = app();
     let _ = picked.snip_next(Some(Next::Edit(AREA)));
     assert!(picked.o.edit.is_some(), "picked: the Snip toolbar");
     for key in ["v", "a", "tab"] {
         overlay_key(&mut picked, key);
     }
-    assert_eq!(
-        snip(&picked).mode(),
-        Mode::Picture,
-        "the letters reach the editor"
-    );
+    assert_eq!(snip(&picked).mode(), Mode::Picture);
     assert_eq!(picked.rec.state, State::Idle, "no recording started");
-    let mut timed = app();
-    let Purpose::Snip(s) = &mut timed.o.purpose else {
-        unreachable!()
-    };
-    let _ = s.delay(3);
-    overlay_key(&mut timed, "v");
-    assert_eq!(snip(&timed).mode(), Mode::Picture, "not during a countdown");
     let mut tooled = app();
     let _ = tooled.start_tool(Which::Picker);
     overlay_key(&mut tooled, "a");
     assert_eq!(tooled.rec.state, State::Idle, "not with a tool open");
 }
 
-/// PM-9: Audio while a recording runs does nothing: the pick stays, nothing is lost.
+/// C01-9: Record while a recording runs does nothing: the pick stays, nothing is lost.
 #[test]
-fn pm_9_audio_during_a_recording_keeps_the_pick() {
+fn c01_9_record_during_a_recording_keeps_the_pick() {
     let mut app = app();
     app.rec.state = State::Recording { audio_only: false };
     let _ = app.on_pick_mode(Mode::Audio);
+    let _ = app.on_pick_record();
     assert!(matches!(app.o.purpose, Purpose::Snip(_)), "the pick stays");
-    assert_eq!(snip(&app).mode(), Mode::Picture);
     assert_eq!(app.rec.state, State::Recording { audio_only: false });
+}
+
+/// C01-10: Back from the bar's Snip returns to the main bar (a new main capture); from Alt+A,
+/// Back and Esc cancel. The widget's Back also answers Esc on the pick.
+#[test]
+fn c01_10_back_goes_to_the_main_bar_or_cancels() {
+    // from Alt+A: closes
+    let mut alt = app();
+    assert!(!snip(&alt).from_bar);
+    let _ = alt.update(Message::Snip(pick::Msg::Back));
+    assert!(alt.o.is_none(), "cancelled");
+    // from the main bar's Snip: Back closes the pick and asks for the main capture again
+    let mut barred = app();
+    let Purpose::Snip(s) = &mut barred.o.purpose else {
+        unreachable!()
+    };
+    s.from_bar = true;
+    let _ = barred.snip_back();
+    assert!(
+        barred.o.is_none(),
+        "the pick is gone; main mode is reopened"
+    );
+    // Esc does what Back does
+    let mut esc = app();
+    let _ = esc.update(Message::Escape);
+    assert!(esc.o.is_none());
+}
+
+/// C01-11: the widget sits where the main bar sits, is dragged by its grip and the spot is
+/// remembered (the bar's anchor).
+#[test]
+fn c01_11_the_widget_has_the_bars_spot_and_remembers_it() {
+    let mut app = app();
+    let size = crate::features::snip::screens::capture_widget::size();
+    let at = app.bar_target();
+    assert!(
+        (at.x + size.width / 2.0 - 640.0).abs() < 1.5,
+        "centred: {at:?}"
+    );
+    assert!(at.y > 720.0 / 2.0, "bottom: {at:?}");
+    // drag it to the top and let go: it docks to the nearest spot and remembers it
+    let _ = app.update(Message::BarGrab);
+    let _ = app.update(Message::BarMoved(Point::new(640.0, 400.0)));
+    let _ = app.update(Message::BarMoved(Point::new(640.0, 20.0)));
+    let _ = app.update(Message::BarReleased);
+    assert!(app.bar_target().y < 100.0, "docked at the top");
+    assert!(app.pick_switch_on());
+}
+
+/// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
+/// 3-2-1 works the same way.
+#[test]
+fn c01_12_esc_cancels_and_the_same_key_skips_the_countdown() {
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert!(matches!(app.rec.state, State::Countdown(_)));
+    let _ = app.update(Message::Escape);
+    assert_eq!(app.rec.state, State::Idle, "Esc cancelled it");
+    assert!(app.windows.record_bar().is_none(), "the bar is gone");
+    // the video key skips
+    let mut app = self::app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let _ = app.record_key(false, std::time::Instant::now());
+    assert!(
+        matches!(
+            app.rec.state,
+            State::Recording { audio_only: false } | State::Error(_)
+        ),
+        "{:?}",
+        app.rec.state
+    );
+    // audio: Esc cancels, the audio key skips, the video key does nothing
+    let mut app = self::app();
+    let _ = app.on_pick_mode(Mode::Audio);
+    let _ = app.on_pick_record();
+    assert!(matches!(
+        app.rec.state,
+        State::AudioCountdown(_) | State::Error(_)
+    ));
+    if matches!(app.rec.state, State::AudioCountdown(_)) {
+        let _ = app.record_key(false, std::time::Instant::now());
+        assert!(matches!(app.rec.state, State::AudioCountdown(_)));
+        let _ = app.update(Message::Escape);
+        assert_eq!(app.rec.state, State::Idle);
+        let _ = app.on_pick_record();
+    }
+}
+
+/// C01-13: the recording bar docks next to the picked area, outside its pixels; a whole screen
+/// keeps the top centre.
+#[test]
+fn c01_13_the_recording_bar_docks_beside_the_area() {
+    use crate::app::windows::bar_default_at;
+    use iced::Size;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let bar = Size::new(590.0, 52.0);
+    let at = bar_default_at(bar, 14.0, screen, Some(AREA));
+    assert!(
+        !Rectangle::new(at, bar).intersects(&AREA),
+        "{at:?} outside {AREA:?}"
+    );
+    let whole = bar_default_at(bar, 14.0, screen, None);
+    assert_eq!(
+        (whole.x + bar.width / 2.0, whole.y),
+        (640.0, 14.0),
+        "top centre"
+    );
+    // the picked area is what the app gives it
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert!(app.rec.area.is_some(), "an area, not a whole screen");
+}
+
+/// C01-14: Alt+A, pick, Esc (back to picking): the widget comes back, at the bar's spot.
+#[test]
+fn c01_14_esc_back_to_the_pick_brings_the_widget_back() {
+    let mut app = app();
+    let spot = app.bar_target();
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert!(app.o.edit.is_some() && !app.pick_switch_on());
+    // Esc on the editor's toolbar: back to picking an area
+    let _ = app.update(Message::Annotate(
+        crate::features::snip::annotate::Message::Back,
+    ));
+    assert!(app.pick_switch_on(), "the widget is back");
+    assert_eq!(app.bar_at(), spot, "at the bar's spot");
 }

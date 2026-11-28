@@ -73,18 +73,16 @@ pub fn inline<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     )
 }
 
-/// `inline` whose pills each lead with an icon and carry their key in a tooltip
-/// (`marks[i]` = (icon, key) for `options[i]`, "Video · V"): a switch driven by the
-/// keyboard too (Snip's Picture | Video | Audio).
+/// `inline` whose pills each lead with an icon and end with their key as a keycap, also in
+/// a tooltip (`marks[i]` = (icon, key) for `options[i]`, "Video · V"): a switch driven by
+/// the keyboard too (the capture widget's Picture | Video | Audio).
 pub fn inline_keyed<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     options: &[(T, &'a str)],
     marks: &[(Icon, &'a str)],
     chosen: T,
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let widths: Vec<f32> = (options.iter())
-        .map(|&(_, l)| pill_width(l) + MARK + MARK_GAP)
-        .collect();
+    let widths = keyed_widths(options);
     track(
         options,
         &widths,
@@ -95,6 +93,20 @@ pub fn inline_keyed<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
         marks,
         on,
     )
+}
+
+fn keyed_widths<T>(options: &[(T, &str)]) -> Vec<f32> {
+    (options.iter())
+        .map(|&(_, l)| pill_width(l) + MARK + 2.0 * MARK_GAP + KEY)
+        .collect()
+}
+
+/// The whole width of `inline_keyed`'s track (a widget that holds it needs it up front).
+pub fn keyed_width<T>(options: &[(T, &str)]) -> f32 {
+    let n = options.len() as f32;
+    keyed_widths(options).iter().sum::<f32>()
+        + space::TRACK_GAP * (n - 1.0).max(0.0)
+        + 2.0 * (space::TRACK_PAD + 1.0)
 }
 
 /// The full-width track (onboarding's steps, `oc-track w-full` with `flex-1`
@@ -146,6 +158,9 @@ const PILL: f32 = 27.0;
 /// A keyed pill's leading icon and its gap to the label.
 const MARK: f32 = 15.0;
 const MARK_GAP: f32 = 6.0;
+/// A keyed pill's keycap (one letter).
+const KEY: f32 = 18.0;
+const KEY_H: f32 = 16.0;
 /// The whole track's height: a setting row's single button is this tall too.
 pub const TRACK_H: f32 = PILL + 2.0 * space::TRACK_PAD;
 
@@ -213,11 +228,32 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 .wrapping(text::Wrapping::None)
                 .width(drawn.ceil());
             let face: Element<'a, Message> = match mark {
-                Some((glyph, _)) => {
-                    super::dir::row(vec![super::icon::icon(glyph, MARK).into(), words.into()])
-                        .spacing(MARK_GAP)
-                        .align_y(iced::Center)
-                        .into()
+                Some((glyph, key)) => {
+                    let cap = container(
+                        text(key)
+                            .size(10)
+                            .font(super::text::font(Role::KEYCAP))
+                            .color(c().text_sub),
+                    )
+                    .center(Fill)
+                    .width(KEY)
+                    .height(KEY_H)
+                    .style(|_| container::Style {
+                        background: Some(c().keycap.into()),
+                        border: Border::default()
+                            .rounded(radius::KEYCAP)
+                            .width(1)
+                            .color(c().keycap_border),
+                        ..container::Style::default()
+                    });
+                    super::dir::row(vec![
+                        super::icon::icon(glyph, MARK).into(),
+                        words.into(),
+                        cap.into(),
+                    ])
+                    .spacing(MARK_GAP)
+                    .align_y(iced::Center)
+                    .into()
                 }
                 None => words.into(),
             };

@@ -48,6 +48,9 @@ impl App {
     /// The size of what is docked at the bar's spot now: the bar, the editing
     /// toolbar, or the shape between them while one turns into the other.
     pub(crate) fn dock_size(&self) -> Size {
+        if self.pick_switch_on() {
+            return crate::features::snip::screens::capture_widget::size();
+        }
         if let Some((_, _, size)) = self.snip_dock() {
             return size;
         }

@@ -2903,6 +2903,8 @@ strings! {
         | "الصورة";
     sn_mode_picture: "Picture"
         | "صورة";
+    sn_capture_back: "Back to the main bar"
+        | "العودة إلى الشريط الرئيسي";
     sn_mode_video: "Video"
         | "فيديو";
     sn_mode_audio: "Audio"

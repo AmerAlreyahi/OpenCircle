@@ -490,6 +490,13 @@ impl App {
                 return self.activate(stop);
             }
             overlay::Event::Tab { back } if self.bottom_bar_shown() => return self.tab_bar(back),
+            // The capture widget with Audio chosen: Enter presses its Record.
+            overlay::Event::Enter
+                if self.pick_switch_on()
+                    && matches!(&self.o.purpose, Purpose::Snip(s) if s.mode() == pick::Mode::Audio) =>
+            {
+                return self.on_pick_record();
+            }
             // Snip: Enter takes the whole screen the pointer is on.
             overlay::Event::Enter if let Purpose::Snip(snip) = &self.o.purpose => {
                 let next = snip.full();

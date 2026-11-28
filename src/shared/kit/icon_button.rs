@@ -111,6 +111,20 @@ pub fn quiet_close<'a, Message: Clone + 'a>(
     )
 }
 
+/// `quiet_close` with another glyph (a Back arrow).
+pub fn quiet_close_with<'a, Message: Clone + 'a>(
+    glyph: char,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let look = Look {
+        corner: radius::FULL,
+        side: widget_e::QUIET_X,
+        quiet: true,
+        ..Look::SQUARE_E
+    };
+    made(glyph_text(glyph), look, State::default(), on_press)
+}
+
 /// Style E small quiet round button (Steps strip header `+` / `x`: 22x22,
 /// 14 px glyph, `text_muted` at rest, `hover` + `text` under the cursor).
 pub fn quiet_small<'a, Message: Clone + 'a>(
@@ -286,6 +300,53 @@ fn made<'a, Message: Clone + 'a>(
     )
     .into()
 }
+
+/// The "more inside" mark of a group button (Shapes, Hide, Pin): a tiny triangle in the
+/// bottom end corner (the left one in right-to-left), over `button`. It takes no clicks.
+pub fn group_mark<'a, Message: Clone + 'a>(button: Element<'a, Message>) -> Element<'a, Message> {
+    use iced::widget::{canvas, stack};
+    use iced::{Point, Rectangle, Renderer, Theme, mouse};
+    struct Mark;
+    impl<M> canvas::Program<M> for Mark {
+        type State = ();
+        fn draw(
+            &self,
+            _: &(),
+            renderer: &Renderer,
+            _: &Theme,
+            bounds: Rectangle,
+            _: mouse::Cursor,
+        ) -> Vec<canvas::Geometry> {
+            let mut frame = canvas::Frame::new(renderer, bounds.size());
+            let (w, h) = (bounds.width, bounds.height);
+            // a right triangle in the corner: the right angle at the bottom end
+            let end = if super::dir::rtl() { 0.0 } else { w };
+            let near = w - end;
+            let tri = canvas::Path::new(|b| {
+                b.move_to(Point::new(end, 0.0));
+                b.line_to(Point::new(end, h));
+                b.line_to(Point::new(near, h));
+                b.close();
+            });
+            frame.fill(&tri, faded(c().text_sub, 0.9));
+            vec![frame.into_geometry()]
+        }
+    }
+    let mark = container(canvas(Mark).width(MARK).height(MARK))
+        .width(Fill)
+        .height(Fill)
+        .padding(5)
+        .align_x(if super::dir::rtl() {
+            iced::alignment::Horizontal::Left
+        } else {
+            iced::alignment::Horizontal::Right
+        })
+        .align_y(iced::alignment::Vertical::Bottom);
+    stack![button, mark].into()
+}
+
+/// The group mark's side.
+const MARK: f32 = 6.0;
 
 #[cfg(test)]
 mod tests {

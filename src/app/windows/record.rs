@@ -6,6 +6,7 @@ use iced::window::{self, Position};
 use iced::{Point, Rectangle, Size, Task};
 
 use super::{Msg, POPUP, Windows, appear, close, floating, platform, shape};
+use crate::features::circle::screens::bar::geometry::dock;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
 
@@ -22,6 +23,15 @@ pub fn thumb_spot(size: Size, screen: Rectangle, rtl: bool) -> Point {
         false => screen.x + screen.width - size.width - CORNER,
     };
     Point::new(x, screen.y + screen.height - size.height - CORNER - 48.0)
+}
+
+/// Where the recording bar opens: next to the recorded `area` (outside its pixels, as Snip's
+/// toolbar docks), or, with a whole screen, at the top centre of `screen` (`top_y` down).
+pub fn bar_default_at(size: Size, top_y: f32, screen: Rectangle, area: Option<Rectangle>) -> Point {
+    match area {
+        Some(a) => dock(a, size, &[screen], None, None),
+        None => Point::new(screen.x + (screen.width - size.width) / 2.0, top_y),
+    }
 }
 
 impl Windows {
@@ -59,14 +69,22 @@ impl Windows {
 
     /// Shows `bar`: opens its window (at the remembered spot, else the top centre
     /// of `screen`), or updates it and resizes the window to what it shows now.
-    pub fn show_record_bar(&mut self, bar: Bar, screen: Rectangle, scale: f32) -> Task<Msg> {
+    /// Docks next to `area` (the recorded area, logical desktop px: outside its pixels) when
+    /// there is one, else at the top centre of `screen`; a spot the user dragged it to wins.
+    pub fn show_record_bar(
+        &mut self,
+        bar: Bar,
+        screen: Rectangle,
+        area: Option<Rectangle>,
+        scale: f32,
+    ) -> Task<Msg> {
         let s = scale.clamp(1.0, 1.5);
         let prev_scale = self.record_scale.unwrap_or(1.0);
         self.record_scale = Some(s);
         let scaled = |sz: Size| Size::new((sz.width * s).round(), (sz.height * s).round());
         let size = scaled(bar.size());
         let top_y = bar.default_spot(screen).y;
-        let default_at = |sz: Size| Point::new(screen.x + (screen.width - sz.width) / 2.0, top_y);
+        let default_at = |sz: Size| bar_default_at(sz, top_y, screen, area);
         let spot = self.record_spot;
         match &mut self.record_bar {
             Some((id, shown)) => {
@@ -105,6 +123,8 @@ impl Windows {
     }
 
     pub fn close_record_bar(&mut self) -> Task<Msg> {
+        self.record_spot = None; // the next recording docks by its own area again
+        self.record_grabbed = false;
         match self.record_bar.take() {
             Some((id, _)) => close(id),
             None => Task::none(),

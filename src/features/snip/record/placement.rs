@@ -123,7 +123,9 @@ impl Row {
 /// The rows while `state` runs (none when nothing is on screen: idle, saving, the thumbnail).
 pub fn tray_rows(state: State) -> Vec<Row> {
     match state {
-        State::Picking | State::Asking | State::Countdown(_) => vec![Row::Record, Row::Cancel],
+        State::Picking | State::Asking | State::Countdown(_) | State::AudioCountdown(_) => {
+            vec![Row::Record, Row::Cancel]
+        }
         State::Recording { .. } => vec![Row::Pause, Row::Stop, Row::Discard, Row::Mic, Row::Device],
         State::Paused { .. } => vec![Row::Resume, Row::Stop, Row::Discard, Row::Mic, Row::Device],
         State::Error(Fault::Mic) => vec![Row::ErrMic, Row::Retry, Row::Fix, Row::Dismiss],

@@ -4,6 +4,7 @@
 //! ```text
 //! Idle --StartVideo--> Picking --Picked--> (Asking) --Allowed--> Countdown(3..1) --> Recording
 //! Idle --StartAudio--> Recording(audio)
+//! Idle --StartAudioCounted--> AudioCountdown(3..1) --> Recording(audio)   (the capture widget)
 //! Recording <--Pause / Resume--> Paused
 //! Recording|Paused --Stop / the start key--> Stopping --Flushed--> Result --Dismissed--> Idle
 //! Recording|Paused --Discard (bin)--> Idle
@@ -23,6 +24,8 @@ pub enum State {
     Asking,
     /// 3, 2, 1 before the first frame.
     Countdown(u8),
+    /// 3, 2, 1 before an audio recording (the capture widget's Audio).
+    AudioCountdown(u8),
     Recording {
         audio_only: bool,
     },
@@ -67,6 +70,8 @@ pub enum Event {
     StartVideo,
     /// Alt+Shift+M or the tray: audio only, no pick.
     StartAudio,
+    /// The capture widget's Audio: 3, 2, 1 first (Skip or the same key starts it).
+    StartAudioCounted,
     /// The area, window or screen was picked (`ask`: Wayland asks the desktop).
     Picked {
         ask: bool,
@@ -120,6 +125,11 @@ pub enum Effect {
 }
 
 impl State {
+    /// 3, 2, 1 (video or audio): Esc cancels, the start key skips.
+    pub fn is_counting(self) -> bool {
+        matches!(self, State::Countdown(_) | State::AudioCountdown(_))
+    }
+
     /// Recording or paused: a bar is on screen.
     pub fn is_live(self) -> bool {
         matches!(self, State::Recording { .. } | State::Paused { .. })
@@ -151,6 +161,9 @@ impl State {
             (S::Picking, E::Picked { ask: false }) | (S::Asking, E::Allowed) => {
                 (S::Countdown(3), None)
             }
+            (S::Idle | S::Result { .. } | S::Error(_), E::StartAudioCounted) => {
+                (S::AudioCountdown(3), None)
+            }
             (S::Picking | S::Asking, E::Esc) => (S::Idle, None),
             (S::Asking, E::Denied) => (S::Error(Fault::Refused), None),
             // 3, 2, 1
@@ -159,6 +172,12 @@ impl State {
                 (S::Recording { audio_only: false }, Some(Effect::Begin))
             }
             (S::Countdown(_), E::Esc) => (S::Idle, None),
+            (S::AudioCountdown(n), E::Tick) if n > 1 => (S::AudioCountdown(n - 1), None),
+            (S::AudioCountdown(_), E::Tick | E::Skip) => {
+                (S::Recording { audio_only: true }, Some(Effect::Begin))
+            }
+            (S::AudioCountdown(_), E::Esc) => (S::Idle, None),
+            (S::AudioCountdown(_), E::Key) => same,
             // the start key during the countdown is swallowed (no second recording)
             (S::Countdown(_), E::Key) => same,
             // recording
@@ -191,7 +210,9 @@ impl State {
             (S::Recording { audio_only } | S::Paused { audio_only }, E::Fault(_)) => {
                 (S::Stopping { audio_only }, Some(Effect::Flush))
             }
-            (S::Picking | S::Asking | S::Countdown(_), E::Fault(f)) => (S::Error(f), None),
+            (S::Picking | S::Asking | S::Countdown(_) | S::AudioCountdown(_), E::Fault(f)) => {
+                (S::Error(f), None)
+            }
             _ => same,
         }
     }
@@ -206,6 +227,7 @@ mod tests {
 
     const REC: S = S::Recording { audio_only: false };
     const PAU: S = S::Paused { audio_only: false };
+    const AUDIO: S = S::Recording { audio_only: true };
     const STOPPING: S = S::Stopping { audio_only: false };
 
     /// Every arrow of R-01's diagram, one row each: from, event, to, effect.
@@ -227,6 +249,11 @@ mod tests {
             (S::Countdown(2), E::Tick, S::Countdown(1), None),
             (S::Countdown(1), E::Tick, REC, Some(F::Begin)),
             (S::Countdown(3), E::Skip, REC, Some(F::Begin)),
+            (S::Idle, E::StartAudioCounted, S::AudioCountdown(3), None),
+            (S::AudioCountdown(3), E::Tick, S::AudioCountdown(2), None),
+            (S::AudioCountdown(1), E::Tick, AUDIO, Some(F::Begin)),
+            (S::AudioCountdown(3), E::Skip, AUDIO, Some(F::Begin)),
+            (S::AudioCountdown(2), E::Esc, S::Idle, None),
             (REC, E::Pause, PAU, Some(F::Pause)),
             (PAU, E::Resume, REC, Some(F::Resume)),
             (REC, E::Stop, STOPPING, Some(F::Flush)),
@@ -318,6 +345,11 @@ mod tests {
             assert_eq!(S::Countdown(n).on(E::Key), (S::Countdown(n), None));
             assert_eq!(S::Countdown(n).on(E::StartVideo), (S::Countdown(n), None));
             assert_eq!(S::Countdown(n).on(E::StartAudio), (S::Countdown(n), None));
+            // C01: the audio 3-2-1 swallows them too (the key skips through `Skip`)
+            let audio = S::AudioCountdown(n);
+            for e in [E::Key, E::StartVideo, E::StartAudio, E::StartAudioCounted] {
+                assert_eq!(audio.on(e), (audio, None), "{e:?}");
+            }
         }
     }
 

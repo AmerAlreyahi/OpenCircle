@@ -3049,6 +3049,8 @@ mod click;
 mod failure;
 pub use failure::capture_failed;
 mod record;
+#[cfg(test)]
+pub(crate) use record::bar_default_at;
 mod studio;
 #[cfg(test)]
 mod tests;

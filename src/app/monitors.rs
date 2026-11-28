@@ -830,6 +830,10 @@ impl App {
                 Message::Annotate,
                 Message::BarGrab,
             ));
+        } else if self.pick_switch_on() && self.bar_window() == window {
+            // the capture widget dropped on this screen (`bar_on`)
+            let at = (screen.view).rect_to_screen(Rectangle::new(self.bar_at(), self.dock_size()));
+            layers = layers.push(iced::widget::pin(self.capture_widget()).position(at.position()));
         } else if self.bottom_bar_shown() && self.o.edit.is_none() && self.bar_window() == window {
             // the bar dropped on this screen (`bar_on`)
             let bar = (screen.view).rect_to_screen(Rectangle::new(self.bar_at(), self.dock_size()));
