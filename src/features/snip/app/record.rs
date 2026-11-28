@@ -44,6 +44,7 @@ pub(crate) struct Recording {
     target: Target,
     surface: Surface,
     screen: Rectangle,
+    place: platform::monitor::Place,
     /// The finished file, until it is saved or deleted.
     file: Option<PathBuf>,
     /// The file is in use (copied to the clipboard, opened elsewhere): it stays where it is.
@@ -91,6 +92,11 @@ impl Default for Recording {
             target: Target::WholeScreen,
             surface: Surface::Bar,
             screen: Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0)),
+            place: platform::monitor::Place {
+                origin: (0, 0),
+                px: (1920, 1080),
+                scale: 1.0,
+            },
             file: None,
             in_use: false,
             tray: None,
@@ -191,13 +197,16 @@ fn folder_short_label(dir: &Path) -> String {
 }
 
 impl App {
-    /// The first monitor, logical px (a recording's screen until the pick says another).
-    fn record_screen() -> Rectangle {
-        let places = platform::monitor::places();
-        match places.first() {
-            Some(p) => Rectangle::new(p.logical_origin(), p.size()),
-            None => Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0)),
-        }
+    /// The first monitor (a recording's screen until the pick says another).
+    fn record_place() -> platform::monitor::Place {
+        platform::monitor::places()
+            .first()
+            .copied()
+            .unwrap_or(platform::monitor::Place {
+                origin: (0, 0),
+                px: (1920, 1080),
+                scale: 1.0,
+            })
     }
 
     /// Starts a recording of `target` (audio only: no pick). The pick, the desktop's question
@@ -247,7 +256,9 @@ impl App {
         let rec = &mut self.rec;
         rec.target = target;
         rec.surface = placement::surface(can_keep_out, target);
-        rec.screen = Self::record_screen();
+        let place = Self::record_place();
+        rec.place = place;
+        rec.screen = Rectangle::new(place.logical_origin(), place.size());
         rec.bar = Bar::new(audio_only);
         // (areas always; an app only where the desktop can name its windows)
         rec.bar.can_hide_app = !audio_only && !platform::capture::window_rect::list().is_empty();
@@ -318,7 +329,9 @@ impl App {
         let closed = self.close();
         self.rec.zones.clear(); // a new recording starts with nothing hidden
         let begun = self.record_begin(false, target, Some(region));
-        Task::batch([closed, begun])
+        self.rec.place = on.place;
+        self.rec.screen = Rectangle::new(on.place.logical_origin(), on.place.size());
+        Task::batch([closed, begun, self.record_show(Instant::now())])
     }
 
     /// The bar's Hide an area / Hide an app (before Record, or paused): Snip's pick opens over the
@@ -545,7 +558,9 @@ impl App {
                     }
                 };
                 let bar = b.clone();
-                tasks.push(self.windows.show_record_bar(bar, screen));
+                let scale =
+                    crate::shared::kit::recording::widget_scale(rec.place.px, rec.place.scale);
+                tasks.push(self.windows.show_record_bar(bar, screen, scale));
             }
             (Some(phase), Surface::Tray) => self.record_tray(phase, elapsed),
             (None, _) => {
@@ -580,7 +595,11 @@ impl App {
                         platform::audio::player::wave_bars(&[], platform::audio::player::WAVE_BARS)
                     };
                 }
-                tasks.push(self.windows.show_record_thumb(t, screen));
+                let scale = crate::shared::kit::recording::widget_scale(
+                    self.rec.place.px,
+                    self.rec.place.scale,
+                );
+                tasks.push(self.windows.show_record_thumb(t, screen, scale));
             }
             State::Idle => {
                 self.rec.player = None;
