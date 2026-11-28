@@ -17,8 +17,8 @@ use crate::shared::kit::{grip, icon_button, recording as parts};
 use crate::t;
 
 /// The video result widget and the audio result chip.
-pub const THUMB: Size = Size::new(284.0, 214.0);
-pub const CHIP: Size = Size::new(324.0, 114.0);
+pub const THUMB: Size = Size::new(284.0, 226.0);
+pub const CHIP: Size = Size::new(324.0, 128.0);
 pub const RADIUS: f32 = 16.0;
 pub const CHIP_RADIUS: f32 = 18.0;
 /// lucide copy and folder-open glyphs (bundled in lucide-subset.ttf).
@@ -45,6 +45,8 @@ pub enum Msg {
     DragOut,
     /// Open / expand the audio chip into the simple trim player.
     Expand,
+    /// Click or drag on the audio waveform: seek to per-mille (0..=1000) of duration.
+    Seek(u16),
 }
 
 #[derive(Debug, Clone)]
@@ -132,6 +134,13 @@ impl Thumb {
                 {
                     self.play_pos = Duration::ZERO;
                 }
+            }
+            Msg::Seek(mille) if self.audio_only => {
+                let frac = (mille.min(1000) as f32) / 1000.0;
+                let secs =
+                    (self.duration.as_secs_f32() * frac).clamp(0.0, self.duration.as_secs_f32());
+                self.play_pos = Duration::from_secs_f32(secs);
+                self.shown = Duration::ZERO;
             }
             _ => {}
         }
@@ -240,19 +249,19 @@ impl Thumb {
         } else {
             Icon::Play.glyph()
         };
-        let played = if self.duration > Duration::ZERO && !self.wave.is_empty() {
-            let frac = (self.play_pos.as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
-            ((frac * self.wave.len() as f32).round() as usize).min(self.wave.len())
+        let progress = if self.duration > Duration::ZERO {
+            (self.play_pos.as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0)
         } else {
-            0
+            0.0
         };
         let time_str = if self.playing || self.play_pos > Duration::ZERO {
             clock::short(self.play_pos)
         } else {
             clock::short(self.duration)
         };
-        let wave = tip(
-            mouse_area(parts::wave(&self.wave, played))
+        let wave = parts::wave(&self.wave, progress, Msg::Seek);
+        let time_btn = tip(
+            mouse_area(parts::time(time_str))
                 .on_press(Msg::Expand)
                 .interaction(mouse::Interaction::Pointer),
             t!(trim_audio_title),
@@ -261,7 +270,7 @@ impl Thumb {
         let player = parts::audio_player(
             tip(parts::action(glyph, true, Msg::Play), t!(rec_play), top),
             wave,
-            parts::time(time_str),
+            time_btn,
         );
         let footer = parts::result_footer(self.save_link(), Some(self.audio_actions()));
         parts::audio_result(corners, self.header(), player, footer, self.left())
@@ -411,5 +420,123 @@ mod tests {
         assert_eq!(audio().size(), CHIP);
         assert_eq!(video().size(), THUMB);
         assert!(audio().size().height < video().size().height);
+    }
+
+    #[test]
+    fn u05_2_audio_waveform_click_and_drag_seeks_and_time_follows() {
+        let mut a = audio();
+        let size = a.size();
+        // Waveform sits in the middle of the player row (~y = 58, between Play button and time).
+        let y = 58.0;
+        let dragged = shot::press_move(
+            a.view(CHIP_RADIUS),
+            size,
+            Point::new(90.0, y),
+            Point::new(220.0, y),
+        );
+        let seeks: Vec<u16> = dragged
+            .into_iter()
+            .filter_map(|m| match m {
+                Msg::Seek(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            seeks.len() >= 2 && seeks[0] < seeks[1],
+            "dragging across waveform emits increasing Seek values: {seeks:?}"
+        );
+        // Apply seek to 50% of 12 s -> 6 s and time readout updates to 00:06.
+        a.update(Msg::Seek(500));
+        assert_eq!(a.play_pos, Duration::from_secs(6));
+        let texts = shot::texts(a.view(CHIP_RADIUS));
+        assert!(
+            texts.iter().any(|t| t == "0:06"),
+            "time readout follows seek: {texts:?}"
+        );
+        // RTL: dragging right-to-left increases seek progress.
+        let _ar = arabic();
+        let rtl_drag = shot::press_move(
+            a.view(CHIP_RADIUS),
+            size,
+            Point::new(220.0, y),
+            Point::new(90.0, y),
+        );
+        let rtl_seeks: Vec<u16> = rtl_drag
+            .into_iter()
+            .filter_map(|m| match m {
+                Msg::Seek(v) => Some(v),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            rtl_seeks.len() >= 2 && rtl_seeks[0] < rtl_seeks[1],
+            "RTL drag across waveform increases Seek values: {rtl_seeks:?}"
+        );
+    }
+
+    #[test]
+    fn u05_2_audio_waveform_fills_width_and_bottom_row_is_not_clipped() {
+        let mut a = audio();
+        a.wave = vec![0.9; 30];
+        let size = a.size();
+        // Verify the "Saved to ..." row sits fully inside CHIP bounds (not clipped at the bottom).
+        let boxes = shot::texts_at(a.view(CHIP_RADIUS), size);
+        let saved = boxes
+            .iter()
+            .find(|(_, text)| text.contains("Music/OpenCircle"))
+            .expect("Saved to ... label is drawn");
+        assert!(
+            saved.0.y + saved.0.height <= size.height - 6.0,
+            "Saved to ... row must sit fully inside chip height ({}): {:?}",
+            size.height,
+            saved.0
+        );
+        // Verify rendered waveform bars span both left and right sides of the waveform area.
+        let px = shot::render(a.view(CHIP_RADIUS), size.width as u32, size.height as u32);
+        let w = size.width as usize;
+        // Sample background inside player segment above bars (y = 43) vs middle of waveform (y = 58).
+        let at = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * w + x) * 4;
+            [px[i], px[i + 1], px[i + 2], px[i + 3]]
+        };
+        let bg = at(60, 42);
+        let diff = |a: [u8; 4], b: [u8; 4]| -> u32 {
+            a.iter()
+                .zip(b.iter())
+                .map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs())
+                .sum()
+        };
+        let left_hits = (60..100).filter(|&x| diff(at(x, 58), bg) > 25).count();
+        let right_hits = (220..260).filter(|&x| diff(at(x, 58), bg) > 25).count();
+        assert!(
+            left_hits > 0 && right_hits > 0,
+            "waveform must fill full width (left_hits={left_hits}, right_hits={right_hits})"
+        );
+    }
+
+    #[test]
+    fn u05_4_video_poster_fills_widget_width() {
+        let mut t = Thumb::new(false, Duration::from_secs(12));
+        // Solid bright cyan poster: easy to distinguish from tray/segment background.
+        let (pw, ph) = (320u32, 180u32);
+        let mut rgba = Vec::with_capacity((pw * ph * 4) as usize);
+        for _ in 0..(pw * ph) {
+            rgba.extend_from_slice(&[20, 210, 240, 255]);
+        }
+        t.poster = Some(image::Handle::from_rgba(pw, ph, rgba));
+        t.saved_label = Some("Videos/OpenCircle".into());
+        let size = t.size();
+        let px = shot::render(t.view(RADIUS), size.width as u32, size.height as u32);
+        let w = size.width as usize;
+        // Row y = 55 is inside the poster, above the centred Play button and duration chip.
+        let is_cyan = |x: usize, y: usize| {
+            let i = (y * w + x) * 4;
+            px[i] < 80 && px[i + 1] > 160 && px[i + 2] > 180
+        };
+        assert!(is_cyan(12, 55), "poster must fill left inner edge");
+        assert!(
+            is_cyan(w - 13, 55),
+            "poster must fill right inner edge (no empty band)"
+        );
     }
 }

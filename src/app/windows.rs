@@ -3100,6 +3100,7 @@ pub use failure::capture_failed;
 mod record;
 #[cfg(test)]
 pub(crate) use record::bar_default_at;
+pub use record::work_rect;
 mod studio;
 #[cfg(test)]
 mod tests;

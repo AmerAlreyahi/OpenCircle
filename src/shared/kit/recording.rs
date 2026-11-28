@@ -314,25 +314,150 @@ pub fn levels<'a, M: 'a>(heights: &[f32]) -> Element<'a, M> {
         .into()
 }
 
-/// A waveform (`.wave`): heights 0..1 of 28 px; the first `played` bars full, the rest faint.
-pub fn wave<'a, M: 'a>(heights: &[f32], played: usize) -> Element<'a, M> {
-    let bars = heights.iter().enumerate().map(|(i, h)| {
-        let alpha = if i < played { 0.85 } else { 0.28 };
-        container(Space::new())
-            .width(3)
-            .height((h.clamp(0.0, 1.0) * 28.0).max(3.0))
-            .style(move |_| container::Style {
-                background: Some(faded(c().accent, alpha).into()),
-                border: Border::default().rounded(2),
-                ..container::Style::default()
-            })
-            .into()
-    });
-    container(row(bars).spacing(2).align_y(Center))
-        .width(Fill)
-        .center_y(28)
-        .clip(true)
-        .into()
+/// Interactive audio-chip waveform (`.wave`): fills the full available width, 28 px tall;
+/// bars up to `progress` (0..1) are full accent, the rest faint. Click or drag anywhere to seek
+/// (`on_seek` receives per-mille 0..=1000).
+pub fn wave<'a, M: Clone + 'a>(
+    heights: &[f32],
+    progress: f32,
+    on_seek: fn(u16) -> M,
+) -> Element<'a, M> {
+    let bars = if heights.is_empty() {
+        vec![0.18; 30]
+    } else {
+        heights.to_vec()
+    };
+    let prog = WaveCanvas {
+        bars,
+        progress: progress.clamp(0.0, 1.0),
+        rtl: dir::rtl(),
+        on_seek,
+    };
+    iced::widget::canvas(prog).width(Fill).height(28).into()
+}
+
+struct WaveCanvas<M> {
+    bars: Vec<f32>,
+    progress: f32,
+    rtl: bool,
+    on_seek: fn(u16) -> M,
+}
+
+impl<M: Clone> WaveCanvas<M> {
+    fn frac_at(&self, rel_x: f32, width: f32) -> u16 {
+        let vf = if width <= 1.0 {
+            0.0
+        } else {
+            (rel_x / width).clamp(0.0, 1.0)
+        };
+        let f = if self.rtl { 1.0 - vf } else { vf };
+        (f * 1000.0).round().clamp(0.0, 1000.0) as u16
+    }
+}
+
+impl<M: Clone> iced::widget::canvas::Program<M> for WaveCanvas<M> {
+    type State = bool;
+
+    fn update(
+        &self,
+        dragging: &mut Self::State,
+        event: &iced::Event,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> Option<iced::widget::canvas::Action<M>> {
+        match event {
+            iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                let pos = cursor.position_in(bounds)?;
+                *dragging = true;
+                let mille = self.frac_at(pos.x, bounds.width);
+                Some(iced::widget::canvas::Action::publish((self.on_seek)(mille)).and_capture())
+            }
+            iced::Event::Mouse(iced::mouse::Event::CursorMoved { .. }) if *dragging => {
+                let pos = cursor.position()?;
+                let mille = self.frac_at(pos.x - bounds.x, bounds.width);
+                Some(iced::widget::canvas::Action::publish((self.on_seek)(mille)).and_capture())
+            }
+            iced::Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left))
+                if *dragging =>
+            {
+                *dragging = false;
+                Some(iced::widget::canvas::Action::capture())
+            }
+            _ => None,
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        dragging: &Self::State,
+        bounds: iced::Rectangle,
+        cursor: iced::mouse::Cursor,
+    ) -> iced::mouse::Interaction {
+        if *dragging {
+            iced::mouse::Interaction::Grabbing
+        } else if cursor.is_over(bounds) {
+            iced::mouse::Interaction::Pointer
+        } else {
+            iced::mouse::Interaction::None
+        }
+    }
+
+    fn draw(
+        &self,
+        _state: &Self::State,
+        renderer: &iced::Renderer,
+        _theme: &iced::Theme,
+        bounds: iced::Rectangle,
+        _cursor: iced::mouse::Cursor,
+    ) -> Vec<iced::widget::canvas::Geometry> {
+        use iced::widget::canvas::{Frame, Path};
+        let mut frame = Frame::new(renderer, bounds.size());
+        let w = bounds.width;
+        let h = bounds.height;
+        let n = self.bars.len().max(1);
+        let gap = 2.0_f32;
+        let bar_w = ((w - gap * (n.saturating_sub(1)) as f32) / n as f32).max(1.5);
+        let step = if n > 1 {
+            (w - bar_w) / (n - 1) as f32
+        } else {
+            0.0
+        };
+        let corner = (bar_w / 2.0).min(2.0);
+        let accent = c().accent;
+        for (i, amp) in self.bars.iter().enumerate() {
+            let vi = if self.rtl { n - 1 - i } else { i };
+            let x = vi as f32 * step;
+            let bh = (amp.clamp(0.0, 1.0) * h).max(3.0);
+            let y = (h - bh) / 2.0;
+            let bar_frac = (i as f32 + 0.5) / n as f32;
+            let alpha = if self.progress > 0.0 && bar_frac <= self.progress {
+                0.88
+            } else {
+                0.28
+            };
+            let rect = Path::rounded_rectangle(
+                iced::Point::new(x, y),
+                iced::Size::new(bar_w, bh),
+                corner.into(),
+            );
+            frame.fill(&rect, faded(accent, alpha));
+        }
+        if self.progress > 0.0 {
+            let vx = if self.rtl {
+                1.0 - self.progress
+            } else {
+                self.progress
+            };
+            let px = (vx * w).clamp(1.0, (w - 1.0).max(1.0));
+            let head = Path::rounded_rectangle(
+                iced::Point::new(px - 1.0, 1.0),
+                iced::Size::new(2.0, (h - 2.0).max(2.0)),
+                1.0.into(),
+            );
+            frame.fill(&head, accent);
+        }
+        vec![frame.into_geometry()]
+    }
 }
 
 /// A small mono readout (the chip's time).
@@ -443,7 +568,7 @@ pub fn play_circle<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
 
 /// Clickable status link at the foot of a result widget (Saved to folder, or Save).
 pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
-    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 185.0);
+    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 170.0);
     let face = row![
         iced::widget::text('\u{e246}')
             .font(FONT)
@@ -469,7 +594,7 @@ pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a,
 
 /// The "Not saved · Save" button at the foot of a result widget (outlined, so it reads as a button).
 pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
-    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 185.0);
+    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 170.0);
     focus::press(
         button(
             text::text(Role::NOTE, shown)
@@ -522,24 +647,24 @@ pub fn video_result<'a, M: 'a>(
         .into()
 }
 
-/// Poster surface inside video_result: image (or flat tile), centred Play overlay, duration chip.
+/// Poster surface inside video_result: fills the widget's full inner width with the cover-cropped
+/// image (or flat tile), centred Play overlay, and duration chip.
 pub fn poster<'a, M: 'a>(
     image_handle: Option<&image::Handle>,
     size: iced::Size,
     play_btn: Element<'a, M>,
     chip: Element<'a, M>,
 ) -> Element<'a, M> {
-    // the picture is already cropped to `size`: drawn at exactly it (a Cover image can spill)
     let picture: Element<'a, M> = match image_handle {
         Some(handle) => image(handle.clone())
-            .width(size.width)
-            .height(size.height)
-            .content_fit(ContentFit::Fill)
+            .width(Fill)
+            .height(Fill)
+            .content_fit(ContentFit::Cover)
             .border_radius(radius::TRACK)
             .into(),
         None => container(Space::new())
-            .width(size.width)
-            .height(size.height)
+            .width(Fill)
+            .height(Fill)
             .style(move |_| container::Style {
                 background: Some(c().track.into()),
                 border: Border::default().rounded(radius::TRACK),
@@ -553,7 +678,7 @@ pub fn poster<'a, M: 'a>(
         .align_bottom(Fill)
         .align_left(Fill);
     segment_card(radius::TRACK, stack![picture, mid, foot])
-        .width(size.width)
+        .width(Fill)
         .height(size.height)
         .clip(true)
         .into()

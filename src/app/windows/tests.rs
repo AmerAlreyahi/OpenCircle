@@ -1462,3 +1462,41 @@ fn c01_19_a_dragged_recording_bar_keeps_its_spot_and_an_undragged_one_docks() {
     let _ = w.show_record_bar(Bar::new(false), screen, Some(area(400.0)), 1.0);
     assert_eq!(w.record_bar_at(), Some(Point::new(33.0, 44.0)));
 }
+
+/// U05-6: Default position of both result widgets is the bottom-end corner of the monitor's
+/// work area (bottom right in LTR, bottom left in Arabic/RTL), above the taskbar with a margin;
+/// dragging moves and remembers the position.
+#[test]
+fn u05_6_result_widget_default_position_ltr_rtl_and_drag_memory() {
+    use crate::features::snip::screens::record_result::{CHIP, THUMB, Thumb};
+    let work = iced::Rectangle::new(Point::new(100.0, 20.0), Size::new(1920.0, 1032.0));
+    for sz in [THUMB, CHIP] {
+        let ltr = super::record::thumb_spot(sz, work, false);
+        assert_eq!(ltr.x, work.x + work.width - sz.width - 16.0);
+        assert_eq!(ltr.y, work.y + work.height - sz.height - 16.0);
+        let rtl = super::record::thumb_spot(sz, work, true);
+        assert_eq!(rtl.x, work.x + 16.0);
+        assert_eq!(rtl.y, work.y + work.height - sz.height - 16.0);
+    }
+
+    // Dragging remembers the spot; closing resets grabbed so OS initial-move events don't clobber it.
+    let mut windows = Windows::default();
+    let _ = windows.show_record_thumb(
+        Thumb::new(false, std::time::Duration::from_secs(5)),
+        work,
+        1.0,
+    );
+    let id = windows.record_thumb_window().expect("result window open");
+    // Un-grabbed move does not overwrite default spot.
+    let _ = windows.update(Msg::Moved(id, Point::new(10.0, 10.0)));
+    assert_eq!(windows.thumb_spot, None);
+    // Grab + move remembers the dragged spot.
+    let _ = windows.grab_record_thumb();
+    let dragged = Point::new(420.0, 310.0);
+    let _ = windows.update(Msg::Moved(id, dragged));
+    assert_eq!(windows.thumb_spot, Some(dragged));
+    // Closing resets thumb_grabbed but preserves remembered thumb_spot.
+    let _ = windows.close_record_thumb();
+    assert!(!windows.thumb_grabbed);
+    assert_eq!(windows.thumb_spot, Some(dragged));
+}

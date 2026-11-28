@@ -461,6 +461,21 @@ impl App {
         Task::batch([closed, self.record_show(Instant::now())])
     }
 
+    /// Closes any open recording result widget (and trim player) when a new capture starts.
+    /// In `State::Result`, transitions via `Event::Dismiss` so an unsaved result keeps its
+    /// discard/Undo pill flow.
+    pub(crate) fn record_dismiss_result(&mut self, at: Instant) -> Task<Message> {
+        if matches!(self.rec.state, State::Result { .. }) {
+            self.record_event(Event::Dismiss, at)
+        } else {
+            Task::batch([
+                self.windows.close_record_thumb(),
+                self.windows.close_trim_player(),
+            ])
+            .map(Message::Windows)
+        }
+    }
+
     /// Esc: cancels a pick or the countdown; while recording or paused it does nothing.
     pub(crate) fn record_esc(&mut self) -> Task<Message> {
         self.record_event(Event::Esc, Instant::now())
@@ -699,15 +714,15 @@ impl App {
                     self.rec.place.px,
                     self.rec.place.scale,
                 );
-                tasks.push(self.windows.show_record_thumb(t, screen, scale));
+                let work = crate::app::windows::work_rect(self.rec.place);
+                tasks.push(self.windows.show_record_thumb(t, work, scale));
             }
-            State::Idle => {
+            _ => {
                 self.rec.player = None;
                 self.stop_trim_session();
                 tasks.push(self.windows.close_record_thumb());
                 tasks.push(self.windows.close_trim_player());
             }
-            _ => {}
         }
         Task::batch([Task::batch(tasks).map(Message::Windows), wave])
     }
@@ -970,6 +985,17 @@ impl App {
             thumb::Msg::Delete => Act::Delete,
             thumb::Msg::OpenWith => Act::OpenWith,
             thumb::Msg::Expand => return self.open_trim_player(),
+            thumb::Msg::Seek(_) => {
+                self.windows.on_record_result(msg);
+                if let Some(pos) = self.windows.record_thumb().map(|t| t.play_pos)
+                    && let Some(player) = self.rec.player.as_mut()
+                    && !player.is_opening()
+                {
+                    player.seek(pos);
+                    self.windows.sync_record_audio(player.is_playing(), pos);
+                }
+                return Task::none();
+            }
         };
         self.record_action(act)
     }
@@ -1327,7 +1353,19 @@ impl App {
                     if player.is_opening() {
                         match player.poll_open() {
                             Open::Loading => {}
-                            Open::Ready => self.windows.sync_record_audio(true, Duration::ZERO),
+                            Open::Ready => {
+                                let start = self
+                                    .windows
+                                    .record_thumb()
+                                    .filter(|t| {
+                                        t.play_pos > Duration::ZERO && t.play_pos < t.duration
+                                    })
+                                    .map_or(Duration::ZERO, |t| t.play_pos);
+                                if start > Duration::ZERO {
+                                    player.seek(start);
+                                }
+                                self.windows.sync_record_audio(true, start);
+                            }
                             Open::Failed(e) => {
                                 crate::log!("[opencircle] Play audio in-chip failed: {e}");
                                 self.rec.player = None;
@@ -3205,5 +3243,76 @@ mod tests {
             .expect("audio Expand opens trim player");
         assert!(tp2.audio_only);
         assert_eq!(tp2.wave.len(), trim_player::WAVE_BARS);
+    }
+
+    /// U05-1: starting a new capture or recording closes any open result widget (an unsaved
+    /// result keeps its discard/Undo pill flow on capture, and no result widget ever shows
+    /// while a recording runs).
+    #[test]
+    fn u05_1_new_capture_or_recording_closes_previous_result_widget() {
+        let dir = crate::shared::paths::test_dir("u05-close-result");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("u05-unsaved.m4a");
+        std::fs::write(&f, b"audio").unwrap();
+
+        // A) Unsaved result widget open -> starting a new capture closes it and keeps Undo pill.
+        let mut app = app();
+        let _ = app.record_start(true, Target::WholeScreen);
+        let _ = app.on_record_bar(B::Stop);
+        assert!(app.windows.record_thumb().is_some());
+        app.rec.file = Some(f.clone());
+        app.rec.in_use = false;
+        let _ = app.record_dismiss_result(Instant::now());
+        assert!(
+            app.windows.record_thumb().is_none(),
+            "new capture closes the previous result widget"
+        );
+        assert_eq!(app.rec.state, State::Idle);
+        assert!(
+            app.rec_discard_pending(),
+            "unsaved result keeps its discard/Undo pill flow"
+        );
+        // Undo restores the result widget.
+        let _ = app.record_discard_undo();
+        assert!(app.windows.record_thumb().is_some());
+
+        // B) Starting a new recording while a result widget is open closes it immediately.
+        let _ = app.record_start(true, Target::WholeScreen);
+        assert!(
+            app.windows.record_thumb().is_none(),
+            "no result widget ever shows while a recording runs"
+        );
+        assert!(matches!(
+            app.rec.state,
+            State::Recording { audio_only: true }
+        ));
+    }
+
+    /// U05-4: Video Play opens the in-app trim player and NEVER calls the external opener.
+    #[test]
+    fn u05_4_video_play_opens_trim_player_and_never_external_opener() {
+        let dir = crate::shared::paths::test_dir("u05-video-play");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let video = dir.join("u05_video_play_check.mp4");
+        std::fs::write(&video, b"not-a-real-mp4").unwrap();
+
+        let mut app = app();
+        let _ = app.record_start(false, Target::Area);
+        let _ = app.on_record_bar(B::Record);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(video.clone());
+        let _ = app.on_record_result(thumb::Msg::Play);
+        assert!(
+            app.windows.trim_player().is_some(),
+            "video Play opens the in-app trim player"
+        );
+        assert!(
+            !crate::shared::platform::sys::open::launched()
+                .iter()
+                .any(|s| s.contains("u05_video_play_check.mp4")),
+            "video Play must never call the external opener"
+        );
     }
 }

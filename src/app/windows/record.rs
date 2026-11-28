@@ -14,16 +14,32 @@ use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
 
-/// The thumbnail's distance from the screen's bottom-end corner.
+/// The result widget's margin from the monitor work area's bottom-end corner.
 const CORNER: f32 = 16.0;
 
-/// Where the thumbnail goes: the bottom-end corner of `screen` (the end the text ends on).
-pub fn thumb_spot(size: Size, screen: Rectangle, rtl: bool) -> Point {
+/// The monitor's work area (taskbar and panels excluded) in logical px.
+pub fn work_rect(place: platform::monitor::Place) -> Rectangle {
+    let origin = place.logical_origin();
+    let size = place.size();
+    let [l, t, r, b] = platform::monitor::work_insets(origin, size, place.scale);
+    Rectangle::new(
+        Point::new(origin.x + l, origin.y + t),
+        Size::new(
+            (size.width - l - r).max(1.0),
+            (size.height - t - b).max(1.0),
+        ),
+    )
+}
+
+/// Where a result widget goes by default: the bottom-end corner of `work` (bottom right in LTR,
+/// bottom left in RTL/Arabic), above the taskbar, with a margin.
+pub fn thumb_spot(size: Size, work: Rectangle, rtl: bool) -> Point {
     let x = match rtl {
-        true => screen.x + CORNER,
-        false => screen.x + screen.width - size.width - CORNER,
+        true => work.x + CORNER,
+        false => (work.x + work.width - size.width - CORNER).max(work.x),
     };
-    Point::new(x, screen.y + screen.height - size.height - CORNER - 48.0)
+    let y = (work.y + work.height - size.height - CORNER).max(work.y);
+    Point::new(x, y)
 }
 
 /// Where the recording bar opens: next to the recorded `area` (outside its pixels, as Snip's
@@ -215,6 +231,7 @@ impl Windows {
     }
 
     pub fn close_record_thumb(&mut self) -> Task<Msg> {
+        self.thumb_grabbed = false;
         match self.record_thumb.take() {
             Some((id, _)) => close(id),
             None => Task::none(),
@@ -299,7 +316,9 @@ impl Windows {
         {
             thumb.loading = true;
             thumb.playing = true;
-            thumb.play_pos = std::time::Duration::ZERO;
+            if thumb.duration > std::time::Duration::ZERO && thumb.play_pos >= thumb.duration {
+                thumb.play_pos = std::time::Duration::ZERO;
+            }
         }
     }
 
