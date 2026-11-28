@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use iced::advanced::image::{FilterMethod, Image, Renderer as _};
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::Tree;
-use iced::advanced::{Widget, mouse, renderer};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::widget::canvas::{self, Frame, Geometry, Path};
 use iced::widget::image::Handle;
 use iced::widget::tooltip::Position;
 use iced::widget::{Id, Space, column, container, mouse_area, row, stack};
-use iced::{Border, Center, Color, Element, Fill, Length, Point, Rectangle, Size};
+use iced::{Border, Center, Color, Element, Event, Fill, Length, Point, Rectangle, Size, Vector};
 
 use super::button::{Kind, button, label};
 use super::icon::{Icon, glyph};
@@ -579,7 +579,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     let panel = container(stack![video_layer, chrome])
         .id(Id::new(MAX_PANEL_ID))
         .width(Fill)
-        .height(settings::PREVIEW_MAX_H)
+        .height(Fill)
         .style(|_| container::Style {
             background: Some(fixed::PREVIEW_PANEL_BG.into()),
             border: Border::default()
@@ -589,11 +589,10 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
             ..container::Style::default()
         });
 
-    let framed = container(panel)
+    let framed = container(Element::new(AspectFit::new(panel.into(), ASPECT)))
         .padding(settings::PREVIEW_MAX_MARGIN)
         .width(Fill)
-        .height(Fill)
-        .center_y(Fill);
+        .height(Fill);
 
     stack![dim, framed].width(Fill).height(Fill).into()
 }
@@ -725,6 +724,8 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
             return;
         };
         let bounds = layout.bounds();
+        // cover: the clip fills its rounded block, no letterbox bars (owner, F-01f); the
+        // maximised panel is 16:9 (AspectFit), so a 16:9 clip is never cropped there
         let rounded = super::thumb::round_handle(frame, bounds.size(), self.radius, self.cover);
         let image = Image {
             filter_method: FilterMethod::Linear,
@@ -733,6 +734,170 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
             ..Image::new(rounded)
         };
         renderer.draw_image(image, bounds, bounds);
+    }
+}
+
+/// Sizes a single child to the largest `aspect` box that fits inside its limits and centres it.
+struct AspectFit<'a, Message> {
+    child: Element<'a, Message>,
+    aspect: f32,
+}
+
+impl<'a, Message> AspectFit<'a, Message> {
+    fn new(child: Element<'a, Message>, aspect: f32) -> Self {
+        Self { child, aspect }
+    }
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Message> {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.child)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.child));
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let max = limits.max();
+        let max_w = if max.width.is_finite() {
+            max.width.max(1.0)
+        } else {
+            960.0
+        };
+        let max_h = if max.height.is_finite() {
+            max.height.max(1.0)
+        } else {
+            (max_w / self.aspect).round().max(1.0)
+        };
+        let w_from_h = (max_h * self.aspect).round();
+        let (w, h) = if w_from_h <= max_w {
+            (w_from_h.max(1.0), max_h)
+        } else {
+            (max_w, (max_w / self.aspect).round().max(1.0))
+        };
+        let child_limits = layout::Limits::new(Size::new(w, h), Size::new(w, h));
+        let mut node =
+            self.child
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, &child_limits);
+        node.move_to_mut(Point::new(
+            ((max_w - w) * 0.5).round(),
+            ((max_h - h) * 0.5).round(),
+        ));
+        layout::Node::with_children(Size::new(max_w, max_h), vec![node])
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.child.as_widget().draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                child,
+                cursor,
+                viewport,
+            );
+        }
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.child
+                .as_widget_mut()
+                .operate(&mut tree.children[0], child, renderer, operation);
+        }
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let Some(child) = layout.children().next() {
+            self.child.as_widget_mut().update(
+                &mut tree.children[0],
+                event,
+                child,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        layout
+            .children()
+            .next()
+            .map(|child| {
+                self.child.as_widget().mouse_interaction(
+                    &tree.children[0],
+                    child,
+                    cursor,
+                    viewport,
+                    renderer,
+                )
+            })
+            .unwrap_or_default()
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        let child = layout.children().next()?;
+        self.child.as_widget_mut().overlay(
+            &mut tree.children[0],
+            child,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 

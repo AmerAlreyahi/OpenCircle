@@ -66,6 +66,8 @@ pub mod settings {
     pub const WIDE: f32 = 1560.0;
     pub const CLIP_COLUMN: f32 = 380.0;
     pub const CLIP_PAD_X: f32 = 20.0;
+    /// Gap between the page content and the wide-window preview column.
+    pub const CLIP_GAP: f32 = 24.0;
     /// The Report a problem dialog's width, and its flag.
     pub const REPORT_W: f32 = 420.0;
     pub const FLAG: f32 = 18.0;
@@ -109,7 +111,6 @@ pub mod settings {
     /// Preview maximise popup (Variant A, `design-v060-preview-max/build.py`).
     pub const PREVIEW_MAX_MARGIN: f32 = 14.0;
     pub const PREVIEW_MAX_RADIUS: f32 = 22.0;
-    pub const PREVIEW_MAX_H: f32 = 545.0;
     pub const PREVIEW_BIGGER_BTN: f32 = 32.0;
     pub const PREVIEW_BIGGER_INSET: f32 = 10.0;
     pub const PREVIEW_MAX_CLOSE: f32 = 34.0;

@@ -6322,6 +6322,208 @@ fn preview_cover_fills_panel_and_block_for_4_3_and_21_9_clips() {
     themes::set(&themes::SAPPHIRE);
 }
 
+#[test]
+fn ultrawide_preview_column_and_content_form_one_centred_group() {
+    use crate::features::settings::window::{PAGE_ID, PREVIEW_COL_ID};
+    use crate::shared::app_language::{self, Choice, Lang};
+    use crate::shared::kit::tokens::settings as tok;
+
+    for language in ["en", "ar"] {
+        let (mut s, _) = state(None);
+        update(&mut s, Message::AppLanguage(Choice(language)));
+        update(&mut s, Message::Section(Section::Translate));
+        with_clip(&mut s);
+
+        for (w, h) in [
+            (1280.0, 800.0),
+            (2560.0, 1440.0),
+            (3440.0, 1440.0),
+            (5120.0, 1440.0),
+        ] {
+            s.win_w = w;
+            s.win_h = h;
+            let size = Size::new(w, h);
+            let pages_found = shot::containers(view(&s), size, PAGE_ID);
+            let [page] = pages_found[..] else {
+                panic!("{language} {w}x{h}: expected 1 PAGE_ID, got {pages_found:?}");
+            };
+            let (card_left, card_right) = match language {
+                "en" => (
+                    1.0 + tok::GUTTER + tok::NAV + tok::GUTTER,
+                    w - 1.0 - tok::GUTTER,
+                ),
+                _ => (
+                    1.0 + tok::GUTTER,
+                    w - 1.0 - tok::GUTTER - tok::NAV - tok::GUTTER,
+                ),
+            };
+            let card_mid = (card_left + card_right) * 0.5;
+            let previews_found = shot::containers(view(&s), size, PREVIEW_COL_ID);
+
+            if w < tok::WIDE {
+                assert!(
+                    previews_found.is_empty(),
+                    "{language} {w}x{h}: no side preview column below WIDE"
+                );
+                assert!(
+                    ((page.x + page.width * 0.5) - card_mid).abs() < 12.0,
+                    "{language} {w}x{h}: page not centred: {page:?}, card_mid={card_mid}"
+                );
+            } else {
+                let [preview] = previews_found[..] else {
+                    panic!("{language} {w}x{h}: expected 1 PREVIEW_COL_ID, got {previews_found:?}");
+                };
+                let gap = match language {
+                    "en" => preview.x - (page.x + page.width),
+                    _ => page.x - (preview.x + preview.width),
+                };
+                assert!(
+                    (gap - tok::CLIP_GAP).abs() < 2.0,
+                    "{language} {w}x{h}: preview must sit ~24 px beside content, got gap={gap:.1} (page={page:?}, preview={preview:?})"
+                );
+                let group_left = page.x.min(preview.x);
+                let group_right = (page.x + page.width).max(preview.x + preview.width);
+                let group_mid = (group_left + group_right) * 0.5;
+                assert!(
+                    (group_mid - card_mid).abs() < 12.0,
+                    "{language} {w}x{h}: group [{group_left:.1}..{group_right:.1}] mid={group_mid:.1} not centred on card_mid={card_mid:.1}"
+                );
+                let free_left = group_left - card_left;
+                let free_right = card_right - group_right;
+                assert!(
+                    (free_left - free_right).abs() < 12.0,
+                    "{language} {w}x{h}: free space must split evenly: left={free_left:.1} right={free_right:.1}"
+                );
+            }
+        }
+    }
+
+    // No stray vertical scrollbar/divider line in the 24 px gap between content and preview at 5120x1440.
+    app_language::set(Lang::En);
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Translate));
+    with_clip(&mut s);
+    s.win_w = 5120.0;
+    s.win_h = 1440.0;
+    let size = Size::new(5120.0, 1440.0);
+    let page = shot::containers(view(&s), size, PAGE_ID)[0];
+    let preview = shot::containers(view(&s), size, PREVIEW_COL_ID)[0];
+    let img = shot::render(view(&s), 5120, 1440);
+    let gap_x0 = (page.x + page.width).ceil() as u32 + 2;
+    let gap_x1 = preview.x.floor() as u32 - 2;
+    let bg_i = ((200 * 5120 + (gap_x0 + gap_x1) / 2) * 4) as usize;
+    let bg = [img[bg_i], img[bg_i + 1], img[bg_i + 2]];
+    for x in gap_x0..gap_x1 {
+        for y in (100..1300).step_by(8) {
+            let i = ((y * 5120 + x) * 4) as usize;
+            assert!(
+                img[i].abs_diff(bg[0]) <= 3
+                    && img[i + 1].abs_diff(bg[1]) <= 3
+                    && img[i + 2].abs_diff(bg[2]) <= 3,
+                "stray pixel in gap between content and preview at ({x},{y}): {:?} vs card bg {bg:?}",
+                &img[i..i + 3]
+            );
+        }
+    }
+}
+
+#[test]
+fn ultrawide_maximised_popup_keeps_16_9_and_is_centred() {
+    use crate::shared::kit::hero::MAX_PANEL_ID;
+    use crate::shared::kit::tokens::settings as tok;
+
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Translate));
+    with_clip(&mut s);
+    moving_update(&mut s, Message::PreviewMax(Some("translate")));
+
+    for (w, h) in [
+        (1280.0, 800.0),
+        (2560.0, 1440.0),
+        (3440.0, 1440.0),
+        (5120.0, 1440.0),
+    ] {
+        s.win_w = w;
+        s.win_h = h;
+        let size = Size::new(w, h);
+        let found = shot::containers(view(&s), size, MAX_PANEL_ID);
+        let [r] = found[..] else {
+            panic!("{w}x{h}: expected 1 MAX_PANEL_ID, got {found:?}");
+        };
+        let card_left = 1.0 + tok::GUTTER + tok::NAV + tok::GUTTER;
+        let card_right = w - 1.0 - tok::GUTTER;
+        let card_top = 1.0 + tok::HEADER;
+        let card_bottom = h - 1.0 - tok::GUTTER;
+        let avail_w = (card_right - card_left) - 2.0 * tok::PREVIEW_MAX_MARGIN;
+        let avail_h = (card_bottom - card_top) - 2.0 * tok::PREVIEW_MAX_MARGIN;
+
+        // 14 px margin kept on all 4 sides
+        assert!(
+            r.x >= card_left + tok::PREVIEW_MAX_MARGIN - 1.0
+                && r.x + r.width <= card_right - tok::PREVIEW_MAX_MARGIN + 1.0
+                && r.y >= card_top + tok::PREVIEW_MAX_MARGIN - 1.0
+                && r.y + r.height <= card_bottom - tok::PREVIEW_MAX_MARGIN + 1.0,
+            "{w}x{h}: panel {r:?} violated 14 px margin inside card ({card_left}..{card_right}, {card_top}..{card_bottom})"
+        );
+        // 16:9 aspect +- 1 px
+        let want_w = r.height * 16.0 / 9.0;
+        let want_h = r.width * 9.0 / 16.0;
+        assert!(
+            (r.width - want_w).abs() <= 1.5 && (r.height - want_h).abs() <= 1.5,
+            "{w}x{h}: panel {r:?} is not 16:9 (want_w={want_w:.1}, want_h={want_h:.1})"
+        );
+        // Largest 16:9 box inside the available card area (touches either width or height)
+        assert!(
+            (r.width - avail_w).abs() <= 2.5 || (r.height - avail_h).abs() <= 2.5,
+            "{w}x{h}: panel {r:?} is not the largest 16:9 box inside avail ({avail_w:.1}x{avail_h:.1})"
+        );
+        // Centred horizontally and vertically inside the content card
+        let card_cx = (card_left + card_right) * 0.5;
+        let card_cy = (card_top + card_bottom) * 0.5;
+        assert!(
+            ((r.x + r.width * 0.5) - card_cx).abs() <= 2.0
+                && ((r.y + r.height * 0.5) - card_cy).abs() <= 2.0,
+            "{w}x{h}: panel {r:?} not centred on card ({card_cx:.1}, {card_cy:.1})"
+        );
+    }
+}
+
+#[test]
+fn ultrawide_translate_and_popup_match_5120_goldens() {
+    use crate::shared::app_language::{self, Lang};
+    use crate::shared::kit::testing::golden;
+    use crate::shared::kit::themes;
+
+    app_language::set(Lang::En);
+    themes::set(&themes::SAPPHIRE);
+    let size = Size::new(5120.0, 1440.0);
+
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Translate));
+    with_clip(&mut s);
+    s.win_w = size.width;
+    s.win_h = size.height;
+
+    let mut failed = golden::check(
+        "screens",
+        "settings-translate-5120x1440-sapphire",
+        size,
+        &[1.0],
+        || view(&s),
+    );
+
+    moving_update(&mut s, Message::PreviewMax(Some("translate")));
+    failed.extend(golden::check(
+        "screens",
+        "settings-preview-max-5120x1440-sapphire",
+        size,
+        &[1.0],
+        || view(&s),
+    ));
+
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
 /// Pause stops the previews' clock and its frame ticks; Resume goes on from the same frame (the
 /// time paused is not played).
 #[test]

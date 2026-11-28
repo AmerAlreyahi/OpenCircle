@@ -40,6 +40,8 @@ const BUTTONS: f32 = 3.0 * 46.0 + 8.0;
 
 /// The page's content box (the tests find its width by this id).
 pub(super) const PAGE_ID: &str = "settings-page";
+/// The wide-window preview column beside the content (tests check the centred group).
+pub(super) const PREVIEW_COL_ID: &str = "settings-preview-col";
 
 /// The title bar's chip: this version.
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -322,34 +324,66 @@ fn page(state: &State) -> Element<'_, Message> {
             },
         ))
         .spacing(settings::SECTION_GAP);
-    // at most `CONTENT_MAX` wide, in the middle of the card
-    let body = container(container(body).id(PAGE_ID).width(Fill))
-        .padding(
-            Padding::from([CONTENT_PAD[0], CONTENT_PAD[1]]).bottom(settings::CONTENT_PAD_BOTTOM),
-        )
-        .max_width(CONTENT_MAX)
-        .width(Fill);
-    let body = container(body).center_x(Fill).width(Fill);
-    let mut inside = row![
-        scroll(body)
-            .id(super::search::PAGE)
-            .width(Fill)
-            .height(Fill)
-    ];
-    if let Some(clip) = beside {
-        inside = inside.push(
-            container(clip)
-                .width(settings::CLIP_COLUMN)
-                .padding(Padding::from([CONTENT_PAD[0], settings::CLIP_PAD_X])),
-        );
-    }
-    let inside = inside.width(Fill).height(Fill);
+    // Content and (on wide windows) the preview column form ONE horizontally centred group. Only
+    // the content scrolls: the preview column stays put beside it (sticky, design A5).
+    let pad = Padding::from([CONTENT_PAD[0], CONTENT_PAD[1]]).bottom(settings::CONTENT_PAD_BOTTOM);
+    let page_col = container(body).id(PAGE_ID).width(Fill);
+    let inside: Element<'_, Message> = match beside {
+        Some(clip) => {
+            let page_w = CONTENT_MAX - 2.0 * CONTENT_PAD[1];
+            let clip_w = settings::CLIP_COLUMN - 2.0 * settings::CLIP_PAD_X;
+            // side padding only on the outer side: the side facing the preview is the 24 px gap
+            let side = CONTENT_PAD[1];
+            let pad_beside = if crate::shared::kit::dir::rtl() {
+                pad.left(0.0)
+            } else {
+                pad.right(0.0)
+            };
+            let page = scroll(container(page_col).padding(pad_beside).width(Fill))
+                .id(super::search::PAGE)
+                .width(page_w + side)
+                .height(Fill);
+            let group = crate::dir_row![
+                page,
+                // the same outer side padding as the content, so the group stays centred
+                container(container(clip).id(PREVIEW_COL_ID).width(clip_w)).padding(
+                    if crate::shared::kit::dir::rtl() {
+                        Padding::ZERO.top(CONTENT_PAD[0]).left(side)
+                    } else {
+                        Padding::ZERO.top(CONTENT_PAD[0]).right(side)
+                    }
+                ),
+            ]
+            .spacing(settings::CLIP_GAP)
+            .height(Fill);
+            container(group)
+                .center_x(Fill)
+                .width(Fill)
+                .height(Fill)
+                .into()
+        }
+        None => {
+            let centered = container(
+                container(page_col)
+                    .padding(pad)
+                    .max_width(CONTENT_MAX)
+                    .width(Fill),
+            )
+            .center_x(Fill)
+            .width(Fill);
+            scroll(centered)
+                .id(super::search::PAGE)
+                .width(Fill)
+                .height(Fill)
+                .into()
+        }
+    };
     let content: Element<'_, Message> = match previews::maximised(state) {
         Some(ov) => iced::widget::stack![inside, ov]
             .width(Fill)
             .height(Fill)
             .into(),
-        None => inside.into(),
+        None => inside,
     };
     floating_card(content)
         .width(Fill)
