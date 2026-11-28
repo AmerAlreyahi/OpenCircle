@@ -58,6 +58,23 @@ XWayland (GNOME, KDE and most wlroots desktops run it); without XWayland the
 tray is the only sign. Long capture needs a ScreenCast portal of version 4 or
 later and GStreamer's PipeWire plugin; without them its button is dimmed.
 
+### Screen and audio recording
+
+- **X11:** captures the picked area or screen directly through shared memory.
+- **Wayland (GNOME):** streams through the desktop's ScreenCast portal (the
+  same screen-share dialog remembered after you allow it once; needs
+  `gstreamer1.0-pipewire`).
+- **Whole-screen recording:** because Linux cannot hide OpenCircle's floating
+  bar from a full-screen capture, the bar steps into the tray icon (red dot and
+  live time) and its menu (**Pause / Resume**, **Stop**, **Discard**, **Mic**).
+- **Codecs (GStreamer):** video records as MP4 (`x264enc`, `mp4mux`,
+  `opusenc`) when `x264enc` is installed, else WebM (`vp8enc`,
+  `webmmux`, `opusenc`); audio-only records as `.ogg` (`opusenc`,
+  `oggmux`). If a required GStreamer plugin is missing, OpenCircle names the
+  missing plugins in its error card.
+- **Live pin click-through:** click-through (holding `Ctrl` to interact) is
+  Windows only; on Wayland pins stay clickable as before.
+
 ### KDE Plasma
 
 On KDE Plasma (X11 and Wayland) OpenCircle registers every shortcut with KDE's own

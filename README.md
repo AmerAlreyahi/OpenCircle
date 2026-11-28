@@ -78,22 +78,39 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
   [Translate](docs/translate.md#glossary-for-a-game).
 - **Snip and annotate.** Press `Alt+A`: the screen freezes, hover a window and
   click it (OpenCircle's own widgets too), or drag an area (`Enter` takes the
-  full screen); `Ctrl+C` copies it at its original size. One grouped toolbar
-  sits beside it: shapes, arrows, text, callouts, numbered steps, spotlight, magnifier, Hide (a smooth
-  frost made from the area's background that hides text for good, with a
-  Pixelate style, brush / rectangle / ellipse shapes and three strengths) and a
-  solid Redact. The active tool's options show at once in a slim row under the
-  toolbar. **Long
-  capture**: scroll the page yourself and OpenCircle stitches it. **Steps** keeps
-  several snips on a slim strip and copies them as one numbered image. Also a
-  colour picker, a screen ruler, Pin and Share. **More** also has Copy text, Ask
-  AI and Translate for the picked area. Snip also takes a translated
-  page as you see it (the translate pill's Snip button). Details:
+  full screen); `Ctrl+C` copies it at its original size. Right-click the picked
+  area for a short menu (Copy, Save, Pin, Open in Studio, Copy text, Ask AI,
+  Translate). One grouped toolbar sits beside it: shapes, arrows, text, callouts,
+  numbered steps, spotlight, magnifier, Hide (a smooth frost made from the
+  area's background that hides text for good, with a Pixelate style, brush /
+  rectangle / ellipse shapes and three strengths) and a solid Redact. The active
+  tool's options show in a slim row under the toolbar. **Pin** (`Ctrl+P`) sits on
+  the toolbar and opens a row for **Pin | Live pin** (on Windows, clicks pass
+  through a live pin; hold `Ctrl` over it to use it). **Long capture** is on the
+  main toolbar too: scroll the page yourself and OpenCircle stitches it.
+  **Steps** keeps several snips on a slim strip and copies them as one numbered
+  image. Also a colour picker, a screen ruler and Share (Windows). **More** also
+  has Copy text, Ask AI and Translate for the picked area. Snip also takes a
+  translated page as you see it (the translate pill's Snip button). Details:
   [Snip and annotate](docs/snip-and-annotate.md).
-- **OpenCircle Studio.** A window for longer work on a picture: the same editor with a
-  bigger canvas, Steps (several pictures, exported as images or a GIF / MP4 / WebM
-  walkthrough), Copy text, Translate, Ask AI, Edit text and Cut out on the picture.
-  Open it from the Snip toolbar, the tray or the Start menu.
+- **Record video and audio.** Press `Alt+Shift+R` (or choose **Record video** in
+  the tray, or the **Video** tab on Snip's pick screen) to pick an area, a window
+  or the full screen, then press Record; press `Alt+Shift+M` (**Record audio**)
+  to record sound right away. A draggable bar at the top centre has the timer,
+  Pause / Resume, Stop, Discard, the microphone (on / off, device list, level
+  meter), PC sound, Hide (cover an area or an app's window in the recording),
+  and the size and frame rate. On Linux, when the whole screen is recorded, the
+  same controls are in the tray instead. After Stop a small result widget shows
+  the first frame (video) or a waveform (audio) with Play, Copy, Show in folder,
+  Open with and Delete, and you can drag it into another app. Recordings go to
+  `Videos/OpenCircle` and `Music/OpenCircle`. Windows records MP4 (H.264 + AAC)
+  or `.m4a`; Linux records MP4 when x264 is installed, else WebM (VP8 + Opus), or
+  `.ogg` for audio. Details: [Snip and annotate](docs/snip-and-annotate.md#record-video-and-audio).
+- **OpenCircle Studio.** A window for longer work on a picture: the same editor
+  with a rounded canvas, smoother zoom, a floating Steps card (several pictures,
+  exported as images or a GIF / MP4 / WebM walkthrough), Studio Preferences, Copy
+  text, Translate, Ask AI, Edit text and Cut out on the picture. Open it from
+  the Snip toolbar, the tray or the Start menu.
 - **One bottom bar.** Ask OpenCircle AI about your screen, then Search in
   browser, Copy text, Translate and Snip. `Ctrl+C` copies the selection as an
   image (or the picked words as text), `Ctrl+S` saves it; a small pill confirms.
@@ -108,9 +125,11 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
   overlay, the bar stays beside it. Errors say plainly
   what went wrong and offer one fix. History is text only and stays on this PC.
   Optional web search (DuckDuckGo, then Wikipedia; no key, asked once) and
-  one-click **Connect OpenRouter** sign-in.
-- **Shortcuts for everything.** Give any action its own key and skip the bar.
-  Settings > Shortcuts can put them all back to the defaults.
+  a one-click **Sign in with OpenRouter** card in Settings > AI and Search.
+- **Shortcuts and tips.** Give any action its own key and skip the bar;
+  Settings > Shortcuts can put them all back to the defaults. Press `F1` in any
+  OpenCircle window (or choose **What can I do?** in the tray) to see every core
+  feature and its key, and search Settings any time with `Ctrl+K`.
 - **In English or Arabic.** The whole app, its setup and Settings speak Arabic
   right to left when you pick it (Settings > General > App language; picking
   Arabic as your language at the first start does it too).
@@ -136,6 +155,7 @@ enabled in **Settings > Labs**.
 - Nothing leaves your computer unless you choose an action.
 - No account, no telemetry, no image-hosting service.
 - Snips stay in memory until you save them; only what you copy or save leaves the app.
+- Recordings stay on your PC; the microphone and PC sound go into a recording only while they are on.
 - A small log stays on your PC (`logs/` in your local data folder) to help fix problems; nothing is sent. The Settings sidebar's *Report a problem* window has *Copy diagnostics* and *Report a problem*.
 - AI and song-search keys live in your system's keyring, never in a file.
 - Search and AI Mode open in your own browser, only when you press them. The
@@ -246,6 +266,8 @@ operating it. See the [Privacy](docs/privacy.md) page.
 | Circle, then Ask AI | `Ctrl+Shift+E` |
 | Circle, then copy its text | `Ctrl+Shift+X` |
 | Snip | `Alt+A` |
+| Record video | `Alt+Shift+R` |
+| Record audio | `Alt+Shift+M` |
 
 Colour picker and screen ruler have no default key. All of them change in
 Settings. Full list and details: [Shortcuts](docs/shortcuts.md).

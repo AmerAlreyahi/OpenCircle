@@ -5,9 +5,21 @@ open your question in Google AI Mode in your own browser, with no key. If you wa
 translation, choose a provider with your own key. Nothing is sent until you ask
 a question.
 
+## Three setup cards
+
+**Settings → AI and Search** offers three cards:
+
+1. **Browser** (default, no key): opens your question in Google in your browser.
+2. **OpenRouter account**: one-click **Sign in with OpenRouter** through your
+   browser — a calm OpenCircle sign-in card connects your account and saves the
+   key in your system keyring for you, with no key to copy or paste.
+3. **Your own provider and key**: pick OpenAI, Anthropic, Google Gemini, Groq,
+   Mistral, DeepSeek, xAI, Ollama, LM Studio or a Custom server and paste your
+   own key.
+
 ## Browser (no key): the default
 
-Nothing to set up. In **Settings → Ask AI**, **Browser** is the default. When you
+Nothing to set up. In **Settings → AI and Search**, **Browser** is the default. When you
 press `Enter` in the bar's AI field (or use the **Ask AI** quick
 action), OpenCircle opens your question in your default browser. Nothing opens
 in your browser by itself: only asking does it.
@@ -28,7 +40,8 @@ in your browser by itself: only asking does it.
 
 ## Providers with your own key
 
-In **Settings → Ask AI**, choose **AI provider**, then pick your provider from the
+In **Settings → AI and Search**, choose **Your own provider and key** (or
+**OpenRouter account** for OpenRouter), then pick your provider from the
 **Provider** list. OpenCircle picks the right way to talk to each one and fills
 in its server; you pick a model (the default below is filled in) and paste your key.
 
@@ -114,9 +127,10 @@ asking opens Google in your browser instead, with the picture (see above).
 (**Settings → Ask AI → Web search** changes it later). When on, the AI sends only
 search words to DuckDuckGo (Wikipedia if DuckDuckGo has no answer) and may open the result
 pages; the sources show under the answer. **Chat text size** (or `Ctrl+=`,
-`Ctrl+-`, `Ctrl+0` in the chat) zooms the chat's text. With OpenRouter,
-**Connect OpenRouter** signs in through your browser and saves the key for you;
-with a key saved it reads **Reconnect OpenRouter** and replaces that key.
+`Ctrl+-`, `Ctrl+0` in the chat) zooms the chat's text. With the **OpenRouter account** card,
+**Sign in with OpenRouter** signs in through your browser and saves the key for
+you (no key field to paste into); once signed in, you can reconnect or replace
+that key from the same card.
 
 ## Config
 

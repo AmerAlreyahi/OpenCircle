@@ -13,12 +13,20 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Copy text | `Ctrl+Shift+X` | Circle something; its text is copied |
 | Search in browser | unset | Circle something; it opens in Google Lens in your browser |
 | Snip | `Alt+A` | Hover a window and click, or drag an area; `Enter` = full screen |
+| Record video | `Alt+Shift+R` | Pick an area, window or screen, then record video |
+| Record audio | `Alt+Shift+M` | Start an audio-only recording right away |
 | Colour picker | unset | Pick a colour from anywhere on screen |
 | Screen ruler | unset | Measure distances on screen |
-| Live pin (Labs) | unset | Pin a window's area, updating live |
+| Live pin (Labs) | unset | Pin a window's area, updating live (Windows: clicks pass through; hold `Ctrl` to use it) |
+
+In any OpenCircle window: `F1` opens the **What can I do?** card (every core
+feature with your own keys; `Esc` closes it).
+
+In Settings: `Ctrl+K` (or `Ctrl+F`) searches settings; `Ctrl+B` collapses or
+expands the sidebar.
 
 In the AI chat: `Ctrl+=` larger text, `Ctrl+-` smaller, `Ctrl+0` back to 100 %
-(also **Settings > Ask AI > Chat text size**); `Ctrl+C` copies selected text.
+(also **Settings > AI and Search > Chat text size**); `Ctrl+C` copies selected text.
 
 Snip is one row in **Settings > Shortcuts**; there are no separate region,
 window and full-screen rows (older entries in a config still work: see below).
@@ -123,7 +131,7 @@ file:
 
 ```toml
 [[quick_actions]]
-action = "copy_text"        # translate | ai_explain | copy_text | lens | snip | colour_picker | ruler | live_pin | song_search | ai | text | edit | copy | save
+action = "copy_text"        # translate | ai_explain | copy_text | lens | snip | record-video | record-audio | colour_picker | ruler | live_pin | song_search | ai | text | edit | copy | save
 shortcut = "Ctrl+Shift+X"   # "" = not bound
 target = "circle"           # full_screen | circle | last_region | window
 live = false                # translate only: keep translating

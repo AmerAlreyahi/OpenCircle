@@ -19,6 +19,7 @@ Take a screenshot, mark it up, and paste it into an AI chat or any app in second
 | Shortcut | What it does |
 |---|---|
 | `Alt+A` | Start Snip (change it in Settings > Shortcuts) |
+| `Alt+Shift+R` / `Alt+Shift+M` | Record video / Record audio |
 | `Enter` / `Shift+Enter` | Full screen of the pointer's screen / all screens as one picture |
 | Arrow keys | Nudge the area (`Shift` = 10 px, `Ctrl`+arrows resize) |
 | `V` `A` `P` `T` `B` | Select, Arrow, Pen, Text, Blur |
@@ -48,10 +49,17 @@ All tool keys are in [Snip and annotate](../snip-and-annotate.md).
 </p>
 
 - **Colour picker** (click copies `#RRGGBB`) and **Screen ruler** (measure in real pixels) are in More and can have their own shortcut.
-- **Pin** (a button on the toolbar, before Long capture; `Ctrl+P`) keeps the picture on top of your windows. Hover it and the row under the toolbar offers **Pin | Live pin**; your choice is remembered and a click on the button does it. **Live pin** shows only while Settings > Labs > Pins is on. **Share** (More) opens Windows' share sheet.
+- **Pin** (a button on the toolbar, before Long capture; `Ctrl+P`) keeps the picture on top of your windows. Hover it and the row under the toolbar offers **Pin | Live pin**; your choice is remembered and a click on the button does it. **Live pin** shows only while Settings > Labs > Pins is on (on Windows, clicks pass through it by default; hold `Ctrl` over the pin to use it). **Share** (More) opens Windows' share sheet.
+- **Right-click menu:** right-click the picked area for Copy, Save, Pin to screen, Open in Studio, Copy text, Translate and Ask AI.
 - **Blur** is a fine pixel mosaic that hides text for good. **Redact** is a solid box.
 - **Snip a translated page:** with a translation on screen, the Snip button in the translate pill (or `Alt+A`) takes the page as translated.
 - OpenCircle's own floating widgets (Steps strip, pin, AI chat, pills) can be picked like any window by hovering and clicking.
+
+## Record video and audio
+
+- Press `Alt+Shift+R` (or **Record video** in the tray) to pick an area, window or full screen, then press **Record** on the bar. Press `Alt+Shift+M` (or **Record audio**) to record audio right away.
+- The draggable top bar has the timer, **Pause / Resume**, **Stop**, **Discard**, mic toggle and device picker, PC sound toggle, and **Hide** blur zones (hide an area or an app's main window before recording or while paused). On Linux whole-screen recording, controls move to the tray.
+- After **Stop**, hover the corner thumbnail (or audio waveform chip) for **Copy**, **Save** and **Open with**, or drag it straight into another app. Windows saves MP4 / `.m4a`; Linux saves MP4 (with x264) or WebM / `.ogg`.
 
 ## Tips
 

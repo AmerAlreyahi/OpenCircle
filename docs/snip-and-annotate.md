@@ -22,6 +22,11 @@ screen freezes and a glow around its edge shows it is captured. Then:
 - **Press `Enter`** for the full screen (the screen under the pointer;
   `Shift+Enter` takes all screens as one picture). An area may cross screens.
 
+At the top of the pick screen a **Picture | Video | Audio** switch chooses what
+the pick is for. Press `P`, `V` or `A`, or `Tab` to go to the next one. Every
+pick starts on **Picture**. **Video** and **Audio** start a recording: see
+[Record video and audio](#record-video-and-audio).
+
 OpenCircle's own floating widgets (the Steps strip, a pin, the AI chat, a pill)
 count as windows here: hover one and click to take it. They never appear in any
 other capture. On Wayland there is no window list: a click takes the screen
@@ -68,13 +73,15 @@ capture.
 ## The toolbar
 
 One bar, in groups: a grip to move it, the size chip, **Select**, **Shapes**,
-**Draw**, **Text**, **Hide** (blur and redact), **Colour**, **Undo**, **More**,
-**Copy** and **Save**. Click a tool to turn it on; click the active tool again
-to open its options (outline, fill, size, and so on). `Esc` closes the toolbar.
+**Draw**, **Text**, **Hide** (blur and redact), **Colour**, **Undo**, **Pin**,
+**Long capture**, **More**, **Copy** and **Save**. Click a tool to turn it on;
+its options (outline, fill, size, and so on) show in a slim row under the
+toolbar. Right-click the picked area for a short menu (**Copy**, **Save**,
+**Pin to screen**, **Open in OpenCircle Studio**, **Copy text**, **Translate**,
+**Ask AI**). `Esc` closes the toolbar.
 
-**More** holds three actions on the picked area, then Open in Studio, Long
-capture, Add to steps, Share (Windows), Colour picker and Screen
-ruler:
+**More** holds three actions on the picked area, then Open in Studio, Add to
+steps, Share (Windows), Colour picker and Screen ruler:
 
 - **Copy text** puts the text of the area on the clipboard.
 - **Ask AI** opens the AI chat with the picture, drawings included (with no AI
@@ -155,7 +162,9 @@ back everything one drag erased.
 ## OpenCircle Studio
 
 OpenCircle Studio is a normal window for longer work on a picture: the same editor
-as the Snip toolbar, with a bigger canvas. Open it from the tray (**Studio**), the
+as the Snip toolbar, with a rounded canvas, smoother zoom (110–150 %), a
+floating Steps card, and Studio Preferences in the Settings look. Open it from
+the tray (**Studio**), the
 Start menu or app grid, **Open in OpenCircle Studio** on the Snip toolbar (`Ctrl+E`,
 or double-click the picked area; your drawings stay editable), "Open with" on an
 image file, or a terminal: `opencircle studio [file]`. Only one Studio is open at a
@@ -246,12 +255,45 @@ Both are in More, and can have their own shortcut (unset by default: see
 **Pin** is one button on the toolbar (just before Long capture); `Ctrl+P` does the same. A click keeps the image on screen in a small always-on-top window. Hover the button and the row under the toolbar shows **Pin | Live pin** (your choice is remembered; Live pin only while Labs > Pins is on).
 Drag it, scroll to zoom, hover for Copy, Save and Close; `Esc` or a double-click
 closes it. **Live pin** (a Labs feature, Settings > Labs > Pins; Windows, over a live screen) keeps a
-window's picked area updating live in a pin.
+window's picked area updating live in a pin. On Windows, clicks pass through a
+live pin by default so it stays out of your way; hold `Ctrl` over the pin to
+move, zoom or click its controls (or use the pin's button / tray row to keep it
+clickable).
+
+## Record video and audio
+
+Record a video of any area, window or screen, or record audio on its own:
+
+- **Start:** press `Alt+Shift+R` (or choose **Record video** in the tray) to
+  pick an area, window or full screen, then press **Record** on the bar. Press
+  `Alt+Shift+M` (or **Record audio** in the tray) to start an audio-only
+  recording right away.
+- **Recording bar:** a draggable bar at the top centre shows the red dot and
+  timer, **Pause / Resume**, **Stop**, **Discard**, microphone on/off with a
+  device picker, PC sound on/off, and the capture size and fps (or live audio
+  level bars for audio-only). On Linux whole-screen recording, the bar steps
+  into the tray icon and its menu so it never appears in the video.
+- **Hide (blur zones):** open the bar's menu before pressing Record (or while
+  paused) to hide an area (drag a box) or hide an app's main window (followed
+  while it moves). Hidden zones are painted out in every frame before the
+  encoder sees them, so the file never holds the hidden pixels.
+- **After Stop:** a small corner thumbnail (video: first frame, duration and a
+  short timer line that pauses on hover) or waveform chip (audio) offers
+  **Copy**, **Save**, **Open with** (your system's app chooser), and drag-out
+  straight into another app.
+- **Saving and Recent:** **Save** writes `OpenCircle-<date>_<time>.<ext>`
+  into your Save folder (**Settings > General > Saving**). If you do not save,
+  the recording moves to Recent captures when **Recent captures** is on (and
+  Studio's empty start screen shows **Show recordings**), or is deleted after a
+  short **Undo** pill when Recent captures is off.
+- **Formats:** Windows records MP4 (H.264 + AAC) for video and `.m4a` for
+  audio. Linux records MP4 (H.264 via `x264enc` + Opus) when installed, else
+  WebM (VP8 + Opus), and `.ogg` (Opus) for audio.
 
 ## Save
 
 **Save** (`Ctrl+S`) writes a PNG or JPEG where you choose, starting in the folder
-from **Settings > Snip**. Nothing is written to disk until you save.
+from **Settings > General > Saving**. Nothing is written to disk until you save.
 
-**Recent** (Settings > History, off by default) keeps your last captures on this
-PC only; turning it off deletes them.
+**Recent** (Settings > Privacy and data, off by default) keeps your last captures
+on this PC only; turning it off deletes them.
