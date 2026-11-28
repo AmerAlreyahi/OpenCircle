@@ -101,6 +101,8 @@ struct Shared {
     dropped: AtomicU32,
     /// The mixed sound's level (`f32` bits), for the bar's waveform.
     level: AtomicU32,
+    mic_level: AtomicU32,
+    sound_level: AtomicU32,
     /// Frames of sound written (the time of the next sample).
     audio_frames: AtomicU64,
     /// True when an unmuted microphone has delivered continuous all-zero packets for `mic_silent_frames`.
@@ -264,6 +266,16 @@ impl Session {
     /// The mixed sound's level, 0..1.
     pub fn level(&self) -> f32 {
         f32::from_bits(self.shared.level.load(Ordering::Relaxed))
+    }
+
+    /// The microphone's RMS level, 0..1 (0 while muted).
+    pub fn mic_level(&self) -> f32 {
+        f32::from_bits(self.shared.mic_level.load(Ordering::Relaxed))
+    }
+
+    /// The PC/system sound's RMS level, 0..1 (0 while muted).
+    pub fn sound_level(&self) -> f32 {
+        f32::from_bits(self.shared.sound_level.load(Ordering::Relaxed))
     }
 
     /// The first problem that ended the recording's input, if one came (disk low, stream ended).
@@ -460,6 +472,12 @@ fn write(
         shared
             .level
             .store(mixer.level().to_bits(), Ordering::Relaxed);
+        shared
+            .mic_level
+            .store(mixer.mic_level().to_bits(), Ordering::Relaxed);
+        shared
+            .sound_level
+            .store(mixer.system_level().to_bits(), Ordering::Relaxed);
         if n == 0 || dead {
             return Ok(());
         }

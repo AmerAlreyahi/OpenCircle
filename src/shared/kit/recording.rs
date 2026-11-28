@@ -12,7 +12,7 @@ use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
 use super::surface::{Join, segment_card, segment_edge, segment_row_pad, tray};
-use super::text::{self, cut, font};
+use super::text;
 use super::themes::{c, current};
 use super::tokens::{Role, fixed, radius, size, space, widget_e};
 
@@ -229,6 +229,7 @@ pub fn paused_tag<'a, M: 'a>(label: &'a str) -> Element<'a, M> {
 
 /// The device button (`.dev`): the mic (or the muted mic, danger-toned), its
 /// name, a chevron; the open one carries the `hover` tint.
+#[cfg(test)]
 pub fn device<'a, M: Clone + 'a>(
     muted: bool,
     label: &str,
@@ -237,7 +238,7 @@ pub fn device<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let tone = |sub: Color| if muted { fixed::DANGER } else { sub };
     let glyph = if muted { Icon::MicOff } else { Icon::Mic };
-    let shown = cut(label, 12.0, font(Role::CONTROL), 120.0);
+    let shown = text::cut(label, 12.0, text::font(Role::CONTROL), 120.0);
     let face = row![
         icon(glyph, size::ICON_SMALL).color(tone(c().text_sub)),
         text::text(Role::CONTROL, shown).color(tone(c().text)),
@@ -473,4 +474,209 @@ pub fn chip<'a, M: 'a>(corners: f32, wave: Element<'a, M>, end: Element<'a, M>) 
         .width(Fill)
         .height(Fill)
         .into()
+}
+
+/// Compact 4-bar live audio level meter (for the bar's Mic and PC sound buttons).
+pub fn mini_meter<'a, M: 'a>(level: f32, active: bool) -> Element<'a, M> {
+    let lv = if active { level.clamp(0.0, 1.0) } else { 0.0 };
+    let weights = [0.45f32, 0.85, 1.0, 0.65];
+    let bars = weights.into_iter().map(|w| {
+        let h = if active {
+            (2.0 + (lv * 3.0).min(1.0) * w * 12.0).clamp(2.0, 14.0)
+        } else {
+            2.0
+        };
+        let fill = if active && lv > 0.01 {
+            c().accent
+        } else {
+            c().text_muted
+        };
+        container(Space::new())
+            .width(2)
+            .height(h)
+            .style(move |_| container::Style {
+                background: Some(fill.into()),
+                border: Border::default().rounded(1),
+                ..container::Style::default()
+            })
+            .into()
+    });
+    container(row(bars).spacing(2).align_y(Center))
+        .center_y(16)
+        .into()
+}
+
+/// Split Mic control: left icon toggles mute immediately; right live meter + chevron opens
+/// the Audio device picker.
+pub fn mic_control<'a, M: Clone + 'a>(
+    muted: bool,
+    level: f32,
+    open: bool,
+    on_toggle: M,
+    on_menu: M,
+) -> Element<'a, M> {
+    let glyph = if muted { Icon::MicOff } else { Icon::Mic };
+    let ink = if muted { fixed::DANGER } else { c().text };
+    let toggle = focus::press(
+        button(container(icon(glyph, size::ICON_SMALL).color(ink)).center(Fill))
+            .width(SIDE)
+            .height(SIDE)
+            .padding(0)
+            .style(move |_, status| button::Style {
+                background: hot(status).then(|| c().hover.into()),
+                text_color: ink,
+                border: Border::default().rounded(radius::TRACK),
+                ..button::Style::default()
+            }),
+        radius::TRACK,
+        Some(on_toggle),
+    );
+    let pick_face = row![
+        mini_meter(level, !muted),
+        icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub),
+    ]
+    .spacing(4)
+    .align_y(Center);
+    let pick = focus::press(
+        button(container(pick_face).center_y(Fill))
+            .height(SIDE)
+            .padding([0.0, 6.0])
+            .style(move |_, status| button::Style {
+                background: (open || hot(status)).then(|| c().hover.into()),
+                text_color: c().text,
+                border: Border::default().rounded(radius::TRACK),
+                ..button::Style::default()
+            }),
+        radius::TRACK,
+        Some(on_menu),
+    );
+    dir::row(vec![toggle.into(), pick.into()])
+        .spacing(1)
+        .align_y(Center)
+        .into()
+}
+
+/// Dedicated PC sound button: icon + live 4-bar loopback meter; click toggles PC sound on/off.
+pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> Element<'a, M> {
+    let ink = if on { c().accent } else { c().text_muted };
+    let face = row![
+        icon(Icon::Music, size::ICON_SMALL).color(ink),
+        mini_meter(level, on),
+    ]
+    .spacing(5)
+    .align_y(Center);
+    focus::press(
+        button(container(face).center_y(Fill))
+            .height(SIDE)
+            .padding([0.0, 8.0])
+            .style(move |_, status| button::Style {
+                background: if on {
+                    Some(
+                        if hot(status) {
+                            c().hover
+                        } else {
+                            c().accent_soft
+                        }
+                        .into(),
+                    )
+                } else {
+                    hot(status).then(|| c().hover.into())
+                },
+                text_color: ink,
+                border: Border::default().rounded(radius::TRACK),
+                ..button::Style::default()
+            }),
+        radius::TRACK,
+        Some(on_toggle),
+    )
+    .into()
+}
+
+/// Dedicated Hide button (out of the mic picker): Shield icon + optional zone count badge.
+pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> Element<'a, M> {
+    let active = zones > 0 || open;
+    let ink = if active { c().accent } else { c().text_sub };
+    let mut parts_row: Vec<Element<'a, M>> =
+        vec![icon(Icon::Shield, size::ICON_SMALL).color(ink).into()];
+    if zones > 0 {
+        parts_row.push(
+            text::text(mono(11.0, Weight::Semibold), zones.to_string())
+                .color(c().accent)
+                .into(),
+        );
+    }
+    let face = dir::row(parts_row).spacing(4).align_y(Center);
+    focus::press(
+        button(container(face).center_y(Fill))
+            .height(SIDE)
+            .padding([0.0, 8.0])
+            .style(move |_, status| button::Style {
+                background: if active {
+                    Some(
+                        if hot(status) {
+                            c().hover
+                        } else {
+                            c().accent_soft
+                        }
+                        .into(),
+                    )
+                } else {
+                    hot(status).then(|| c().hover.into())
+                },
+                text_color: ink,
+                border: Border::default().rounded(radius::TRACK),
+                ..button::Style::default()
+            }),
+        radius::TRACK,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// Clickable size + fps readout (opens the Options popover when on_press is Some).
+pub fn meta_button<'a, M: Clone + 'a>(
+    width: u32,
+    height: u32,
+    fps: String,
+    open: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let Some(msg) = on_press else {
+        return meta(width, height, fps);
+    };
+    let part = |s: String| {
+        text::text(mono(11.0, Weight::Medium), s)
+            .color(c().text_sub)
+            .wrapping(iced::widget::text::Wrapping::None)
+    };
+    let sep = container(Space::new())
+        .width(3)
+        .height(3)
+        .style(|_| container::Style {
+            background: Some(c().text_muted.into()),
+            border: Border::default().rounded(2),
+            ..container::Style::default()
+        });
+    let face = row![
+        part(format!("{width}×{height}")),
+        sep,
+        part(fps),
+        icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub),
+    ]
+    .spacing(6)
+    .align_y(Center);
+    focus::press(
+        button(container(face).center_y(Fill))
+            .height(SIDE)
+            .padding([0.0, 8.0])
+            .style(move |_, status| button::Style {
+                background: (open || hot(status)).then(|| c().hover.into()),
+                text_color: c().text_sub,
+                border: Border::default().rounded(radius::TRACK),
+                ..button::Style::default()
+            }),
+        radius::TRACK,
+        Some(msg),
+    )
+    .into()
 }

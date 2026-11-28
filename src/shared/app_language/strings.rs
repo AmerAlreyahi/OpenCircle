@@ -3051,6 +3051,20 @@ strings! {
         | "إعدادات الميكروفون";
     rec_mic_silent_dismiss: "Dismiss"
         | "إغلاق";
+    rec_sound_toggle: "PC sound"
+        | "صوت الجهاز";
+    rec_options: "Recording options"
+        | "خيارات التسجيل";
+    rec_fps_h: "Frame rate"
+        | "معدل الإطارات";
+    rec_cursor: "Show cursor"
+        | "إظهار المؤشر";
+    rec_countdown: "Countdown"
+        | "العد التنازلي";
+    rec_countdown_3s: "3 seconds"
+        | "3 ثوانٍ";
+    rec_on: "On"
+        | "مفعّل";
     win_t_record: "OpenCircle recording"
         | "تسجيل OpenCircle";
     rec_mute: "Mute microphone"

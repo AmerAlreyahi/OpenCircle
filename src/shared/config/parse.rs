@@ -413,6 +413,27 @@ impl Config {
                     .then_some(())
                     .ok_or_else(|| "expected 5000, 10000 or 20000 px".to_string())
             });
+            if let Some(r) = sub_section(t, p, "recording", &mut w) {
+                let (p, d) = ("snip.recording.", d.snip.recording);
+                c.snip.recording.sound_on = get(r, p, "sound_on", d.sound_on, &mut w);
+                c.snip.recording.fps = get_checked(r, p, "fps", d.fps, &mut w, |n: &u32| {
+                    [24, 30, 60]
+                        .contains(n)
+                        .then_some(())
+                        .ok_or_else(|| "expected 24, 30 or 60 fps".to_string())
+                });
+                c.snip.recording.show_cursor = get(r, p, "show_cursor", d.show_cursor, &mut w);
+                c.snip.recording.countdown =
+                    get_checked(r, p, "countdown", d.countdown, &mut w, |n: &u8| {
+                        [0, 3]
+                            .contains(n)
+                            .then_some(())
+                            .ok_or_else(|| "expected 0 or 3 seconds".to_string())
+                    });
+                c.snip.recording.save_on_stop = get(r, p, "save_on_stop", d.save_on_stop, &mut w);
+                c.snip.recording.video_folder = get(r, p, "video_folder", d.video_folder, &mut w);
+                c.snip.recording.audio_folder = get(r, p, "audio_folder", d.audio_folder, &mut w);
+            }
             if let Some(s) = sub_section(t, p, "studio", &mut w) {
                 let (p, d) = ("snip.studio.", d.snip.studio);
                 c.snip.studio.library = get(s, p, "library", d.library, &mut w);

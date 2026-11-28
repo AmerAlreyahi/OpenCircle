@@ -543,6 +543,51 @@ pub struct SnipConfig {
     /// OpenCircle Studio's side panels (`[snip.studio]`), written only when changed.
     #[serde(skip_serializing_if = "StudioConfig::is_default")]
     pub studio: StudioConfig,
+    /// Recording preferences (written only when changed).
+    #[serde(skip_serializing_if = "RecordingConfig::is_default")]
+    pub recording: RecordingConfig,
+}
+
+/// Recording preferences (U-02): PC sound defaults OFF (remembered once toggled on),
+/// fps / cursor / countdown options, and auto-save on Stop + OS folders by kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RecordingConfig {
+    /// Capture PC/system sound (OFF by default; remembered once turned on).
+    pub sound_on: bool,
+    /// Video frame rate: 24, 30 or 60.
+    pub fps: u32,
+    /// Include the mouse cursor in video recordings.
+    pub show_cursor: bool,
+    /// Pre-record countdown seconds: 0 (off) or 3.
+    pub countdown: u8,
+    /// Save recordings immediately to the OS folder when Stop is pressed.
+    pub save_on_stop: bool,
+    /// Custom folder for video recordings (empty = OS Videos/OpenCircle).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub video_folder: String,
+    /// Custom folder for audio recordings (empty = OS Music/OpenCircle).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audio_folder: String,
+}
+
+impl Default for RecordingConfig {
+    fn default() -> Self {
+        RecordingConfig {
+            sound_on: false,
+            fps: 30,
+            show_cursor: true,
+            countdown: 3,
+            save_on_stop: true,
+            video_folder: String::new(),
+            audio_folder: String::new(),
+        }
+    }
+}
+
+impl RecordingConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// OpenCircle Studio's side panels as the user last left them (the Steps panel closed at first).
@@ -818,6 +863,7 @@ impl Default for SnipConfig {
             long_max: DEFAULT_LONG_MAX,
             steps_spot: None,
             studio: StudioConfig::default(),
+            recording: RecordingConfig::default(),
         }
     }
 }

@@ -20,7 +20,7 @@ use crate::features::snip::record::placement::{self, Ctx, Row, Surface, Target};
 use crate::features::snip::record::real::{Failure, Flushed, Real, Request};
 use crate::features::snip::record::state::{Effect, Event, Fault, State};
 use crate::features::snip::record::zones::{Zone, Zones};
-use crate::features::snip::screens::record_bar::{self, Bar, Phase};
+use crate::features::snip::screens::record_bar::{self, Bar, Menu, Phase};
 use crate::features::snip::screens::record_result::{self as thumb, Thumb};
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
 use crate::t;
@@ -227,7 +227,11 @@ impl App {
             .ok()
             .and_then(|d| d.into_iter().next())
             .map(|d| d.name);
-        rec.bar.sound_on = rec.bar.sound.is_some();
+        let rc = crate::shared::config::current().snip.recording;
+        rec.bar.sound_on = rc.sound_on && rec.bar.sound.is_some();
+        rec.bar.fps = rc.fps;
+        rec.bar.show_cursor = rc.show_cursor;
+        rec.bar.countdown = rc.countdown;
         rec.mic_silent_dismissed = false;
         rec.t0 = Instant::now();
         rec.last_beat = rec.t0;
@@ -289,7 +293,7 @@ impl App {
     /// screen (drag an area, or click a window); `record_hide_picked` adds the zone.
     fn record_hide_pick(&mut self, app: bool) -> Task<Message> {
         let at = Instant::now();
-        self.rec.bar.menu = false;
+        self.rec.bar.menu = Menu::None;
         self.next = crate::app::message::Purpose::Search;
         self.live_next = false;
         let kind = match app {
@@ -436,7 +440,15 @@ impl App {
                 let b = &mut rec.bar;
                 b.phase = phase;
                 b.elapsed = elapsed;
-                b.menu &= matches!(phase, Phase::Ready | Phase::Recording | Phase::Paused);
+                if !matches!(phase, Phase::Ready | Phase::Recording | Phase::Paused) {
+                    b.menu = Menu::None;
+                }
+                if b.menu == Menu::Options && phase != Phase::Ready {
+                    b.menu = Menu::None;
+                }
+                if b.menu == Menu::Hide && !b.hides() {
+                    b.menu = Menu::None;
+                }
                 b.mic_silent = !rec.mic_silent_dismissed
                     && !b.muted
                     && rec.real.as_ref().is_some_and(|r| r.mic_silent());
@@ -444,6 +456,16 @@ impl App {
                 b.count = match rec.state {
                     State::Countdown(n) => Some(n),
                     _ => None,
+                };
+                b.mic_level = if b.muted {
+                    0.0
+                } else {
+                    rec.real.as_ref().map_or(0.0, |r| r.mic_level())
+                };
+                b.sound_level = if !b.sound_on {
+                    0.0
+                } else {
+                    rec.real.as_ref().map_or(0.0, |r| r.sound_level())
                 };
                 b.levels = match (b.audio_only, &rec.real) {
                     (false, _) => Vec::new(),
@@ -546,7 +568,8 @@ impl App {
                     false => Task::none(),
                 };
                 self.rec.count_at = at;
-                return match self.rec.real.is_some() && ready {
+                let count = self.rec.bar.countdown > 0;
+                return match self.rec.real.is_some() && ready && count {
                     true => picked,
                     false => Task::batch([picked, self.record_event(Event::Skip, at)]),
                 };
@@ -560,11 +583,61 @@ impl App {
             M::HideApp => return self.record_hide_pick(true),
             M::HideClear => {
                 self.rec.zones.clear();
-                self.rec.bar.menu = false;
+                self.rec.bar.menu = Menu::None;
                 return self.record_show(at);
             }
+            M::ToggleMic => return self.record_mute(at),
+            M::ToggleSound => {
+                let on = !self.rec.bar.sound_on;
+                return self.on_record_bar(M::Sound(on));
+            }
             M::Menu => {
-                self.rec.bar.menu = !self.rec.bar.menu;
+                self.rec.bar.menu = match self.rec.bar.menu == Menu::Audio {
+                    true => Menu::None,
+                    false => Menu::Audio,
+                };
+                return self.record_show(at);
+            }
+            M::MenuHide => {
+                self.rec.bar.menu = match self.rec.bar.menu == Menu::Hide {
+                    true => Menu::None,
+                    false => Menu::Hide,
+                };
+                return self.record_show(at);
+            }
+            M::MenuOptions => {
+                self.rec.bar.menu = match self.rec.bar.menu == Menu::Options {
+                    true => Menu::None,
+                    false => Menu::Options,
+                };
+                return self.record_show(at);
+            }
+            M::SetFps(fps) => {
+                if [24, 30, 60].contains(&fps) {
+                    self.rec.bar.fps = fps;
+                    self.rec.bar.menu = Menu::None;
+                    crate::shared::config::update_in_background(move |c| {
+                        c.snip.recording.fps = fps;
+                    });
+                }
+                return self.record_show(at);
+            }
+            M::SetCursor(on) => {
+                self.rec.bar.show_cursor = on;
+                self.rec.bar.menu = Menu::None;
+                crate::shared::config::update_in_background(move |c| {
+                    c.snip.recording.show_cursor = on;
+                });
+                return self.record_show(at);
+            }
+            M::SetCountdown(secs) => {
+                if [0, 3].contains(&secs) {
+                    self.rec.bar.countdown = secs;
+                    self.rec.bar.menu = Menu::None;
+                    crate::shared::config::update_in_background(move |c| {
+                        c.snip.recording.countdown = secs;
+                    });
+                }
                 return self.record_show(at);
             }
             // "Off" mutes (the mic is kept, to come back to); a microphone unmutes and switches
@@ -574,7 +647,7 @@ impl App {
                 let switching = i.is_some() && i != prev;
                 self.rec.bar.muted = i.is_none();
                 self.rec.bar.mic = i.or(self.rec.bar.mic);
-                self.rec.bar.menu = false;
+                self.rec.bar.menu = Menu::None;
                 self.rec.tray = None;
                 if switching {
                     self.rec.mic_silent_dismissed = false;
@@ -601,7 +674,10 @@ impl App {
             }
             M::Sound(on) => {
                 self.rec.bar.sound_on = on;
-                self.rec.bar.menu = false;
+                self.rec.bar.menu = Menu::None;
+                crate::shared::config::update_in_background(move |c| {
+                    c.snip.recording.sound_on = on;
+                });
                 if let Some(real) = &self.rec.real {
                     real.mute_sound(!on);
                 }
@@ -2120,5 +2196,25 @@ mod tests {
         if let Some(to) = std::env::var_os("OC_REC_OUT") {
             std::fs::copy(file, to).unwrap();
         }
+    }
+
+    /// U02-2: PC sound defaults OFF, toggling it updates bar + config, and options
+    /// (fps, show_cursor, countdown) update the bar.
+    #[test]
+    fn u02_2_pc_sound_defaults_off_and_options_update_bar() {
+        let mut app = app();
+        let _ = app.record_start(false, Target::Area);
+        assert!(!app.rec.bar.sound_on, "PC sound must default OFF");
+        assert_eq!(app.rec.bar.fps, 30);
+        assert!(app.rec.bar.show_cursor);
+        assert_eq!(app.rec.bar.countdown, 3);
+        let _ = app.on_record_bar(B::ToggleSound);
+        assert!(app.rec.bar.sound_on, "ToggleSound turns PC sound on");
+        let _ = app.on_record_bar(B::SetFps(60));
+        let _ = app.on_record_bar(B::SetCursor(false));
+        let _ = app.on_record_bar(B::SetCountdown(0));
+        assert_eq!(app.rec.bar.fps, 60);
+        assert!(!app.rec.bar.show_cursor);
+        assert_eq!(app.rec.bar.countdown, 0);
     }
 }

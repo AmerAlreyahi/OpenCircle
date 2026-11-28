@@ -26,10 +26,11 @@ use crate::t;
 /// The bar's corners (`.rec`: 26).
 pub const RADIUS: f32 = 26.0;
 /// The bar's width by what it shows, so it does not breathe as the time counts.
-const W_VIDEO: f32 = 620.0;
-const W_AUDIO: f32 = 544.0;
+const W_VIDEO: f32 = 610.0;
+const W_AUDIO: f32 = 524.0;
 const W_PAUSED: f32 = 88.0;
-const W_READY: f32 = 564.0;
+const W_PAUSED_VIDEO: f32 = 140.0;
+const W_READY: f32 = 590.0;
 /// The error card's width and the gap under the bar.
 const CARD_W: f32 = 420.0;
 const GAP: f32 = parts::GAP;
@@ -39,6 +40,19 @@ const PAD: f32 = 8.0;
 const HEADING: f32 = 30.0;
 /// The distance from the screen's top edge (the design: 14 px).
 const TOP: f32 = 14.0;
+
+/// Which popover hangs under the recording bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Menu {
+    #[default]
+    None,
+    /// Microphone & PC sound device picker (no Hide group).
+    Audio,
+    /// Dedicated Hide zones popover (Hide an area, Hide an app, Clear all).
+    Hide,
+    /// Recording options popover (fps 24/30/60, show cursor, countdown 0/3 s).
+    Options,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -59,12 +73,26 @@ pub enum Msg {
     Resume,
     Stop,
     Discard,
-    /// The device name: open / close the list.
+    /// One-click mute / unmute the microphone.
+    ToggleMic,
+    /// One-click toggle PC sound on / off.
+    ToggleSound,
+    /// Open / close the Audio device picker.
     Menu,
-    /// A microphone of the list (`None`: off).
+    /// Open / close the dedicated Hide popover.
+    MenuHide,
+    /// Open / close the Options popover (fps, cursor, countdown).
+    MenuOptions,
+    /// A microphone of the list (None = off).
     Mic(Option<usize>),
-    /// Sound from the PC on / off.
+    /// The PC's sound on or off.
     Sound(bool),
+    /// Frame rate choice from the Options popover (24, 30 or 60).
+    SetFps(u32),
+    /// Show cursor choice from the Options popover.
+    SetCursor(bool),
+    /// Countdown choice from the Options popover (0 or 3 s).
+    SetCountdown(u8),
     /// The error card's fix (record without a microphone) and Try again.
     Fix,
     Retry,
@@ -92,7 +120,15 @@ pub struct Bar {
     pub mic: Option<usize>,
     pub sound: Option<String>,
     pub sound_on: bool,
-    pub menu: bool,
+    pub menu: Menu,
+    /// Live microphone RMS level (0..1) for the bar's Mic meter.
+    pub mic_level: f32,
+    /// Live PC sound RMS level (0..1) for the bar's Speaker meter.
+    pub sound_level: f32,
+    /// Show cursor in video recordings.
+    pub show_cursor: bool,
+    /// Pre-record countdown seconds (0 or 3).
+    pub countdown: u8,
     /// True when an unmuted mic is delivering all-zero packets (shows calm notice card).
     pub mic_silent: bool,
     pub size: (u32, u32),
@@ -120,7 +156,11 @@ impl Bar {
             mic: None,
             sound: None,
             sound_on: false,
-            menu: false,
+            menu: Menu::None,
+            mic_level: 0.0,
+            sound_level: 0.0,
+            show_cursor: true,
+            countdown: 3,
             mic_silent: false,
             size: (1920, 1080),
             fps: 30,
@@ -142,6 +182,7 @@ impl Bar {
         format!("{} {}", self.fps, t!(rec_fps))
     }
 
+    #[cfg(test)]
     fn device_label(&self) -> String {
         match (self.muted, self.mic.and_then(|i| self.mics.get(i))) {
             (true, _) => t!(rec_mic_muted).to_string(),
@@ -154,38 +195,41 @@ impl Bar {
         match (self.phase, self.audio_only) {
             (Phase::Ready, _) => W_READY,
             (Phase::Paused, true) => W_AUDIO + W_PAUSED,
-            (Phase::Paused, false) => W_VIDEO + W_PAUSED,
+            (Phase::Paused, false) => W_VIDEO + W_PAUSED_VIDEO,
             (_, true) => W_AUDIO,
             (_, false) => W_VIDEO,
         }
     }
 
     fn menu_rows(&self) -> (usize, usize) {
-        let (items, lines) = match self.sound.is_some() {
-            true => (self.mics.len() + 3, 1),
-            false => (self.mics.len() + 1, 0),
-        };
-        match self.hides() {
-            true => (
-                items + 1 + usize::from(self.can_hide_app) + usize::from(self.zones > 0),
-                lines + 1,
+        match self.menu {
+            Menu::None => (0, 0),
+            Menu::Audio => match self.sound.is_some() {
+                true => (self.mics.len() + 3, 1),
+                false => (self.mics.len() + 1, 0),
+            },
+            Menu::Hide => (
+                1 + usize::from(self.can_hide_app) + usize::from(self.zones > 0),
+                0,
             ),
-            false => (items, lines),
+            Menu::Options => (7, 2),
         }
     }
 
     fn shows_silent_card(&self) -> bool {
-        self.mic_silent && !self.menu && matches!(self.phase, Phase::Recording | Phase::Paused)
+        self.mic_silent
+            && self.menu == Menu::None
+            && matches!(self.phase, Phase::Recording | Phase::Paused)
     }
 
-    /// The window's size: the bar, and the device list or the error/silent card under it.
+    /// The window's size: the bar, and the active popover or error/silent card under it.
     pub fn size(&self) -> Size {
         let under = match (self.menu, self.phase) {
-            (true, _) => {
+            (Menu::Audio | Menu::Hide | Menu::Options, _) => {
                 let (items, lines) = self.menu_rows();
                 GAP + option_list::floating_menu_height(items, lines) + HEADING * (lines + 1) as f32
             }
-            (false, Phase::Error(_)) => GAP + 150.0,
+            (Menu::None, Phase::Error(_)) => GAP + 150.0,
             _ if self.shows_silent_card() => GAP + 128.0,
             _ => 0.0,
         };
@@ -206,8 +250,10 @@ impl Bar {
 
     pub fn view(&self, corners: f32) -> Element<'_, Msg> {
         let under = match (self.menu, self.phase) {
-            (true, _) => Some(self.devices()),
-            (false, Phase::Error(fault)) => Some(self.error(fault)),
+            (Menu::Audio, _) => Some(self.devices()),
+            (Menu::Hide, _) => Some(self.hide_menu()),
+            (Menu::Options, _) => Some(self.options_menu()),
+            (Menu::None, Phase::Error(fault)) => Some(self.error(fault)),
             _ if self.shows_silent_card() => Some(self.silent_mic_card()),
             _ => None,
         };
@@ -238,8 +284,23 @@ impl Bar {
                         below,
                     ),
                 ],
-                vec![self.device_button()],
-                vec![parts::meta(self.size.0, self.size.1, self.fps_words())],
+                self.audio_segment(),
+                vec![tip(
+                    parts::hide_button(self.zones, self.menu == Menu::Hide, Msg::MenuHide),
+                    t!(rec_hide),
+                    below,
+                )],
+                vec![tip(
+                    parts::meta_button(
+                        self.size.0,
+                        self.size.1,
+                        self.fps_words(),
+                        self.menu == Menu::Options,
+                        Some(Msg::MenuOptions),
+                    ),
+                    t!(rec_options),
+                    below,
+                )],
             ],
             _ => {
                 let paused = matches!(self.phase, Phase::Paused | Phase::Error(_));
@@ -286,12 +347,23 @@ impl Bar {
                         below,
                     ),
                 ];
-                let audio = vec![self.device_button()];
+                let audio = self.audio_segment();
                 let tail = vec![match self.audio_only {
                     true => parts::levels(&self.levels),
-                    false => parts::meta(self.size.0, self.size.1, self.fps_words()),
+                    false => {
+                        parts::meta_button(self.size.0, self.size.1, self.fps_words(), false, None)
+                    }
                 }];
-                vec![status, transport, audio, tail]
+                let mut segs = vec![status, transport, audio];
+                if self.hides() {
+                    segs.push(vec![tip(
+                        parts::hide_button(self.zones, self.menu == Menu::Hide, Msg::MenuHide),
+                        t!(rec_hide),
+                        below,
+                    )]);
+                }
+                segs.push(tail);
+                segs
             }
         };
         parts::bar(
@@ -303,15 +375,30 @@ impl Bar {
         )
     }
 
-    fn device_button(&self) -> Element<'_, Msg> {
-        tip(
-            parts::device(self.muted, &self.device_label(), self.menu, Msg::Menu),
+    fn audio_segment(&self) -> Vec<Element<'_, Msg>> {
+        let below = iced::widget::tooltip::Position::Bottom;
+        let mut items = vec![tip(
+            parts::mic_control(
+                self.muted,
+                self.mic_level,
+                self.menu == Menu::Audio,
+                Msg::ToggleMic,
+                Msg::Menu,
+            ),
             t!(rec_mic_pick),
-            iced::widget::tooltip::Position::Bottom,
-        )
+            below,
+        )];
+        if self.sound.is_some() {
+            items.push(tip(
+                parts::sound_control(self.sound_on, self.sound_level, Msg::ToggleSound),
+                t!(rec_sound_toggle),
+                below,
+            ));
+        }
+        items
     }
 
-    /// The list under the bar (`devmenu`): the microphones and Off, then the PC's sound.
+    /// Audio device picker: Microphones (+ Off) and PC sound (+ Off), live device clearly marked.
     fn devices(&self) -> Element<'_, Msg> {
         let mut rows: Vec<Element<'_, Msg>> = vec![parts::heading(t!(rec_mic))];
         for (i, name) in self.mics.iter().enumerate() {
@@ -354,19 +441,74 @@ impl Bar {
                 Msg::Sound(false),
             ));
         }
-        if self.hides() {
-            rows.push(option_list::separator());
-            rows.push(parts::heading(t!(rec_hide)));
-            let item = |label, msg| option_list::floating_item_when(label, None, false, Some(msg));
-            rows.push(item(t!(rec_hide_area), Msg::HideArea));
-            if self.can_hide_app {
-                rows.push(item(t!(rec_hide_app), Msg::HideApp));
-            }
-            if self.zones > 0 {
-                rows.push(item(t!(rec_hide_clear), Msg::HideClear));
-            }
-        }
         option_list::floating_menu_width(crate::shared::kit::tokens::widget_e::MENU_W_REC, rows)
+    }
+
+    /// Dedicated Hide popover (out of the mic picker): Hide an area, Hide an app, Clear all.
+    fn hide_menu(&self) -> Element<'_, Msg> {
+        let mut rows: Vec<Element<'_, Msg>> = vec![parts::heading(t!(rec_hide))];
+        let item = |label, msg| option_list::floating_item_when(label, None, false, Some(msg));
+        rows.push(item(t!(rec_hide_area), Msg::HideArea));
+        if self.can_hide_app {
+            rows.push(item(t!(rec_hide_app), Msg::HideApp));
+        }
+        if self.zones > 0 {
+            rows.push(item(t!(rec_hide_clear), Msg::HideClear));
+        }
+        option_list::floating_menu_width(crate::shared::kit::tokens::widget_e::MENU_W, rows)
+    }
+
+    /// Compact Options popover opened from the size/fps readout: fps 24/30/60, cursor, countdown.
+    fn options_menu(&self) -> Element<'_, Msg> {
+        let mut rows: Vec<Element<'_, Msg>> = vec![parts::heading(t!(rec_fps_h))];
+        for (fps, label) in [(24u32, "24 fps"), (30, "30 fps"), (60, "60 fps")] {
+            let on = self.fps == fps;
+            rows.push(option_list::floating_item(
+                label,
+                on,
+                None,
+                false,
+                on,
+                Msg::SetFps(fps),
+            ));
+        }
+        rows.push(option_list::separator());
+        rows.push(parts::heading(t!(rec_cursor)));
+        rows.push(option_list::floating_item(
+            t!(rec_on),
+            self.show_cursor,
+            None,
+            false,
+            self.show_cursor,
+            Msg::SetCursor(true),
+        ));
+        rows.push(option_list::floating_item(
+            t!(rec_off),
+            !self.show_cursor,
+            None,
+            false,
+            !self.show_cursor,
+            Msg::SetCursor(false),
+        ));
+        rows.push(option_list::separator());
+        rows.push(parts::heading(t!(rec_countdown)));
+        rows.push(option_list::floating_item(
+            t!(rec_countdown_3s),
+            self.countdown == 3,
+            None,
+            false,
+            self.countdown == 3,
+            Msg::SetCountdown(3),
+        ));
+        rows.push(option_list::floating_item(
+            t!(rec_off),
+            self.countdown == 0,
+            None,
+            false,
+            self.countdown == 0,
+            Msg::SetCountdown(0),
+        ));
+        option_list::floating_menu_width(crate::shared::kit::tokens::widget_e::MENU_W, rows)
     }
 
     fn error(&self, fault: Fault) -> Element<'_, Msg> {
@@ -449,11 +591,11 @@ mod tests {
                 let mut muted = bar(Phase::Recording, false);
                 muted.muted = true;
                 let mut open = bar(Phase::Recording, false);
-                open.menu = true;
+                open.menu = Menu::Audio;
                 let mut hide_ready = bar(Phase::Ready, false);
-                (hide_ready.menu, hide_ready.can_hide_app) = (true, true);
+                (hide_ready.menu, hide_ready.can_hide_app) = (Menu::Hide, true);
                 let mut hide_paused = bar(Phase::Paused, false);
-                (hide_paused.menu, hide_paused.zones) = (true, 2);
+                (hide_paused.menu, hide_paused.zones) = (Menu::Hide, 2);
                 let cases = [
                     ("hide-ready", hide_ready),
                     ("hide-paused", hide_paused),
@@ -582,7 +724,7 @@ mod tests {
     fn r02_6_the_window_grows_for_the_list_and_the_card() {
         let plain = bar(Phase::Recording, false);
         let mut open = plain.clone();
-        open.menu = true;
+        open.menu = Menu::Audio;
         assert!(open.size().height > plain.size().height + 100.0);
         assert!(bar(Phase::Error(Fault::Mic), false).size().height > plain.size().height + 80.0);
         assert!(bar(Phase::Recording, true).size().width < plain.size().width);
@@ -596,10 +738,11 @@ mod tests {
     fn r06_10_the_hide_group_is_in_the_list_before_record_and_while_paused() {
         let open = |phase, audio| {
             let mut b = bar(phase, audio);
-            b.menu = true;
+            b.menu = Menu::Hide;
             b
         };
-        let plain = open(Phase::Recording, false);
+        let mut plain = bar(Phase::Recording, false);
+        plain.menu = Menu::Audio;
         assert!(!plain.hides() && !open(Phase::Ready, true).hides());
         let ready = open(Phase::Ready, false);
         assert!(ready.hides() && open(Phase::Paused, false).hides());
@@ -608,7 +751,6 @@ mod tests {
         with_app.can_hide_app = true;
         let mut with_zone = with_app.clone();
         with_zone.zones = 1;
-        assert!(h(&ready) > h(&plain), "the group makes the list taller");
         assert!(h(&with_app) > h(&ready) && h(&with_zone) > h(&with_app));
         let reach = |b: &Bar| -> Vec<Msg> {
             let size = b.size();
@@ -655,7 +797,7 @@ mod tests {
     #[test]
     fn r04c_3_dropdown_press_does_not_grab_and_silent_card_sends_messages() {
         let mut open = bar(Phase::Recording, false);
-        open.menu = true;
+        open.menu = Menu::Audio;
         let size = open.size();
         // Sweep the entire dropdown area below the bar (y > BAR_H): Msg::Grab must NEVER fire.
         for y in ((parts::BAR_H as u32 + 4)..size.height as u32).step_by(6) {
@@ -697,5 +839,55 @@ mod tests {
             msgs.contains(&Msg::DismissSilent),
             "DismissSilent button missing: {msgs:?}"
         );
+    }
+
+    /// U02-2: Mic toggle, PC sound toggle, dedicated Hide button, and Options popover (fps 24/30/60,
+    /// cursor on/off, countdown 0/3 s) are all reachable and emit their messages; Hide is out of Audio menu.
+    #[test]
+    fn u02_2_bar_controls_and_options_popover() {
+        let ready = bar(Phase::Ready, false);
+        let hit = |b: &Bar, x: f32| shot::click(b.view(RADIUS), b.size(), Point::new(x, 26.0));
+        let top: Vec<Msg> = (0..ready.size().width as u32)
+            .step_by(3)
+            .flat_map(|x| hit(&ready, x as f32))
+            .collect();
+        for want in [
+            Msg::Record,
+            Msg::Cancel,
+            Msg::ToggleMic,
+            Msg::Menu,
+            Msg::ToggleSound,
+            Msg::MenuHide,
+            Msg::MenuOptions,
+        ] {
+            assert!(top.contains(&want), "Ready bar missing {want:?}: {top:?}");
+        }
+        let mut opts = bar(Phase::Ready, false);
+        opts.menu = Menu::Options;
+        let size = opts.size();
+        let all: Vec<Msg> = (parts::BAR_H as u32 + 4..size.height as u32)
+            .step_by(4)
+            .flat_map(|y| {
+                shot::click(
+                    opts.view(RADIUS),
+                    size,
+                    Point::new(size.width / 2.0, y as f32),
+                )
+            })
+            .collect();
+        for want in [
+            Msg::SetFps(24),
+            Msg::SetFps(30),
+            Msg::SetFps(60),
+            Msg::SetCursor(true),
+            Msg::SetCursor(false),
+            Msg::SetCountdown(3),
+            Msg::SetCountdown(0),
+        ] {
+            assert!(
+                all.contains(&want),
+                "Options popover missing {want:?}: {all:?}"
+            );
+        }
     }
 }

@@ -194,6 +194,14 @@ impl Real {
         self.live.as_ref().map_or(0.0, |l| l.session.level())
     }
 
+    pub fn mic_level(&self) -> f32 {
+        self.live.as_ref().map_or(0.0, |l| l.session.mic_level())
+    }
+
+    pub fn sound_level(&self) -> f32 {
+        self.live.as_ref().map_or(0.0, |l| l.session.sound_level())
+    }
+
     /// Why the input ended, if it did (disk low, stream ended, microphone gone, write failed).
     pub fn fault(&self) -> Option<Fault> {
         self.live.as_ref().and_then(|l| l.session.fault())
