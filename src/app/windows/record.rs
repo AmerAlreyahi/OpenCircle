@@ -199,6 +199,16 @@ impl Windows {
         }
     }
 
+    /// Syncs the audio result chip's playback state and progress with the in-process player.
+    pub fn sync_record_audio(&mut self, playing: bool, pos: std::time::Duration) {
+        if let Some((_, thumb)) = &mut self.record_thumb
+            && thumb.audio_only
+        {
+            thumb.playing = playing;
+            thumb.play_pos = pos;
+        }
+    }
+
     /// `dt` passed: the thumbnail's timer runs. `true` once it has slid away (closed here).
     pub fn tick_record_thumb(&mut self, dt: std::time::Duration) -> (bool, Task<Msg>) {
         let gone = self.record_thumb.as_mut().is_some_and(|(_, t)| t.tick(dt));

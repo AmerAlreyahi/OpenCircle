@@ -34,6 +34,7 @@ impl Fake {
     }
 
     /// A waveform of `n` bars for a finished audio recording.
+    #[cfg(test)]
     pub fn wave(n: usize) -> Vec<f32> {
         (0..n)
             .map(|i| 0.25 + 0.7 * ((i as f32 * 0.9).sin() * (i as f32 * 0.37).cos()).abs())

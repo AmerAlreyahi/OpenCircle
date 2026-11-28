@@ -27,6 +27,9 @@ pub(crate) struct Gst {
     pub(crate) mini_object_unref: unsafe extern "C" fn(*mut c_void),
     object_unref: unsafe extern "C" fn(*mut c_void),
     factory_find: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    query_position: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
+    query_duration: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
+    seek_simple: unsafe extern "C" fn(*mut c_void, c_int, c_int, i64) -> c_int,
 }
 
 /// GstMapInfo (ABI-stable since GStreamer 1.0).
@@ -42,7 +45,10 @@ struct MapInfo {
 }
 
 const STATE_NULL: c_int = 1;
+const STATE_PAUSED: c_int = 3;
 const STATE_PLAYING: c_int = 4;
+const FORMAT_TIME: c_int = 3;
+const SEEK_FLAG_FLUSH: c_int = 1;
 const MAP_READ: c_int = 1;
 const MAP_WRITE: c_int = 2;
 const MESSAGE_EOS: c_int = 1;
@@ -118,6 +124,9 @@ impl Gst {
                 mini_object_unref: f!(c"gst_mini_object_unref"),
                 object_unref: f!(c"gst_object_unref"),
                 factory_find: f!(c"gst_element_factory_find"),
+                query_position: f!(c"gst_element_query_position"),
+                query_duration: f!(c"gst_element_query_duration"),
+                seek_simple: f!(c"gst_element_seek_simple"),
             };
             if init(
                 std::ptr::null_mut(),
@@ -434,6 +443,169 @@ impl Drop for Feed {
             for (_, src) in &self.srcs {
                 (self.gst.object_unref)(*src);
             }
+            (self.gst.object_unref)(self.pipe);
+        }
+    }
+}
+
+/// Quotes a path for a GStreamer `filesrc location="..."` launch string.
+fn quote_location(path: &std::path::Path) -> String {
+    let raw = path.to_string_lossy();
+    let escaped = raw.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
+}
+
+/// An in-process audio playback pipeline (`filesrc ! decodebin ! audioconvert ! audioresample !
+/// autoaudiosink`), stopped and freed on drop.
+pub(crate) struct Play {
+    gst: &'static Gst,
+    pipe: *mut c_void,
+    playing: bool,
+    eos: bool,
+}
+
+// SAFETY: GStreamer pipelines are thread-safe; `Play` is driven by one owner at a time.
+unsafe impl Send for Play {}
+
+impl Gst {
+    /// Opens an audio file and starts playing it in-process through `autoaudiosink`.
+    pub(crate) fn play_file(&'static self, path: &std::path::Path) -> Result<Play, String> {
+        let loc = quote_location(path);
+        let line = format!(
+            "filesrc location={loc} ! decodebin ! audioconvert ! audioresample ! autoaudiosink"
+        );
+        let pipe = self.parse(&line)?;
+        // SAFETY: `pipe` is a live pipeline owned by `Play` and unreffed on drop.
+        unsafe {
+            (self.set_state)(pipe, STATE_PLAYING);
+        }
+        Ok(Play {
+            gst: self,
+            pipe,
+            playing: true,
+            eos: false,
+        })
+    }
+
+    /// Decodes an audio file to mono 8 kHz `f32` samples for waveform extraction.
+    pub(crate) fn decode_mono_f32(&'static self, path: &std::path::Path) -> Option<Vec<f32>> {
+        let loc = quote_location(path);
+        let line = format!(
+            "filesrc location={loc} ! decodebin ! audioconvert ! audioresample !              audio/x-raw,format=F32LE,channels=1,rate=8000 ! appsink name=sink sync=false"
+        );
+        let pipe = self.launch(&line).ok()?;
+        let mut out = Vec::new();
+        loop {
+            let sample = pipe.pull(Duration::from_millis(500));
+            if sample.is_null() {
+                break;
+            }
+            // SAFETY: `sample` is a live GstSample returned by `pull`, unreffed right below.
+            unsafe {
+                let buf = (self.sample_get_buffer)(sample);
+                if !buf.is_null() {
+                    let mut map: MapInfo = std::mem::zeroed();
+                    if (self.buffer_map)(buf, &mut map, MAP_READ) != 0 {
+                        let bytes = std::slice::from_raw_parts(map.data, map.size);
+                        for &chunk in bytes.as_chunks::<4>().0 {
+                            out.push(f32::from_le_bytes(chunk));
+                        }
+                        (self.buffer_unmap)(buf, &mut map);
+                    }
+                }
+                (self.mini_object_unref)(sample);
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+impl Play {
+    pub(crate) fn pause(&mut self) {
+        if self.playing {
+            // SAFETY: `pipe` is live until Drop.
+            unsafe {
+                (self.gst.set_state)(self.pipe, STATE_PAUSED);
+            }
+            self.playing = false;
+        }
+    }
+
+    pub(crate) fn resume(&mut self) {
+        if !self.playing && !self.eos {
+            // SAFETY: `pipe` is live until Drop.
+            unsafe {
+                (self.gst.set_state)(self.pipe, STATE_PLAYING);
+            }
+            self.playing = true;
+        }
+    }
+
+    pub(crate) fn restart(&mut self) {
+        // SAFETY: `pipe` is live until Drop.
+        unsafe {
+            (self.gst.seek_simple)(self.pipe, FORMAT_TIME, SEEK_FLAG_FLUSH, 0);
+            (self.gst.set_state)(self.pipe, STATE_PLAYING);
+        }
+        self.playing = true;
+        self.eos = false;
+    }
+
+    pub(crate) fn is_playing(&self) -> bool {
+        self.playing && !self.eos
+    }
+
+    pub(crate) fn position(&self) -> Duration {
+        let mut pos: i64 = 0;
+        // SAFETY: `pipe` is live until Drop.
+        let ok = unsafe { (self.gst.query_position)(self.pipe, FORMAT_TIME, &mut pos) };
+        if ok != 0 && pos > 0 {
+            Duration::from_nanos(pos as u64)
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn duration(&self) -> Duration {
+        let mut dur: i64 = 0;
+        // SAFETY: `pipe` is live until Drop.
+        let ok = unsafe { (self.gst.query_duration)(self.pipe, FORMAT_TIME, &mut dur) };
+        if ok != 0 && dur > 0 {
+            Duration::from_nanos(dur as u64)
+        } else {
+            Duration::ZERO
+        }
+    }
+
+    pub(crate) fn poll_finished(&mut self) -> bool {
+        if self.eos {
+            return true;
+        }
+        // SAFETY: bus and popped message are unreffed before returning.
+        unsafe {
+            let bus = (self.gst.element_get_bus)(self.pipe);
+            if bus.is_null() {
+                return false;
+            }
+            let msg = (self.gst.bus_timed_pop_filtered)(bus, 0, MESSAGE_EOS | MESSAGE_ERROR);
+            (self.gst.object_unref)(bus);
+            if !msg.is_null() {
+                (self.gst.mini_object_unref)(msg);
+                self.eos = true;
+                self.playing = false;
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl Drop for Play {
+    fn drop(&mut self) {
+        // SAFETY: `pipe` is ours from `play_file`, freed once.
+        unsafe {
+            (self.gst.set_state)(self.pipe, STATE_NULL);
             (self.gst.object_unref)(self.pipe);
         }
     }

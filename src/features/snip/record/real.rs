@@ -47,6 +47,7 @@ pub struct Failure {
 pub struct Flushed {
     pub file: Option<PathBuf>,
     pub poster: Option<(u32, u32, Vec<u8>)>,
+    pub wave: Vec<f32>,
     pub error: Option<String>,
 }
 
@@ -272,6 +273,7 @@ fn open_inputs(
 /// Stops the session and says how it ended.
 fn finish(live: Live) -> Flushed {
     let poster = live.session.poster();
+    let wave = live.session.wave(audio::player::WAVE_BARS);
     let error = match live.session.stop() {
         Ok(stats) => {
             crate::log!(
@@ -291,6 +293,7 @@ fn finish(live: Live) -> Flushed {
     Flushed {
         file: kept.then_some(live.path),
         poster,
+        wave,
         error,
     }
 }

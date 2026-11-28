@@ -112,6 +112,8 @@ struct Shared {
     mic_silent: AtomicBool,
     /// First video frame downscaled to a small RGBA poster (w, h, rgba) for the result widget.
     poster: Mutex<Option<(u32, u32, Vec<u8>)>>,
+    /// Per-chunk RMS levels of the written mixed audio, downsampled on stop for the real waveform.
+    wave_chunks: Mutex<Vec<f32>>,
 }
 
 enum Msg {
@@ -262,6 +264,12 @@ impl Session {
     /// Downscaled first video frame (w, h, rgba) if a video frame was captured.
     pub fn poster(&self) -> Option<(u32, u32, Vec<u8>)> {
         self.shared.poster.lock().unwrap().clone()
+    }
+
+    /// Real waveform bars (`bars` values in `0.08..=1.0`) derived from the written audio levels.
+    pub fn wave(&self, bars: usize) -> Vec<f32> {
+        let chunks = self.shared.wave_chunks.lock().unwrap();
+        crate::shared::platform::audio::player::wave_bars(&chunks, bars)
     }
 
     pub fn mute_sound(&self, muted: bool) {
@@ -490,6 +498,23 @@ fn write(
             .store(mixer.system_level().to_bits(), Ordering::Relaxed);
         if n == 0 || dead {
             return Ok(());
+        }
+        let sum_sq: f64 = mixed
+            .iter()
+            .filter(|v| v.is_finite())
+            .map(|&v| f64::from(v) * f64::from(v))
+            .sum();
+        let rms = (sum_sq / mixed.len().max(1) as f64).sqrt() as f32;
+        {
+            let mut w = shared.wave_chunks.lock().unwrap();
+            w.push(rms);
+            if w.len() > 4096 {
+                let compacted: Vec<f32> = w
+                    .chunks(2)
+                    .map(|c| c.iter().copied().fold(0.0f32, f32::max))
+                    .collect();
+                *w = compacted;
+            }
         }
         let at = shared.audio_frames.fetch_add(n as u64, Ordering::SeqCst);
         sink.audio(mixed, Duration::from_secs_f64(at as f64 / 48_000.0))

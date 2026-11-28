@@ -7,6 +7,7 @@
 //! released when dropped so idle cost stays zero.
 
 mod channel;
+pub mod player;
 #[cfg(target_os = "linux")]
 mod pulse;
 pub mod resample;

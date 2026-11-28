@@ -70,6 +70,10 @@ pub(crate) struct Recording {
     saved_label: Option<String>,
     /// First captured video frame (w, h, rgba) for the video result poster.
     poster: Option<(u32, u32, Vec<u8>)>,
+    /// Real waveform bars captured from the recording's audio (or decoded from an offered file).
+    wave: Vec<f32>,
+    /// In-process audio player for the audio result chip (U-04 item 3).
+    player: Option<platform::audio::player::Player>,
 }
 
 impl Default for Recording {
@@ -100,6 +104,8 @@ impl Default for Recording {
             mic_silent_dismissed: false,
             saved_label: None,
             poster: None,
+            wave: Vec::new(),
+            player: None,
         }
     }
 }
@@ -219,6 +225,8 @@ impl App {
         self.rec.write_failed = false;
         self.rec.saved_label = None;
         self.rec.poster = None;
+        self.rec.wave.clear();
+        self.rec.player = None;
         let task = Task::batch([closed, self.record_start(audio_only, target)]);
         if let Some((_, _, w, h)) = region {
             // what is written (scaled over the encoders' limit, never cut)
@@ -436,6 +444,8 @@ impl App {
     fn record_flushed(&mut self, done: Flushed, at: Instant) -> Task<Message> {
         self.rec.file = done.file;
         self.rec.poster = done.poster;
+        self.rec.wave = done.wave;
+        self.rec.player = None;
         let failed = done.error.is_some() || self.rec.write_failed;
         if failed {
             self.rec.in_use = true; // never routed to Recent / deleted: it is what we have
@@ -562,11 +572,20 @@ impl App {
                     t.poster = Some(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone()));
                 }
                 if audio_only {
-                    t.wave = Fake::wave(30);
+                    t.wave = if !self.rec.wave.is_empty() {
+                        self.rec.wave.clone()
+                    } else if let Some(file) = &self.rec.file {
+                        platform::audio::player::waveform(file, platform::audio::player::WAVE_BARS)
+                    } else {
+                        platform::audio::player::wave_bars(&[], platform::audio::player::WAVE_BARS)
+                    };
                 }
                 tasks.push(self.windows.show_record_thumb(t, screen));
             }
-            State::Idle => tasks.push(self.windows.close_record_thumb()),
+            State::Idle => {
+                self.rec.player = None;
+                tasks.push(self.windows.close_record_thumb());
+            }
             _ => {}
         }
         Task::batch(tasks).map(Message::Windows)
@@ -840,7 +859,30 @@ impl App {
         match act {
             Act::Play => {
                 self.rec.in_use = true;
-                if !self.rec.bar.audio_only {
+                if self.rec.bar.audio_only {
+                    if let Some(player) = self.rec.player.as_mut() {
+                        if player.is_playing() {
+                            player.pause();
+                            self.windows.sync_record_audio(false, player.position());
+                        } else if player.poll_finished() {
+                            player.restart();
+                            self.windows.sync_record_audio(true, Duration::ZERO);
+                        } else {
+                            player.resume();
+                            self.windows.sync_record_audio(true, player.position());
+                        }
+                    } else {
+                        match platform::audio::player::Player::open(&file) {
+                            Ok(player) => {
+                                self.rec.player = Some(player);
+                                self.windows.sync_record_audio(true, Duration::ZERO);
+                            }
+                            Err(e) => {
+                                crate::log!("[opencircle] Play audio in-chip failed: {e}");
+                            }
+                        }
+                    }
+                } else {
                     std::thread::spawn(move || {
                         if let Err(e) = platform::sys::open::open_file(&file) {
                             crate::log!("[opencircle] Play recording failed: {e}");
@@ -876,6 +918,7 @@ impl App {
             }
             Act::Delete => {
                 let audio_only = self.rec.bar.audio_only;
+                self.rec.player = None;
                 self.rec.file = None;
                 self.rec.in_use = false;
                 self.rec.saved_label = None;
@@ -1027,6 +1070,7 @@ impl App {
     /// wait: a stuck encoder cannot hold the exit). NOTHING is deleted or moved here, whatever
     /// Recent says: the file stays in the temp folder and the next start offers it.
     pub(crate) fn record_shutdown(&mut self) {
+        self.rec.player = None;
         let wait = Duration::from_secs(8);
         let mut done = self
             .rec
@@ -1131,14 +1175,24 @@ impl App {
         let dt = at.saturating_duration_since(self.rec.last_beat);
         self.rec.last_beat = at;
         match self.rec.state {
-            State::Result { .. } => match self.windows.tick_record_thumb(dt) {
-                // slid away by itself (an unsaved recording goes to Recent captures, Q4)
-                (true, closed) => {
-                    let idle = self.record_event(Event::Dismiss, at);
-                    Task::batch([closed.map(Message::Windows), idle])
+            State::Result { audio_only } => {
+                if audio_only && let Some(player) = self.rec.player.as_mut() {
+                    if player.poll_finished() {
+                        self.windows.sync_record_audio(false, Duration::ZERO);
+                    } else if player.is_playing() {
+                        self.windows.sync_record_audio(true, player.position());
+                    }
                 }
-                (false, task) => task.map(Message::Windows),
-            },
+                match self.windows.tick_record_thumb(dt) {
+                    // slid away by itself (an unsaved recording goes to Recent captures, Q4)
+                    (true, closed) => {
+                        self.rec.player = None;
+                        let idle = self.record_event(Event::Dismiss, at);
+                        Task::batch([closed.map(Message::Windows), idle])
+                    }
+                    (false, task) => task.map(Message::Windows),
+                }
+            }
             // 3, 2, 1: one step a second
             State::Countdown(_) if self.rec.real.is_some() => {
                 match at.saturating_duration_since(self.rec.count_at) >= Duration::from_secs(1) {
@@ -1160,6 +1214,7 @@ impl App {
                     self.record_flushed(
                         Flushed {
                             poster: None,
+                            wave: Vec::new(),
                             file: None,
                             error: Some(TryRecvError::Disconnected.to_string()),
                         },
@@ -1749,6 +1804,7 @@ mod tests {
         app.rec.state = State::Stopping { audio_only: false };
         let done = Flushed {
             poster: None,
+            wave: Vec::new(),
             file: Some(PathBuf::from("/nowhere/rec-1.mp4")),
             error: Some("disk".into()),
         };
@@ -1765,6 +1821,7 @@ mod tests {
         let _ = ok.record_flushed(
             Flushed {
                 poster: None,
+                wave: Vec::new(),
                 file: None,
                 error: None,
             },
@@ -2340,6 +2397,7 @@ mod tests {
                 Flushed {
                     file: Some(tmp.clone()),
                     poster: None,
+                    wave: Vec::new(),
                     error: None,
                 },
                 Instant::now(),
@@ -2363,6 +2421,7 @@ mod tests {
                 Flushed {
                     file: Some(tmp2.clone()),
                     poster: None,
+                    wave: Vec::new(),
                     error: None,
                 },
                 Instant::now(),
@@ -2371,5 +2430,35 @@ mod tests {
             assert_eq!(app.rec.saved_label, None);
         });
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// U04-3: audio result chip uses the recording's real waveform (not Fake::wave) and Play
+    /// toggles in-chip playback without launching an external app.
+    #[test]
+    fn u04_3_audio_chip_uses_real_waveform_and_plays_in_chip() {
+        let mut app = app();
+        let _ = app.record_start_on(true, Target::WholeScreen, true);
+        app.rec.state = State::Stopping { audio_only: true };
+        let real_wave = vec![0.12; 15]
+            .into_iter()
+            .chain(vec![0.95; 15])
+            .collect::<Vec<_>>();
+        let _ = app.record_flushed(
+            Flushed {
+                file: None,
+                poster: None,
+                wave: real_wave.clone(),
+                error: None,
+            },
+            Instant::now(),
+        );
+        assert_eq!(app.rec.state, State::Result { audio_only: true });
+        let thumb = app.windows.record_thumb().expect("audio chip open");
+        assert_eq!(thumb.wave, real_wave, "chip must show real waveform");
+        assert_ne!(
+            thumb.wave,
+            Fake::wave(30),
+            "chip must never fall back to Fake::wave"
+        );
     }
 }
