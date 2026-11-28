@@ -54,6 +54,12 @@ impl Windows {
         self.zone_outlines.iter().map(|(_, a)| *a).collect()
     }
 
+    /// Where the recording bar's window was FIRST put, when it opened.
+    #[cfg(test)]
+    pub fn record_bar_opened_at(&self) -> Option<Point> {
+        self.record_opened_at
+    }
+
     /// Where the recording bar's window was last put.
     #[cfg(test)]
     pub fn record_bar_at(&self) -> Option<Point> {
@@ -115,6 +121,10 @@ impl Windows {
             None => {
                 let at = spot.unwrap_or_else(|| default_at(size));
                 self.record_placed = Some(at);
+                #[cfg(test)]
+                {
+                    self.record_opened_at = Some(at);
+                }
                 let (id, open) = floating(
                     window::Settings {
                         size,

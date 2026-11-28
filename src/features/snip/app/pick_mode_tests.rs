@@ -403,6 +403,11 @@ fn c01_17_the_bar_window_is_where_the_picked_area_docks_it() {
     again.windows = std::mem::take(&mut app.windows);
     let _ = again.on_pick_mode(Mode::Video);
     let _ = again.snip_next(Some(Next::Edit(second)));
+    assert_eq!(
+        again.windows.record_bar_opened_at(),
+        Some(expected_bar_spot(&again)),
+        "the second bar opens beside the second area"
+    );
     let at2 = again.windows.record_bar_at().expect("placed");
     assert_eq!(at2, expected_bar_spot(&again));
     assert_ne!(at2, at, "not beside the old area");

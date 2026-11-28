@@ -228,6 +228,9 @@ pub struct Windows {
     record_grabbed: bool,
     /// Where the recording bar's window was last put (opened or moved by us).
     record_placed: Option<Point>,
+    /// (tests) where the recording bar's window opened.
+    #[cfg(test)]
+    record_opened_at: Option<Point>,
     record_scale: Option<f32>,
     thumb_spot: Option<Point>,
     thumb_grabbed: bool,
