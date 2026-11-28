@@ -25,13 +25,15 @@ use crate::features::snip::annotate::blur::{self, Exclude, Footprint, Kind, Styl
 use crate::features::snip::annotate::document::Layer;
 use crate::shared::platform::capture::window_rect::WinRect;
 
-/// Hide's texture scale (image px): Snip's Medium (half the 16 px reference text height).
-const CELL: f32 = 8.0;
+/// Hide's texture scale (image px): Snip's Strong (1.0 of the 16 px reference text height,
+/// `annotate::Width::Thick.cell()`).
+pub(crate) const CELL: f32 = 16.0;
 /// Pixels around a zone the fill may read and paint: the ring Soft samples, the edge feather and
-/// the softening all fit (`blur::reach`, the ring is at most 22 px).
+/// the softening all fit (`blur::reach(CELL)`).
 const MARGIN: i32 = 64;
-/// How far past a zone painting reaches (the outward feather of `blur::feather`, rounded up).
-const FEATHER: i32 = 8;
+/// How far past a zone painting reaches (the outward feather of `blur::feather(CELL)` = 12 px,
+/// rounded up).
+const FEATHER: i32 = 14;
 /// How far out from a zone the fill reads (Soft's ring, at most 22 px, and the softening).
 const RING: i32 = 32;
 /// A kept look is painted again no sooner than this when only its ring changed.
@@ -379,7 +381,7 @@ fn paint(
         &mut layer,
         &fp,
         (CELL / f as f32).max(2.0),
-        Style::Soft,
+        Style::default(),
         seed,
     );
     let done = layer.pm.data();
@@ -1163,7 +1165,7 @@ pub(crate) mod tests {
             "{moved} pixels of the band outside the edge are blended"
         );
         assert_eq!(
-            differs_in(&f, &a, w, (150, 300, 190, 400)),
+            differs_in(&f, &a, w, (150, 300, 184, 400)),
             0,
             "far outside: whole"
         );
@@ -1200,5 +1202,22 @@ pub(crate) mod tests {
                 .count();
             assert_eq!(sentinels, 0, "zone {zx},{zy} {zw}x{zh} at 1/{f}");
         }
+    }
+
+    /// U04-6: recording Hide zones use Snip's default Hide style (Soft) at Strong strength (16 px).
+    #[test]
+    fn u04_6_hide_zones_use_snip_default_soft_style_at_strong() {
+        assert_eq!(Style::default(), Style::Soft);
+        assert_eq!(
+            CELL,
+            crate::features::snip::annotate::Width::Thick.cell(),
+            "Hide zones must use Snip's Strong strength (16 px)"
+        );
+        assert_eq!(CELL, 16.0);
+        assert!(
+            FEATHER as f32 >= blur::feather(CELL),
+            "FEATHER ({FEATHER}) must cover blur::feather(CELL) ({})",
+            blur::feather(CELL)
+        );
     }
 }
