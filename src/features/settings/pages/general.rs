@@ -74,7 +74,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
     });
     let saving = section(Some(t!(gp_saving)), None, || {
-        let mut rows = vec![folder_row(state)];
+        let mut rows = vec![
+            folder_row(state),
+            setting_row::row(
+                title(t!(g_rec_save_on_stop)),
+                t!(g_rec_save_on_stop_d),
+                switch(
+                    t!(g_rec_save_on_stop),
+                    state.draft.snip.recording.save_on_stop,
+                    Message::RecSaveOnStop,
+                ),
+            ),
+        ];
         if !general.folder_note.is_empty() {
             rows.push(folder_note_row(state));
         }

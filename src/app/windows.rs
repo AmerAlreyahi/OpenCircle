@@ -226,6 +226,8 @@ pub struct Windows {
     )>,
     record_spot: Option<Point>,
     record_grabbed: bool,
+    thumb_spot: Option<Point>,
+    thumb_grabbed: bool,
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area
     /// (logical px) each shows.
     zone_outlines: Vec<(window::Id, Rectangle)>,
@@ -1894,6 +1896,7 @@ impl Windows {
                 return self.on_steps(steps::Msg::Key(key));
             }
             Msg::Moved(id, at) if self.record_bar_window() == Some(id) => self.bar_moved(at),
+            Msg::Moved(id, at) if self.record_thumb_window() == Some(id) => self.thumb_moved(at),
             Msg::Moved(id, at) if self.steps_window() == Some(id) => {
                 return self.on_steps(steps::Msg::Moved(at));
             }

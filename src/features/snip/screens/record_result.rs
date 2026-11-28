@@ -1,9 +1,9 @@
-//! S2, the corner thumbnail after a recording stops (approved design, style E):
-//! a small picture with the duration chip and a thin timer line; on hover the
-//! four actions Copy, Save, Edit in OpenCircle Studio (accent), Open with (the
-//! system's own chooser). It slides away after `SLIDE` and waits while the
-//! pointer is on it. A recording with no picture (audio only) is the small
-//! waveform chip. A press and drag takes the file out (the App routes it).
+//! S2, the floating result widgets after a recording stops (widgets style E):
+//! - Video result widget (284x214): draggable header grip + quiet close, poster with centred
+//!   Play button + drag-out, always-visible raised action segment (Play, Copy, Show in folder /
+//!   Save, Delete, Open with), and clickable save-location footer.
+//! - Audio result chip (324x114): draggable header grip + quiet close, raised inline Play/Pause
+//!   + progress waveform + time readout, and footer with save link + actions.
 use std::time::Duration;
 
 use iced::widget::{image, mouse_area};
@@ -11,30 +11,36 @@ use iced::{Element, Size, mouse};
 
 use crate::features::snip::record::clock;
 use crate::shared::kit::icon::Icon;
-use crate::shared::kit::recording as parts;
 use crate::shared::kit::tooltip::tip;
+use crate::shared::kit::{grip, icon_button, recording as parts};
 use crate::t;
 
-/// The video thumbnail (`.thumb`) and the audio chip (`.achip`).
-pub const THUMB: Size = Size::new(236.0, 140.0);
-pub const CHIP: Size = Size::new(268.0, 60.0);
+/// The video result widget and the audio result chip.
+pub const THUMB: Size = Size::new(284.0, 214.0);
+pub const CHIP: Size = Size::new(324.0, 114.0);
 pub const RADIUS: f32 = 16.0;
 pub const CHIP_RADIUS: f32 = 18.0;
-/// How long it stays before it slides away.
-/// lucide "copy".
+/// lucide copy and folder-open glyphs (bundled in lucide-subset.ttf).
 const COPY: char = '\u{e0a2}';
-pub const SLIDE: Duration = Duration::from_secs(8);
+const FOLDER: char = '\u{e246}';
+/// How long an unpinned result widget stays before sliding away.
+pub const SLIDE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Msg {
+    Play,
     Copy,
     Save,
-    /// Edit in OpenCircle Studio.
-    Edit,
+    ShowInFolder,
+    Delete,
     /// The system's chooser.
     OpenWith,
+    /// Header drag grip: moves the floating widget window and pins it.
+    Grab,
+    /// Quiet close button (keeps the saved file).
+    Close,
     Hover(bool),
-    /// A press on the picture: a drag takes the file out.
+    /// A press on the video poster: a drag takes the file out.
     DragOut,
 }
 
@@ -42,12 +48,19 @@ pub enum Msg {
 pub struct Thumb {
     pub audio_only: bool,
     pub duration: Duration,
-    /// The first frame (none: the design's placeholder gradient is not drawn, a flat tile is).
+    /// The first frame (none: flat track tile).
     pub poster: Option<image::Handle>,
     /// The waveform's bars (0..1) of an audio recording.
     pub wave: Vec<f32>,
     pub hover: bool,
-    /// Time shown so far; the timer line is what is left of `SLIDE`.
+    /// Once dragged, the widget stays put until explicitly closed.
+    pub pinned: bool,
+    /// Audio chip inline playback state and progress.
+    pub playing: bool,
+    pub play_pos: Duration,
+    /// Folder label when auto-saved on Stop (e.g. Videos/OpenCircle); None = unsaved temp file.
+    pub saved_label: Option<String>,
+    /// Time shown so far; the timer line is what is left of SLIDE.
     pub shown: Duration,
 }
 
@@ -59,6 +72,10 @@ impl Thumb {
             poster: None,
             wave: Vec::new(),
             hover: false,
+            pinned: false,
+            playing: false,
+            play_pos: Duration::ZERO,
+            saved_label: None,
             shown: Duration::ZERO,
         }
     }
@@ -77,9 +94,17 @@ impl Thumb {
         }
     }
 
-    /// `dt` passed: the timer runs unless the pointer is on it. `true`: it has slid away.
+    /// dt passed: auto-dismiss pauses while hovered, dragged (pinned), or playing;
+    /// while playing audio inline, advances play_pos cleanly.
     pub fn tick(&mut self, dt: Duration) -> bool {
-        if !self.hover {
+        if self.playing {
+            self.play_pos += dt;
+            if self.duration > Duration::ZERO && self.play_pos >= self.duration {
+                self.play_pos = Duration::ZERO;
+                self.playing = false;
+            }
+        }
+        if !self.hover && !self.pinned && !self.playing {
             self.shown += dt;
         }
         self.shown >= SLIDE
@@ -91,8 +116,17 @@ impl Thumb {
     }
 
     pub fn update(&mut self, msg: Msg) {
-        if let Msg::Hover(on) = msg {
-            self.hover = on;
+        match msg {
+            Msg::Hover(on) => self.hover = on,
+            Msg::Grab => self.pinned = true,
+            Msg::Play if self.audio_only => {
+                self.playing = !self.playing;
+                if self.playing && self.duration > Duration::ZERO && self.play_pos >= self.duration
+                {
+                    self.play_pos = Duration::ZERO;
+                }
+            }
+            _ => {}
         }
     }
 
@@ -107,52 +141,117 @@ impl Thumb {
             .into()
     }
 
-    fn actions(&self) -> Element<'_, Msg> {
+    fn header(&self) -> Element<'_, Msg> {
         let below = iced::widget::tooltip::Position::Bottom;
+        parts::result_header(
+            grip::small(Msg::Grab),
+            clock::format(self.duration),
+            tip(
+                icon_button::quiet_close(false, Some(Msg::Close)),
+                t!(rec_close),
+                below,
+            ),
+        )
+    }
+
+    fn save_link(&self) -> Element<'_, Msg> {
+        match &self.saved_label {
+            Some(folder) => {
+                parts::result_link(t!(rec_saved_in).replace("{}", folder), Msg::ShowInFolder)
+            }
+            None => parts::result_link(t!(rec_save).to_string(), Msg::Save),
+        }
+    }
+
+    fn video_actions(&self) -> Element<'_, Msg> {
+        let top = iced::widget::tooltip::Position::Top;
+        let folder_or_save = match self.saved_label.is_some() {
+            true => (FOLDER, t!(rec_show_folder), false, Msg::ShowInFolder),
+            false => (Icon::Download.glyph(), t!(rec_save), false, Msg::Save),
+        };
         let words = [
+            (Icon::Play.glyph(), t!(rec_play), true, Msg::Play),
             (COPY, t!(rec_copy), false, Msg::Copy),
-            (Icon::Download.glyph(), t!(rec_save), false, Msg::Save),
-            (Icon::Picture.glyph(), t!(rec_edit), true, Msg::Edit),
+            folder_or_save,
             (
                 Icon::External.glyph(),
                 t!(rec_open_with),
                 false,
                 Msg::OpenWith,
             ),
+            (Icon::Trash.glyph(), t!(rec_delete), false, Msg::Delete),
         ];
         let items = words
             .into_iter()
-            .map(|(glyph, words, primary, msg)| {
-                tip(parts::action(glyph, primary, msg), words, below)
-            })
+            .map(|(glyph, words, primary, msg)| tip(parts::action(glyph, primary, msg), words, top))
+            .collect();
+        parts::actions(items)
+    }
+
+    fn audio_actions(&self) -> Element<'_, Msg> {
+        let top = iced::widget::tooltip::Position::Top;
+        let folder_or_save = match self.saved_label.is_some() {
+            true => (FOLDER, t!(rec_show_folder), false, Msg::ShowInFolder),
+            false => (Icon::Download.glyph(), t!(rec_save), false, Msg::Save),
+        };
+        let words = [
+            (COPY, t!(rec_copy), false, Msg::Copy),
+            folder_or_save,
+            (Icon::Trash.glyph(), t!(rec_delete), false, Msg::Delete),
+        ];
+        let items = words
+            .into_iter()
+            .map(|(glyph, words, primary, msg)| tip(parts::action(glyph, primary, msg), words, top))
             .collect();
         parts::actions(items)
     }
 
     fn video(&self, corners: f32) -> Element<'_, Msg> {
-        let chip = parts::duration(Icon::Video, &clock::short(self.duration));
-        let actions = self.hover.then(|| self.actions());
-        let picture = parts::thumb(corners, self.poster.as_ref(), chip, actions, self.left());
-        mouse_area(picture)
+        let poster_view = parts::poster(
+            self.poster.as_ref(),
+            parts::play_circle(Msg::Play),
+            parts::duration(Icon::Video, &clock::short(self.duration)),
+        );
+        let poster_drag: Element<'_, Msg> = mouse_area(poster_view)
             .on_press(Msg::DragOut)
             .interaction(mouse::Interaction::Grab)
-            .into()
+            .into();
+        let footer = parts::result_footer(self.save_link(), None);
+        parts::video_result(
+            corners,
+            self.header(),
+            poster_drag,
+            self.video_actions(),
+            footer,
+            self.left(),
+        )
     }
 
     fn chip(&self, corners: f32) -> Element<'_, Msg> {
-        let end = match self.hover {
-            true => self.actions(),
-            false => parts::time(clock::short(self.duration)),
+        let top = iced::widget::tooltip::Position::Top;
+        let glyph = if self.playing {
+            Icon::Pause.glyph()
+        } else {
+            Icon::Play.glyph()
         };
-        let chip = parts::chip(
-            corners,
-            parts::wave(&self.wave, self.wave.len() * 3 / 4),
-            end,
+        let played = if self.duration > Duration::ZERO && !self.wave.is_empty() {
+            let frac = (self.play_pos.as_secs_f32() / self.duration.as_secs_f32()).clamp(0.0, 1.0);
+            ((frac * self.wave.len() as f32).round() as usize).min(self.wave.len())
+        } else {
+            0
+        };
+        let time_str = if self.playing || self.play_pos > Duration::ZERO {
+            clock::short(self.play_pos)
+        } else {
+            clock::short(self.duration)
+        };
+        let player = parts::audio_player(
+            tip(parts::action(glyph, true, Msg::Play), t!(rec_play), top),
+            parts::wave(&self.wave, played),
+            parts::time(time_str),
         );
-        mouse_area(chip)
-            .on_press(Msg::DragOut)
-            .interaction(mouse::Interaction::Grab)
-            .into()
+        let footer = parts::result_footer(self.save_link(), Some(self.audio_actions()));
+        parts::audio_result(corners, self.header(), player, footer, self.left())
     }
 }
 
@@ -164,17 +263,18 @@ mod tests {
 
     fn video() -> Thumb {
         let mut t = Thumb::new(false, Duration::from_secs(12));
-        // a 2x2 poster: its colours stand for the first frame
         let px = [
             30u8, 58, 138, 255, 124, 58, 237, 255, 124, 58, 237, 255, 236, 72, 153, 255,
         ];
         t.poster = Some(image::Handle::from_rgba(2, 2, px.to_vec()));
+        t.saved_label = Some("Videos/OpenCircle".into());
         t.shown = Duration::from_secs(3);
         t
     }
 
     fn audio() -> Thumb {
         let mut t = Thumb::new(true, Duration::from_secs(12));
+        t.saved_label = Some("Music/OpenCircle".into());
         t.wave = [
             6, 10, 16, 22, 12, 8, 18, 24, 14, 9, 20, 26, 12, 7, 15, 22, 10, 6, 13, 19, 8, 5, 11,
             17, 7, 4, 9, 14, 6, 4,
@@ -185,22 +285,21 @@ mod tests {
         t
     }
 
-    /// R02-7: the thumbnail and the audio chip match the approved design
-    /// (video, video on hover, audio, audio on hover; English and Arabic).
     #[test]
     fn r02_7_the_thumbnail_matches_its_golden_images() {
         golden::each_theme(|theme, failed| {
             for rtl in [false, true] {
                 let _ar = rtl.then(arabic);
-                let mut v_hover = video();
-                v_hover.hover = true;
-                let mut a_hover = audio();
-                a_hover.hover = true;
+                let mut v_unsaved = video();
+                v_unsaved.saved_label = None;
+                let mut a_playing = audio();
+                a_playing.playing = true;
+                a_playing.play_pos = Duration::from_secs(4);
                 let cases = [
                     ("video", video()),
-                    ("video-hover", v_hover),
+                    ("video-hover", v_unsaved),
                     ("audio", audio()),
-                    ("audio-hover", a_hover),
+                    ("audio-hover", a_playing),
                 ];
                 let ar = if rtl { "-ar" } else { "" };
                 for (name, t) in cases {
@@ -213,7 +312,6 @@ mod tests {
         });
     }
 
-    /// R02-8: it slides away after `SLIDE`, and the timer waits while the pointer is on it.
     #[test]
     fn r02_8_it_slides_away_unless_hovered() {
         let mut t = video();
@@ -225,32 +323,68 @@ mod tests {
         assert!(!t.tick(SLIDE / 2));
         assert!((t.left() - 0.5).abs() < 0.01);
         assert!(t.tick(SLIDE / 2), "gone after SLIDE");
+        let mut p = video();
+        p.shown = Duration::ZERO;
+        p.update(Msg::Grab);
+        assert!(!p.tick(SLIDE * 3), "pinned: stays");
     }
 
-    /// R02-9: the four hover actions send Copy, Save, Edit and Open with.
     #[test]
     fn r02_9_the_hover_actions_send_their_messages() {
-        let mut t = video();
-        t.hover = true;
+        let t = video();
         let size = t.size();
-        let all: Vec<Msg> = (0..size.width as u32)
-            .step_by(2)
-            .flat_map(|x| shot::click(t.view(RADIUS), size, Point::new(x as f32, 24.0)))
-            .collect();
-        for want in [Msg::Copy, Msg::Save, Msg::Edit, Msg::OpenWith] {
-            assert!(all.contains(&want), "{want:?}: {all:?}");
+        let mut all = Vec::new();
+        for x in (0..size.width as u32).step_by(8) {
+            for y in (0..size.height as u32).step_by(8) {
+                all.extend(shot::click(
+                    t.view(RADIUS),
+                    size,
+                    Point::new(x as f32, y as f32),
+                ));
+            }
         }
-        // no actions until hovered
-        t.hover = false;
-        let none: Vec<Msg> = (0..size.width as u32)
-            .step_by(2)
-            .flat_map(|x| shot::click(t.view(RADIUS), size, Point::new(x as f32, 24.0)))
-            .filter(|m| !matches!(m, Msg::DragOut | Msg::Hover(_)))
-            .collect();
-        assert!(none.is_empty(), "{none:?}");
+        for want in [
+            Msg::Grab,
+            Msg::Close,
+            Msg::Play,
+            Msg::Copy,
+            Msg::ShowInFolder,
+            Msg::OpenWith,
+            Msg::Delete,
+        ] {
+            assert!(all.contains(&want), "video missing {want:?}: {all:?}");
+        }
+        let mut a = audio();
+        let asize = a.size();
+        let mut amsgs = Vec::new();
+        for x in (0..asize.width as u32).step_by(8) {
+            for y in (0..asize.height as u32).step_by(8) {
+                amsgs.extend(shot::click(
+                    a.view(CHIP_RADIUS),
+                    asize,
+                    Point::new(x as f32, y as f32),
+                ));
+            }
+        }
+        for want in [
+            Msg::Grab,
+            Msg::Close,
+            Msg::Play,
+            Msg::Copy,
+            Msg::ShowInFolder,
+            Msg::Delete,
+        ] {
+            assert!(amsgs.contains(&want), "audio missing {want:?}: {amsgs:?}");
+        }
+        a.update(Msg::Play);
+        assert!(a.playing);
+        assert!(
+            !a.tick(Duration::from_secs(4)),
+            "playing pauses auto-dismiss"
+        );
+        assert_eq!(a.play_pos, Duration::from_secs(4));
     }
 
-    /// R02-10: audio only is the small chip, a video the thumbnail.
     #[test]
     fn r02_10_audio_is_the_small_chip() {
         assert_eq!(audio().size(), CHIP);

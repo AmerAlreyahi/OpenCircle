@@ -396,14 +396,115 @@ pub fn actions<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
 /// The video thumbnail (`.thumb`): the picture (or a flat tile), the duration
 /// chip at the start of the foot, `actions` at the end of the top (on hover),
 /// and the timer line along the foot (`left`: 0..1 of it).
-pub fn thumb<'a, M: 'a>(
+/// Header strip of a draggable result widget: grip, label, quiet close button.
+pub fn result_header<'a, M: Clone + 'a>(
+    grip_el: Element<'a, M>,
+    label: String,
+    close_btn: Element<'a, M>,
+) -> Element<'a, M> {
+    let title = text::text(mono(11.0, Weight::Medium), label).color(c().text_sub);
+    dir::row(vec![
+        grip_el,
+        title.into(),
+        Space::new().width(Fill).into(),
+        close_btn,
+    ])
+    .spacing(4)
+    .align_y(Center)
+    .into()
+}
+
+/// Centred translucent Play circle drawn over a video poster.
+pub fn play_circle<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
+    let face = container(icon(Icon::Play, 18.0).color(Color::WHITE)).center(Fill);
+    focus::press(
+        button(face)
+            .width(40)
+            .height(40)
+            .padding(0)
+            .style(|_, status| button::Style {
+                background: Some(
+                    fixed::GLASS
+                        .scale_alpha(if hot(status) { 0.95 } else { 0.78 })
+                        .into(),
+                ),
+                text_color: Color::WHITE,
+                border: Border::default().rounded(20),
+                ..button::Style::default()
+            }),
+        20.0,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// Clickable status link at the foot of a result widget (Saved to folder, or Save).
+pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
+    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 185.0);
+    focus::press(
+        button(
+            text::text(Role::NOTE, shown)
+                .color(c().accent)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .padding([2.0, 4.0])
+        .style(|_, status| button::Style {
+            background: hot(status).then(|| c().hover.into()),
+            text_color: c().accent,
+            border: Border::default().rounded(6),
+            ..button::Style::default()
+        }),
+        6.0,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// Thin 3 px auto-dismiss timer line (0..1 left).
+pub fn timer_line<'a, M: 'a>(left: f32) -> Element<'a, M> {
+    let rest = fixed::GLASS_LINE;
+    container(
+        container(Space::new())
+            .width(Length::FillPortion(
+                (left.clamp(0.0, 1.0) * 1000.0) as u16 + 1,
+            ))
+            .height(3)
+            .style(|_| container::Style::default().background(c().accent)),
+    )
+    .width(Fill)
+    .height(3)
+    .style(move |_| container::Style::default().background(rest))
+    .into()
+}
+
+/// Style E video result widget: recessed tray holding header grip, poster (with Play circle &
+/// duration chip), always-visible raised action segment, and clickable save-location footer.
+pub fn video_result<'a, M: 'a>(
     corners: f32,
-    poster: Option<&image::Handle>,
-    chip: Element<'a, M>,
-    actions: Option<Element<'a, M>>,
+    header: Element<'a, M>,
+    poster_area: Element<'a, M>,
+    action_bar: Element<'a, M>,
+    footer: Element<'a, M>,
     left: f32,
 ) -> Element<'a, M> {
-    let picture: Element<'a, M> = match poster {
+    let actions_seg = segment_card(radius::TRACK, action_bar)
+        .padding([3.0, 6.0])
+        .width(Fill);
+    let body = column![header, poster_area, actions_seg, footer, timer_line(left),].spacing(4);
+    tray(false, corners, Join::None, body)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .width(Fill)
+        .height(Fill)
+        .into()
+}
+
+/// Poster surface inside video_result: image (or flat tile), centred Play overlay, duration chip.
+pub fn poster<'a, M: 'a>(
+    image_handle: Option<&image::Handle>,
+    play_btn: Element<'a, M>,
+    chip: Element<'a, M>,
+) -> Element<'a, M> {
+    let picture: Element<'a, M> = match image_handle {
         Some(handle) => image(handle.clone())
             .width(Fill)
             .height(Fill)
@@ -420,56 +521,32 @@ pub fn thumb<'a, M: 'a>(
             })
             .into(),
     };
-    let chip = container(chip)
-        .padding(8.0)
+    let mid = container(play_btn).center(Fill);
+    let foot = container(chip)
+        .padding(6.0)
         .align_bottom(Fill)
         .align_left(Fill);
-    let top: Element<'a, M> = match actions {
-        Some(a) => container(a).padding(8.0).align_right(Fill).into(),
-        None => Space::new().into(),
-    };
-    let rest = fixed::GLASS_LINE;
-    let line = container(
-        container(Space::new())
-            .width(Length::FillPortion(
-                (left.clamp(0.0, 1.0) * 1000.0) as u16 + 1,
-            ))
-            .height(3)
-            .style(|_| container::Style::default().background(Color::WHITE)),
-    )
-    .width(Fill)
-    .height(3)
-    .style(move |_| container::Style::default().background(rest));
-    let foot = column![Space::new().height(Fill), line];
-    let inner = segment_card(radius::TRACK, stack![picture, chip, top, foot])
+    segment_card(radius::TRACK, stack![picture, mid, foot])
         .width(Fill)
         .height(Fill)
-        .clip(true);
-    tray(false, corners, Join::None, inner)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
-        .width(Fill)
-        .height(Fill)
+        .clip(true)
         .into()
 }
 
-/// The audio chip (`.achip`): the mark tile, the waveform, then `end` (the time, or the actions).
-pub fn chip<'a, M: 'a>(corners: f32, wave: Element<'a, M>, end: Element<'a, M>) -> Element<'a, M> {
-    let tile = container(icon(Icon::Waveform, 18.0).color(c().accent))
-        .center(32)
-        .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
-            border: Border::default().rounded(10),
-            ..container::Style::default()
-        });
-    let line = dir::row(vec![tile.into(), wave, end])
-        .spacing(10)
-        .align_y(Center);
-    let inner = segment_card(radius::TRACK, line)
-        .padding([0.0, 10.0])
-        .width(Fill)
-        .height(Fill)
-        .center_y(Fill);
-    tray(false, corners, Join::None, inner)
+/// Style E audio result chip: recessed tray holding header grip, raised inline player segment
+/// (Play/Pause + waveform + time), and footer with save link + actions.
+pub fn audio_result<'a, M: 'a>(
+    corners: f32,
+    header: Element<'a, M>,
+    player: Element<'a, M>,
+    footer: Element<'a, M>,
+    left: f32,
+) -> Element<'a, M> {
+    let player_seg = segment_card(radius::TRACK, player)
+        .padding([4.0, 8.0])
+        .width(Fill);
+    let body = column![header, player_seg, footer, timer_line(left)].spacing(4);
+    tray(false, corners, Join::None, body)
         .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
         .width(Fill)
         .height(Fill)
@@ -560,7 +637,7 @@ pub fn mic_control<'a, M: Clone + 'a>(
 pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> Element<'a, M> {
     let ink = if on { c().accent } else { c().text_muted };
     let face = row![
-        icon(Icon::Music, size::ICON_SMALL).color(ink),
+        icon(Icon::Waveform, size::ICON_SMALL).color(ink),
         mini_meter(level, on),
     ]
     .spacing(5)
@@ -679,4 +756,28 @@ pub fn meta_button<'a, M: Clone + 'a>(
         Some(msg),
     )
     .into()
+}
+
+/// Inline audio player row inside audio_result (Play/Pause button, waveform, time readout).
+pub fn audio_player<'a, M: 'a>(
+    play_btn: Element<'a, M>,
+    wave_el: Element<'a, M>,
+    time_el: Element<'a, M>,
+) -> Element<'a, M> {
+    dir::row(vec![play_btn, wave_el, time_el])
+        .spacing(8)
+        .align_y(Center)
+        .into()
+}
+
+/// Footer row of a result widget: save link on the start side, optional actions on the end side.
+pub fn result_footer<'a, M: 'a>(
+    link: Element<'a, M>,
+    end: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut items = vec![link, Space::new().width(Fill).into()];
+    if let Some(e) = end {
+        items.push(e);
+    }
+    dir::row(items).spacing(6).align_y(Center).into()
 }

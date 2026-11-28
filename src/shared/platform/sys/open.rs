@@ -385,6 +385,34 @@ pub fn open_system_settings(uri: &str) -> io::Result<()> {
     reap(&mut launcher(std::ffi::OsStr::new(uri)))
 }
 
+/// Opens the OS microphone privacy / sound settings page:
+/// Windows: ms-settings:privacy-microphone; Linux: GNOME / KDE / PulseAudio sound settings.
+pub fn open_mic_privacy_settings() -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        open_system_settings("ms-settings:privacy-microphone")
+    }
+    #[cfg(not(windows))]
+    {
+        for (bin, args) in [
+            ("gnome-control-center", &["sound"][..]),
+            ("kcmshell6", &["kcm_pulseaudio"][..]),
+            ("kcmshell5", &["kcm_pulseaudio"][..]),
+            ("pavucontrol", &[][..]),
+        ] {
+            let mut c = Command::new(bin);
+            c.args(args);
+            if reap(&mut c).is_ok() {
+                return Ok(());
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no desktop sound settings command found",
+        ))
+    }
+}
+
 /// The OS command that opens `target` in the default app. `target` is its one
 /// argument: no shell, so nothing in it can be read as an option or a command.
 fn launcher(target: &std::ffi::OsStr) -> Command {

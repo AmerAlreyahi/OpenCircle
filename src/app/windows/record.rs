@@ -110,9 +110,28 @@ impl Windows {
     }
 
     /// Shows the thumbnail in the bottom-end corner of `screen`.
+    pub fn grab_record_thumb(&mut self) -> Task<Msg> {
+        self.thumb_grabbed = true;
+        if let Some((_, t)) = &mut self.record_thumb {
+            t.pinned = true;
+        }
+        match self.record_thumb_window() {
+            Some(id) => window::drag(id),
+            None => Task::none(),
+        }
+    }
+
+    pub(super) fn thumb_moved(&mut self, at: Point) {
+        if self.thumb_grabbed {
+            self.thumb_spot = Some(at);
+        }
+    }
+
     pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
         let size = thumb.size();
-        let at = thumb_spot(size, screen, crate::shared::kit::dir::rtl());
+        let at = self
+            .thumb_spot
+            .unwrap_or_else(|| thumb_spot(size, screen, crate::shared::kit::dir::rtl()));
         let radius = thumb.radius();
         let gone = self.close_record_thumb();
         let (id, open) = floating(

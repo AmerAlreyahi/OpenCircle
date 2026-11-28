@@ -786,6 +786,7 @@ pub enum Message {
     DismissFolderNote,
     /// The Browse button: the shell opens the folder picker.
     BrowseFolder,
+    RecSaveOnStop(bool),
     /// The picker's answer (`None` = cancelled).
     Folder(Option<PathBuf>),
     ClearFolder,
@@ -2280,6 +2281,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             }
         }
         Message::ClearFolder => state.draft.general.save_folder.clear(),
+        Message::RecSaveOnStop(on) => state.draft.snip.recording.save_on_stop = on,
         Message::OpenLink(url) => return Outcome::OpenLink(url),
         Message::CopyDiagnostics => return Outcome::CopyDiagnostics,
         Message::ReportOpen => state.reporting = true,

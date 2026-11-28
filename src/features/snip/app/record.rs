@@ -66,6 +66,8 @@ pub(crate) struct Recording {
     pub(crate) zones: Zones,
     /// The user dismissed the silent-microphone notice for the current mic/recording.
     mic_silent_dismissed: bool,
+    /// Folder label when the recording was auto-saved on Stop (e.g. Videos/OpenCircle).
+    saved_label: Option<String>,
 }
 
 impl Default for Recording {
@@ -94,6 +96,7 @@ impl Default for Recording {
             discards: 0,
             zones: Zones::default(),
             mic_silent_dismissed: false,
+            saved_label: None,
         }
     }
 }
@@ -101,9 +104,11 @@ impl Default for Recording {
 /// What the thumbnail's actions do (all routed to `App::record_action`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Act {
+    Play,
     Copy,
     Save,
-    Edit,
+    ShowInFolder,
+    Delete,
     OpenWith,
 }
 
@@ -162,6 +167,20 @@ fn drag_out(supported: bool, has_file: bool) -> DragOut {
     }
 }
 
+/// Short human label for a save directory (e.g. Videos/OpenCircle or Music/OpenCircle).
+fn folder_short_label(dir: &Path) -> String {
+    let tail = dir.file_name().map(|n| n.to_string_lossy());
+    let parent = dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|n| n.to_string_lossy());
+    match (parent, tail) {
+        (Some(p), Some(t)) => format!("{p}/{t}"),
+        (None, Some(t)) => t.into_owned(),
+        _ => dir.display().to_string(),
+    }
+}
+
 impl App {
     /// The first monitor, logical px (a recording's screen until the pick says another).
     fn record_screen() -> Rectangle {
@@ -195,6 +214,7 @@ impl App {
         self.rec.in_use = false;
         self.rec.offered = false;
         self.rec.write_failed = false;
+        self.rec.saved_label = None;
         let task = Task::batch([closed, self.record_start(audio_only, target)]);
         if let Some((_, _, w, h)) = region {
             // what is written (scaled over the encoders' limit, never cut)
@@ -416,7 +436,38 @@ impl App {
             self.rec.in_use = true; // never routed to Recent / deleted: it is what we have
             return self.record_event(Event::FlushFailed(Fault::WriteFailed), at);
         }
-        self.record_event(Event::Flushed, at)
+        let mut notice = Task::none();
+        let rc = crate::shared::config::current().snip.recording;
+        let audio_only = self.rec.bar.audio_only;
+        if rc.save_on_stop
+            && let Some(temp) = self.rec.file.clone()
+            && let Some(dir) = files::save_folder(audio_only, &rc)
+        {
+            let ext = temp
+                .extension()
+                .map_or("mp4".into(), |e| e.to_string_lossy());
+            let name = format!("{}.{ext}", crate::features::circle::stamped_name(""));
+            match std::fs::create_dir_all(&dir)
+                .and_then(|()| files::save_as(&temp, &files::free_name(&dir, &name)))
+            {
+                Ok(saved) => {
+                    crate::log!("[opencircle] recording saved on Stop: {}", saved.display());
+                    let label = folder_short_label(&dir);
+                    self.rec.file = Some(saved);
+                    self.rec.in_use = true;
+                    self.rec.saved_label = Some(label.clone());
+                    let words = t!(rec_saved_in).replace("{}", &label);
+                    notice = self
+                        .windows
+                        .toast(&words, Tone::Neutral, None, 4000)
+                        .map(Message::Windows);
+                }
+                Err(e) => {
+                    crate::log!("[opencircle] recording auto-save failed: {e}");
+                }
+            }
+        }
+        Task::batch([notice, self.record_event(Event::Flushed, at)])
     }
 
     /// The windows (or the tray) as the state says.
@@ -501,6 +552,7 @@ impl App {
         match self.rec.state {
             State::Result { audio_only } => {
                 let mut t = Thumb::new(audio_only, self.rec.clock.elapsed(now));
+                t.saved_label = self.rec.saved_label.clone();
                 if audio_only {
                     t.wave = Fake::wave(30);
                 }
@@ -684,10 +736,7 @@ impl App {
                 return self.record_show(at);
             }
             M::MicSettings => {
-                #[cfg(windows)]
-                if let Err(e) =
-                    platform::sys::open::open_system_settings("ms-settings:privacy-microphone")
-                {
+                if let Err(e) = platform::sys::open::open_mic_privacy_settings() {
                     crate::log!("[opencircle] cannot open microphone settings: {e}");
                 }
                 return Task::none();
@@ -755,10 +804,17 @@ impl App {
                 self.windows.on_record_result(msg);
                 return Task::none();
             }
+            thumb::Msg::Grab => return self.windows.grab_record_thumb().map(Message::Windows),
+            thumb::Msg::Close => return self.record_event(Event::Dismiss, Instant::now()),
             thumb::Msg::DragOut => return self.record_drag_out(),
+            thumb::Msg::Play => {
+                self.windows.on_record_result(msg);
+                Act::Play
+            }
             thumb::Msg::Copy => Act::Copy,
             thumb::Msg::Save => Act::Save,
-            thumb::Msg::Edit => Act::Edit,
+            thumb::Msg::ShowInFolder => Act::ShowInFolder,
+            thumb::Msg::Delete => Act::Delete,
             thumb::Msg::OpenWith => Act::OpenWith,
         };
         self.record_action(act)
@@ -774,25 +830,57 @@ impl App {
             return self.record_event(Event::Dismiss, Instant::now());
         };
         match act {
+            Act::Play => {
+                self.rec.in_use = true;
+                if !self.rec.bar.audio_only {
+                    std::thread::spawn(move || {
+                        if let Err(e) = platform::sys::open::open_file(&file) {
+                            crate::log!("[opencircle] Play recording failed: {e}");
+                        }
+                    });
+                }
+                return Task::none();
+            }
             Act::Copy => {
                 if tools::copy_file(&file) {
                     self.rec.in_use = true;
+                    return self
+                        .windows
+                        .toast(t!(rec_copied), Tone::Neutral, None, 2000)
+                        .map(Message::Windows);
                 }
+                return Task::none();
             }
-            Act::Save => return self.record_save(tools::save_folder()),
+            Act::Save => {
+                let rc = crate::shared::config::current().snip.recording;
+                let dir =
+                    files::save_folder(self.rec.bar.audio_only, &rc).or_else(tools::save_folder);
+                return self.record_save(dir);
+            }
+            Act::ShowInFolder => {
+                self.rec.in_use = true;
+                std::thread::spawn(move || {
+                    if let Err(e) = platform::sys::open::show_in_folder(&file) {
+                        crate::log!("[opencircle] Show in folder failed: {e}");
+                    }
+                });
+                return Task::none();
+            }
+            Act::Delete => {
+                let audio_only = self.rec.bar.audio_only;
+                self.rec.file = None;
+                self.rec.in_use = false;
+                self.rec.saved_label = None;
+                let undo = self.record_discard_later(file, audio_only);
+                return Task::batch([undo, self.record_event(Event::Dismiss, Instant::now())]);
+            }
             Act::OpenWith => {
                 self.rec.in_use = true;
-                // the dialog blocks on Windows: off the UI thread
                 std::thread::spawn(move || {
                     if let Err(e) = platform::sys::open::open_with(&file) {
                         crate::log!("[opencircle] Open with failed: {e}");
                     }
                 });
-            }
-            Act::Edit => {
-                // (the Studio's trim is another branch's: until it exists the file is treated
-                // like any unsaved one)
-                crate::log!("[opencircle] recording Edit: waits for the Studio's trim");
             }
         }
         self.record_event(Event::Dismiss, Instant::now())
@@ -1557,7 +1645,7 @@ mod tests {
         let _ = app.record_save(Some(out.clone()));
         assert!(!file.exists() && std::fs::read_dir(&out).unwrap().count() == 1);
         assert_eq!(app.rec.state, State::Idle);
-        let _ = app.on_record_result(thumb::Msg::Edit);
+        let _ = app.on_record_result(thumb::Msg::Close);
         assert!(!app.rec.in_use, "Edit is a stub: it pins nothing");
     }
 
@@ -2216,5 +2304,59 @@ mod tests {
         assert_eq!(app.rec.bar.fps, 60);
         assert!(!app.rec.bar.show_cursor);
         assert_eq!(app.rec.bar.countdown, 0);
+    }
+
+    /// U02-3: with save_on_stop ON, Stop moves the finished temp file straight into the configured
+    /// folder and populates saved_label on the result widget; with save_on_stop OFF, the temp file
+    /// stays untouched until Save.
+    #[test]
+    fn u02_3_save_on_stop_moves_file_and_switch_off_keeps_temp() {
+        let dir = std::env::temp_dir().join(format!("oc-u02-3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let save_dir = dir.join("Videos").join("OpenCircle");
+        let tmp = dir.join("rec-1.mp4");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&tmp, b"fake-mp4").unwrap();
+
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.save_on_stop = true;
+        cfg.snip.recording.video_folder = save_dir.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            let _ = app.record_flushed(
+                Flushed {
+                    file: Some(tmp.clone()),
+                    error: None,
+                },
+                Instant::now(),
+            );
+            assert!(!tmp.exists(), "temp moved into save_dir");
+            let saved = app.rec.file.as_ref().expect("saved path kept");
+            assert!(saved.starts_with(&save_dir) && saved.exists());
+            assert_eq!(app.rec.saved_label.as_deref(), Some("Videos/OpenCircle"));
+        });
+
+        let tmp2 = dir.join("rec-2.mp4");
+        std::fs::write(&tmp2, b"fake-mp4-2").unwrap();
+        let mut cfg_off = crate::shared::config::Config::default();
+        cfg_off.snip.recording.save_on_stop = false;
+        cfg_off.snip.recording.video_folder = save_dir.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg_off, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            let _ = app.record_flushed(
+                Flushed {
+                    file: Some(tmp2.clone()),
+                    error: None,
+                },
+                Instant::now(),
+            );
+            assert!(tmp2.exists(), "save_on_stop=false keeps temp file");
+            assert_eq!(app.rec.saved_label, None);
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

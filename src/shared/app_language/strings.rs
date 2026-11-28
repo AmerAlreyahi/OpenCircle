@@ -3039,12 +3039,10 @@ strings! {
         | "نسخ";
     rec_save: "Save"
         | "حفظ";
-    rec_edit: "Edit in OpenCircle Studio"
-        | "تعديل في استوديو OpenCircle";
     rec_open_with: "Open with…"
         | "فتح باستخدام…";
-    rec_mic_silent_h: "Microphone is silent"
-        | "الميكروفون صامت";
+    rec_mic_silent_h: "OpenCircle can't hear your microphone"
+        | "لا يستطيع OpenCircle سماع الميكروفون";
     rec_mic_silent_d: "No sound is coming from your microphone. Check that it is not muted and that microphone access is allowed."
         | "لا يصل صوت من الميكروفون. تأكّد من أنه غير مكتوم وأن إذن الميكروفون مفعّل.";
     rec_mic_settings: "Microphone settings"
@@ -3065,6 +3063,22 @@ strings! {
         | "3 ثوانٍ";
     rec_on: "On"
         | "مفعّل";
+    g_rec_save_on_stop: "Save recordings when they stop"
+        | "حفظ التسجيلات عند إيقافها";
+    g_rec_save_on_stop_d: "Save video to Videos/OpenCircle and audio to Music/OpenCircle automatically on Stop"
+        | "حفظ الفيديو في Videos/OpenCircle والصوت في Music/OpenCircle تلقائيًا عند الإيقاف";
+    rec_saved_in: "Saved to {}"
+        | "تم الحفظ في {}";
+    rec_show_folder: "Show in folder"
+        | "إظهار في المجلد";
+    rec_delete: "Delete"
+        | "حذف";
+    rec_play: "Play"
+        | "تشغيل";
+    rec_copied: "Copied"
+        | "تم النسخ";
+    rec_close: "Close"
+        | "إغلاق";
     win_t_record: "OpenCircle recording"
         | "تسجيل OpenCircle";
     rec_mute: "Mute microphone"

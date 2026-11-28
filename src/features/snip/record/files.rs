@@ -198,6 +198,33 @@ pub fn touch(file: &Path) {
     }
 }
 
+/// Default OS folder for saved recordings by kind:
+/// video -> Videos/OpenCircle, audio -> Music/OpenCircle (Windows Known Folders / Linux XDG user dirs),
+/// falling back to Pictures/OpenCircle/Recordings when the OS has no Videos/Music dir.
+pub fn default_folder(audio_only: bool) -> Option<PathBuf> {
+    let base = match audio_only {
+        true => dirs::audio_dir(),
+        false => dirs::video_dir(),
+    };
+    base.map(|d| d.join("OpenCircle"))
+        .or_else(|| dirs::picture_dir().map(|d| d.join("OpenCircle").join("Recordings")))
+}
+
+/// Resolved recording save folder from config (custom folder if set, else default_folder).
+pub fn save_folder(
+    audio_only: bool,
+    cfg: &crate::shared::config::RecordingConfig,
+) -> Option<PathBuf> {
+    let custom = match audio_only {
+        true => cfg.audio_folder.trim(),
+        false => cfg.video_folder.trim(),
+    };
+    if !custom.is_empty() {
+        return Some(PathBuf::from(custom));
+    }
+    default_folder(audio_only)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
