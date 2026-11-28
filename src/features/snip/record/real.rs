@@ -46,6 +46,7 @@ pub struct Failure {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Flushed {
     pub file: Option<PathBuf>,
+    pub poster: Option<(u32, u32, Vec<u8>)>,
     pub error: Option<String>,
 }
 
@@ -132,6 +133,7 @@ impl Real {
             Box::new(move || crate::shared::platform::sys::disk::free_bytes(&probe)),
         );
         cfg.frame_bytes = video.map(|v| v.frame_bytes());
+        cfg.frame_size = video.map(|v| v.from);
         if let (Some(v), Some((x, y, _, _))) = (video, req.region) {
             let mut follow = Follow::default();
             cfg.zones = Some(Hook {
@@ -269,6 +271,7 @@ fn open_inputs(
 
 /// Stops the session and says how it ended.
 fn finish(live: Live) -> Flushed {
+    let poster = live.session.poster();
     let error = match live.session.stop() {
         Ok(stats) => {
             crate::log!(
@@ -287,6 +290,7 @@ fn finish(live: Live) -> Flushed {
     let kept = std::fs::metadata(&live.path).is_ok_and(|m| m.len() > 0);
     Flushed {
         file: kept.then_some(live.path),
+        poster,
         error,
     }
 }

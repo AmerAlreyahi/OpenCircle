@@ -56,6 +56,8 @@ pub struct Config {
     /// Bytes of every frame a source gives (width x height x 4): another size is a fault
     /// (a stream that changed size under us), never fed to the encoder.
     pub frame_bytes: Option<usize>,
+    /// Source video dimensions (w, h) used to downscale the first frame for the result poster.
+    pub frame_size: Option<(u32, u32)>,
     /// The mute state the recording STARTS in (a muted source never lets one sample in).
     pub mic_muted: bool,
     pub sound_muted: bool,
@@ -75,6 +77,7 @@ impl Config {
             disk_every: Duration::from_secs(10),
             free,
             frame_bytes: None,
+            frame_size: None,
             mic_muted: false,
             sound_muted: false,
             zones: None,
@@ -107,6 +110,8 @@ struct Shared {
     audio_frames: AtomicU64,
     /// True when an unmuted microphone has delivered continuous all-zero packets for `mic_silent_frames`.
     mic_silent: AtomicBool,
+    /// First video frame downscaled to a small RGBA poster (w, h, rgba) for the result widget.
+    poster: Mutex<Option<(u32, u32, Vec<u8>)>>,
 }
 
 enum Msg {
@@ -252,6 +257,11 @@ impl Session {
     /// True when the unmuted microphone has delivered continuous all-zero packets.
     pub fn mic_silent(&self) -> bool {
         self.shared.mic_silent.load(Ordering::Relaxed)
+    }
+
+    /// Downscaled first video frame (w, h, rgba) if a video frame was captured.
+    pub fn poster(&self) -> Option<(u32, u32, Vec<u8>)> {
+        self.shared.poster.lock().unwrap().clone()
     }
 
     pub fn mute_sound(&self, muted: bool) {
@@ -505,6 +515,12 @@ fn write(
         // one frame, then the sound: neither starves the other
         if let Ok(Frame(rgba, pts)) = frames.try_recv() {
             idle = false;
+            if let Some((fw, fh)) = cfg.frame_size
+                && shared.poster.lock().unwrap().is_none()
+                && rgba.len() == (fw as usize) * (fh as usize) * 4
+            {
+                *shared.poster.lock().unwrap() = Some(downscale_poster(&rgba, fw, fh));
+            }
             if failed.is_none()
                 && let Err(e) = sink.video(&rgba, pts)
             {
@@ -624,9 +640,46 @@ fn write(
     }
 }
 
+/// The result widget's poster box in logical px; the poster is made at twice this.
+pub const POSTER_W: f32 = 272.0;
+pub const POSTER_H: f32 = 102.0;
+
+/// Nearest-neighbour "cover" crop of an RGBA frame to the poster box (2x), so the widget draws
+/// it at exactly its size and nothing can spill over the rim.
+fn downscale_poster(rgba: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+    let (ow, oh) = ((POSTER_W * 2.0) as u32, (POSTER_H * 2.0) as u32);
+    if w == 0 || h == 0 {
+        return (0, 0, Vec::new());
+    }
+    let scale = (ow as f32 / w as f32).max(oh as f32 / h as f32);
+    let (sw, sh) = (ow as f32 / scale, oh as f32 / scale);
+    let (x0, y0) = ((w as f32 - sw) / 2.0, (h as f32 - sh) / 2.0);
+    let mut out = vec![0u8; (ow * oh * 4) as usize];
+    for y in 0..oh {
+        let sy = ((y0 + (y as f32 + 0.5) / scale) as usize).min(h as usize - 1);
+        for x in 0..ow {
+            let sx = ((x0 + (x as f32 + 0.5) / scale) as usize).min(w as usize - 1);
+            let src = (sy * w as usize + sx) * 4;
+            let dst = ((y * ow + x) * 4) as usize;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+        }
+    }
+    (ow, oh, out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// U03-3: the poster is a cover crop at exactly the poster box (2x), whatever the frame.
+    #[test]
+    fn u03_3_poster_is_cropped_to_the_box() {
+        let (w, h, px) = downscale_poster(&vec![200u8; 1920 * 1080 * 4], 1920, 1080);
+        assert_eq!((w, h), (544, 204));
+        assert_eq!(px.len(), 544 * 204 * 4);
+        assert!(px.iter().all(|b| *b == 200));
+    }
+
     use std::sync::atomic::AtomicUsize;
 
     /// A source of numbered frames, one new every `every` calls.

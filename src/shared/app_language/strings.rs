@@ -2987,8 +2987,6 @@ strings! {
         | "إيقاف وحفظ";
     rec_discard: "Discard recording"
         | "تجاهل التسجيل";
-    rec_paused: "Paused"
-        | "متوقف مؤقتًا";
     rec_mic: "Microphone"
         | "الميكروفون";
     rec_mic_muted: "Mic muted"
@@ -3079,6 +3077,8 @@ strings! {
         | "تم النسخ";
     rec_close: "Close"
         | "إغلاق";
+    rec_not_saved_btn: "Not saved · Save"
+        | "غير محفوظ · حفظ";
     win_t_record: "OpenCircle recording"
         | "تسجيل OpenCircle";
     rec_mute: "Mute microphone"

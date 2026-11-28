@@ -68,6 +68,8 @@ pub(crate) struct Recording {
     mic_silent_dismissed: bool,
     /// Folder label when the recording was auto-saved on Stop (e.g. Videos/OpenCircle).
     saved_label: Option<String>,
+    /// First captured video frame (w, h, rgba) for the video result poster.
+    poster: Option<(u32, u32, Vec<u8>)>,
 }
 
 impl Default for Recording {
@@ -97,6 +99,7 @@ impl Default for Recording {
             zones: Zones::default(),
             mic_silent_dismissed: false,
             saved_label: None,
+            poster: None,
         }
     }
 }
@@ -215,6 +218,7 @@ impl App {
         self.rec.offered = false;
         self.rec.write_failed = false;
         self.rec.saved_label = None;
+        self.rec.poster = None;
         let task = Task::batch([closed, self.record_start(audio_only, target)]);
         if let Some((_, _, w, h)) = region {
             // what is written (scaled over the encoders' limit, never cut)
@@ -431,6 +435,7 @@ impl App {
     /// is valid stays where it is: offered at the next start).
     fn record_flushed(&mut self, done: Flushed, at: Instant) -> Task<Message> {
         self.rec.file = done.file;
+        self.rec.poster = done.poster;
         let failed = done.error.is_some() || self.rec.write_failed;
         if failed {
             self.rec.in_use = true; // never routed to Recent / deleted: it is what we have
@@ -553,6 +558,9 @@ impl App {
             State::Result { audio_only } => {
                 let mut t = Thumb::new(audio_only, self.rec.clock.elapsed(now));
                 t.saved_label = self.rec.saved_label.clone();
+                if let Some((w, h, rgba)) = &self.rec.poster {
+                    t.poster = Some(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone()));
+                }
                 if audio_only {
                     t.wave = Fake::wave(30);
                 }
@@ -1151,6 +1159,7 @@ impl App {
                     self.rec.flushing = None;
                     self.record_flushed(
                         Flushed {
+                            poster: None,
                             file: None,
                             error: Some(TryRecvError::Disconnected.to_string()),
                         },
@@ -1739,6 +1748,7 @@ mod tests {
         let _ = app.on_record_bar(B::Record);
         app.rec.state = State::Stopping { audio_only: false };
         let done = Flushed {
+            poster: None,
             file: Some(PathBuf::from("/nowhere/rec-1.mp4")),
             error: Some("disk".into()),
         };
@@ -1754,6 +1764,7 @@ mod tests {
         ok.rec.state = State::Stopping { audio_only: false };
         let _ = ok.record_flushed(
             Flushed {
+                poster: None,
                 file: None,
                 error: None,
             },
@@ -2328,6 +2339,7 @@ mod tests {
             let _ = app.record_flushed(
                 Flushed {
                     file: Some(tmp.clone()),
+                    poster: None,
                     error: None,
                 },
                 Instant::now(),
@@ -2350,6 +2362,7 @@ mod tests {
             let _ = app.record_flushed(
                 Flushed {
                     file: Some(tmp2.clone()),
+                    poster: None,
                     error: None,
                 },
                 Instant::now(),

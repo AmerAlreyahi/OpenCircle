@@ -208,6 +208,7 @@ pub fn record_button<'a, M: Clone + 'a>(label: &'a str, on_press: M) -> Element<
 }
 
 /// "Paused" (`.stag`): outlined in amber.
+#[allow(dead_code)] // gallery only
 pub fn paused_tag<'a, M: 'a>(label: &'a str) -> Element<'a, M> {
     container(text::text(
         Role {
@@ -399,19 +400,12 @@ pub fn actions<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
 /// Header strip of a draggable result widget: grip, label, quiet close button.
 pub fn result_header<'a, M: Clone + 'a>(
     grip_el: Element<'a, M>,
-    label: String,
     close_btn: Element<'a, M>,
 ) -> Element<'a, M> {
-    let title = text::text(mono(11.0, Weight::Medium), label).color(c().text_sub);
-    dir::row(vec![
-        grip_el,
-        title.into(),
-        Space::new().width(Fill).into(),
-        close_btn,
-    ])
-    .spacing(4)
-    .align_y(Center)
-    .into()
+    dir::row(vec![grip_el, Space::new().width(Fill).into(), close_btn])
+        .spacing(4)
+        .align_y(Center)
+        .into()
 }
 
 /// Centred translucent Play circle drawn over a video poster.
@@ -441,20 +435,56 @@ pub fn play_circle<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
 /// Clickable status link at the foot of a result widget (Saved to folder, or Save).
 pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
     let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 185.0);
+    let face = row![
+        iced::widget::text('\u{e246}')
+            .font(FONT)
+            .size(12.0)
+            .color(c().accent),
+        text::text(Role::NOTE, shown)
+            .color(c().accent)
+            .wrapping(iced::widget::text::Wrapping::None),
+    ]
+    .spacing(5)
+    .align_y(Center);
+    focus::press(
+        button(face)
+            .padding([2.0, 4.0])
+            .style(|_, status| button::Style {
+                background: hot(status).then(|| c().hover.into()),
+                text_color: c().accent,
+                border: Border::default().rounded(6),
+                ..button::Style::default()
+            }),
+        6.0,
+        Some(on_press),
+    )
+    .into()
+}
+
+/// The "Not saved · Save" button at the foot of a result widget (outlined, so it reads as a button).
+pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
+    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 185.0);
     focus::press(
         button(
             text::text(Role::NOTE, shown)
                 .color(c().accent)
                 .wrapping(iced::widget::text::Wrapping::None),
         )
-        .padding([2.0, 4.0])
+        .padding([3.0, 10.0])
         .style(|_, status| button::Style {
-            background: hot(status).then(|| c().hover.into()),
+            background: Some(
+                if hot(status) {
+                    c().hover
+                } else {
+                    c().accent_soft
+                }
+                .into(),
+            ),
             text_color: c().accent,
-            border: Border::default().rounded(6),
+            border: Border::default().rounded(radius::FULL),
             ..button::Style::default()
         }),
-        6.0,
+        radius::FULL,
         Some(on_press),
     )
     .into()
@@ -501,19 +531,21 @@ pub fn video_result<'a, M: 'a>(
 /// Poster surface inside video_result: image (or flat tile), centred Play overlay, duration chip.
 pub fn poster<'a, M: 'a>(
     image_handle: Option<&image::Handle>,
+    size: iced::Size,
     play_btn: Element<'a, M>,
     chip: Element<'a, M>,
 ) -> Element<'a, M> {
+    // the picture is already cropped to `size`: drawn at exactly it (a Cover image can spill)
     let picture: Element<'a, M> = match image_handle {
         Some(handle) => image(handle.clone())
-            .width(Fill)
-            .height(Fill)
-            .content_fit(ContentFit::Cover)
+            .width(size.width)
+            .height(size.height)
+            .content_fit(ContentFit::Fill)
             .border_radius(radius::TRACK)
             .into(),
         None => container(Space::new())
-            .width(Fill)
-            .height(Fill)
+            .width(size.width)
+            .height(size.height)
             .style(move |_| container::Style {
                 background: Some(c().track.into()),
                 border: Border::default().rounded(radius::TRACK),
@@ -527,8 +559,8 @@ pub fn poster<'a, M: 'a>(
         .align_bottom(Fill)
         .align_left(Fill);
     segment_card(radius::TRACK, stack![picture, mid, foot])
-        .width(Fill)
-        .height(Fill)
+        .width(size.width)
+        .height(size.height)
         .clip(true)
         .into()
 }
@@ -553,27 +585,25 @@ pub fn audio_result<'a, M: 'a>(
         .into()
 }
 
-/// Compact 4-bar live audio level meter (for the bar's Mic and PC sound buttons).
+/// Compact live level meter: five small bars that follow `level` (0..1); at rest (or off) they
+/// stay low and quiet, so they read as a meter and not as dots.
 pub fn mini_meter<'a, M: 'a>(level: f32, active: bool) -> Element<'a, M> {
     let lv = if active { level.clamp(0.0, 1.0) } else { 0.0 };
-    let weights = [0.45f32, 0.85, 1.0, 0.65];
+    let weights = [0.5f32, 0.8, 1.0, 0.7, 0.45];
     let bars = weights.into_iter().map(|w| {
-        let h = if active {
-            (2.0 + (lv * 3.0).min(1.0) * w * 12.0).clamp(2.0, 14.0)
-        } else {
-            2.0
-        };
-        let fill = if active && lv > 0.01 {
-            c().accent
-        } else {
-            c().text_muted
+        let rest = 4.0 + w * 5.0;
+        let h = (rest + (lv * 1.5).min(1.0) * w * 8.0).clamp(rest, 16.0);
+        let fill = match (active, lv > 0.01) {
+            (true, true) => c().accent,
+            (true, false) => faded(c().text_sub, 0.55),
+            _ => faded(c().text_muted, 0.45),
         };
         container(Space::new())
-            .width(2)
+            .width(3)
             .height(h)
             .style(move |_| container::Style {
                 background: Some(fill.into()),
-                border: Border::default().rounded(1),
+                border: Border::default().rounded(2),
                 ..container::Style::default()
             })
             .into()

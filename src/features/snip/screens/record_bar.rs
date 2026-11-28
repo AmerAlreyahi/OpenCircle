@@ -28,8 +28,6 @@ pub const RADIUS: f32 = 26.0;
 /// The bar's width by what it shows, so it does not breathe as the time counts.
 const W_VIDEO: f32 = 610.0;
 const W_AUDIO: f32 = 524.0;
-const W_PAUSED: f32 = 88.0;
-const W_PAUSED_VIDEO: f32 = 140.0;
 const W_READY: f32 = 590.0;
 /// The error card's width and the gap under the bar.
 const CARD_W: f32 = 420.0;
@@ -194,8 +192,6 @@ impl Bar {
     fn bar_width(&self) -> f32 {
         match (self.phase, self.audio_only) {
             (Phase::Ready, _) => W_READY,
-            (Phase::Paused, true) => W_AUDIO + W_PAUSED,
-            (Phase::Paused, false) => W_VIDEO + W_PAUSED_VIDEO,
             (_, true) => W_AUDIO,
             (_, false) => W_VIDEO,
         }
@@ -305,22 +301,16 @@ impl Bar {
             _ => {
                 let paused = matches!(self.phase, Phase::Paused | Phase::Error(_));
                 let live = matches!(self.phase, Phase::Recording | Phase::Paused);
-                let mut status = vec![
+                let status = vec![
                     parts::dot(paused),
                     parts::timer(&clock::format(self.elapsed)),
                 ];
-                if self.phase == Phase::Paused {
-                    status.push(parts::paused_tag(t!(rec_paused)));
-                }
                 let transport = vec![
                     match self.phase {
                         Phase::Paused => tip(
-                            icon_button::pill_icon(
+                            icon_button::tool_icon(
                                 Icon::Play.glyph(),
-                                icon_button::State {
-                                    active: true,
-                                    focused: false,
-                                },
+                                icon_button::State::default(),
                                 Some(Msg::Resume),
                             ),
                             t!(rec_resume),
@@ -375,6 +365,28 @@ impl Bar {
         )
     }
 
+    /// The mic button's tooltip: its state and the device it reads.
+    fn mic_tip(&self) -> String {
+        let name = self.mic.and_then(|i| self.mics.get(i));
+        match (self.muted, name) {
+            (true, Some(n)) => format!("{} · {n}", t!(rec_mic_muted)),
+            (true, None) => t!(rec_mic_muted).to_string(),
+            (false, Some(n)) => n.clone(),
+            (false, None) => t!(rec_mic_pick).to_string(),
+        }
+    }
+
+    /// The PC sound button's tooltip: the device and whether it is recorded.
+    fn sound_tip(&self) -> String {
+        let name = self.sound.as_deref().unwrap_or_default();
+        let state = if self.sound_on {
+            t!(rec_on)
+        } else {
+            t!(rec_off)
+        };
+        format!("{} · {} · {}", t!(rec_sound_toggle), state, name)
+    }
+
     fn audio_segment(&self) -> Vec<Element<'_, Msg>> {
         let below = iced::widget::tooltip::Position::Bottom;
         let mut items = vec![tip(
@@ -385,13 +397,13 @@ impl Bar {
                 Msg::ToggleMic,
                 Msg::Menu,
             ),
-            t!(rec_mic_pick),
+            self.mic_tip(),
             below,
         )];
         if self.sound.is_some() {
             items.push(tip(
                 parts::sound_control(self.sound_on, self.sound_level, Msg::ToggleSound),
-                t!(rec_sound_toggle),
+                self.sound_tip(),
                 below,
             ));
         }
@@ -728,7 +740,7 @@ mod tests {
         assert!(open.size().height > plain.size().height + 100.0);
         assert!(bar(Phase::Error(Fault::Mic), false).size().height > plain.size().height + 80.0);
         assert!(bar(Phase::Recording, true).size().width < plain.size().width);
-        assert!(bar(Phase::Paused, false).size().width > plain.size().width);
+        assert_eq!(bar(Phase::Paused, false).size().width, plain.size().width);
     }
 
     /// R06-10: the Hide group (area, app, show again) is in the list only for a picture recording

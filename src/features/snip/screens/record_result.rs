@@ -1,7 +1,7 @@
 //! S2, the floating result widgets after a recording stops (widgets style E):
 //! - Video result widget (284x214): draggable header grip + quiet close, poster with centred
-//!   Play button + drag-out, always-visible raised action segment (Play, Copy, Show in folder /
-//!   Save, Delete, Open with), and clickable save-location footer.
+//!   Play button + drag-out, always-visible raised action segment (Copy, Show in folder /
+//!   Save, Open with, Delete), and clickable save-location footer.
 //! - Audio result chip (324x114): draggable header grip + quiet close, raised inline Play/Pause
 //!   + progress waveform + time readout, and footer with save link + actions.
 use std::time::Duration;
@@ -10,6 +10,7 @@ use iced::widget::{image, mouse_area};
 use iced::{Element, Size, mouse};
 
 use crate::features::snip::record::clock;
+use crate::features::snip::record::session::{POSTER_H, POSTER_W};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::tooltip::tip;
 use crate::shared::kit::{grip, icon_button, recording as parts};
@@ -145,7 +146,6 @@ impl Thumb {
         let below = iced::widget::tooltip::Position::Bottom;
         parts::result_header(
             grip::small(Msg::Grab),
-            clock::format(self.duration),
             tip(
                 icon_button::quiet_close(false, Some(Msg::Close)),
                 t!(rec_close),
@@ -159,7 +159,7 @@ impl Thumb {
             Some(folder) => {
                 parts::result_link(t!(rec_saved_in).replace("{}", folder), Msg::ShowInFolder)
             }
-            None => parts::result_link(t!(rec_save).to_string(), Msg::Save),
+            None => parts::result_button(t!(rec_not_saved_btn).to_string(), Msg::Save),
         }
     }
 
@@ -170,7 +170,6 @@ impl Thumb {
             false => (Icon::Download.glyph(), t!(rec_save), false, Msg::Save),
         };
         let words = [
-            (Icon::Play.glyph(), t!(rec_play), true, Msg::Play),
             (COPY, t!(rec_copy), false, Msg::Copy),
             folder_or_save,
             (
@@ -209,6 +208,7 @@ impl Thumb {
     fn video(&self, corners: f32) -> Element<'_, Msg> {
         let poster_view = parts::poster(
             self.poster.as_ref(),
+            Size::new(POSTER_W, POSTER_H),
             parts::play_circle(Msg::Play),
             parts::duration(Icon::Video, &clock::short(self.duration)),
         );
@@ -263,10 +263,18 @@ mod tests {
 
     fn video() -> Thumb {
         let mut t = Thumb::new(false, Duration::from_secs(12));
-        let px = [
-            30u8, 58, 138, 255, 124, 58, 237, 255, 124, 58, 237, 255, 236, 72, 153, 255,
-        ];
-        t.poster = Some(image::Handle::from_rgba(2, 2, px.to_vec()));
+        // a fixed test frame: a grey desktop with two window panes, at the poster's 2x size
+        let (w, h) = ((POSTER_W * 2.0) as u32, (POSTER_H * 2.0) as u32);
+        let mut px = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let pane = (40..300).contains(&x) && (30..190).contains(&y)
+                    || (320..500).contains(&x) && (60..170).contains(&y);
+                let v = if pane { 214 } else { 70 + (y * 40 / h) as u8 };
+                px.extend_from_slice(&[v, v, v.saturating_add(8), 255]);
+            }
+        }
+        t.poster = Some(image::Handle::from_rgba(w, h, px));
         t.saved_label = Some("Videos/OpenCircle".into());
         t.shown = Duration::from_secs(3);
         t
