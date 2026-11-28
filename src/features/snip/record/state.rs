@@ -11,8 +11,9 @@
 //! any --Fault--> Error (disk low / stream ended: Stopping, what we have is kept)
 //! ```
 //! Esc does nothing while recording or paused (owner, 2026-11-28). Choices the design is
-//! silent on: a start key during the countdown is ignored (it must not start a second
-//! recording); a second Stop while `Stopping` is ignored.
+//! silent on: a start event during the countdown is ignored (it must not start a second
+//! recording; the App turns the same record key into `Skip`); a second Stop while `Stopping`
+//! is ignored.
 
 /// Where a recording is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -178,7 +179,7 @@ impl State {
             }
             (S::AudioCountdown(_), E::Esc) => (S::Idle, None),
             (S::AudioCountdown(_), E::Key) => same,
-            // the start key during the countdown is swallowed (no second recording)
+            // `Key` during the countdown is swallowed (the App sends `Skip` for the record key)
             (S::Countdown(_), E::Key) => same,
             // recording
             (S::Recording { audio_only }, E::Pause) => {

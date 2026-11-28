@@ -93,6 +93,15 @@ pub fn quiet_close<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
+    quiet_close_with(super::icon::Icon::Close.glyph(), focused, on_press)
+}
+
+/// `quiet_close` with another glyph (a Back arrow).
+pub fn quiet_close_with<'a, Message: Clone + 'a>(
+    glyph: char,
+    focused: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
     let look = Look {
         corner: radius::FULL,
         side: widget_e::QUIET_X,
@@ -103,26 +112,7 @@ pub fn quiet_close<'a, Message: Clone + 'a>(
         active: false,
         focused,
     };
-    made(
-        glyph_text(super::icon::Icon::Close.glyph()),
-        look,
-        state,
-        on_press,
-    )
-}
-
-/// `quiet_close` with another glyph (a Back arrow).
-pub fn quiet_close_with<'a, Message: Clone + 'a>(
-    glyph: char,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let look = Look {
-        corner: radius::FULL,
-        side: widget_e::QUIET_X,
-        quiet: true,
-        ..Look::SQUARE_E
-    };
-    made(glyph_text(glyph), look, State::default(), on_press)
+    made(glyph_text(glyph), look, state, on_press)
 }
 
 /// Style E small quiet round button (Steps strip header `+` / `x`: 22x22,

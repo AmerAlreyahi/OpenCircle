@@ -154,13 +154,12 @@ impl App {
             {
                 self.record_key(qa.action == QuickId::RecordAudio, at)
             }
-            // Esc during 3, 2, 1 cancels it (nothing is saved)
-            Message::Escape if self.rec.state.is_counting() && self.capturing.is_none() => {
+            // Esc during 3, 2, 1 cancels it (nothing is saved); a pick open over it takes its
+            // own Esc first
+            Message::Escape
+                if self.rec.state.is_counting() && self.capturing.is_none() && self.o.is_none() =>
+            {
                 self.record_esc()
-            }
-            // Esc on the capture widget (nothing picked) from the main bar goes back to it
-            Message::Escape if self.pick_switch_on() && self.capturing.is_none() => {
-                self.snip_back()
             }
             // Esc while recording or paused does nothing (a pick over it still takes its Esc)
             Message::Escape if self.rec.state.is_live() && self.capturing.is_none() => {
@@ -316,6 +315,11 @@ impl App {
             }
             // the right-click menu's Esc closes it, not the overlay
             Message::Escape | Message::EscapeTaken if self.close_context() => Task::none(),
+            // Esc on the capture widget (nothing picked): back to the main bar it came from, or
+            // cancel (an open menu took its Esc above)
+            Message::Escape if self.pick_switch_on() && self.capturing.is_none() => {
+                self.snip_back()
+            }
             Message::ContextMenu(msg) => self.on_context_menu(msg),
             // the quiet x is Esc (the card, the menu, the picker, the translation ... first)
             Message::BarClose => self.update(Message::Escape),

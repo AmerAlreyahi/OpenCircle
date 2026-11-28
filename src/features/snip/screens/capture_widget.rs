@@ -66,7 +66,7 @@ pub fn view<'a, M: Clone + 'a>(
         (Icon::Waveform, "A"),
     ];
     let back = hint(
-        icon_button::quiet_close_with(Icon::Back.directed().glyph(), Some(send.back)),
+        icon_button::quiet_close_with(Icon::Back.directed().glyph(), false, Some(send.back)),
         t!(sn_capture_back),
         Why::Keys("Esc"),
         below,

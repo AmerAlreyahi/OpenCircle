@@ -160,7 +160,6 @@ const MARK: f32 = 15.0;
 const MARK_GAP: f32 = 6.0;
 /// A keyed pill's keycap (one letter).
 const KEY: f32 = 18.0;
-const KEY_H: f32 = 16.0;
 /// The whole track's height: a setting row's single button is this tall too.
 pub const TRACK_H: f32 = PILL + 2.0 * space::TRACK_PAD;
 
@@ -229,23 +228,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 .width(drawn.ceil());
             let face: Element<'a, Message> = match mark {
                 Some((glyph, key)) => {
-                    let cap = container(
-                        text(key)
-                            .size(10)
-                            .font(super::text::font(Role::KEYCAP))
-                            .color(c().text_sub),
-                    )
-                    .center(Fill)
-                    .width(KEY)
-                    .height(KEY_H)
-                    .style(|_| container::Style {
-                        background: Some(c().keycap.into()),
-                        border: Border::default()
-                            .rounded(radius::KEYCAP)
-                            .width(1)
-                            .color(c().keycap_border),
-                        ..container::Style::default()
-                    });
+                    let cap = container(super::keycap::small(key)).width(KEY);
                     super::dir::row(vec![
                         super::icon::icon(glyph, MARK).into(),
                         words.into(),

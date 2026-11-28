@@ -294,21 +294,35 @@ fn c01_12_esc_cancels_and_the_same_key_skips_the_countdown() {
         "{:?}",
         app.rec.state
     );
-    // audio: Esc cancels, the audio key skips, the video key does nothing
+    // audio: the video key does nothing, Esc cancels, the audio key skips
     let mut app = self::app();
     let _ = app.on_pick_mode(Mode::Audio);
     let _ = app.on_pick_record();
-    assert!(matches!(
-        app.rec.state,
-        State::AudioCountdown(_) | State::Error(_)
-    ));
-    if matches!(app.rec.state, State::AudioCountdown(_)) {
-        let _ = app.record_key(false, std::time::Instant::now());
-        assert!(matches!(app.rec.state, State::AudioCountdown(_)));
-        let _ = app.update(Message::Escape);
-        assert_eq!(app.rec.state, State::Idle);
-        let _ = app.on_pick_record();
-    }
+    // (the audio countdown is up even where the encoder is missing: its error comes at the start)
+    assert!(
+        matches!(app.rec.state, State::AudioCountdown(3)),
+        "{:?}",
+        app.rec.state
+    );
+    let _ = app.record_key(false, std::time::Instant::now());
+    assert!(
+        matches!(app.rec.state, State::AudioCountdown(3)),
+        "video key: nothing"
+    );
+    let _ = app.update(Message::Escape);
+    assert_eq!(app.rec.state, State::Idle, "Esc cancelled the audio 3-2-1");
+    let mut app = self::app();
+    let _ = app.on_pick_mode(Mode::Audio);
+    let _ = app.on_pick_record();
+    let _ = app.record_key(true, std::time::Instant::now());
+    assert!(
+        matches!(
+            app.rec.state,
+            State::Recording { audio_only: true } | State::Error(_)
+        ),
+        "{:?}",
+        app.rec.state
+    );
 }
 
 /// C01-13: the recording bar docks next to the picked area, outside its pixels; a whole screen
@@ -350,4 +364,70 @@ fn c01_14_esc_back_to_the_pick_brings_the_widget_back() {
     ));
     assert!(app.pick_switch_on(), "the widget is back");
     assert_eq!(app.bar_at(), spot, "at the bar's spot");
+}
+
+/// The bar's window spot the way `show_record_bar` computes it for the current recording.
+fn expected_bar_spot(app: &App) -> iced::Point {
+    let bar = app.windows.record_bar().expect("the bar is up");
+    let scale = crate::shared::kit::recording::widget_scale(app.rec.place.px, app.rec.place.scale)
+        .clamp(1.0, 1.5);
+    let size = bar.size();
+    let size = iced::Size::new((size.width * scale).round(), (size.height * scale).round());
+    crate::app::windows::bar_default_at(
+        size,
+        bar.default_spot(app.rec.screen).y,
+        app.rec.screen,
+        app.rec.area,
+    )
+}
+
+/// C01-17: the bar's WINDOW opens beside the area just picked (not the last one's, not the top
+/// centre), also for a second video.
+#[test]
+fn c01_17_the_bar_window_is_where_the_picked_area_docks_it() {
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let at = app.windows.record_bar_at().expect("placed");
+    assert_eq!(at, expected_bar_spot(&app));
+    let bar = app.windows.record_bar().unwrap().size();
+    assert!(
+        !Rectangle::new(at, bar).intersects(&AREA),
+        "{at:?} outside the area"
+    );
+    // cancel, then another video on another area: the window follows the NEW area
+    let _ = app.update(Message::Escape);
+    let _ = app.windows.close_record_bar();
+    let second = Rectangle::new(Point::new(700.0, 60.0), iced::Size::new(300.0, 200.0));
+    let mut again = self::app();
+    again.windows = std::mem::take(&mut app.windows);
+    let _ = again.on_pick_mode(Mode::Video);
+    let _ = again.snip_next(Some(Next::Edit(second)));
+    let at2 = again.windows.record_bar_at().expect("placed");
+    assert_eq!(at2, expected_bar_spot(&again));
+    assert_ne!(at2, at, "not beside the old area");
+}
+
+/// C01-18: audio starts (the widget's Record, Alt+Shift+M, the tray) never dock to the last
+/// video's area: the area is reset and the bar is at the top centre.
+#[test]
+fn c01_18_an_audio_start_forgets_the_last_videos_area() {
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert!(app.rec.area.is_some());
+    let _ = app.update(Message::Escape); // 3-2-1 cancelled
+    let _ = app.windows.close_record_bar();
+    let _ = app.record_key(true, std::time::Instant::now()); // Alt+Shift+M / the tray
+    assert!(app.rec.area.is_none(), "no area for audio");
+    // where this OS keeps the bar out of the recording (elsewhere the tray shows it)
+    if crate::shared::platform::CAN_KEEP_WINDOWS_OUT_OF_CAPTURE {
+        let at = app.windows.record_bar_at().expect("placed");
+        assert_eq!(at, expected_bar_spot(&app));
+        let bar = app.windows.record_bar().unwrap().size();
+        assert!(
+            (at.x + bar.width / 2.0 - app.rec.screen.center_x()).abs() < 2.0,
+            "centred at the top: {at:?}"
+        );
+    }
 }

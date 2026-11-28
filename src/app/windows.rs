@@ -226,6 +226,8 @@ pub struct Windows {
     )>,
     record_spot: Option<Point>,
     record_grabbed: bool,
+    /// Where the recording bar's window was last put (opened or moved by us).
+    record_placed: Option<Point>,
     record_scale: Option<f32>,
     thumb_spot: Option<Point>,
     thumb_grabbed: bool,

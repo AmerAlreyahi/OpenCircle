@@ -54,6 +54,12 @@ impl Windows {
         self.zone_outlines.iter().map(|(_, a)| *a).collect()
     }
 
+    /// Where the recording bar's window was last put.
+    #[cfg(test)]
+    pub fn record_bar_at(&self) -> Option<Point> {
+        self.record_placed
+    }
+
     pub fn record_thumb_window(&self) -> Option<window::Id> {
         self.record_thumb.as_ref().map(|(id, _)| *id)
     }
@@ -67,10 +73,10 @@ impl Windows {
         }
     }
 
-    /// Shows `bar`: opens its window (at the remembered spot, else the top centre
-    /// of `screen`), or updates it and resizes the window to what it shows now.
+    /// Shows `bar`: opens its window, or updates it and resizes the window to what it shows now.
     /// Docks next to `area` (the recorded area, logical desktop px: outside its pixels) when
-    /// there is one, else at the top centre of `screen`; a spot the user dragged it to wins.
+    /// there is one, else at the top centre of `screen`; a spot the user dragged it to is kept
+    /// for the session and wins.
     pub fn show_record_bar(
         &mut self,
         bar: Bar,
@@ -95,16 +101,20 @@ impl Windows {
                 let resized = old_size != size;
                 *shown = bar;
                 let id = *id;
-                match resized {
-                    true => {
-                        let at = spot.unwrap_or_else(|| default_at(size));
-                        window::move_to(id, at).chain(platform::monitor::resize(id, size))
-                    }
-                    false => Task::none(),
+                let at = spot.unwrap_or_else(|| default_at(size));
+                // it moves when its size changed or its docked spot is not where it is
+                // (a dragged bar's spot is where it already is)
+                let moved = self.record_placed != Some(at);
+                self.record_placed = Some(at);
+                match (resized, moved) {
+                    (true, _) => window::move_to(id, at).chain(platform::monitor::resize(id, size)),
+                    (false, true) => window::move_to(id, at),
+                    (false, false) => Task::none(),
                 }
             }
             None => {
                 let at = spot.unwrap_or_else(|| default_at(size));
+                self.record_placed = Some(at);
                 let (id, open) = floating(
                     window::Settings {
                         size,
@@ -123,8 +133,6 @@ impl Windows {
     }
 
     pub fn close_record_bar(&mut self) -> Task<Msg> {
-        self.record_spot = None; // the next recording docks by its own area again
-        self.record_grabbed = false;
         match self.record_bar.take() {
             Some((id, _)) => close(id),
             None => Task::none(),
@@ -145,6 +153,7 @@ impl Windows {
     pub(super) fn bar_moved(&mut self, at: Point) {
         if self.record_grabbed {
             self.record_spot = Some(at);
+            self.record_placed = Some(at); // where it is: no move back under the drag
         }
     }
 

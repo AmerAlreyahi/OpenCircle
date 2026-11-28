@@ -44,8 +44,8 @@ pub(crate) struct Recording {
     bar: Bar,
     target: Target,
     surface: Surface,
-    screen: Rectangle,
-    place: platform::monitor::Place,
+    pub(crate) screen: Rectangle,
+    pub(crate) place: platform::monitor::Place,
     /// The finished file, until it is saved or deleted.
     file: Option<PathBuf>,
     /// The file is in use (copied to the clipboard, opened elsewhere): it stays where it is.
@@ -84,6 +84,9 @@ pub(crate) struct Recording {
     count_audio: bool,
     /// The picked area (logical desktop px) the bar docks next to; none = top centre.
     pub(crate) area: Option<Rectangle>,
+    /// Where the pick put this recording (its screen and area), for `record_start_on`: set by
+    /// `record_picked`, cleared by every start that has no pick (audio, a whole-screen key).
+    pick: Option<(platform::monitor::Place, Option<Rectangle>)>,
 }
 
 impl Default for Recording {
@@ -121,6 +124,7 @@ impl Default for Recording {
             player: None,
             count_audio: false,
             area: None,
+            pick: None,
         }
     }
 }
@@ -214,8 +218,8 @@ impl App {
             .unwrap_or_default()
     }
 
-    /// Starts a recording of `target` (audio only: no pick). The pick, the desktop's question
-    /// and the countdown are not drawn yet (R-04): the bar waits in its Ready state for Record.
+    /// Starts a recording of `target` (audio only: no pick): the machine's start event and the
+    /// bar in its Ready phase (a video's pick starts its 3, 2, 1 through `record_go`).
     /// Its callers are R-04's start keys (and the tests).
     pub(crate) fn record_start(&mut self, audio_only: bool, target: Target) -> Task<Message> {
         self.record_start_on(audio_only, target, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE)
@@ -234,6 +238,9 @@ impl App {
         let closed = Task::batch([self.record_discard_now(), self.record_unsaved(false, false)]);
         self.rec.real = Some(Real::default());
         self.rec.region = region;
+        if region.is_none() {
+            self.rec.pick = None; // no pick: the first screen, the bar at the top centre
+        }
         self.rec.in_use = false;
         self.rec.offered = false;
         self.rec.write_failed = false;
@@ -262,7 +269,10 @@ impl App {
         let rec = &mut self.rec;
         rec.target = target;
         rec.surface = placement::surface(can_keep_out, target);
-        let place = Self::record_place();
+        // the picked screen and area when a pick led here (the bar opens beside the area), else
+        // the first screen
+        let (place, area) = rec.pick.unwrap_or_else(|| (Self::record_place(), None));
+        rec.area = area;
         rec.place = place;
         rec.screen = Rectangle::new(place.logical_origin(), place.size());
         rec.bar = Bar::new(audio_only);
@@ -325,7 +335,8 @@ impl App {
         }
     }
 
-    /// The pick is done: the overlay closes and the bar waits with Record (then 3, 2, 1).
+    /// The pick is done: the overlay closes and the bar opens beside the area, counting 3, 2, 1
+    /// (`record_go`) and then recording.
     pub(crate) fn record_picked(&mut self, area: Rectangle) -> Task<Message> {
         let Some((on, region)) = self.pin_place(area) else {
             return self.close();
@@ -338,11 +349,9 @@ impl App {
         };
         let closed = self.close();
         self.rec.zones.clear(); // a new recording starts with nothing hidden
-        let begun = self.record_begin(false, target, Some(region));
-        self.rec.place = on.place;
-        self.rec.screen = Rectangle::new(on.place.logical_origin(), on.place.size());
-        // the bar docks next to the picked area (a whole screen: the top centre)
-        self.rec.area = (!whole).then(|| {
+        // the bar docks next to the picked area (a whole screen: the top centre); known before
+        // the bar's first show
+        let area = (!whole).then(|| {
             let (x, y, w, h) = region;
             let k = on.place.scale;
             Rectangle::new(
@@ -350,6 +359,8 @@ impl App {
                 Size::new(w as f32 / k, h as f32 / k),
             )
         });
+        self.rec.pick = Some((on.place, area));
+        let begun = self.record_begin(false, target, Some(region));
         // the pick itself starts the recording: 3, 2, 1 with the bar already up
         let go = self.record_go(Instant::now());
         Task::batch([closed, begun, self.record_show(Instant::now()), go])
@@ -366,7 +377,6 @@ impl App {
         }
         self.rec.count_audio = true;
         let began = self.record_begin(true, Target::WholeScreen, None);
-        self.rec.area = None;
         self.rec.count_at = at;
         let go = match self.rec.bar.countdown > 0 {
             true => Task::none(),
