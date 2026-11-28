@@ -22,6 +22,7 @@ use crate::features::snip::record::state::{Effect, Event, Fault, State};
 use crate::features::snip::record::zones::{Zone, Zones};
 use crate::features::snip::screens::record_bar::{self, Bar, Menu, Phase};
 use crate::features::snip::screens::record_result::{self as thumb, Thumb};
+use crate::shared::platform::audio::player::{Open, Player, WAVE_BARS};
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
 use crate::t;
 
@@ -73,8 +74,12 @@ pub(crate) struct Recording {
     poster: Option<(u32, u32, Vec<u8>)>,
     /// Real waveform bars captured from the recording's audio (or decoded from an offered file).
     wave: Vec<f32>,
+    /// The file whose waveform was asked for off the UI thread (once per file).
+    wave_for: Option<PathBuf>,
+    /// The folder pill's file: its "Show in folder" action opens the folder with it selected.
+    saved_show: Option<PathBuf>,
     /// In-process audio player for the audio result chip (U-04 item 3).
-    player: Option<platform::audio::player::Player>,
+    player: Option<Player>,
 }
 
 impl Default for Recording {
@@ -92,11 +97,7 @@ impl Default for Recording {
             target: Target::WholeScreen,
             surface: Surface::Bar,
             screen: Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0)),
-            place: platform::monitor::Place {
-                origin: (0, 0),
-                px: (1920, 1080),
-                scale: 1.0,
-            },
+            place: platform::monitor::Place::default(),
             file: None,
             in_use: false,
             tray: None,
@@ -111,6 +112,8 @@ impl Default for Recording {
             saved_label: None,
             poster: None,
             wave: Vec::new(),
+            wave_for: None,
+            saved_show: None,
             player: None,
         }
     }
@@ -202,11 +205,7 @@ impl App {
         platform::monitor::places()
             .first()
             .copied()
-            .unwrap_or(platform::monitor::Place {
-                origin: (0, 0),
-                px: (1920, 1080),
-                scale: 1.0,
-            })
+            .unwrap_or_default()
     }
 
     /// Starts a recording of `target` (audio only: no pick). The pick, the desktop's question
@@ -236,6 +235,7 @@ impl App {
         self.rec.poster = None;
         self.rec.wave.clear();
         self.rec.player = None;
+        self.rec.saved_show = None;
         let task = Task::batch([closed, self.record_start(audio_only, target)]);
         if let Some((_, _, w, h)) = region {
             // what is written (scaled over the encoders' limit, never cut)
@@ -514,6 +514,7 @@ impl App {
         };
         let screen = rec.screen;
         let mut tasks = Vec::new();
+        let mut wave = Task::none();
         match (phase, rec.surface) {
             (Some(phase), Surface::Bar) => {
                 let b = &mut rec.bar;
@@ -587,13 +588,18 @@ impl App {
                     t.poster = Some(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone()));
                 }
                 if audio_only {
-                    t.wave = if !self.rec.wave.is_empty() {
-                        self.rec.wave.clone()
-                    } else if let Some(file) = &self.rec.file {
-                        platform::audio::player::waveform(file, platform::audio::player::WAVE_BARS)
-                    } else {
-                        platform::audio::player::wave_bars(&[], platform::audio::player::WAVE_BARS)
-                    };
+                    // a file with no waveform yet (an offered one): decoded once, off the UI
+                    // thread, and put on the chip when it is ready (`record_wave`)
+                    t.wave = self.rec.wave.clone();
+                    if t.wave.is_empty() {
+                        t.wave = crate::shared::platform::audio::player::wave_bars(&[], WAVE_BARS);
+                        if let Some(file) = self.rec.file.clone()
+                            && self.rec.wave_for.as_ref() != Some(&file)
+                        {
+                            self.rec.wave_for = Some(file.clone());
+                            wave = self.record_wave_task(file);
+                        }
+                    }
                 }
                 let scale = crate::shared::kit::recording::widget_scale(
                     self.rec.place.px,
@@ -607,7 +613,24 @@ impl App {
             }
             _ => {}
         }
-        Task::batch(tasks).map(Message::Windows)
+        Task::batch([Task::batch(tasks).map(Message::Windows), wave])
+    }
+
+    /// Decodes `file`'s waveform on a worker thread (`Message::RecWave`).
+    fn record_wave_task(&self, file: PathBuf) -> Task<Message> {
+        crate::app::background::background(move |tx| {
+            let wave = platform::audio::player::waveform(&file, WAVE_BARS);
+            let _ = tx.unbounded_send(Message::RecWave(file, wave));
+        })
+    }
+
+    /// The worker's waveform: on the chip if it is still `file`'s.
+    pub(crate) fn record_wave(&mut self, file: PathBuf, wave: Vec<f32>) -> Task<Message> {
+        if self.rec.file.as_ref() == Some(&file) {
+            self.windows.set_record_wave(wave.clone());
+            self.rec.wave = wave;
+        }
+        Task::none()
     }
 
     /// The tray as the recording's bar: the dot and time while it runs, the rows by the state.
@@ -879,25 +902,27 @@ impl App {
             Act::Play => {
                 self.rec.in_use = true;
                 if self.rec.bar.audio_only {
-                    if let Some(player) = self.rec.player.as_mut() {
-                        if player.is_playing() {
-                            player.pause();
-                            self.windows.sync_record_audio(false, player.position());
-                        } else if player.poll_finished() {
-                            player.restart();
-                            self.windows.sync_record_audio(true, Duration::ZERO);
-                        } else {
-                            player.resume();
-                            self.windows.sync_record_audio(true, player.position());
+                    match self.rec.player.as_mut() {
+                        // opened on a worker thread: the chip waits (`on_record_tick`)
+                        None => {
+                            self.rec.player = Some(Player::open(&file));
+                            self.windows.record_audio_loading();
                         }
-                    } else {
-                        match platform::audio::player::Player::open(&file) {
-                            Ok(player) => {
-                                self.rec.player = Some(player);
+                        // Play again while it opens: cancels (the worker's result is dropped)
+                        Some(player) if player.is_opening() => {
+                            self.rec.player = None;
+                            self.windows.sync_record_audio(false, Duration::ZERO);
+                        }
+                        Some(player) => {
+                            if player.is_playing() {
+                                player.pause();
+                                self.windows.sync_record_audio(false, player.position());
+                            } else if player.poll_finished() {
+                                player.restart();
                                 self.windows.sync_record_audio(true, Duration::ZERO);
-                            }
-                            Err(e) => {
-                                crate::log!("[opencircle] Play audio in-chip failed: {e}");
+                            } else {
+                                player.resume();
+                                self.windows.sync_record_audio(true, player.position());
                             }
                         }
                     }
@@ -1029,6 +1054,7 @@ impl App {
     fn record_discard_later(&mut self, file: PathBuf, audio_only: bool) -> Task<Message> {
         let finished = self.record_discard_now(); // one pill at a time: an older discard is final
         self.snip_undo = None; // (and one Undo: a pending Snip undo's pill is replaced below)
+        self.rec.saved_show = None; // (the discard pill's Undo is the one action)
         self.rec.discards = self.rec.discards.wrapping_add(1);
         let n = self.rec.discards;
         self.rec.discard = Some((n, file, audio_only));
@@ -1073,6 +1099,23 @@ impl App {
             crate::log!("[opencircle] recording could not be deleted: {e}");
         }
         files::unmark_offered(&file);
+        self.windows.close_action_toasts().map(Message::Windows)
+    }
+
+    /// The "Saved to ..." pill (the thumbnail slid away) is up: its action is Show in folder.
+    pub(crate) fn rec_saved_show_pending(&self) -> bool {
+        self.rec.saved_show.is_some() && self.snip_undo.is_none()
+    }
+
+    /// The pill's Show in folder: the folder opens with the file selected; the pill goes.
+    pub(crate) fn record_saved_show(&mut self) -> Task<Message> {
+        if let Some(file) = self.rec.saved_show.take() {
+            std::thread::spawn(move || {
+                if let Err(e) = platform::sys::open::show_in_folder(&file) {
+                    crate::log!("[opencircle] Show in folder failed: {e}");
+                }
+            });
+        }
         self.windows.close_action_toasts().map(Message::Windows)
     }
 
@@ -1198,8 +1241,22 @@ impl App {
         self.rec.last_beat = at;
         match self.rec.state {
             State::Result { audio_only } => {
+                let mut failed = Task::none();
                 if audio_only && let Some(player) = self.rec.player.as_mut() {
-                    if player.poll_finished() {
+                    if player.is_opening() {
+                        match player.poll_open() {
+                            Open::Loading => {}
+                            Open::Ready => self.windows.sync_record_audio(true, Duration::ZERO),
+                            Open::Failed(e) => {
+                                crate::log!("[opencircle] Play audio in-chip failed: {e}");
+                                self.rec.player = None;
+                                self.windows.sync_record_audio(false, Duration::ZERO);
+                                failed = (self.windows)
+                                    .toast(t!(rec_play_failed), Tone::Error, None, 4000)
+                                    .map(Message::Windows);
+                            }
+                        }
+                    } else if player.poll_finished() {
                         self.windows.sync_record_audio(false, Duration::ZERO);
                     } else if player.is_playing() {
                         self.windows.sync_record_audio(true, player.position());
@@ -1210,20 +1267,23 @@ impl App {
                     // Discard+Undo; an auto-saved one leaves a calm "Saved to ..." pill)
                     (true, closed) => {
                         self.rec.player = None;
-                        let pill = match self.rec.saved_label.clone() {
-                            Some(folder) => self
-                                .windows
-                                .toast(
-                                    &t!(rec_saved_in).replace("{}", &folder),
-                                    Tone::Neutral,
-                                    None,
-                                    4000,
-                                )
-                                .map(Message::Windows),
-                            None => Task::none(),
+                        let pill = match (self.rec.saved_label.clone(), self.rec.file.clone()) {
+                            (Some(folder), Some(file)) => {
+                                self.rec.saved_show = Some(file);
+                                self.windows
+                                    .toast_with(
+                                        &t!(rec_saved_in).replace("{}", &folder),
+                                        Tone::Neutral,
+                                        None,
+                                        4000,
+                                        Some(t!(rec_show_folder)),
+                                    )
+                                    .map(Message::Windows)
+                            }
+                            _ => Task::none(),
                         };
                         let idle = self.record_event(Event::Dismiss, at);
-                        Task::batch([closed.map(Message::Windows), pill, idle])
+                        Task::batch([closed.map(Message::Windows), pill, failed, idle])
                     }
                     (false, task) => task.map(Message::Windows),
                 }
@@ -2495,6 +2555,141 @@ mod tests {
             Fake::wave(30),
             "chip must never fall back to Fake::wave"
         );
+        // Play opens the player in the chip: no other app is launched for it
+        let file = PathBuf::from("/nowhere/u04-3-in-chip.m4a");
+        app.rec.file = Some(file.clone());
+        let _ = app.on_record_result(thumb::Msg::Play);
+        assert!(app.rec.player.is_some(), "Play opens the in-process player");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(
+            !crate::shared::platform::sys::open::launched()
+                .iter()
+                .any(|l| l.contains("u04-3-in-chip")),
+            "Play of audio must not launch an external app"
+        );
+    }
+
+    /// U04B-1: Play of audio never blocks `update`: the chip shows its loading state at once
+    /// (Pause, time standing still), Play again while it opens cancels, and a player that
+    /// failed to open resets the chip and shows the plain error pill.
+    #[test]
+    fn u04b_1_play_opens_off_the_ui_thread_and_a_failure_resets_the_chip() {
+        let mut app = app();
+        let _ = app.record_start_on(true, Target::WholeScreen, true);
+        app.rec.state = State::Stopping { audio_only: true };
+        let _ = app.record_flushed(
+            Flushed {
+                file: None,
+                poster: None,
+                wave: vec![0.5; 30],
+                error: None,
+            },
+            Instant::now(),
+        );
+        app.rec.file = Some(PathBuf::from("/nowhere/u04b-1.m4a"));
+        let (player, _tx) = Player::opening_for_test();
+        app.rec.player = Some(player);
+        app.windows.record_audio_loading();
+        let t = app.windows.record_thumb().unwrap();
+        assert!(t.loading && t.playing);
+        // the time stands still while it opens
+        let at = app.rec.last_beat + Duration::from_secs(1);
+        let _ = app.on_record_tick(at);
+        assert_eq!(app.windows.record_thumb().unwrap().play_pos, Duration::ZERO);
+        // Play again: cancelled
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let t = app.windows.record_thumb().unwrap();
+        assert!(app.rec.player.is_none() && !t.loading && !t.playing);
+        // a failure: the chip is reset and the pill is the plain error
+        let (player, tx) = Player::opening_for_test();
+        app.rec.player = Some(player);
+        app.windows.record_audio_loading();
+        tx.send(Err("no device".into())).unwrap();
+        let _ = app.on_record_tick(at + Duration::from_millis(100));
+        let t = app.windows.record_thumb().unwrap();
+        assert!(app.rec.player.is_none() && !t.loading && !t.playing);
+        assert!(
+            app.windows
+                .toasts()
+                .iter()
+                .any(|(w, _)| w == t!(rec_play_failed)),
+            "{:?}",
+            app.windows.toasts()
+        );
+    }
+
+    /// U04B-2: an audio file with no waveform (an offered one) is decoded once, off the UI
+    /// thread: the chip opens with the flat baseline and gets the bars in place; a stale
+    /// file's bars are ignored.
+    #[test]
+    fn u04b_2_waveform_of_an_offered_file_is_decoded_off_the_ui_thread_once() {
+        let mut app = app();
+        let file = PathBuf::from("/nowhere/u04b-2.m4a");
+        app.rec.file = Some(file.clone());
+        app.rec.state = State::Result { audio_only: true };
+        app.rec.bar.audio_only = true;
+        let _ = app.record_show(Instant::now());
+        let flat = crate::shared::platform::audio::player::wave_bars(&[], WAVE_BARS);
+        assert_eq!(app.windows.record_thumb().unwrap().wave, flat);
+        assert_eq!(app.rec.wave_for.as_ref(), Some(&file), "asked once");
+        let bars = vec![0.9; WAVE_BARS];
+        let _ = app.record_wave(PathBuf::from("/nowhere/other.m4a"), vec![0.3; WAVE_BARS]);
+        assert!(app.rec.wave.is_empty(), "a stale file's bars are ignored");
+        let _ = app.record_wave(file, bars.clone());
+        assert_eq!(app.rec.wave, bars);
+        assert_eq!(app.windows.record_thumb().unwrap().wave, bars, "in place");
+    }
+
+    /// U04B-6: the "Saved to ..." pill the thumbnail leaves when it slides away has Show in
+    /// folder: pressing it opens the folder with the file selected and the pill goes.
+    #[test]
+    fn u04b_6_the_slide_away_saved_pill_shows_the_file_in_its_folder() {
+        let dir = crate::shared::paths::test_dir("rec-saved-pill");
+        let _ = std::fs::remove_dir_all(&dir);
+        let save_dir = dir.join("Videos").join("OpenCircle");
+        std::fs::create_dir_all(&dir).unwrap();
+        let tmp = dir.join("rec-pill.mp4");
+        std::fs::write(&tmp, b"fake-mp4").unwrap();
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.save_on_stop = true;
+        cfg.snip.recording.video_folder = save_dir.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            let _ = app.record_flushed(
+                Flushed {
+                    file: Some(tmp.clone()),
+                    poster: None,
+                    wave: Vec::new(),
+                    error: None,
+                },
+                Instant::now(),
+            );
+            let saved = app.rec.file.clone().expect("saved path kept");
+            let _ = app.on_record_tick(app.rec.last_beat + thumb::SLIDE * 4);
+            assert_eq!(app.rec.state, State::Idle, "slid away");
+            let pills = app.windows.toasts();
+            assert!(
+                pills.iter().any(|(w, _)| w.starts_with("Saved to ")),
+                "{pills:?}"
+            );
+            assert!(app.rec_saved_show_pending());
+            let _ = app.update(Message::Windows(crate::app::windows::Msg::ToastAction));
+            assert!(!app.rec_saved_show_pending());
+            let want = saved.parent().unwrap().to_string_lossy().into_owned();
+            let end = Instant::now() + Duration::from_secs(5);
+            while Instant::now() < end
+                && !crate::shared::platform::sys::open::launched().contains(&want)
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(
+                crate::shared::platform::sys::open::launched().contains(&want),
+                "Show in folder opens the saved file's folder"
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// U04-4: Open with / Show in folder / Play of a video keep the result widget pinned so it

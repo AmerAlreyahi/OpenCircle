@@ -499,12 +499,7 @@ fn write(
         if n == 0 || dead {
             return Ok(());
         }
-        let sum_sq: f64 = mixed
-            .iter()
-            .filter(|v| v.is_finite())
-            .map(|&v| f64::from(v) * f64::from(v))
-            .sum();
-        let rms = (sum_sq / mixed.len().max(1) as f64).sqrt() as f32;
+        let rms = crate::shared::platform::audio::rms_level(mixed);
         {
             let mut w = shared.wave_chunks.lock().unwrap();
             w.push(rms);

@@ -59,6 +59,8 @@ pub struct Thumb {
     /// Audio chip inline playback state and progress.
     pub playing: bool,
     pub play_pos: Duration,
+    /// The player is still opening (Pause shows, the time stands still).
+    pub loading: bool,
     /// Folder label when auto-saved on Stop (e.g. Videos/OpenCircle); None = unsaved temp file.
     pub saved_label: Option<String>,
     /// Time shown so far; the timer line is what is left of SLIDE.
@@ -76,6 +78,7 @@ impl Thumb {
             pinned: false,
             playing: false,
             play_pos: Duration::ZERO,
+            loading: false,
             saved_label: None,
             shown: Duration::ZERO,
         }
@@ -98,7 +101,7 @@ impl Thumb {
     /// dt passed: auto-dismiss pauses while hovered, dragged (pinned), or playing;
     /// while playing audio inline, advances play_pos cleanly.
     pub fn tick(&mut self, dt: Duration) -> bool {
-        if self.playing {
+        if self.playing && !self.loading {
             self.play_pos += dt;
             if self.duration > Duration::ZERO && self.play_pos >= self.duration {
                 self.play_pos = Duration::ZERO;
@@ -121,6 +124,7 @@ impl Thumb {
             Msg::Hover(on) => self.hover = on,
             Msg::Grab => self.pinned = true,
             Msg::Play if self.audio_only => {
+                self.loading = false;
                 self.playing = !self.playing;
                 if self.playing && self.duration > Duration::ZERO && self.play_pos >= self.duration
                 {

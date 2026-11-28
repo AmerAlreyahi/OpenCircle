@@ -104,8 +104,12 @@ impl App {
             Message::Windows(windows::Msg::ToastAction) if self.rec_discard_pending() => {
                 self.record_discard_undo()
             }
+            Message::Windows(windows::Msg::ToastAction) if self.rec_saved_show_pending() => {
+                self.record_saved_show()
+            }
             Message::Windows(windows::Msg::ToastAction) => self.snip_undo_restore(),
             Message::RecDiscardGone(n) => self.record_discard_gone(n),
+            Message::RecWave(file, wave) => self.record_wave(file, wave),
             // never alongside another undo: the Studio, Settings or the chat may mean it
             Message::SnipUndoKey if self.undo_key_is_taken() => Task::none(),
             Message::SnipUndoKey => self.snip_undo_restore(),
@@ -957,6 +961,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::SnipUndoKey
             | Message::SnipUndoGone(_)
             | Message::RecDiscardGone(_)
+            | Message::RecWave(..)
             | Message::StudioTranslate(..)
             | Message::ChatHome(_)
             | Message::StudioReader(..)

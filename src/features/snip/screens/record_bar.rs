@@ -874,6 +874,16 @@ mod tests {
         let on_px = shot::render(parts::sound_control(true, 0.0, Msg::ToggleSound), 72, 34);
         let off_px = shot::render(parts::sound_control(false, 0.0, Msg::ToggleSound), 72, 34);
         assert_ne!(on_px, off_px, "ON and OFF PC sound icons must differ");
+        // the glyph itself changed (not only the colour): volume-2 when on, volume-x when off
+        let glyphs = |on: bool| {
+            shot::texts(parts::sound_control(on, 0.0, Msg::ToggleSound))
+                .concat()
+                .chars()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(glyphs(true), [Icon::Volume2.glyph()]);
+        assert_eq!(glyphs(false), [Icon::VolumeX.glyph()]);
+        assert_ne!(Icon::Volume2.glyph(), Icon::VolumeX.glyph());
     }
 
     #[test]

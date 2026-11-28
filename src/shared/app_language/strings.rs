@@ -3073,6 +3073,8 @@ strings! {
         | "حذف";
     rec_play: "Play"
         | "تشغيل";
+    rec_play_failed: "The recording could not be played here."
+        | "تعذّر تشغيل التسجيل هنا.";
     rec_copied: "Copied"
         | "تم النسخ";
     rec_close: "Close"

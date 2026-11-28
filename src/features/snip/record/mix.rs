@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use crate::shared::platform::audio::{CHANNELS, RATE};
+use crate::shared::platform::audio::{CHANNELS, RATE, clamp_sample, rms_level};
 
 /// Default timestamp jitter ignored before inserting silence into a track.
 /// Real audio callbacks jitter by a few milliseconds; gaps at or above this
@@ -27,32 +27,6 @@ pub fn frames_for_duration(duration: Duration, rate: u32) -> usize {
     let nanos = duration.as_nanos();
     let frames = (nanos.saturating_mul(u128::from(rate)) + 500_000_000) / 1_000_000_000;
     frames as usize
-}
-
-/// Sanitises one sample to `-1.0..=1.0`, mapping non-finite values to `0.0`.
-#[inline]
-fn clamp_sample(s: f32) -> f32 {
-    if s.is_finite() {
-        s.clamp(-1.0, 1.0)
-    } else {
-        0.0
-    }
-}
-
-/// Root-mean-square amplitude of `samples` in `0.0..=1.0` (`0.0` when empty).
-/// On a sine wave `A * sin(...)` over complete cycles, returns `A / sqrt(2)`.
-pub fn rms_level(samples: &[f32]) -> f32 {
-    if samples.is_empty() {
-        return 0.0;
-    }
-    let sum_sq: f64 = samples
-        .iter()
-        .map(|&s| {
-            let v = f64::from(clamp_sample(s));
-            v * v
-        })
-        .sum();
-    ((sum_sq / samples.len() as f64).sqrt() as f32).clamp(0.0, 1.0)
 }
 
 /// Peak absolute amplitude of `samples` in `0.0..=1.0` (`0.0` when empty).

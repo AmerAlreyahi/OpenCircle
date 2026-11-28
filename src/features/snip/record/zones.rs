@@ -1215,6 +1215,11 @@ pub(crate) mod tests {
         );
         assert_eq!(CELL, 16.0);
         assert!(
+            MARGIN as f32 >= blur::reach(CELL),
+            "MARGIN ({MARGIN}) must cover blur::reach(CELL) ({})",
+            blur::reach(CELL)
+        );
+        assert!(
             FEATHER as f32 >= blur::feather(CELL),
             "FEATHER ({FEATHER}) must cover blur::feather(CELL) ({})",
             blur::feather(CELL)

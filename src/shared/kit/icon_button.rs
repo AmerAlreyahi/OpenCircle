@@ -226,13 +226,53 @@ impl Look {
     }
 }
 
+/// `made`'s look: `quiet_style` is the one hover rule; the raised (`active`) and the focused
+/// one only add their fill.
+fn made_style(look: Look, state: State, live: bool, status: button::Status) -> button::Style {
+    use button::Status;
+    let corner = look.corner;
+    let tinted = state.active && look.accent;
+    let veiled = state.active && look.veil;
+    let rest = match () {
+        _ if !live => faded(c().text_muted, 0.6),
+        _ if look.quiet => c().text_muted,
+        _ => c().text_sub,
+    };
+    let mut style = quiet_style(
+        tinted,
+        veiled,
+        corner,
+        rest,
+        if live { status } else { Status::Active },
+    );
+    if !tinted && !veiled && (state.active || state.focused) {
+        style.background = Some(
+            if state.active {
+                c().elevated
+            } else {
+                c().accent_soft
+            }
+            .into(),
+        );
+        if live {
+            style.text_color = c().text;
+        }
+        if state.active && !(live && status == Status::Pressed) {
+            style.border = style.border.width(1.0).color(c().elevated_border);
+        }
+    }
+    if !live {
+        style.text_color = rest;
+    }
+    style
+}
+
 fn made<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     look: Look,
     state: State,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    use button::Status;
     let live = on_press.is_some();
     let corner = look.corner;
     super::focus::press(
@@ -240,36 +280,7 @@ fn made<'a, Message: Clone + 'a>(
             .width(look.side)
             .height(look.side)
             .padding(0)
-            .style(move |_, status| {
-                let hot = live && matches!(status, Status::Hovered | Status::Pressed);
-                let tinted = state.active && look.accent;
-                let fill = match () {
-                    _ if tinted => Some(c().accent_soft),
-                    _ if state.active && look.veil => Some(c().hover),
-                    _ if state.active => Some(c().elevated),
-                    _ if state.focused => Some(c().accent_soft),
-                    _ if hot => Some(c().hover),
-                    _ => None,
-                };
-                let text_color = match () {
-                    _ if !live => faded(c().text_muted, 0.6),
-                    _ if tinted => c().accent,
-                    _ if state.active || hot || state.focused => c().text,
-                    _ if look.quiet => c().text_muted,
-                    _ => c().text_sub,
-                };
-                let (width, edge) = match () {
-                    _ if live && status == Status::Pressed => (2.0, c().widget),
-                    _ if state.active && !look.accent && !look.veil => (1.0, c().elevated_border),
-                    _ => (0.0, c().widget),
-                };
-                button::Style {
-                    background: fill.map(Into::into),
-                    text_color,
-                    border: Border::default().rounded(corner).width(width).color(edge),
-                    ..button::Style::default()
-                }
-            }),
+            .style(move |_, status| made_style(look, state, live, status)),
         corner,
         on_press,
     )
@@ -331,6 +342,35 @@ mod tests {
             );
             assert_eq!(on_hover.background, Some(c().accent_soft.into()));
             assert_eq!(on_hover.text_color, c().accent);
+        }
+        themes::set(&SAPPHIRE);
+    }
+
+    /// U04B-5: every icon button's hover is `quiet_style`'s (one rule, no copy of it in `made`);
+    /// the raised one keeps its own fill at rest and the dimmed one never reacts.
+    #[test]
+    fn u04b_5_made_hover_is_the_quiet_style_hover() {
+        use button::Status;
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            for look in [Look::ROUND, Look::SQUARE, Look::SQUARE_E] {
+                for status in [Status::Active, Status::Hovered, Status::Pressed] {
+                    let plain = State::default();
+                    let got = made_style(look, plain, true, status);
+                    let want = quiet_style(false, false, look.corner, c().text_sub, status);
+                    assert_eq!(got.background, want.background);
+                    assert_eq!(got.text_color, want.text_color);
+                    assert_eq!(got.border, want.border);
+                }
+                let raised = State {
+                    active: true,
+                    focused: false,
+                };
+                let r = made_style(look, raised, true, Status::Active);
+                assert_eq!(r.background, Some(c().elevated.into()));
+                let dim = made_style(look, State::default(), false, Status::Hovered);
+                assert_eq!(dim.background, None, "dimmed: no hover");
+            }
         }
         themes::set(&SAPPHIRE);
     }

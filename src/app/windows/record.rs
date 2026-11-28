@@ -229,13 +229,34 @@ impl Windows {
         }
     }
 
+    /// Puts `wave` on the audio result chip (decoded after it opened), in place.
+    pub fn set_record_wave(&mut self, wave: Vec<f32>) {
+        if let Some((_, thumb)) = &mut self.record_thumb
+            && thumb.audio_only
+        {
+            thumb.wave = wave;
+        }
+    }
+
     /// Syncs the audio result chip's playback state and progress with the in-process player.
     pub fn sync_record_audio(&mut self, playing: bool, pos: std::time::Duration) {
         if let Some((_, thumb)) = &mut self.record_thumb
             && thumb.audio_only
         {
+            thumb.loading = false;
             thumb.playing = playing;
             thumb.play_pos = pos;
+        }
+    }
+
+    /// The audio result chip waits for its player to open: Pause shows, the time stands still.
+    pub fn record_audio_loading(&mut self) {
+        if let Some((_, thumb)) = &mut self.record_thumb
+            && thumb.audio_only
+        {
+            thumb.loading = true;
+            thumb.playing = true;
+            thumb.play_pos = std::time::Duration::ZERO;
         }
     }
 

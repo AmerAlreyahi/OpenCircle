@@ -15,6 +15,17 @@ pub struct Place {
     pub scale: f32,
 }
 
+impl Default for Place {
+    /// A 1920x1080 monitor at the desktop's origin (when none is known).
+    fn default() -> Self {
+        Place {
+            origin: (0, 0),
+            px: (1920, 1080),
+            scale: 1.0,
+        }
+    }
+}
+
 impl Place {
     /// Its logical size (the overlay's).
     pub fn size(&self) -> Size {

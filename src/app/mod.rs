@@ -371,12 +371,13 @@ impl App {
         self.windows.title(window).to_string()
     }
 
-    /// The live layer's (and its controller's) see-through background; the rest
-    /// follow the OS.
+    /// The window's scale: the recording widgets' (their monitor's size and DPI), else 1.
     pub(crate) fn scale_factor(&self, window: window::Id) -> f32 {
         self.windows.record_scale_factor(window)
     }
 
+    /// The live layer's (and its controller's) see-through background; the rest
+    /// follow the OS.
     pub(crate) fn theme(&self, window: window::Id) -> Option<iced::Theme> {
         if windows::is_floating(window) {
             return Some(windows::clear_theme());
