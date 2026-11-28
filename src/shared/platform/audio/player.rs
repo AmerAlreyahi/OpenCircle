@@ -376,6 +376,8 @@ mod win {
     }
 
     /// Decodes `path` to stereo at the device rate (streaming through `Resampler`).
+    // ponytail: the whole file as one stereo f32 Vec at the device rate (~1.4 GB per hour);
+    // stream it into a ring buffer if long audio recordings become common.
     fn decode_stereo(path: &Path, dst_rate: u32) -> Result<Vec<f32>, String> {
         let mut out = Vec::new();
         let mut resampler: Option<Resampler> = None;

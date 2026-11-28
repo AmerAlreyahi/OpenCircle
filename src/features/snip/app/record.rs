@@ -1285,7 +1285,8 @@ impl App {
                         let idle = self.record_event(Event::Dismiss, at);
                         Task::batch([closed.map(Message::Windows), pill, failed, idle])
                     }
-                    (false, task) => task.map(Message::Windows),
+                    // `failed` carries the play-error pill's window: never dropped
+                    (false, task) => Task::batch([task.map(Message::Windows), failed]),
                 }
             }
             // 3, 2, 1: one step a second
@@ -2605,7 +2606,8 @@ mod tests {
         app.rec.player = Some(player);
         app.windows.record_audio_loading();
         tx.send(Err("no device".into())).unwrap();
-        let _ = app.on_record_tick(at + Duration::from_millis(100));
+        let ticked = app.on_record_tick(at + Duration::from_millis(100));
+        assert!(ticked.units() > 0, "the error pill's window opens");
         let t = app.windows.record_thumb().unwrap();
         assert!(app.rec.player.is_none() && !t.loading && !t.playing);
         assert!(
