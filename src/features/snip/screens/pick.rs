@@ -722,6 +722,16 @@ impl Snip {
         at
     }
 
+    /// A press is down (an area is being dragged): Esc cancels it.
+    pub fn pressing(&self) -> bool {
+        self.press.is_some()
+    }
+
+    /// The drag ends with nothing picked.
+    pub fn cancel_press(&mut self) {
+        self.press = None;
+    }
+
     /// Controls of a window arrived (physical desktop px): kept for every
     /// monitor, those on this one cut to their window.
     pub fn add_controls(&mut self, controls: Vec<Pick>) {

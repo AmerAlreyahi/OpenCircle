@@ -526,6 +526,23 @@ fn u06_esc_steps_back_one_level_and_keeps_the_widget() {
     );
 }
 
+/// Review fix 1: Esc in the middle of a drag cancels the drag (select mode, widget, no selection),
+/// it never closes capture.
+#[test]
+fn u06_esc_in_the_middle_of_a_drag_returns_to_select_mode_with_the_widget() {
+    use crate::app::tests::overlay_pointer as ov;
+    let mut a = app();
+    let from = Point::new(600.0, 200.0);
+    ov(&mut a, "press", from);
+    ov(&mut a, "move", Point::new(700.0, 260.0));
+    ov(&mut a, "move", Point::new(800.0, 300.0));
+    assert!(!a.pick_switch_on(), "the widget hides while dragging");
+    let _ = a.update(Message::Escape);
+    assert!(a.o.is_some(), "capture stays open");
+    assert!(a.pick_switch_on(), "the widget is back");
+    assert!(a.o.selection.is_none(), "nothing is selected");
+}
+
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
 /// 3-2-1 works the same way.
 #[test]

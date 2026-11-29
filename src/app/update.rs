@@ -334,6 +334,18 @@ impl App {
             }
             // the right-click menu's Esc closes it, not the overlay
             Message::Escape | Message::EscapeTaken if self.close_context() => Task::none(),
+            // Esc in the middle of a drag cancels the drag: back to the select mode, the widget
+            // shown, nothing selected (one level back, never the close)
+            Message::Escape
+                if self.o.edit.is_none()
+                    && matches!(&self.o.purpose, Purpose::Snip(s) if s.pressing()) =>
+            {
+                if let Purpose::Snip(s) = &mut self.o.purpose {
+                    s.cancel_press();
+                }
+                self.o.selection = None;
+                self.on_overlay(crate::features::circle::screens::overlay::Event::Cancel)
+            }
             // Esc on the capture widget after a mode was chosen: back to the plain select mode
             // (the widget stays; the next Esc steps back further)
             Message::Escape
