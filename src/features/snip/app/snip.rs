@@ -465,7 +465,12 @@ impl App {
         {
             return Task::none();
         }
+        // the screen the widget sits on is the recording's (the overlay is gone after `close`)
+        let on = self
+            .on_area(Rectangle::new(self.bar_at(), self.dock_size()))
+            .place;
         let closed = self.close();
+        self.rec.start_on = Some(on);
         Task::batch([closed, self.record_audio_counted(Instant::now())])
     }
 

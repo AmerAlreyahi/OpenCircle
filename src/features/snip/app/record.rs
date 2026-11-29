@@ -89,6 +89,9 @@ pub(crate) struct Recording {
     /// Where the pick put this recording (its screen and area), for `record_start_on`: set by
     /// `record_picked`, cleared by every start that has no pick (audio, a whole-screen key).
     pick: Option<(platform::monitor::Place, Option<Rectangle>)>,
+    /// The screen of whatever started a recording that has no pick (the capture widget's
+    /// Record): its widgets open there; none = the screen under the pointer.
+    pub(crate) start_on: Option<platform::monitor::Place>,
     /// In-process playback and background re-encode for the simple trim player (C-03).
     trim_video: Option<VideoPlayer>,
     trim_audio: Option<Player>,
@@ -142,6 +145,7 @@ impl Default for Recording {
             count_audio: false,
             area: None,
             pick: None,
+            start_on: None,
             trim_video: None,
             trim_audio: None,
             trim_wave: None,
@@ -231,13 +235,35 @@ fn folder_short_label(dir: &Path) -> String {
     }
 }
 
+/// The screen a recording with no pick opens its widgets on: `started` (the widget it came
+/// from), else the monitor holding the pointer (physical px), else the first one.
+pub(crate) fn place_for(
+    places: &[platform::monitor::Place],
+    started: Option<platform::monitor::Place>,
+    pointer: Option<(i32, i32)>,
+) -> platform::monitor::Place {
+    let under = pointer.and_then(|(x, y)| {
+        places.iter().copied().find(|m| {
+            let (ox, oy) = m.origin;
+            (ox..ox + m.px.0 as i32).contains(&x) && (oy..oy + m.px.1 as i32).contains(&y)
+        })
+    });
+    started
+        .or(under)
+        .or_else(|| places.first().copied())
+        .unwrap_or_default()
+}
+
 impl App {
-    /// The first monitor (a recording's screen until the pick says another).
-    fn record_place() -> platform::monitor::Place {
-        platform::monitor::places()
-            .first()
-            .copied()
-            .unwrap_or_default()
+    /// The screen of a recording that has no pick (audio, a whole-screen key): where it was
+    /// started from (`start_on`), else the one under the pointer, else the first. Its widgets
+    /// (bar, result, trim player) open on it whole: never across two screens.
+    fn record_place(&mut self) -> platform::monitor::Place {
+        place_for(
+            &platform::monitor::places(),
+            self.rec.start_on.take(),
+            platform::capture::pointer(),
+        )
     }
 
     /// Starts a recording of `target` (audio only: no pick): the machine's start event and the
@@ -288,12 +314,13 @@ impl App {
         target: Target,
         can_keep_out: bool,
     ) -> Task<Message> {
+        let unpicked = self.record_place();
         let rec = &mut self.rec;
         rec.target = target;
         rec.surface = placement::surface(can_keep_out, target);
         // the picked screen and area when a pick led here (the bar opens beside the area), else
-        // the first screen
-        let (place, area) = rec.pick.unwrap_or_else(|| (Self::record_place(), None));
+        // the screen it was started on
+        let (place, area) = rec.pick.unwrap_or((unpicked, None));
         rec.area = area;
         rec.place = place;
         rec.screen = Rectangle::new(place.logical_origin(), place.size());
@@ -3591,5 +3618,44 @@ mod tests {
         assert!(app.windows.trim_player().is_some_and(|t| t.asking));
         let _ = app.on_trim_player(trim_player::Msg::Discard);
         assert!(app.windows.trim_player().is_none());
+    }
+    /// U-06 item 12: with two monitors, a recording with no pick (audio) opens its widgets on one
+    /// screen whole: where the capture widget was, else the one under the pointer.
+    #[test]
+    fn u06_12_an_unpicked_recording_opens_on_one_active_screen() {
+        use platform::monitor::Place;
+        let at = |x| Place {
+            origin: (x, 0),
+            px: (1920, 1080),
+            scale: 1.0,
+        };
+        let (a, b) = (at(0), at(1920));
+        assert_eq!(
+            place_for(&[a, b], None, Some((2500, 300))),
+            b,
+            "under the pointer"
+        );
+        assert_eq!(place_for(&[a, b], None, Some((100, 300))), a);
+        assert_eq!(
+            place_for(&[a, b], Some(a), Some((2500, 300))),
+            a,
+            "where it started"
+        );
+        assert_eq!(
+            place_for(&[a, b], None, None),
+            a,
+            "unknown pointer: the first"
+        );
+        // the capture widget's Record sets the screen the bar sits on
+        let mut app = app();
+        app.rec.start_on = Some(b);
+        let _ = app.record_start_on(true, Target::WholeScreen, true);
+        assert_eq!(app.rec.place, b);
+        let bar = app.windows.record_bar_opened_at().unwrap();
+        assert!(
+            bar.x >= 1920.0 && bar.x + 100.0 < 3840.0,
+            "the bar is on screen B: {bar:?}"
+        );
+        assert!(app.rec.start_on.is_none(), "used once");
     }
 }
