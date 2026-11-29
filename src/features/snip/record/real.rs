@@ -86,9 +86,21 @@ pub struct Real {
     live: Option<Live>,
     /// The file of the last recording (kept after `flush`, until saved or deleted).
     pub file: Option<PathBuf>,
+    /// Tests: the time the session would report.
+    #[cfg(test)]
+    pub clock: Option<std::time::Duration>,
 }
 
 impl Real {
+    /// Tests: a session-less `Real` that reports `clock` as its time.
+    #[cfg(test)]
+    pub fn with_clock(clock: std::time::Duration) -> Real {
+        Real {
+            clock: Some(clock),
+            ..Real::default()
+        }
+    }
+
     /// Opens the encoder, the screen and the sound and starts at once.
     pub fn begin(&mut self, req: &Request) -> Result<(), Failure> {
         let refused = |why: String| {
@@ -200,6 +212,10 @@ impl Real {
     /// The time the encoder has been given (pauses not counted): the SAME clock that stamps the
     /// frames, so it is the file's length. `None` once the session is over.
     pub fn elapsed(&self) -> Option<std::time::Duration> {
+        #[cfg(test)]
+        if self.clock.is_some() {
+            return self.clock;
+        }
         self.live.as_ref().map(|l| l.session.elapsed())
     }
 

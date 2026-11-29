@@ -630,13 +630,18 @@ impl App {
                 real.resume();
                 None
             }
-            Effect::Flush => match real.flush_async() {
-                Some(rx) => {
-                    rec.flushing = Some(rx);
-                    None
+            Effect::Flush => {
+                // the encoder's last reading, before the worker takes the session: the beat is
+                // up to a quarter second old
+                rec.kept = real.elapsed().or(rec.kept);
+                match real.flush_async() {
+                    Some(rx) => {
+                        rec.flushing = Some(rx);
+                        None
+                    }
+                    None => Some(Event::Flushed),
                 }
-                None => Some(Event::Flushed),
-            },
+            }
             Effect::DeleteTemp => {
                 real.discard();
                 None
@@ -3819,5 +3824,20 @@ mod tests {
         let _ = app.on_record_tick(Instant::now());
         assert_eq!(app.rec.state, rec, "the pick resumes");
         assert_eq!(app.rec.zones.list().len(), 1, "the zone is added");
+    }
+    /// Review fix 3: at Stop the encoder's clock is read once more, so the result shows the
+    /// file's length, not the last beat's reading (through `Real::elapsed`).
+    #[test]
+    fn u06_16_stop_reads_the_encoders_clock_once_more() {
+        let mut app = app();
+        recording(&mut app);
+        let ms = Duration::from_millis;
+        app.rec.real = Some(Real::with_clock(ms(12_700)));
+        let _ = app.on_record_bar(B::Stop);
+        let _ = app.on_record_tick(Instant::now());
+        assert_eq!(
+            app.windows.record_thumb().map(|t| t.duration),
+            Some(ms(12_700))
+        );
     }
 }
