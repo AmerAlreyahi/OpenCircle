@@ -3330,8 +3330,14 @@ mod tests {
             .trim_player()
             .expect("video Play opens trim player");
         assert!(!tp.audio_only);
-        // Esc cancels and closes the trim player
-        let _ = a1.on_trim_player(trim_player::Msg::Key(trim_player::TrimKey::Esc));
+        // Esc (through the window's own message) does not close it; Cancel does
+        let id = a1.windows.trim_player_window().unwrap();
+        let _ = a1.update(Message::Windows(crate::app::windows::Msg::TrimKey(
+            id,
+            trim_player::TrimKey::Esc,
+        )));
+        assert!(a1.windows.trim_player().is_some(), "Esc keeps it open");
+        let _ = a1.on_trim_player(trim_player::Msg::Cancel);
         assert!(a1.windows.trim_player().is_none());
 
         // Audio chip Expand opens the audio trim player
@@ -3584,5 +3590,29 @@ mod tests {
                 pair[1].as_ref().map(|h| h.id())
             );
         }
+    }
+    /// U-06 item 6: through the real key message, Esc on a changed trim asks and keeps the
+    /// player open (the trim is not lost); Discard closes it.
+    #[test]
+    fn u06_6_esc_in_the_open_player_asks_before_losing_the_trim() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/u06-6.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let id = app.windows.trim_player_window().unwrap();
+        let esc = Message::Windows(crate::app::windows::Msg::TrimKey(
+            id,
+            trim_player::TrimKey::Esc,
+        ));
+        let _ = app.update(esc.clone());
+        assert!(app.windows.trim_player().is_some_and(|t| !t.asking));
+        let range = &mut app.windows.trim_player_mut().unwrap().range;
+        (range.duration, range.end) = (Duration::from_secs(60), Duration::from_secs(60));
+        range.set_end(Duration::from_secs(30));
+        let _ = app.update(esc);
+        assert!(app.windows.trim_player().is_some_and(|t| t.asking));
+        let _ = app.on_trim_player(trim_player::Msg::Discard);
+        assert!(app.windows.trim_player().is_none());
     }
 }

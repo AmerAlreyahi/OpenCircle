@@ -1570,12 +1570,14 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
 }
 
 /// Action row: Cancel | Save as copy | Save trimmed.
+/// `copy`: the Save as copy button (none while the trim player asks to discard); `question`: a
+/// line at the start edge (the discard question).
 pub fn trim_actions<'a, M: Clone + 'a>(
     cancel_label: &'a str,
-    copy_label: &'a str,
+    copy: Option<(&'a str, M)>,
     save_label: &'a str,
+    question: Option<&'a str>,
     on_cancel: M,
-    on_copy: M,
     on_save: M,
 ) -> Element<'a, M> {
     let cancel = focus::press(
@@ -1610,47 +1612,49 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         Some(on_cancel),
     );
 
-    let copy = focus::press(
-        button(
-            container(
-                dir::row(vec![
-                    iced::widget::text('\u{e0a2}')
-                        .font(FONT)
-                        .size(16.0)
-                        .color(fixed::TRIM_TEXT)
-                        .into(),
-                    iced::widget::text(copy_label)
-                        .size(13.0)
-                        .font(text::font(Role::CHOICE_TITLE))
-                        .color(fixed::TRIM_TEXT)
-                        .into(),
-                ])
-                .spacing(8)
-                .align_y(Center),
+    let copy = copy.map(|(copy_label, on_copy)| {
+        focus::press(
+            button(
+                container(
+                    dir::row(vec![
+                        iced::widget::text('\u{e0a2}')
+                            .font(FONT)
+                            .size(16.0)
+                            .color(fixed::TRIM_TEXT)
+                            .into(),
+                        iced::widget::text(copy_label)
+                            .size(13.0)
+                            .font(text::font(Role::CHOICE_TITLE))
+                            .color(fixed::TRIM_TEXT)
+                            .into(),
+                    ])
+                    .spacing(8)
+                    .align_y(Center),
+                )
+                .center_y(Fill),
             )
-            .center_y(Fill),
+            .height(40)
+            .padding([0, 18])
+            .style(|_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        if hot {
+                            fixed::TRIM_RING
+                        } else {
+                            fixed::TRIM_LINE
+                        }
+                        .into(),
+                    ),
+                    text_color: fixed::TRIM_TEXT,
+                    border: Border::default().rounded(12.0),
+                    ..button::Style::default()
+                }
+            }),
+            12.0,
+            Some(on_copy),
         )
-        .height(40)
-        .padding([0, 18])
-        .style(|_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(
-                    if hot {
-                        fixed::TRIM_RING
-                    } else {
-                        fixed::TRIM_LINE
-                    }
-                    .into(),
-                ),
-                text_color: fixed::TRIM_TEXT,
-                border: Border::default().rounded(12.0),
-                ..button::Style::default()
-            }
-        }),
-        12.0,
-        Some(on_copy),
-    );
+    });
 
     let save = focus::press(
         button(
@@ -1689,15 +1693,18 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         Some(on_save),
     );
 
-    dir::row(vec![
-        Space::new().width(Fill).into(),
-        cancel.into(),
-        copy.into(),
-        save.into(),
-    ])
-    .spacing(10)
-    .align_y(Center)
-    .into()
+    let ask: Option<Element<'a, M>> = question.map(|q| {
+        iced::widget::text(q)
+            .size(13.0)
+            .font(text::font(Role::CHOICE_TITLE))
+            .color(fixed::TRIM_TEXT)
+            .into()
+    });
+    let mut items: Vec<Element<'a, M>> = ask.into_iter().collect();
+    items.extend([Space::new().width(Fill).into(), cancel.into()]);
+    items.extend(copy.map(Into::into));
+    items.push(save.into());
+    dir::row(items).spacing(10).align_y(Center).into()
 }
 
 /// Saving row: progress spinner + label + percentage + 6 px progress bar + quiet Stop button.

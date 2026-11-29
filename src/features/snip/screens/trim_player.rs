@@ -40,6 +40,9 @@ pub enum Msg {
     SaveCopy,
     SaveTrimmed,
     StopSaving,
+    /// The discard question's answers (Esc with the range changed).
+    Discard,
+    KeepEditing,
     Key(TrimKey),
 }
 
@@ -68,6 +71,8 @@ pub struct TrimPlayer {
     pub dragging: Option<TrimTarget>,
     /// `Some(0.0..=1.0)` while re-encoding (handles and play locked).
     pub saving: Option<f32>,
+    /// Esc after the range changed asked "Discard the trim?"; only Cancel / x close it unasked.
+    pub asking: bool,
 }
 
 impl TrimPlayer {
@@ -82,7 +87,13 @@ impl TrimPlayer {
             focused: Handle::Start,
             dragging: None,
             saving: None,
+            asking: false,
         }
+    }
+
+    /// The trim handles are not where they started (what Esc would lose).
+    pub fn changed(&self) -> bool {
+        self.range.start > Duration::ZERO || self.range.end < self.range.duration
     }
 
     pub fn size(&self) -> Size {
@@ -117,12 +128,17 @@ impl TrimPlayer {
     pub fn update(&mut self, msg: Msg) -> Action {
         let locked = self.is_saving();
         match msg {
+            // Esc never closes the player (it would lose the trim): saving stops, a changed
+            // range asks first, an unchanged one does nothing; Cancel / x close it
+            Msg::Key(TrimKey::Esc) if locked => Action::StopSaving,
             Msg::Key(TrimKey::Esc) => {
-                if locked {
-                    Action::StopSaving
-                } else {
-                    Action::Cancel
-                }
+                self.asking = self.changed() && !self.asking;
+                Action::None
+            }
+            Msg::Discard => Action::Cancel,
+            Msg::KeepEditing => {
+                self.asking = false;
+                Action::None
             }
             Msg::Cancel => {
                 if locked {
@@ -286,16 +302,24 @@ impl TrimPlayer {
             Msg::FocusHandle(Handle::End),
         );
 
-        let actions = match self.saving {
-            Some(progress) => {
+        let actions = match (self.saving, self.asking) {
+            (Some(progress), _) => {
                 parts::trim_saving_row(t!(trim_saving), progress, t!(trim_stop), Msg::StopSaving)
             }
-            None => parts::trim_actions(
+            (None, true) => parts::trim_actions(
+                t!(win_keep_editing),
+                None,
+                t!(win_discard),
+                Some(t!(trim_discard_ask)),
+                Msg::KeepEditing,
+                Msg::Discard,
+            ),
+            (None, false) => parts::trim_actions(
                 t!(rec_cancel),
-                t!(trim_save_copy),
+                Some((t!(trim_save_copy), Msg::SaveCopy)),
                 t!(trim_save),
+                None,
                 Msg::Cancel,
-                Msg::SaveCopy,
                 Msg::SaveTrimmed,
             ),
         };
@@ -353,11 +377,39 @@ mod tests {
         p
     }
 
+    /// U-06 item 6: Esc never closes the player. Unchanged range: nothing. Changed range: it
+    /// asks "Discard the trim?"; Keep editing (or Esc again) goes on, Discard closes. Only
+    /// Cancel / x close it unasked.
+    #[test]
+    fn u06_6_esc_asks_when_the_range_changed_and_never_closes() {
+        let esc = Msg::Key(TrimKey::Esc);
+        let mut p = TrimPlayer::new(false, Duration::from_secs(60));
+        assert!(!p.changed());
+        assert_eq!(p.update(esc), Action::None);
+        assert!(!p.asking, "nothing to lose: no question");
+        p.range.set_start(Duration::from_secs(5));
+        assert!(p.changed());
+        assert_eq!(p.update(esc), Action::None);
+        assert!(p.asking, "the question shows");
+        assert_eq!(p.update(esc), Action::None);
+        assert!(!p.asking, "Esc again keeps editing");
+        let _ = p.update(esc);
+        assert_eq!(p.update(Msg::KeepEditing), Action::None);
+        assert!(!p.asking);
+        let _ = p.update(esc);
+        assert_eq!(p.update(Msg::Discard), Action::Cancel);
+        assert_eq!(
+            p.update(Msg::Cancel),
+            Action::Cancel,
+            "x / Cancel close at once"
+        );
+    }
+
     #[test]
     fn c03_keyboard_controls_play_pause_cancel_and_nudge() {
         let mut p = video_ready();
         assert_eq!(p.update(Msg::Key(TrimKey::Space)), Action::TogglePlay);
-        assert_eq!(p.update(Msg::Key(TrimKey::Esc)), Action::Cancel);
+        assert_eq!(p.update(Msg::Cancel), Action::Cancel);
 
         // Focus starts on Start; Right nudges +1s in LTR
         let start_before = p.range.start;

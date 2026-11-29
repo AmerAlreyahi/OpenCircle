@@ -851,6 +851,8 @@ strings! {
         | "هل تحفظ تغييراتك قبل الإغلاق؟";
     win_discard: "Discard"
         | "تجاهل";
+    trim_discard_ask: "Discard the trim?"
+        | "تجاهل القص؟";
     win_keep_editing: "Keep editing"
         | "متابعة التعديل";
     win_save: "Save"
