@@ -1337,6 +1337,8 @@ impl App {
             Some("ogg" | "m4a")
         );
         files::mark_offered(&newest);
+        // its widget opens on a real screen (the pointer's), not the default 1920x1080 one
+        self.rec.place = self.record_place();
         self.rec.file = Some(newest);
         self.rec.offered = true;
         self.rec.in_use = false;
@@ -2577,6 +2579,25 @@ mod tests {
             temp2.join("rec-1.ogg").exists() && !recent2.exists(),
             "nothing moved into Recent"
         );
+    }
+
+    /// A leftover offered at start opens on a real screen, not the default 1920x1080 one: its
+    /// result widget landed mid-screen on a 2556 px wide monitor (VM run, 2026-11-29).
+    #[test]
+    fn an_offered_leftover_opens_on_a_real_screen() {
+        let temp = crate::shared::paths::test_dir("rec-offer-place");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("rec-1.m4a"), b"x").unwrap();
+        let wide = platform::monitor::Place {
+            origin: (0, 0),
+            px: (2556, 1195),
+            scale: 1.0,
+        };
+        let mut app = App::idle(iced::window::Id::unique());
+        app.rec.start_on = Some(wide);
+        let _ = app.record_offer_leftovers_in(&temp, None, false);
+        assert_eq!(app.rec.place, wide);
     }
 
     /// R04-63: `offered` never outlives its card: a new recording and a good Save clear it (it
