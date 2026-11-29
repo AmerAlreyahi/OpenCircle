@@ -304,32 +304,50 @@ pub(super) fn trim_file(
     if !audio_only {
         let vtype = media(true).map_err(why)?;
         guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
-        // ask for top-down rows (a positive stride) at the stream's own width
-        if let Ok(native) = unsafe { reader.GetNativeMediaType(video_idx, 0) } {
-            let packed = unsafe { native.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
-            let w = (packed >> 32) as u32;
-            if w > 0 {
-                let _ = unsafe { vtype.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4) };
+        // only the subtype is asked for (more attributes on the requested type are refused by
+        // some readers); the stride the reader REALLY delivers is read back below
+        let set = unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) };
+        let got = unsafe { reader.GetCurrentMediaType(video_idx) };
+        match (&set, &got) {
+            (Ok(()), Ok(actual)) => {
+                let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+                let w = (packed >> 32) as u32;
+                let h = (packed & 0xFFFF_FFFF) as u32;
+                let rate = unsafe { actual.GetUINT64(&MF_MT_FRAME_RATE) }.unwrap_or(0);
+                let num = (rate >> 32) as u32;
+                let den = (rate & 0xFFFF_FFFF) as u32;
+                let fps = if den > 0 && num > 0 {
+                    (num / den).clamp(1, 120)
+                } else {
+                    30
+                };
+                if w >= 2 && h >= 2 {
+                    video_fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
+                    // the delivered stride (negative: bottom-up); missing: what Media
+                    // Foundation gives for RGB32 of this width
+                    let stride = match unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) } {
+                        Ok(v) => v as i32,
+                        Err(_) => {
+                            unsafe { MFGetStrideForBitmapInfoHeader(MFVideoFormat_RGB32.data1, w) }
+                                .unwrap_or(0)
+                        }
+                    };
+                    video_px = (w as usize, h as usize, stride);
+                } else {
+                    return Err(format!("the recording's picture has no size ({w}x{h})"));
+                }
             }
-        }
-        if unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) }.is_ok()
-            && let Ok(actual) = unsafe { reader.GetCurrentMediaType(video_idx) }
-        {
-            let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
-            let w = (packed >> 32) as u32;
-            let h = (packed & 0xFFFF_FFFF) as u32;
-            let rate = unsafe { actual.GetUINT64(&MF_MT_FRAME_RATE) }.unwrap_or(0);
-            let num = (rate >> 32) as u32;
-            let den = (rate & 0xFFFF_FFFF) as u32;
-            let fps = if den > 0 && num > 0 {
-                (num / den).clamp(1, 120)
-            } else {
-                30
-            };
-            if w >= 2 && h >= 2 {
-                video_fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
-                let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
-                video_px = (w as usize, h as usize, stride);
+            (Err(e), _) => {
+                crate::log!("[opencircle] trim: SetCurrentMediaType(RGB32) failed: {e}");
+                return Err(format!(
+                    "could not decode the recording's picture: SetCurrentMediaType(RGB32) {e}"
+                ));
+            }
+            (_, Err(e)) => {
+                crate::log!("[opencircle] trim: GetCurrentMediaType failed: {e}");
+                return Err(format!(
+                    "could not decode the recording's picture: GetCurrentMediaType {e}"
+                ));
             }
         }
         // a video that gives no picture is an error, never a quiet trim of its sound
@@ -641,6 +659,38 @@ mod tests {
         })();
         let _ = unsafe { MFShutdown() };
         seen.filter(|(frames, ..)| *frames > 0)
+    }
+
+    /// A video trim that writes no picture at all (here a range past the end of the clip) is an
+    /// error, never a sound-only file (the `written == 0` guard); the original is untouched.
+    #[test]
+    fn a_trim_that_writes_no_picture_is_an_error_not_a_sound_only_file() {
+        let dir = std::env::temp_dir().join(format!("oc-trim-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("rec.mp4");
+        if let Err(why) = super::super::tests::write_clip(&src, true, 30) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("no sink here ({why}), not run");
+        }
+        let before = std::fs::read(&src).unwrap();
+        let out = dir.join("out.mp4");
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let done = super::super::trim_file(
+            &src,
+            &out,
+            Duration::from_secs(10),
+            Duration::from_secs(11),
+            false,
+            &stop,
+            &mut |_| {},
+        );
+        assert!(done.is_err(), "no picture: {done:?}");
+        assert_eq!(
+            std::fs::read(&src).unwrap(),
+            before,
+            "the original is untouched"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
