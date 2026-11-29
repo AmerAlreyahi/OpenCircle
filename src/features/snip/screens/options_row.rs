@@ -396,46 +396,7 @@ pub fn snip_row_stops(e: &Annotator) -> Vec<Message> {
         .collect()
 }
 
-/// R-10: the Pin button's row: Pin | Live pin (Live pin only while Labs "Pins" is on and the
-/// desktop has it; dimmed away from the live screen). The choice is remembered.
-pub(crate) fn pin_row(e: &Annotator, live_offered: bool) -> El<'_> {
-    // (what the button will really do: Live pin only over the live screen, as `pin_route`)
-    let live_on = e.pin_live && live_offered && e.scroll;
-    let mut cells = vec![text_cell(
-        t!(sn_pin_still),
-        !live_on,
-        Some(Message::PinLive(false)),
-    )];
-    if live_offered {
-        let cell = text_cell(
-            t!(sn_live_pin),
-            live_on,
-            e.scroll.then_some(Message::PinLive(true)),
-        );
-        cells.push(match e.scroll {
-            true => cell,
-            // a dimmed cell says why, like Long capture
-            false => hint(
-                cell,
-                t!(sn_live_pin),
-                Why::Cut(t!(sn_why_live_only)),
-                crate::shared::kit::option_bar::tips(),
-            ),
-        });
-    }
-    let head = text(Role::ROW_TITLE, tr(crate::shared::app_language::S::sn_pin));
-    dir::row(vec![head.into(), hairline(), group(cells, false)])
-        .spacing(GROUP_GAP)
-        .align_y(Center)
-        .into()
-}
-
 pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
-    // R-10: the Pin button's row (the pointer or the keyboard's focus reached the button), only
-    // where Live pin is offered
-    if crate::features::snip::screens::snip_toolbar::toolbar::pin_row_on(e) {
-        return Some(pin_row(e, true));
-    }
     use crate::features::snip::annotate::{TextBack as B, TextFont as F};
     let tool = base_tool(e);
     let c = can(e, tool);

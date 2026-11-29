@@ -661,8 +661,8 @@ fn write(
 }
 
 /// The result widget's poster box in logical px; the poster is made at twice this.
-pub const POSTER_W: f32 = 272.0;
-pub const POSTER_H: f32 = 102.0;
+pub const POSTER_W: f32 = 380.0;
+pub const POSTER_H: f32 = 214.0;
 
 /// Nearest-neighbour "cover" crop of an RGBA frame to the poster box (2x), so the widget draws
 /// it at exactly its size and nothing can spill over the rim.
@@ -695,8 +695,8 @@ mod tests {
     #[test]
     fn u03_3_poster_is_cropped_to_the_box() {
         let (w, h, px) = downscale_poster(&vec![200u8; 1920 * 1080 * 4], 1920, 1080);
-        assert_eq!((w, h), (544, 204));
-        assert_eq!(px.len(), 544 * 204 * 4);
+        assert_eq!((w, h), (760, 428));
+        assert_eq!(px.len(), 760 * 428 * 4);
         assert!(px.iter().all(|b| *b == 200));
     }
 

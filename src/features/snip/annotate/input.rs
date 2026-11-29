@@ -195,8 +195,8 @@ impl Annotator {
         {
             return Some(Message::AreaMenu(None));
         }
-        // More's menu: arrows walk its rows, Enter runs one, Esc closes it.
-        if self.menu == Some(Menu::More) {
+        // More's and Pin's menus: arrows walk its rows, Enter runs one, Esc closes it.
+        if matches!(self.menu, Some(Menu::More | Menu::Pin)) {
             match key {
                 Key::Named(Named::ArrowUp) => return Some(Message::MenuStep(true)),
                 Key::Named(Named::ArrowDown) => return Some(Message::MenuStep(false)),

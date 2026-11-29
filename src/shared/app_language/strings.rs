@@ -2081,6 +2081,10 @@ strings! {
         | "تثبيت";
     sn_live_pin: "Live pin"
         | "تثبيت مباشر";
+    sn_pin_hint: "Keeps this picture on top of your windows"
+        | "يُبقي هذه الصورة فوق نوافذك";
+    sn_live_pin_hint: "Keeps this area live on top of your windows"
+        | "يُبقي هذه المنطقة حيّة فوق نوافذك";
     sn_share: "Share"
         | "مشاركة";
     sn_colour_picker: "Colour picker"

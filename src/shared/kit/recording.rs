@@ -301,12 +301,13 @@ pub fn levels<'a, M: 'a>(heights: &[f32]) -> Element<'a, M> {
         .into()
 }
 
-/// Interactive audio-chip waveform (`.wave`): fills the full available width, 28 px tall;
-/// bars up to `progress` (0..1) are full accent, the rest faint. Click or drag anywhere to seek
-/// (`on_seek` receives per-mille 0..=1000).
+/// Interactive audio waveform (`.wave`): fills the full available width, `height` tall; bars up
+/// to `progress` (0..1) are full accent, the rest grey. Click or drag anywhere to seek (`on_seek`
+/// receives per-mille 0..=1000); the pointer over it shows a ghost playhead.
 pub fn wave<'a, M: Clone + 'a>(
     heights: &[f32],
     progress: f32,
+    height: f32,
     on_seek: fn(u16) -> M,
 ) -> Element<'a, M> {
     let bars = if heights.is_empty() {
@@ -320,7 +321,7 @@ pub fn wave<'a, M: Clone + 'a>(
         rtl: dir::rtl(),
         on_seek,
     };
-    iced::widget::canvas(prog).width(Fill).height(28).into()
+    iced::widget::canvas(prog).width(Fill).height(height).into()
 }
 
 struct WaveCanvas<M> {
@@ -395,53 +396,63 @@ impl<M: Clone> iced::widget::canvas::Program<M> for WaveCanvas<M> {
         renderer: &iced::Renderer,
         _theme: &iced::Theme,
         bounds: iced::Rectangle,
-        _cursor: iced::mouse::Cursor,
+        cursor: iced::mouse::Cursor,
     ) -> Vec<iced::widget::canvas::Geometry> {
         use iced::widget::canvas::{Frame, Path};
         let mut frame = Frame::new(renderer, bounds.size());
         let w = bounds.width;
         let h = bounds.height;
-        let n = self.bars.len().max(1);
+        // thin bars (3 px, 2 px apart): as many as fit, taken from the stored levels
         let gap = 2.0_f32;
-        let bar_w = ((w - gap * (n.saturating_sub(1)) as f32) / n as f32).max(1.5);
+        let bar_w = 3.0_f32;
+        let n = (((w + gap) / (bar_w + gap)) as usize).max(1);
         let step = if n > 1 {
             (w - bar_w) / (n - 1) as f32
         } else {
             0.0
         };
-        let corner = (bar_w / 2.0).min(2.0);
         let accent = c().accent;
-        for (i, amp) in self.bars.iter().enumerate() {
+        let grey = c().text_muted;
+        for i in 0..n {
+            let src = (i * self.bars.len() / n).min(self.bars.len() - 1);
+            let amp = self.bars[src];
             let vi = if self.rtl { n - 1 - i } else { i };
             let x = vi as f32 * step;
             let bh = (amp.clamp(0.0, 1.0) * h).max(3.0);
             let y = (h - bh) / 2.0;
             let bar_frac = (i as f32 + 0.5) / n as f32;
-            let alpha = if self.progress > 0.0 && bar_frac <= self.progress {
-                0.88
-            } else {
-                0.28
-            };
+            let played = self.progress > 0.0 && bar_frac <= self.progress;
             let rect = Path::rounded_rectangle(
                 iced::Point::new(x, y),
                 iced::Size::new(bar_w, bh),
-                corner.into(),
+                1.5.into(),
             );
-            frame.fill(&rect, faded(accent, alpha));
+            frame.fill(&rect, if played { accent } else { faded(grey, 0.5) });
         }
-        if self.progress > 0.0 {
-            let vx = if self.rtl {
-                1.0 - self.progress
-            } else {
-                self.progress
-            };
+        // the playhead (accent, a dot on top) and, under the pointer, the ghost (grey)
+        let mut head = |vx: f32, colour: Color| {
             let px = (vx * w).clamp(1.0, (w - 1.0).max(1.0));
-            let head = Path::rounded_rectangle(
-                iced::Point::new(px - 1.0, 1.0),
-                iced::Size::new(2.0, (h - 2.0).max(2.0)),
+            let line = Path::rounded_rectangle(
+                iced::Point::new(px - 1.0, 4.0),
+                iced::Size::new(2.0, (h - 4.0).max(2.0)),
                 1.0.into(),
             );
-            frame.fill(&head, accent);
+            frame.fill(&line, colour);
+            frame.fill(&Path::circle(iced::Point::new(px, 4.0), 4.0), colour);
+        };
+        if let Some(at) = cursor.position_in(bounds) {
+            let vf = (at.x / w.max(1.0)).clamp(0.0, 1.0);
+            head(vf, faded(grey, 0.9));
+        }
+        if self.progress > 0.0 {
+            head(
+                if self.rtl {
+                    1.0 - self.progress
+                } else {
+                    self.progress
+                },
+                accent,
+            );
         }
         vec![frame.into_geometry()]
     }
@@ -457,10 +468,12 @@ pub fn time<'a, M: 'a>(words: String) -> Element<'a, M> {
 /// The duration chip on a thumbnail (`.dur`): dark glass, white mono 10.5.
 pub fn duration<'a, M: 'a>(glyph: Icon, words: &str) -> Element<'a, M> {
     container(
-        row![
-            icon(glyph, 12.0).color(Color::WHITE),
-            text::text(mono(10.5, Weight::Semibold), words.to_string()).color(Color::WHITE),
-        ]
+        dir::row(vec![
+            icon(glyph, 12.0).color(Color::WHITE).into(),
+            text::text(mono(10.5, Weight::Semibold), words.to_string())
+                .color(Color::WHITE)
+                .into(),
+        ])
         .spacing(5)
         .align_y(Center),
     )
@@ -475,8 +488,22 @@ pub fn duration<'a, M: 'a>(glyph: Icon, words: &str) -> Element<'a, M> {
     .into()
 }
 
-/// A thumbnail's action (`.acts2 span`): 30 px, `widget` fill; the primary one in the accent.
+/// A result widget's action (`.acts2 span`): 30 px, `widget` fill; the primary one in the accent.
 pub fn action<'a, M: Clone + 'a>(glyph: char, primary: bool, on_press: M) -> Element<'a, M> {
+    action_as(glyph, primary, false, on_press)
+}
+
+/// The Delete action: like `action`, its glyph turns red under the pointer.
+pub fn danger_action<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M> {
+    action_as(glyph, false, true, on_press)
+}
+
+fn action_as<'a, M: Clone + 'a>(
+    glyph: char,
+    primary: bool,
+    danger: bool,
+    on_press: M,
+) -> Element<'a, M> {
     let face = container(
         iced::widget::text(glyph)
             .font(FONT)
@@ -501,7 +528,11 @@ pub fn action<'a, M: Clone + 'a>(glyph: char, primary: bool, on_press: M) -> Ele
                         ..button::Style::default()
                     }
                 } else {
-                    quiet_style(false, false, radius::TRACK, c().text_sub, status)
+                    let mut st = quiet_style(false, false, radius::TRACK, c().text_sub, status);
+                    if danger && hot(status) {
+                        st.text_color = red();
+                    }
+                    st
                 }
             }),
         radius::TRACK,
@@ -510,90 +541,178 @@ pub fn action<'a, M: Clone + 'a>(glyph: char, primary: bool, on_press: M) -> Ele
     .into()
 }
 
-/// The actions in a row (in the reading direction), 6 px apart.
+/// The actions in a row (in the reading direction), centred by the caller, 16 px apart.
 pub fn actions<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    dir::row(items).spacing(6).into()
+    dir::row(items).spacing(16).into()
 }
 
 /// The video thumbnail (`.thumb`): the picture (or a flat tile), the duration
 /// chip at the start of the foot, `actions` at the end of the top (on hover),
 /// and the timer line along the foot (`left`: 0..1 of it).
-/// Header strip of a draggable result widget: grip, label, quiet close button.
-pub fn result_header<'a, M: Clone + 'a>(
-    grip_el: Element<'a, M>,
-    close_btn: Element<'a, M>,
-) -> Element<'a, M> {
-    dir::row(vec![grip_el, Space::new().width(Fill).into(), close_btn])
-        .spacing(4)
+/// The grip and the close button of a result widget, on dark glass squares so they read over a
+/// picture or a light card alike; `grip` moves the window.
+pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
+    let glass = |face: Element<'a, M>| -> Element<'a, M> {
+        container(face)
+            .width(24)
+            .height(24)
+            .center(24)
+            .style(|_| container::Style {
+                background: Some(fixed::GLASS.into()),
+                border: Border::default().rounded(8),
+                ..container::Style::default()
+            })
+            .into()
+    };
+    let dots = container(
+        iced::widget::text('\u{e0ee}')
+            .font(FONT)
+            .size(14)
+            .color(Color::WHITE),
+    )
+    .center(24);
+    let grip = iced::widget::mouse_area(glass(dots.into()))
+        .on_press(grab) // mouse only: drags the widget
+        .interaction(iced::mouse::Interaction::Grab);
+    let x = focus::press(
+        button(glass(
+            iced::widget::text(Icon::Close.glyph())
+                .font(FONT)
+                .size(14)
+                .color(Color::WHITE)
+                .into(),
+        ))
+        .padding(0)
+        .style(|_, _| button::Style::default()),
+        8.0,
+        Some(close),
+    );
+    dir::row(vec![grip.into(), Space::new().width(Fill).into(), x.into()])
         .align_y(Center)
         .into()
 }
 
-/// Centred translucent Play circle drawn over a video poster.
-pub fn play_circle<'a, M: Clone + 'a>(on_press: M) -> Element<'a, M> {
-    let face = container(icon(Icon::Play, 18.0).color(Color::WHITE)).center(Fill);
+/// The big round Play over a video poster (58 px, dark glass; 66 px and accent while the widget
+/// is hovered), drawn in a 66 px room so the widget never shifts.
+pub fn play_circle<'a, M: Clone + 'a>(hover: bool, on_press: M) -> Element<'a, M> {
+    let d = if hover { 66.0 } else { 58.0 };
+    let face = container(icon(Icon::Play, if hover { 26.0 } else { 22.0 }).color(Color::WHITE))
+        .center(Fill);
+    let disc = focus::press(
+        button(face)
+            .width(d)
+            .height(d)
+            .padding(0)
+            .style(move |_, status| button::Style {
+                background: Some(
+                    if hover {
+                        c().accent.scale_alpha(if hot(status) { 0.88 } else { 1.0 })
+                    } else {
+                        fixed::GLASS.scale_alpha(if hot(status) { 0.95 } else { 0.78 })
+                    }
+                    .into(),
+                ),
+                text_color: Color::WHITE,
+                border: Border::default().rounded(d / 2.0),
+                ..button::Style::default()
+            }),
+        d / 2.0,
+        Some(on_press),
+    );
+    container(disc).center(66).into()
+}
+
+/// The audio card's round Play / Pause (48 px, accent).
+pub fn play_round<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M> {
+    let face = container(
+        iced::widget::text(glyph)
+            .font(FONT)
+            .size(20)
+            .color(Color::WHITE),
+    )
+    .center(Fill);
     focus::press(
         button(face)
-            .width(40)
-            .height(40)
+            .width(48)
+            .height(48)
             .padding(0)
             .style(|_, status| button::Style {
                 background: Some(
-                    fixed::GLASS
-                        .scale_alpha(if hot(status) { 0.95 } else { 0.78 })
+                    c().accent
+                        .scale_alpha(if hot(status) { 0.88 } else { 1.0 })
                         .into(),
                 ),
                 text_color: Color::WHITE,
-                border: Border::default().rounded(20),
+                border: Border::default().rounded(24),
                 ..button::Style::default()
             }),
-        20.0,
+        24.0,
         Some(on_press),
     )
     .into()
 }
 
-/// Clickable status link at the foot of a result widget (Saved to folder, or Save).
+/// The status line of a saved result: the folder mark and "Saved to ..." in `text_sub`, accent
+/// under the pointer; a click shows the folder. Centred by the caller.
 pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
-    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 170.0);
-    let face = row![
-        iced::widget::text('\u{e246}')
-            .font(FONT)
-            .size(12.0)
-            .color(c().accent),
-        text::text(Role::NOTE, shown)
-            .color(c().accent)
-            .wrapping(iced::widget::text::Wrapping::None),
-    ]
-    .spacing(5)
-    .align_y(Center);
+    let shown = text::cut(&label, 12.0, text::font(Role::NOTE), 300.0);
+    let face = |ink: Color| {
+        row![
+            iced::widget::text('\u{e246}')
+                .font(FONT)
+                .size(13.0)
+                .color(ink),
+            text::text(Role::NOTE, shown.clone())
+                .color(ink)
+                .wrapping(iced::widget::text::Wrapping::None),
+        ]
+        .spacing(6)
+        .align_y(Center)
+    };
     focus::press(
-        button(face).padding([2.0, 4.0]).style(|_, status| {
-            let mut st = quiet_style(false, false, 6.0, c().accent, status);
-            st.text_color = c().accent;
-            st
-        }),
+        button(face(c().text_sub))
+            .padding([2.0, 4.0])
+            .style(|_, status| button::Style {
+                background: None,
+                text_color: if hot(status) {
+                    c().accent
+                } else {
+                    c().text_sub
+                },
+                ..button::Style::default()
+            }),
         6.0,
         Some(on_press),
     )
     .into()
 }
 
-/// The "Not saved · Save" button at the foot of a result widget (outlined, so it reads as a button).
+/// The status line of an unsaved result: "Not saved" in `text_sub`, then "Save" bold in the accent
+/// (the button). `label` is the whole words ("Not saved . Save"): its last part is the button.
 pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {
-    let shown = text::cut(&label, 11.0, text::font(Role::NOTE), 170.0);
-    focus::press(
+    let (lead, save) = match label.rsplit_once(" \u{b7} ") {
+        Some((lead, save)) => (Some(lead.to_string()), save.to_string()),
+        None => (None, label),
+    };
+    let save = focus::press(
         button(
-            text::text(Role::NOTE, shown)
+            text::text(Role::NOTE, save)
                 .color(c().accent)
+                .font(text::font(Role::NOTE))
                 .wrapping(iced::widget::text::Wrapping::None),
         )
-        .padding([3.0, 10.0])
-        .style(|_, status| quiet_style(true, false, radius::FULL, c().accent, status)),
-        radius::FULL,
+        .padding([2.0, 4.0])
+        .style(|_, status| quiet_style(false, false, 6.0, c().accent, status)),
+        6.0,
         Some(on_press),
-    )
-    .into()
+    );
+    let mut items: Vec<Element<'a, M>> = Vec::new();
+    if let Some(mut lead) = lead {
+        lead.push_str(" \u{b7}");
+        items.push(text::text(Role::NOTE, lead).color(c().text_sub).into());
+    }
+    items.push(save.into());
+    dir::row(items).spacing(2).align_y(Center).into()
 }
 
 /// Thin 3 px auto-dismiss timer line (0..1 left).
@@ -613,83 +732,115 @@ pub fn timer_line<'a, M: 'a>(left: f32) -> Element<'a, M> {
     .into()
 }
 
-/// Style E video result widget: recessed tray holding header grip, poster (with Play circle &
-/// duration chip), always-visible raised action segment, and clickable save-location footer.
-pub fn video_result<'a, M: 'a>(
-    corners: f32,
-    header: Element<'a, M>,
-    poster_area: Element<'a, M>,
-    action_bar: Element<'a, M>,
-    footer: Element<'a, M>,
-    left: f32,
-) -> Element<'a, M> {
-    let actions_seg = segment_card(radius::TRACK, action_bar)
-        .padding([3.0, 6.0])
-        .width(Fill);
-    let body = column![header, poster_area, actions_seg, footer, timer_line(left),].spacing(4);
+/// A result widget's body (video 380x295, audio 380x204): a recessed tray with `corners`, no
+/// padding of its own; `left` is the timer line (0..1 of it) along the foot.
+fn result_tray<'a, M: 'a>(corners: f32, body: Element<'a, M>) -> Element<'a, M> {
     tray(false, corners, Join::None, body)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
         .width(Fill)
         .height(Fill)
         .into()
 }
 
-/// Poster surface inside video_result: fills the widget's full inner width with the cover-cropped
-/// image (or flat tile), centred Play overlay, and duration chip.
+/// Style E video result widget: the poster edge to edge (grip and close on it), the actions
+/// centred under it, a centred status line, and the timer line along the foot.
+pub fn video_result<'a, M: 'a>(
+    corners: f32,
+    poster_area: Element<'a, M>,
+    action_bar: Element<'a, M>,
+    status: Element<'a, M>,
+    left: f32,
+) -> Element<'a, M> {
+    let body = column![
+        poster_area,
+        container(action_bar)
+            .center_x(Fill)
+            .height(VIDEO_ACTIONS_H)
+            .center_y(VIDEO_ACTIONS_H),
+        container(status).center_x(Fill).height(Fill).center_y(Fill),
+        container(timer_line(left)).padding([0.0, 8.0]),
+    ];
+    result_tray(corners, body.into())
+}
+
+/// The actions row's room under the poster and the poster's height (380 x 214, 16:9).
+const VIDEO_ACTIONS_H: f32 = 40.0;
+
+/// Poster surface inside video_result: the full width, the cover-cropped image (or a flat tile),
+/// the centred Play, the duration chip at the foot and `corner_tools` over the top. Its top
+/// corners follow the widget's.
 pub fn poster<'a, M: 'a>(
     image_handle: Option<&image::Handle>,
     size: iced::Size,
+    corners: f32,
     play_btn: Element<'a, M>,
     chip: Element<'a, M>,
+    tools: Element<'a, M>,
 ) -> Element<'a, M> {
+    let top = iced::border::Radius::from(corners).bottom(0.0);
     let picture: Element<'a, M> = match image_handle {
         Some(handle) => image(handle.clone())
             .width(Fill)
             .height(Fill)
             .content_fit(ContentFit::Cover)
-            .border_radius(radius::TRACK)
+            .border_radius(top)
             .into(),
         None => container(Space::new())
             .width(Fill)
             .height(Fill)
             .style(move |_| container::Style {
                 background: Some(c().track.into()),
-                border: Border::default().rounded(radius::TRACK),
+                border: Border::default().rounded(top),
                 ..container::Style::default()
             })
             .into(),
     };
     let mid = container(play_btn).center(Fill);
-    let foot = container(chip)
-        .padding(6.0)
-        .align_bottom(Fill)
-        .align_left(Fill);
-    segment_card(radius::TRACK, stack![picture, mid, foot])
+    // the chip sits at the start edge: bottom left, bottom right in Arabic
+    let foot = container(chip).padding(8.0).align_bottom(Fill);
+    let foot = match dir::rtl() {
+        true => foot.align_right(Fill),
+        false => foot.align_left(Fill),
+    };
+    let head = container(tools).padding(8.0).width(Fill);
+    container(stack![picture, mid, foot, head])
         .width(Fill)
         .height(size.height)
-        .clip(true)
         .into()
 }
 
-/// Style E audio result chip: recessed tray holding header grip, raised inline player segment
-/// (Play/Pause + waveform + time), and footer with save link + actions.
+/// Style E audio result chip: grip and close on top, the player card (Play + waveform), the
+/// times under it, the actions centred, a centred status line, and the timer line.
 pub fn audio_result<'a, M: 'a>(
     corners: f32,
     header: Element<'a, M>,
     player: Element<'a, M>,
-    footer: Element<'a, M>,
+    times: Element<'a, M>,
+    action_bar: Element<'a, M>,
+    status: Element<'a, M>,
     left: f32,
 ) -> Element<'a, M> {
-    let player_seg = segment_card(radius::TRACK, player)
-        .padding([4.0, 8.0])
-        .width(Fill);
-    let body = column![header, player_seg, footer, timer_line(left)].spacing(4);
-    tray(false, corners, Join::None, body)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+    let card = segment_card(radius::TRACK, player)
+        .padding([0.0, 12.0])
         .width(Fill)
-        .height(Fill)
-        .into()
+        .height(AUDIO_CARD_H);
+    let body = column![
+        header,
+        card,
+        container(times).padding([2.0, 6.0]).height(18),
+        container(action_bar).center_x(Fill).height(36).center_y(36),
+        container(status).center_x(Fill).height(Fill).center_y(Fill),
+        timer_line(left),
+    ];
+    result_tray(
+        corners,
+        container(body)
+            .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+            .into(),
+    )
 }
+
+/// The audio card's height (the waveform's room).
+pub const AUDIO_CARD_H: f32 = 80.0;
 
 /// Compact live level meter: five small bars that follow `level` (0..1); at rest (or off) they
 /// stay low and quiet, so they read as a meter and not as dots.
@@ -854,28 +1005,22 @@ pub fn meta_button<'a, M: Clone + 'a>(
     .into()
 }
 
-/// Inline audio player row inside audio_result (Play/Pause button, waveform, time readout).
+/// The audio card's row: Play / Pause, then the waveform filling the rest.
 pub fn audio_player<'a, M: 'a>(
     play_btn: Element<'a, M>,
     wave_el: Element<'a, M>,
-    time_el: Element<'a, M>,
 ) -> Element<'a, M> {
-    dir::row(vec![play_btn, wave_el, time_el])
-        .spacing(8)
+    dir::row(vec![play_btn, wave_el])
+        .spacing(14)
         .align_y(Center)
         .into()
 }
 
-/// Footer row of a result widget: save link on the start side, optional actions on the end side.
-pub fn result_footer<'a, M: 'a>(
-    link: Element<'a, M>,
-    end: Option<Element<'a, M>>,
-) -> Element<'a, M> {
-    let mut items = vec![link, Space::new().width(Fill).into()];
-    if let Some(e) = end {
-        items.push(e);
-    }
-    dir::row(items).spacing(6).align_y(Center).into()
+/// The two time readouts under the audio card: where the player is, and the total.
+pub fn times<'a, M: 'a>(now: String, total: Element<'a, M>) -> Element<'a, M> {
+    dir::row(vec![time(now), Space::new().width(Fill).into(), total])
+        .align_y(Center)
+        .into()
 }
 
 // ---------------- Simple trim player (D-07 B) ----------------

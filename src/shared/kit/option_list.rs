@@ -594,7 +594,6 @@ pub fn caps<'a, Message: 'a>(keys: &[String], live: bool) -> Element<'a, Message
 }
 
 pub fn action<'a, Message: Clone + 'a>(r: ActionRow<'a, Message>) -> Element<'a, Message> {
-    use button::Status;
     let role = Role::CONTROL;
     let live = r.press.is_some();
     let ink = move |colour: iced::Color| if live { colour } else { faded(colour, 0.38) };
@@ -619,30 +618,110 @@ pub fn action<'a, Message: Clone + 'a>(r: ActionRow<'a, Message>) -> Element<'a,
         parts.reverse();
     }
     let content = row(parts).spacing(ACTION_SPACE).align_y(Center);
-    let focused = r.focused;
+    pick_row(
+        content.into(),
+        ACTION_H,
+        r.focused.then_some(Mark::Fill),
+        r.press,
+    )
+}
+
+/// How a menu row shows the keyboard's row: a soft accent fill (More, the area menu) or an accent
+/// ring (the Pin drop-down).
+#[derive(Clone, Copy)]
+enum Mark {
+    Fill,
+    Ring,
+}
+
+/// The one row of every action-style menu: `content` in a full-width `height` button, hover fill,
+/// the keyboard's row marked as `focused` says, dimmed rows (no `press`) not reacting.
+fn pick_row<'a, Message: Clone + 'a>(
+    content: Element<'a, Message>,
+    height: f32,
+    focused: Option<Mark>,
+    press: Option<Message>,
+) -> Element<'a, Message> {
+    use button::Status;
+    let live = press.is_some();
     super::focus::press(
         button(container(content).center_y(Fill))
             .width(Fill)
-            .height(ACTION_H)
+            .height(height)
             .padding(ACTION_PAD)
             .style(move |_, status| {
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
-                    (true, _) => Some(c().accent_soft),
+                    (Some(Mark::Fill), _) => Some(c().accent_soft),
                     (_, true) => Some(c().hover),
                     _ => None,
                 };
+                let edge = Border::default().rounded(radius::MENU_ITEM);
                 button::Style {
                     background: fill.map(Into::into),
                     text_color: c().text,
-                    border: Border::default().rounded(radius::MENU_ITEM),
+                    border: match focused {
+                        Some(Mark::Ring) => edge.width(2).color(c().accent),
+                        _ => edge,
+                    },
                     ..button::Style::default()
                 }
             }),
         radius::MENU_ITEM,
-        r.press,
+        press,
     )
     .into()
+}
+
+/// One row of a described menu (the Pin drop-down): icon, a title and one hint line under it.
+pub struct DescribedRow<'a, Message> {
+    pub glyph: char,
+    pub title: &'a str,
+    pub hint: &'a str,
+    pub focused: bool,
+    pub press: Option<Message>,
+}
+
+/// A described row's height.
+pub const DESCRIBED_H: f32 = 48.0;
+
+pub fn described<'a, Message: Clone + 'a>(r: DescribedRow<'a, Message>) -> Element<'a, Message> {
+    let live = r.press.is_some();
+    let ink = move |colour: iced::Color| if live { colour } else { faded(colour, 0.38) };
+    let (title_role, hint_role) = (Role::CONTROL, Role::ROW_DESC);
+    let bold = iced::Font {
+        weight: iced::font::Weight::Bold,
+        ..font(title_role)
+    };
+    let words = column![
+        text(r.title)
+            .size(super::text::size(title_role))
+            .font(bold)
+            .color(ink(c().text)),
+        text(r.hint)
+            .size(super::text::size(hint_role))
+            .font(font(hint_role))
+            .color(ink(c().text_sub)),
+    ]
+    .spacing(1)
+    .width(Fill);
+    let mut parts: Vec<Element<'a, Message>> = vec![
+        container(glyph(r.glyph, live))
+            .width(20)
+            .center_x(20)
+            .into(),
+        words.into(),
+    ];
+    if super::dir::rtl() {
+        parts.reverse();
+    }
+    let content = row(parts).spacing(ACTION_SPACE).align_y(Center);
+    pick_row(
+        content.into(),
+        DESCRIBED_H,
+        r.focused.then_some(Mark::Ring),
+        r.press,
+    )
 }
 
 /// The foot of an action menu: a hairline and one 28 px line of `words` in

@@ -1,9 +1,9 @@
 //! S2, the floating result widgets after a recording stops (widgets style E):
-//! - Video result widget (284x214): draggable header grip + quiet close, poster with centred
-//!   Play button + drag-out, always-visible raised action segment (Copy, Show in folder /
-//!   Save, Open with, Delete), and clickable save-location footer.
-//! - Audio result chip (324x114): draggable header grip + quiet close, raised inline Play/Pause
-//!   + progress waveform + time readout, and footer with save link + actions.
+//! - Video result widget (380x295, D-08): the poster edge to edge with the grip and the close on
+//!   it, a big Play (drag the picture out), the actions centred under it (Copy, Show in folder /
+//!   Save, Open with, Delete) and a centred status line (Saved to ... / Not saved . Save).
+//! - Audio result chip (380x204, D-08): grip and close, a card with Play / Pause and the
+//!   waveform (click or drag to seek), the times under it, the actions and the status centred.
 use std::time::Duration;
 
 use iced::widget::{image, mouse_area};
@@ -13,12 +13,12 @@ use crate::features::snip::record::clock;
 use crate::features::snip::record::session::{POSTER_H, POSTER_W};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::tooltip::tip;
-use crate::shared::kit::{grip, icon_button, recording as parts};
+use crate::shared::kit::{dir, grip, icon_button, recording as parts};
 use crate::t;
 
 /// The video result widget and the audio result chip.
-pub const THUMB: Size = Size::new(284.0, 226.0);
-pub const CHIP: Size = Size::new(324.0, 128.0);
+pub const THUMB: Size = Size::new(380.0, 295.0);
+pub const CHIP: Size = Size::new(380.0, 204.0);
 pub const RADIUS: f32 = 16.0;
 pub const CHIP_RADIUS: f32 = 18.0;
 /// lucide copy and folder-open glyphs (bundled in lucide-subset.ttf).
@@ -157,19 +157,24 @@ impl Thumb {
             .into()
     }
 
+    /// Grip and close of the audio chip, on the card itself.
     fn header(&self) -> Element<'_, Msg> {
         let below = iced::widget::tooltip::Position::Bottom;
-        parts::result_header(
+        dir::row(vec![
             grip::small(Msg::Grab),
+            iced::widget::Space::new().width(iced::Fill).into(),
             tip(
                 icon_button::quiet_close(false, Some(Msg::Close)),
                 t!(rec_close),
                 below,
             ),
-        )
+        ])
+        .align_y(iced::Center)
+        .into()
     }
 
-    fn save_link(&self) -> Element<'_, Msg> {
+    /// The centred status line: where it was saved, or "Not saved . Save".
+    fn status(&self) -> Element<'_, Msg> {
         match &self.saved_label {
             Some(folder) => {
                 parts::result_link(t!(rec_saved_in).replace("{}", folder), Msg::ShowInFolder)
@@ -195,49 +200,49 @@ impl Thumb {
             ),
             (Icon::Trash.glyph(), t!(rec_delete), false, Msg::Delete),
         ];
-        let items = words
+        parts::actions(Self::tipped(words, top))
+    }
+
+    /// The action buttons with their tooltips; Delete (the Trash glyph) tints red when hot.
+    fn tipped(
+        words: [(char, &'static str, bool, Msg); 4],
+        top: iced::widget::tooltip::Position,
+    ) -> Vec<Element<'static, Msg>> {
+        words
             .into_iter()
-            .map(|(glyph, words, primary, msg)| tip(parts::action(glyph, primary, msg), words, top))
-            .collect();
-        parts::actions(items)
+            .map(|(glyph, words, primary, msg)| {
+                let button = match msg {
+                    Msg::Delete => parts::danger_action(glyph, msg),
+                    _ => parts::action(glyph, primary, msg),
+                };
+                tip(button, words, top)
+            })
+            .collect()
     }
 
     fn audio_actions(&self) -> Element<'_, Msg> {
-        let top = iced::widget::tooltip::Position::Top;
-        let folder_or_save = match self.saved_label.is_some() {
-            true => (FOLDER, t!(rec_show_folder), false, Msg::ShowInFolder),
-            false => (Icon::Download.glyph(), t!(rec_save), false, Msg::Save),
-        };
-        let words = [
-            (COPY, t!(rec_copy), false, Msg::Copy),
-            folder_or_save,
-            (Icon::Trash.glyph(), t!(rec_delete), false, Msg::Delete),
-        ];
-        let items = words
-            .into_iter()
-            .map(|(glyph, words, primary, msg)| tip(parts::action(glyph, primary, msg), words, top))
-            .collect();
-        parts::actions(items)
+        self.video_actions()
     }
 
     fn video(&self, corners: f32) -> Element<'_, Msg> {
         let poster_view = parts::poster(
             self.poster.as_ref(),
             Size::new(POSTER_W, POSTER_H),
-            parts::play_circle(Msg::Play),
+            corners,
+            parts::play_circle(self.hover, Msg::Play),
             parts::duration(Icon::Video, &clock::short(self.duration)),
+            parts::corner_tools(Msg::Grab, Msg::Close),
         );
+        // the picture drags the file out (a press on the grip / close / Play is theirs)
         let poster_drag: Element<'_, Msg> = mouse_area(poster_view)
             .on_press(Msg::DragOut)
             .interaction(mouse::Interaction::Grab)
             .into();
-        let footer = parts::result_footer(self.save_link(), None);
         parts::video_result(
             corners,
-            self.header(),
             poster_drag,
             self.video_actions(),
-            footer,
+            self.status(),
             self.left(),
         )
     }
@@ -254,26 +259,29 @@ impl Thumb {
         } else {
             0.0
         };
-        let time_str = if self.playing || self.play_pos > Duration::ZERO {
-            clock::short(self.play_pos)
-        } else {
-            clock::short(self.duration)
-        };
-        let wave = parts::wave(&self.wave, progress, Msg::Seek);
-        let time_btn = tip(
-            mouse_area(parts::time(time_str))
+        let wave = parts::wave(&self.wave, progress, 56.0, Msg::Seek);
+        let player = parts::audio_player(
+            tip(parts::play_round(glyph, Msg::Play), t!(rec_play), top),
+            wave,
+        );
+        // the total opens the trim player
+        let total = tip(
+            mouse_area(parts::time(clock::short(self.duration)))
                 .on_press(Msg::Expand)
                 .interaction(mouse::Interaction::Pointer),
             t!(trim_audio_title),
             top,
         );
-        let player = parts::audio_player(
-            tip(parts::action(glyph, true, Msg::Play), t!(rec_play), top),
-            wave,
-            time_btn,
-        );
-        let footer = parts::result_footer(self.save_link(), Some(self.audio_actions()));
-        parts::audio_result(corners, self.header(), player, footer, self.left())
+        let times = parts::times(clock::short(self.play_pos), total);
+        parts::audio_result(
+            corners,
+            self.header(),
+            player,
+            times,
+            self.audio_actions(),
+            self.status(),
+            self.left(),
+        )
     }
 }
 
@@ -322,6 +330,7 @@ mod tests {
                 let _ar = rtl.then(arabic);
                 let mut v_unsaved = video();
                 v_unsaved.saved_label = None;
+                v_unsaved.hover = true;
                 let mut a_playing = audio();
                 a_playing.playing = true;
                 a_playing.play_pos = Duration::from_secs(4);
@@ -415,6 +424,116 @@ mod tests {
         assert_eq!(a.play_pos, Duration::from_secs(4));
     }
 
+    /// B08-A1: the video widget is 380x295 and the audio chip 380x204, and no other
+    /// constant of the pair changed (the poster is the widget's width, 16:9).
+    #[test]
+    fn b08_a1_the_result_widgets_have_the_approved_sizes() {
+        assert_eq!((THUMB.width, THUMB.height), (380.0, 295.0));
+        assert_eq!((CHIP.width, CHIP.height), (380.0, 204.0));
+        assert_eq!((POSTER_W, POSTER_H), (380.0, 214.0));
+    }
+
+    /// B08-A2: the actions are centred under the poster, and the status line is centred.
+    #[test]
+    fn b08_a2_actions_and_status_are_centred() {
+        for (t, radius) in [(video(), RADIUS), (audio(), CHIP_RADIUS)] {
+            let size = t.size();
+            let boxes = shot::texts_at(t.view(radius), size);
+            let saved = boxes
+                .iter()
+                .find(|(_, w)| w.contains("OpenCircle"))
+                .expect("the status line is drawn");
+            let mid = saved.0.x + saved.0.width / 2.0;
+            assert!(
+                (mid - size.width / 2.0).abs() < 12.0,
+                "status centred: {mid} of {}",
+                size.width
+            );
+        }
+    }
+
+    /// B08-A3: not saved: the status reads "Not saved . Save" and a click on Save sends Save.
+    #[test]
+    fn b08_a3_the_unsaved_status_has_a_save_button() {
+        let mut t = video();
+        t.saved_label = None;
+        let size = t.size();
+        let mut all = Vec::new();
+        for x in (0..size.width as u32).step_by(4) {
+            for y in ((size.height as u32 - 70)..size.height as u32).step_by(4) {
+                all.extend(shot::click(
+                    t.view(RADIUS),
+                    size,
+                    Point::new(x as f32, y as f32),
+                ));
+            }
+        }
+        assert!(all.contains(&Msg::Save), "{all:?}");
+        assert!(!all.contains(&Msg::ShowInFolder));
+    }
+
+    /// B08-A4: hovering the video widget turns Play accent and bigger (58 -> 66), in the same
+    /// room, so nothing shifts.
+    #[test]
+    fn b08_a4_play_grows_on_hover() {
+        let mut t = video();
+        let size = t.size();
+        let at = |t: &Thumb, dx: f32| {
+            let px = shot::render(t.view(RADIUS), size.width as u32, size.height as u32);
+            let (x, y) = ((size.width / 2.0 + dx) as usize, (POSTER_H / 2.0) as usize);
+            let i = (y * size.width as usize + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        // 31 px from the centre: outside the 58 px disc, inside the 66 px one
+        let rest = at(&t, 31.0);
+        t.hover = true;
+        let hovered = at(&t, 31.0);
+        assert_ne!(rest, hovered, "the hovered disc is bigger");
+    }
+
+    /// B08-A5: playing audio shows the playhead and the progress in the accent; the waveform's
+    /// left part is accent, the right part grey.
+    #[test]
+    fn b08_a5_playing_audio_paints_the_played_part_in_the_accent() {
+        let mut a = audio();
+        a.wave = vec![0.9; 30];
+        a.playing = true;
+        a.play_pos = Duration::from_secs(6);
+        let size = a.size();
+        let px = shot::render(a.view(CHIP_RADIUS), size.width as u32, size.height as u32);
+        let at = |x: usize| {
+            let i = (72 * size.width as usize + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        let (left, right) = (at(120), at(330));
+        // accent is blue-heavy; grey bars are close to neutral
+        let blue = |p: [u8; 3]| p[2] as i32 - p[0] as i32;
+        assert!(blue(left) > blue(right) + 30, "{left:?} vs {right:?}");
+    }
+
+    /// B08-A6: the duration chip sits at the start edge: bottom left, bottom right in Arabic.
+    #[test]
+    fn b08_a6_the_duration_chip_follows_the_reading_direction() {
+        let dark_at = |t: &Thumb, x: usize| {
+            let size = t.size();
+            let px = shot::render(t.view(RADIUS), size.width as u32, size.height as u32);
+            let i = ((POSTER_H as usize - 19) * size.width as usize + x) * 4;
+            px[i] as u32 + px[i + 1] as u32 + px[i + 2] as u32
+        };
+        let t = video();
+        let (left, right) = (dark_at(&t, 14), dark_at(&t, 380 - 15));
+        assert!(
+            left < right,
+            "LTR: the chip is on the left ({left} {right})"
+        );
+        let _ar = arabic();
+        let (left, right) = (dark_at(&t, 14), dark_at(&t, 380 - 15));
+        assert!(
+            right < left,
+            "RTL: the chip is on the right ({left} {right})"
+        );
+    }
+
     #[test]
     fn r02_10_audio_is_the_small_chip() {
         assert_eq!(audio().size(), CHIP);
@@ -427,12 +546,12 @@ mod tests {
         let mut a = audio();
         let size = a.size();
         // Waveform sits in the middle of the player row (~y = 58, between Play button and time).
-        let y = 58.0;
+        let y = 72.0;
         let dragged = shot::press_move(
             a.view(CHIP_RADIUS),
             size,
-            Point::new(90.0, y),
-            Point::new(220.0, y),
+            Point::new(100.0, y),
+            Point::new(300.0, y),
         );
         let seeks: Vec<u16> = dragged
             .into_iter()
@@ -458,8 +577,8 @@ mod tests {
         let rtl_drag = shot::press_move(
             a.view(CHIP_RADIUS),
             size,
-            Point::new(220.0, y),
-            Point::new(90.0, y),
+            Point::new(260.0, y),
+            Point::new(100.0, y),
         );
         let rtl_seeks: Vec<u16> = rtl_drag
             .into_iter()
@@ -499,15 +618,15 @@ mod tests {
             let i = (y * w + x) * 4;
             [px[i], px[i + 1], px[i + 2], px[i + 3]]
         };
-        let bg = at(60, 42);
+        let bg = at(100, 40);
         let diff = |a: [u8; 4], b: [u8; 4]| -> u32 {
             a.iter()
                 .zip(b.iter())
                 .map(|(x, y)| (*x as i32 - *y as i32).unsigned_abs())
                 .sum()
         };
-        let left_hits = (60..100).filter(|&x| diff(at(x, 58), bg) > 25).count();
-        let right_hits = (220..260).filter(|&x| diff(at(x, 58), bg) > 25).count();
+        let left_hits = (90..130).filter(|&x| diff(at(x, 72), bg) > 25).count();
+        let right_hits = (300..340).filter(|&x| diff(at(x, 72), bg) > 25).count();
         assert!(
             left_hits > 0 && right_hits > 0,
             "waveform must fill full width (left_hits={left_hits}, right_hits={right_hits})"
@@ -533,9 +652,9 @@ mod tests {
             let i = (y * w + x) * 4;
             px[i] < 80 && px[i + 1] > 160 && px[i + 2] > 180
         };
-        assert!(is_cyan(12, 55), "poster must fill left inner edge");
+        assert!(is_cyan(3, 55), "poster must fill the left edge");
         assert!(
-            is_cyan(w - 13, 55),
+            is_cyan(w - 4, 55),
             "poster must fill right inner edge (no empty band)"
         );
     }

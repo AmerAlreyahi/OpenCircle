@@ -369,6 +369,8 @@ pub enum Menu {
     Undo,
     /// More: long capture, pin, share, the screen tools.
     More,
+    /// The Pin button's drop-down: Pin | Live pin (D-08; only where Live pin is offered).
+    Pin,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -790,9 +792,8 @@ pub struct Annotator {
     /// The eraser's brush (display px) and "Whole drawing".
     pub(crate) eraser: f32,
     pub(crate) eraser_whole: bool,
-    /// R-10: the Pin button pins live (the options row's choice, remembered) and its row shows.
+    /// R-10: the Pin button pins live (the Pin drop-down's choice, remembered).
     pub(crate) pin_live: bool,
-    pub(crate) pin_row: bool,
     /// An eraser stroke: the items before it and the pointer's last point.
     erasing: Option<(Vec<Item>, Point)>,
     /// The image's text lines (Auto's), for the image they were found in.
@@ -984,7 +985,6 @@ impl Annotator {
             eraser: saved.eraser.map_or(ERASER_SIZES[1], f32::from),
             eraser_whole: saved.eraser_whole.unwrap_or(false),
             pin_live: saved.pin_live.unwrap_or(false),
-            pin_row: false,
             erasing: None,
             bands: None,
             movable: false,
@@ -1116,11 +1116,6 @@ impl Annotator {
         }
     }
 
-    /// The Pin button's row opens only where there is a choice (Live pin offered).
-    pub(crate) fn open_pin_row(&mut self, offered: bool) {
-        self.pin_row = offered;
-    }
-
     pub fn update(&mut self, message: Message) -> Option<Output> {
         // Pointer messages never write (a press can pick up an item's options;
         // they are remembered with the next choice).
@@ -1136,18 +1131,6 @@ impl Annotator {
             .studio
             .then(|| (self.doc.selected, self.doc.extra.clone()));
         self.touch = objects::touch::of(&message);
-        // choosing a tool closes the Pin button's row
-        if matches!(
-            message,
-            Message::Slot(_)
-                | Message::Tool(_)
-                | Message::Pin
-                | Message::Menu(_)
-                | Message::UndoClick
-                | Message::Picker
-        ) {
-            self.pin_row = false;
-        }
         // the area menu stays open only for its own keys and a pointer that merely moves
         if self.area_menu.is_some()
             && !matches!(
@@ -1508,7 +1491,8 @@ impl Annotator {
             // the row's choice pins (and is remembered)
             Message::PinLive(on) => {
                 self.pin_live = on;
-                self.pin_row = false;
+                self.menu = None;
+                self.row = None;
                 let offered = crate::features::snip::capture::live::offered();
                 return self.handle(self.pin_route(offered));
             }
@@ -1517,10 +1501,9 @@ impl Annotator {
             Message::PinButton => {
                 let offered = crate::features::snip::capture::live::offered();
                 if offered {
-                    self.pin_row = !self.pin_row;
+                    self.toggle(Menu::Pin);
                     return None;
                 }
-                self.pin_row = false;
                 return self.handle(self.pin_route(offered));
             }
             Message::Copy | Message::Save | Message::Pin => {
@@ -1566,7 +1549,6 @@ impl Annotator {
                 self.commit();
                 self.menu = None;
                 self.picking = false;
-                self.pin_row = false;
                 // the keyboard's menu starts on its first row
                 self.row = at.is_none().then_some(0);
                 self.area_menu = Some(at.unwrap_or_else(|| self.doc.view().center()));

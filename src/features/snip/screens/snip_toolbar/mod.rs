@@ -133,12 +133,6 @@ impl SnipToolbar {
                         (Some(i), true) => (i + n - 1) % n,
                     };
                     self.annotator.focus = Some(next);
-                    // R-10: Tab onto Pin opens its row (sticky, like the pointer); its two cells
-                    // are the next stops
-                    if toolbar::stops(&self.annotator).get(next) == Some(&Message::PinButton) {
-                        self.annotator
-                            .open_pin_row(crate::features::snip::capture::live::offered());
-                    }
                     (self.annotator.row_at, self.annotator.row_end) =
                         toolbar::row_stops_span(&self.annotator);
                     return None;
@@ -172,8 +166,10 @@ impl SnipToolbar {
                     return None;
                 }
                 Message::Activate
-                    if self.annotator.menu == Some(annotate::Menu::More)
-                        || self.annotator.area_menu.is_some() =>
+                    if matches!(
+                        self.annotator.menu,
+                        Some(annotate::Menu::More | annotate::Menu::Pin)
+                    ) || self.annotator.area_menu.is_some() =>
                 {
                     self.take_row()?
                 }

@@ -41,6 +41,7 @@ pub const SAVE: char = '\u{e0b6}'; // lucide "download"
 const PIN: char = '\u{e258}'; // lucide "pin"
 const SCROLL: char = '\u{e4d6}'; // lucide "gallery-vertical-end"
 const PIPETTE: char = crate::features::snip::screens::tools::picker::ICON;
+const RADIO: char = '\u{e145}'; // lucide "radio" (Live pin)
 const SHARE: char = '\u{e158}'; // lucide "share"
 const LIST_PLUS: char = '\u{e23e}'; // lucide "list-plus"
 /// The Text tool's size presets (display px).
@@ -118,38 +119,17 @@ pub fn stops(e: &Annotator) -> Vec<Message> {
     if e.capturing {
         return stops;
     }
-    let row = crate::features::snip::screens::options_row::snip_row_stops(e);
-    match pin_row_on(e) {
-        // R-10: the Pin button's row is the next stops after Pin, then the bar goes on
-        true => {
-            let at = stops
-                .iter()
-                .position(|m| *m == Message::PinButton)
-                .map_or(stops.len(), |i| i + 1);
-            stops.splice(at..at, row);
-        }
-        // the options row's controls follow the toolbar's (C4)
-        false => stops.extend(row),
-    }
+    // the options row's controls follow the toolbar's (C4)
+    stops.extend(crate::features::snip::screens::options_row::snip_row_stops(
+        e,
+    ));
     stops
-}
-
-/// The Pin button's row is open (sticky once the pointer or the keyboard reached the button)
-/// and there is a choice in it.
-pub fn pin_row_on(e: &Annotator) -> bool {
-    e.pin_row && !e.capturing && crate::features::snip::capture::live::offered()
 }
 
 /// Where the options row's stops sit in `stops`: first index and one past the last.
 pub fn row_stops_span(e: &Annotator) -> (usize, usize) {
     let n = crate::features::snip::screens::options_row::snip_row_stops(e).len();
-    let start = match pin_row_on(e) {
-        true => bar_stops(e)
-            .iter()
-            .position(|m| *m == Message::PinButton)
-            .map_or(0, |i| i + 1),
-        false => bar_stops(e).len(),
-    };
+    let start = bar_stops(e).len();
     (start, start + n)
 }
 
@@ -391,10 +371,54 @@ pub fn area_rows(e: &Annotator) -> Vec<MoreRow> {
 
 /// The rows the keyboard walks now: the area menu's while it is open, else More's.
 pub fn open_rows(e: &Annotator) -> Vec<MoreRow> {
-    match e.area_menu {
-        Some(_) => area_rows(e),
-        None => more_rows(e),
+    match (e.area_menu, e.menu) {
+        (Some(_), _) => area_rows(e),
+        (None, Some(Menu::Pin)) => pin_rows(e),
+        (None, _) => more_rows(e),
     }
+}
+
+/// The Pin drop-down's rows (D-08): Pin, and Live pin only over the live screen (dimmed else).
+/// Nothing pins until one is chosen.
+pub fn pin_rows(e: &Annotator) -> Vec<MoreRow> {
+    let live = e.scroll.then_some(Message::PinLive(true));
+    let mut rows = vec![MoreRow::plain(
+        PIN,
+        S::sn_pin_still,
+        None,
+        Some(Message::PinLive(false)),
+    )];
+    rows.push(MoreRow {
+        why: live.is_none().then_some(S::sn_why_live_only),
+        ..MoreRow::plain(RADIO, S::sn_live_pin, None, live)
+    });
+    rows
+}
+
+/// The Pin drop-down's width (D-08).
+pub const PIN_W: f32 = 340.0;
+
+fn pin_panel(e: &Annotator) -> Element<'_, Message> {
+    let hints = [S::sn_pin_hint, S::sn_live_pin_hint];
+    let items = pin_rows(e)
+        .into_iter()
+        .zip(hints)
+        .enumerate()
+        .map(|(i, (r, hint))| {
+            let row = option_list::described(option_list::DescribedRow {
+                glyph: r.glyph.unwrap_or(' '),
+                title: tr(r.name),
+                hint: tr(hint),
+                focused: e.row == Some(i),
+                press: r.message,
+            });
+            match r.why {
+                Some(why) => crate::shared::kit::tooltip::cut(row, tr(why).to_string()),
+                None => row,
+            }
+        })
+        .collect();
+    option_list::action_menu(PIN_W, items, None)
 }
 
 /// R-11: the area menu (style E floating menu: rows with their keys, a hairline before the text
@@ -604,11 +628,11 @@ fn build(
     ));
     let seg_tools = segment_row_pad(widget_e::SEGMENT_PAD_Y_SNIP, tools);
 
-    // Segment 2: Pin (one button: click = pin, its row picks Pin | Live pin), Long capture, More
-    // (a click opens the row where Live pin is offered: the choice pins, nothing before it)
+    // Segment 2: Pin (one button: click = pin; where Live pin is offered a click opens the Pin
+    // drop-down and its choice pins, nothing before it), Long capture, More
     let pin_face = icon_button::tool_icon(
         PIN,
-        state(e.pin_row, &Act::Pin.message()),
+        state(e.menu == Some(Menu::Pin), &Act::Pin.message()),
         Some(Act::Pin.message()),
     );
     let pin_face = match crate::features::snip::capture::live::offered() {
@@ -705,6 +729,16 @@ fn build(
             if dir::rtl() { MORE_W_AR } else { MORE_W },
             more_at,
         ),
+        // the Pin drop-down hangs from the button's start edge (D-08)
+        Menu::Pin => {
+            let btn = group_widths(steps_on(e))[2][0];
+            let (centre, _) = centred_on(e, (2, 0), PIN_W);
+            let left = match dir::rtl() {
+                true => centre + btn / 2.0 - PIN_W,
+                false => centre - btn / 2.0,
+            };
+            return (toolbar.into(), Some((pin_panel(e), left)));
+        }
     };
     (
         toolbar.into(),
@@ -1448,7 +1482,6 @@ mod tests {
     /// C4-5: goldens: each tool's row, English and Arabic (right to left).
     #[test]
     fn c4_5_the_options_rows_match_their_golden_images() {
-        let _forced = crate::features::snip::capture::live::Forced::on(); // (the Pin row)
         let mut failed = Vec::new();
         for theme in [&SAPPHIRE, &DAYLIGHT] {
             themes::set(theme);
@@ -1465,15 +1498,9 @@ mod tests {
                     ("hide", Tool::Blur),
                     ("redact", Tool::Redact),
                     ("eraser", Tool::Eraser),
-                    ("pin", Tool::Select),
                 ] {
                     let mut e = editor();
                     e.update(Message::Tool(tool));
-                    // R-10: the Pin button's row (Pin | Live pin on desktops that have it)
-                    if name == "pin" {
-                        e.scroll = true;
-                        e.open_pin_row(crate::features::snip::capture::live::offered());
-                    }
                     let file = format!("snip-row-{name}{dir}-{}", theme.id);
                     let at = Size::new(1260.0, ROW_H);
                     failed.extend(golden::check("screens", &file, at, &[1.0], || {
@@ -1817,48 +1844,87 @@ mod tests {
         assert!(size().width <= 1280.0 - 2.0 * 16.0, "{}", size().width);
     }
 
-    /// R-10: the Pin button's row (shown while the pointer is on the button, closed by a tool)
-    /// has Pin | Live pin only while Live pin is offered (Labs Pins on).
+    /// B08-1: the Pin button's drop-down has Pin and Live pin; Live pin is dimmed away from the
+    /// live screen; the menu is the open menu's rows (arrows / Enter walk them).
     #[test]
-    fn r10_row_offers_live_pin_only_with_labs() {
-        use crate::features::snip::screens::options_row::pin_row;
-        let cells = |e: &Annotator, offered| {
-            crate::shared::kit::option_bar::scope(None, true, || Some(pin_row(e, offered)))
-                .1
-                .len()
-        };
+    fn b08_1_the_pin_menu_has_pin_and_live_pin() {
         let mut e = editor();
         e.scroll = true;
-        assert!(!crate::features::snip::capture::live::offered_with(false));
-        assert_eq!((cells(&e, false), cells(&e, true)), (1, 2));
-        // single-choice rule: where Live pin is not offered the row never opens
-        e.update(Message::Tool(Tool::Select)); // (no row of its own)
-        e.open_pin_row(crate::features::snip::capture::live::offered());
-        assert!(!e.pin_row && options_row(&e, 800.0).is_none());
         let _forced = crate::features::snip::capture::live::Forced::on();
-        e.open_pin_row(crate::features::snip::capture::live::offered());
-        assert!(e.pin_row && options_row(&e, 800.0).is_some());
-        // More, Undo, the colour picker and tools close it
-        for m in [
-            Message::Menu(Menu::More),
-            Message::UndoClick,
-            Message::Picker,
-            Message::Tool(Tool::Rect),
-        ] {
-            e.open_pin_row(crate::features::snip::capture::live::offered());
-            assert!(e.pin_row);
-            e.update(m);
-            assert!(!e.pin_row);
-        }
-        // Live chosen but not the live screen: Live pin is not shown as selected
-        e.pin_live = true;
+        e.update(Message::PinButton);
+        assert_eq!(e.menu, Some(Menu::Pin));
+        let rows = open_rows(&e);
+        let sent: Vec<_> = rows.iter().map(|r| r.message.clone()).collect();
+        assert_eq!(
+            sent,
+            [Some(Message::PinLive(false)), Some(Message::PinLive(true))]
+        );
         e.scroll = false;
-        let on = crate::shared::kit::option_bar::scope(None, true, || Some(pin_row(&e, true))).1;
-        assert_eq!(on.len(), 1, "only Pin is live");
+        assert!(pin_rows(&e)[1].message.is_none(), "Live pin dimmed");
+        assert!(pin_rows(&e)[1].why.is_some(), "and says why");
+        // the row of the old design is gone: Select has no options row, Pin adds none
+        e.update(Message::Tool(Tool::Select));
+        e.update(Message::PinButton);
+        assert!(options_row(&e, 800.0).is_none());
     }
 
-    /// C01-15: a click on Pin shows the Pin | Live pin choice and pins nothing; the choice pins
-    /// (and is remembered); a second click closes the row; with no Live pin offered a click pins.
+    /// B08-2: goldens: the Pin drop-down at rest, with the keyboard's row, and with Live pin
+    /// dimmed; English and Arabic, light and dark.
+    #[test]
+    fn b08_2_the_pin_menu_matches_its_golden_images() {
+        let mut failed = Vec::new();
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            for rtl in [false, true] {
+                let _ar = rtl.then(crate::shared::kit::testing::arabic);
+                let case = |scroll: bool, row: Option<usize>| {
+                    let mut e = editor();
+                    e.scroll = scroll;
+                    e.menu = Some(Menu::Pin);
+                    e.row = row;
+                    e
+                };
+                for (name, e) in [
+                    ("pin-menu", case(true, None)),
+                    ("pin-menu-key", case(true, Some(0))),
+                    ("pin-menu-dim", case(false, None)),
+                ] {
+                    let dir = if rtl { "-ar" } else { "" };
+                    let file = format!("snip-{name}{dir}-{}", theme.id);
+                    let size = Size::new(PIN_W, 112.0);
+                    failed.extend(golden::check("screens", &file, size, &[1.0, 2.0], || {
+                        pin_panel(&e)
+                    }));
+                }
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// B08-3: the drop-down hangs from the Pin button's start edge (right edge in Arabic) and
+    /// stays under the toolbar.
+    #[test]
+    fn b08_3_the_pin_menu_hangs_from_the_buttons_start_edge() {
+        for rtl in [false, true] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            let mut e = editor();
+            e.scroll = true;
+            e.menu = Some(Menu::Pin);
+            let (_, panel) = build(&e, tooltip::Position::Bottom, Join::None);
+            let (_, left) = panel.expect("the menu is a panel");
+            let btn = group_widths(steps_on(&e))[2][0];
+            let (centre, _) = centred_on(&e, (2, 0), PIN_W);
+            match rtl {
+                false => assert!((left - (centre - btn / 2.0)).abs() < 0.01),
+                true => assert!((left + PIN_W - (centre + btn / 2.0)).abs() < 0.01),
+            }
+        }
+    }
+
+    /// C01-15: a click on Pin opens the Pin drop-down and pins nothing; a row pins (and is
+    /// remembered); a second click, Esc or a click outside closes it without pinning; with no
+    /// Live pin offered a click pins at once.
     #[test]
     fn c01_15_pin_pins_only_after_the_choice() {
         let mut e = editor();
@@ -1868,15 +1934,22 @@ mod tests {
         let _forced = crate::features::snip::capture::live::Forced::on();
         assert!(
             e.update(Message::PinButton).is_none(),
-            "the click only shows the choice"
+            "the click only opens the menu"
         );
-        assert!(e.pin_row);
-        assert!(
-            options_row(&e, 800.0).is_some(),
-            "Pin | Live pin is in the row"
-        );
+        assert_eq!(e.menu, Some(Menu::Pin));
         assert!(e.update(Message::PinButton).is_none());
-        assert!(!e.pin_row, "a second click closes it");
+        assert_eq!(e.menu, None, "a second click closes it");
+        // Esc closes it (the key maps to the menu's own toggle), pinning nothing
+        e.update(Message::PinButton);
+        let esc = e.key(
+            &iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            None,
+            iced::keyboard::Modifiers::default(),
+            None,
+        );
+        assert_eq!(esc, Some(Message::Menu(Menu::Pin)));
+        assert!(e.update(Message::Menu(Menu::Pin)).is_none());
+        assert_eq!(e.menu, None);
         e.update(Message::PinButton);
         assert!(matches!(
             e.update(Message::PinLive(false)),
@@ -1887,7 +1960,7 @@ mod tests {
             e.update(Message::PinLive(true)),
             Some(Output::LivePin)
         ));
-        assert!(e.pin_live && !e.pin_row);
+        assert!(e.pin_live && e.menu.is_none());
     }
 
     /// U-06 item 2: EVERY group of more than one tool carries the corner mark (Shapes, Draw, Text,
@@ -1966,10 +2039,10 @@ mod tests {
         assert_eq!(corner(&b, w, h, false), corner(&m, w, h, false));
     }
 
-    /// R-10: Tab onto Pin opens its row; its two cells are the next stops (Pin, then Live pin),
-    /// Enter picks Live pin, and the ring goes on to Long capture.
+    /// B08-4: with the Pin menu open the arrows walk its two rows and Enter picks one: Live pin
+    /// pins live and closes the menu. Tab onto Pin opens nothing.
     #[test]
-    fn r10_tab_from_pin_walks_its_row() {
+    fn b08_4_arrows_and_enter_walk_the_pin_menu() {
         use crate::features::snip::screens::snip_toolbar::SnipToolbar;
         let _forced = crate::features::snip::capture::live::Forced::on();
         let mut t = SnipToolbar::fitted(
@@ -1982,7 +2055,6 @@ mod tests {
             1.0,
         );
         t.annotator.scroll = true;
-        t.annotator.update(Message::Tool(Tool::Select));
         let pin = bar_stops(&t.annotator)
             .iter()
             .position(|m| *m == Message::PinButton)
@@ -1991,17 +2063,73 @@ mod tests {
             t.update(Message::Focus(false));
         }
         assert_eq!(t.annotator.focus, Some(pin));
-        assert!(t.annotator.pin_row, "focus on Pin opens its row");
-        let all = stops(&t.annotator);
-        assert_eq!(all[pin + 1], Message::PinLive(false));
-        assert_eq!(all[pin + 2], Message::PinLive(true));
-        assert_eq!(all[pin + 3], Message::Scroll, "then the bar goes on");
-        t.update(Message::Focus(false));
-        t.update(Message::Focus(false));
-        assert_eq!(t.annotator.focus, Some(pin + 2));
+        assert_eq!(t.annotator.menu, None, "Tab onto Pin opens nothing");
+        t.update(Message::Activate);
+        assert_eq!(t.annotator.menu, Some(Menu::Pin), "Enter on Pin opens it");
+        t.update(Message::MenuStep(false));
+        t.update(Message::MenuStep(false));
+        assert_eq!(t.annotator.row, Some(1));
         t.update(Message::Activate);
         assert!(t.annotator.pin_live, "Enter picked Live pin (and pinned)");
-        assert!(!t.annotator.pin_row, "the choice closes the row");
+        assert!(t.annotator.menu.is_none());
+    }
+
+    /// B08-5: the REAL keys (through the editor's key map) walk the Pin menu: arrows, Home / End,
+    /// Enter picks the row; Esc closes it. Fails if the key map only knows More's menu.
+    #[test]
+    fn b08_5_the_real_keys_walk_the_pin_menu() {
+        use crate::features::snip::screens::snip_toolbar::SnipToolbar;
+        use iced::keyboard::{Key, Modifiers, key::Named};
+        let _forced = crate::features::snip::capture::live::Forced::on();
+        let mut t = SnipToolbar::fitted(
+            crate::shared::picture::Crop {
+                width: 40,
+                height: 30,
+                rgba: vec![255; 40 * 30 * 4],
+            },
+            Size::new(1920.0, 1080.0),
+            1.0,
+        );
+        t.annotator.scroll = true;
+        t.annotator.update(Message::PinButton);
+        assert_eq!(t.annotator.menu, Some(Menu::Pin));
+        let press = |t: &mut SnipToolbar, named| {
+            let m = (t.annotator)
+                .key(&Key::Named(named), None, Modifiers::empty(), None)
+                .unwrap_or_else(|| panic!("{named:?} is not mapped in the Pin menu"));
+            t.update(m)
+        };
+        press(&mut t, Named::ArrowDown);
+        assert_eq!(t.annotator.row, Some(0));
+        press(&mut t, Named::ArrowDown);
+        assert_eq!(t.annotator.row, Some(1));
+        press(&mut t, Named::ArrowUp);
+        assert_eq!(t.annotator.row, Some(0));
+        press(&mut t, Named::End);
+        assert_eq!(t.annotator.row, Some(1));
+        press(&mut t, Named::Home);
+        assert_eq!(t.annotator.row, Some(0));
+        press(&mut t, Named::End);
+        let out = press(&mut t, Named::Enter);
+        assert!(matches!(out, Some(Output::LivePin)), "Enter on Live pin");
+        assert!(t.annotator.pin_live && t.annotator.menu.is_none());
+        // Esc closes without pinning
+        t.annotator.update(Message::PinButton);
+        let out = press(&mut t, Named::Escape);
+        assert!(out.is_none() && t.annotator.menu.is_none());
+    }
+
+    /// B08-6: a click outside the menu (a press on the picture) closes the Pin menu and pins nothing.
+    #[test]
+    fn b08_6_a_click_outside_closes_the_pin_menu() {
+        let _forced = crate::features::snip::capture::live::Forced::on();
+        let mut e = editor();
+        e.scroll = true;
+        e.update(Message::PinButton);
+        assert_eq!(e.menu, Some(Menu::Pin));
+        let out = e.update(Message::Press(Point::new(20.0, 20.0)));
+        assert_eq!(e.menu, None, "the press closed the menu");
+        assert!(!matches!(out, Some(Output::Pin(_) | Output::LivePin)));
     }
 
     /// R-10: the choice routes the button (still vs live pin), is remembered, and Live pin
