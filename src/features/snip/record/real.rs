@@ -197,6 +197,12 @@ impl Real {
         self.live.as_ref().map_or(0.0, |l| l.session.level())
     }
 
+    /// The time the encoder has been given (pauses not counted): the SAME clock that stamps the
+    /// frames, so it is the file's length. `None` once the session is over.
+    pub fn elapsed(&self) -> Option<std::time::Duration> {
+        self.live.as_ref().map(|l| l.session.elapsed())
+    }
+
     pub fn mic_level(&self) -> f32 {
         self.live.as_ref().map_or(0.0, |l| l.session.mic_level())
     }

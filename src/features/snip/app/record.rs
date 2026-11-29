@@ -92,6 +92,8 @@ pub(crate) struct Recording {
     /// The screen of whatever started a recording that has no pick (the capture widget's
     /// Record): its widgets open there; none = the screen under the pointer.
     pub(crate) start_on: Option<platform::monitor::Place>,
+    /// The encoder's last reading of the recorded time (`recorded`).
+    kept: Option<Duration>,
     /// In-process playback and background re-encode for the simple trim player (C-03).
     trim_video: Option<VideoPlayer>,
     trim_audio: Option<Player>,
@@ -146,6 +148,7 @@ impl Default for Recording {
             area: None,
             pick: None,
             start_on: None,
+            kept: None,
             trim_video: None,
             trim_audio: None,
             trim_wave: None,
@@ -252,6 +255,23 @@ pub(crate) fn place_for(
         .or(under)
         .or_else(|| places.first().copied())
         .unwrap_or_default()
+}
+
+impl Recording {
+    /// The time recorded so far, as the bar shows it and the result keeps it: the encoder's own
+    /// clock (the one that stamps every frame, so it is the file's length, pauses not counted)
+    /// while a session runs, remembered once it is over; else the machine's clock (`now`: since
+    /// `t0`; a fake recording, an offered file).
+    pub(crate) fn recorded(&mut self, now: Duration) -> Duration {
+        if let Some(real) = self.real.as_ref().and_then(Real::elapsed) {
+            self.kept = Some(real);
+        }
+        match (self.state, self.kept) {
+            (State::Recording { .. } | State::Paused { .. } | State::Stopping { .. }, Some(k))
+            | (State::Result { .. }, Some(k)) => k,
+            _ => self.clock.elapsed(now),
+        }
+    }
 }
 
 impl App {
@@ -511,6 +531,9 @@ impl App {
         let rec = &mut self.rec;
         let (next, effect) = rec.state.on(ev);
         rec.state = next;
+        if next == State::Idle {
+            rec.kept = None; // the next result is its own
+        }
         let discarded = match leaving && next == State::Idle {
             true => self.record_unsaved(true, audio_only),
             false => Task::none(),
@@ -518,7 +541,10 @@ impl App {
         let rec = &mut self.rec;
         let now = at.saturating_duration_since(rec.t0);
         match effect {
-            Some(Effect::Begin) => rec.clock = Clock::start(now),
+            Some(Effect::Begin) => {
+                rec.clock = Clock::start(now);
+                rec.kept = None;
+            }
             Some(Effect::Pause) => rec.clock.pause(now),
             Some(Effect::Resume) => rec.clock.resume(now),
             _ => {}
@@ -633,7 +659,7 @@ impl App {
         self.windows.record_beat = self.record_beating();
         let rec = &mut self.rec;
         let now = at.saturating_duration_since(rec.t0);
-        let elapsed = rec.clock.elapsed(now);
+        let elapsed = rec.recorded(now);
         let phase = match rec.state {
             State::Picking | State::Asking | State::Countdown(_) | State::AudioCountdown(_) => {
                 Some(Phase::Ready)
@@ -712,7 +738,7 @@ impl App {
         tasks.push(self.windows.show_zone_outlines(&areas));
         match self.rec.state {
             State::Result { audio_only } => {
-                let mut t = Thumb::new(audio_only, self.rec.clock.elapsed(now));
+                let mut t = Thumb::new(audio_only, self.rec.recorded(now));
                 t.saved_label = self.rec.saved_label.clone();
                 if let Some((w, h, rgba)) = &self.rec.poster {
                     t.poster = Some(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone()));
@@ -3678,5 +3704,33 @@ mod tests {
             "the bar is on screen B: {bar:?}"
         );
         assert!(app.rec.start_on.is_none(), "used once");
+    }
+    /// U-06 item 16: the bar's timer is the encoder's clock (the file's length), not the
+    /// machine's own: when they differ across a pause, the encoder's reading shows, and it is
+    /// kept for the result once the session is over.
+    #[test]
+    fn u06_16_the_timer_follows_the_encoders_clock() {
+        let mut app = app();
+        recording(&mut app);
+        let ms = Duration::from_millis;
+        // the machine's own clock ran 1 s ahead of what was written (a pause seen late)
+        let ui = app.rec.clock.elapsed(ms(5000));
+        assert_eq!(
+            app.rec.recorded(ms(5000)),
+            ui,
+            "no session: the machine's clock"
+        );
+        app.rec.kept = Some(ui - ms(900));
+        assert_eq!(
+            app.rec.recorded(ms(5000)),
+            ui - ms(900),
+            "the encoder's clock"
+        );
+        let _ = app.on_record_bar(B::Stop);
+        assert_eq!(
+            app.rec.recorded(ms(9000)),
+            ui - ms(900),
+            "kept for the result"
+        );
     }
 }

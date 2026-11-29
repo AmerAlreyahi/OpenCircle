@@ -896,6 +896,12 @@ mod tests {
             last < Duration::from_millis(600),
             "the pause is not in the times: {last:?}"
         );
+        // the time the bar shows (`elapsed`) is the one that stamps the frames
+        let shown = s.elapsed();
+        assert!(
+            shown >= last && shown - last < Duration::from_millis(120),
+            "{shown:?} vs {last:?}"
+        );
         s.stop().unwrap();
         assert_eq!(*log.pauses.lock().unwrap(), [true, false]);
     }
