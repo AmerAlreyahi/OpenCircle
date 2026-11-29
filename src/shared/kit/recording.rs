@@ -72,11 +72,18 @@ pub fn bar<'a, M: 'a>(
         .into()
 }
 
-/// The bar with `under` hung below it (the device list, a card), centred.
-pub fn hung<'a, M: 'a>(bar: Element<'a, M>, under: Option<Element<'a, M>>) -> Element<'a, M> {
-    let mut stack = column![bar].spacing(GAP).align_x(Center);
-    if let Some(under) = under {
-        stack = stack.push(under);
+/// The bar with `under` hung below it (the device list, a card), centred; above it when `above`.
+pub fn hung<'a, M: 'a>(
+    bar: Element<'a, M>,
+    under: Option<Element<'a, M>>,
+    above: bool,
+) -> Element<'a, M> {
+    let mut stack = column![].spacing(GAP).align_x(Center);
+    match (under, above) {
+        // on the bar's other side when the screen has no room under it (`kit::popover`)
+        (Some(under), true) => stack = stack.push(under).push(bar),
+        (Some(under), false) => stack = stack.push(bar).push(under),
+        (None, _) => stack = stack.push(bar),
     }
     container(stack).width(Fill).height(Fill).into()
 }

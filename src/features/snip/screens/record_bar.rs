@@ -141,6 +141,8 @@ pub struct Bar {
     /// to follow (native Wayland cannot: areas only).
     pub zones: usize,
     pub can_hide_app: bool,
+    /// Its list or card opens above it (no room under it in the work area: `kit::popover`).
+    pub above: bool,
 }
 
 impl Bar {
@@ -167,6 +169,7 @@ impl Bar {
             note: String::new(),
             zones: 0,
             can_hide_app: false,
+            above: false,
         }
     }
 
@@ -258,7 +261,7 @@ impl Bar {
             .on_press(Msg::Grab)
             .interaction(mouse::Interaction::Grab)
             .into();
-        parts::hung(bar, under)
+        parts::hung(bar, under, self.above)
     }
 
     fn bar(&self, corners: f32) -> Element<'_, Msg> {

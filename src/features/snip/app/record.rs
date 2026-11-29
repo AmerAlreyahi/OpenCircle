@@ -753,6 +753,7 @@ impl App {
                     }
                 };
                 let bar = b.clone();
+                self.windows.record_work = crate::app::windows::work_rect(rec.place);
                 tasks.push(self.windows.show_record_bar(bar, screen, rec.area));
             }
             (Some(phase), Surface::Tray) => self.record_tray(phase, elapsed),

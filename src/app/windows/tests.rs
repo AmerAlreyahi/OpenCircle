@@ -1505,6 +1505,47 @@ fn u06_15_the_trim_player_hides_the_result_widget_and_gives_it_back() {
     );
 }
 
+/// U-06 item 18: the recording bar's list opens on the side with room, and its window stays
+/// inside the work area: under a bar at the top, above a bar at the bottom.
+#[test]
+fn u06_18_the_bars_lists_open_where_there_is_room_inside_the_work_area() {
+    use crate::features::snip::screens::record_bar::{Bar, Menu};
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let work = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 680.0)); // a taskbar under it
+    let open = |spot: Point| {
+        let mut w = Windows {
+            record_work: work,
+            record_spot: Some(spot),
+            ..Windows::default()
+        };
+        let mut bar = Bar::new(false);
+        bar.menu = Menu::Hide;
+        let size = bar.size();
+        let _ = w.show_record_bar(bar, screen, None);
+        (
+            w.record_bar().unwrap().above,
+            w.record_bar_at().unwrap(),
+            size,
+        )
+    };
+    let (above, at, size) = open(Point::new(400.0, 84.0));
+    assert!(
+        !above && at == Point::new(400.0, 84.0),
+        "top: under the bar {at:?}"
+    );
+    let (above, at, size2) = open(Point::new(400.0, 600.0));
+    assert!(above, "bottom: above the bar");
+    assert!(
+        at.y >= work.y && at.y + size2.height <= work.y + work.height,
+        "inside: {at:?}"
+    );
+    assert!(
+        (at.y + size2.height - 600.0 - crate::shared::kit::recording::BAR_H).abs() < 1.0,
+        "the bar stays where it was: {at:?}"
+    );
+    assert_eq!(size, size2);
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]

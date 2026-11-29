@@ -241,6 +241,8 @@ pub struct Windows {
     #[cfg(test)]
     record_opened_at: Option<Point>,
     thumb_spot: Option<Point>,
+    /// The work area of the recording's screen (taskbar left out): where the bar and its lists stay.
+    pub record_work: Rectangle,
     thumb_grabbed: bool,
     /// The result widget's window is closed while the trim player is open (two widgets never
     /// show at once); its `Thumb` stays, and the window comes back with the player's close.

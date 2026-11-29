@@ -388,7 +388,7 @@ impl SnipToolbar {
 
 /// The row goes above the toolbar when the screen has no room under it (`room`: the row's).
 fn row_above(bar_y: f32, bar_h: f32, room: f32, screen_h: f32) -> bool {
-    bar_y + bar_h + room > screen_h
+    crate::shared::kit::popover::opens_above(bar_y, bar_h, room, screen_h)
 }
 
 /// The row's top: under the toolbar, or above it.

@@ -10,6 +10,7 @@ use crate::features::circle::screens::bar::geometry::dock;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
+use crate::shared::kit::{popover, recording as parts};
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -100,16 +101,29 @@ impl Windows {
         screen: Rectangle,
         area: Option<Rectangle>,
     ) -> Task<Msg> {
+        let mut bar = bar;
         let size = bar.size();
         let top_y = bar.default_spot(screen).y;
         let default_at = |sz: Size| bar_default_at(sz, top_y, screen, area);
         let spot = self.record_spot;
+        // the bar's own place is where it sits with nothing under it; its list or card goes on
+        // the side with room, and the window stays inside the work area (`kit::popover`)
+        let work = match self.record_work.area() > 0.0 {
+            true => self.record_work,
+            false => screen,
+        };
+        let closed = Size::new(size.width, parts::BAR_H);
+        let under = size.height - closed.height;
+        let base = spot.unwrap_or_else(|| default_at(closed));
+        bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
+        let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
+        let held = popover::inside(held, size, work);
         match &mut self.record_bar {
             Some((id, shown)) => {
                 let resized = shown.size() != size;
                 *shown = bar;
                 let id = *id;
-                let at = spot.unwrap_or_else(|| default_at(size));
+                let at = held;
                 // it moves when its size changed or its docked spot is not where it is
                 // (a dragged bar's spot is where it already is)
                 let moved = self.record_placed != Some(at);
@@ -121,7 +135,7 @@ impl Windows {
                 }
             }
             None => {
-                let at = spot.unwrap_or_else(|| default_at(size));
+                let at = held;
                 self.record_placed = Some(at);
                 #[cfg(test)]
                 {
@@ -163,7 +177,12 @@ impl Windows {
     /// The window moved: after a drag of the bar began, its spot is kept for the session (the
     /// moves of opening and resizing are ours).
     pub(super) fn bar_moved(&mut self, at: Point) {
-        if self.record_grabbed {
+        // (with a list or card open the window's top is not the bar's)
+        let open = self
+            .record_bar
+            .as_ref()
+            .is_some_and(|(_, b)| b.size().height > parts::BAR_H);
+        if self.record_grabbed && !open {
             self.record_spot = Some(at);
             self.record_placed = Some(at); // where it is: no move back under the drag
         }
