@@ -188,6 +188,7 @@ impl Windows {
     }
 
     pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
+        self.thumb_screen = screen;
         let size = thumb.size();
         let at = self
             .thumb_spot
@@ -211,10 +212,17 @@ impl Windows {
 
     pub fn close_record_thumb(&mut self) -> Task<Msg> {
         self.thumb_grabbed = false;
+        let away = std::mem::take(&mut self.thumb_away);
         match self.record_thumb.take() {
-            Some((id, _)) => close(id),
-            None => Task::none(),
+            Some((id, _)) if !away => close(id),
+            _ => Task::none(),
         }
+    }
+
+    /// The result widget is up (its window is open, not away under the trim player).
+    #[cfg(test)]
+    pub fn record_thumb_shown(&self) -> bool {
+        self.record_thumb.is_some() && !self.thumb_away
     }
 
     /// Shows `areas` (logical px) as the outlines of the zones hidden in the recording: one
@@ -353,6 +361,15 @@ impl Windows {
             screen.y + ((screen.height - size.height) / 2.0).max(0.0),
         );
         let gone = self.close_trim_player();
+        // the result widget steps aside: one widget at a time
+        let aside = match (&self.record_thumb, self.thumb_away) {
+            (Some((id, _)), false) => {
+                self.thumb_away = true;
+                close(*id)
+            }
+            _ => Task::none(),
+        };
+        let gone = Task::batch([gone, aside]);
         let (id, open) = floating_in_captures(
             window::Settings {
                 size,
@@ -368,10 +385,23 @@ impl Windows {
         Task::batch([gone, open.then(move |id| appear::<Msg>(id, POPUP))])
     }
 
+    /// Closes the trim player; the result widget comes back at its spot (with what it holds
+    /// now: a saved trim's duration and poster).
     pub fn close_trim_player(&mut self) -> Task<Msg> {
-        match self.trim_player.take() {
+        let closed = match self.trim_player.take() {
             Some((id, _)) => close(id),
-            None => Task::none(),
+            None => return Task::none(),
+        };
+        match (self.thumb_away, self.record_thumb.take()) {
+            (true, Some((_, thumb))) => {
+                self.thumb_away = false;
+                let screen = self.thumb_screen;
+                Task::batch([closed, self.show_record_thumb(thumb, screen)])
+            }
+            (_, thumb) => {
+                self.record_thumb = thumb;
+                closed
+            }
         }
     }
 }

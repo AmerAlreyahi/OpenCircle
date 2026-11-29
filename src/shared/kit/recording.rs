@@ -1104,22 +1104,6 @@ pub fn trim_header<'a, M: Clone + 'a>(
     .width(Fill)
     .align_x(dir::start());
 
-    let esc_chip = container(
-        iced::widget::text("Esc")
-            .size(10.5)
-            .font(text::MONO)
-            .color(fixed::TRIM_TEXT),
-    )
-    .padding([3, 7])
-    .style(|_| container::Style {
-        background: Some(fixed::TRIM_BORDER.into()),
-        border: Border::default()
-            .rounded(radius::KEYCAP)
-            .width(1)
-            .color(fixed::PREVIEW_WHITE_20),
-        ..container::Style::default()
-    });
-
     let close_btn = focus::press(
         button(container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill))
             .width(34)
@@ -1149,13 +1133,10 @@ pub fn trim_header<'a, M: Clone + 'a>(
     );
 
     // Title bars are never mirrored: close stays on the right.
-    row![
-        title_col,
-        row![esc_chip, close_btn].spacing(10).align_y(Center),
-    ]
-    .spacing(12)
-    .align_y(iced::Alignment::Start)
-    .into()
+    row![title_col, close_btn]
+        .spacing(12)
+        .align_y(iced::Alignment::Start)
+        .into()
 }
 
 /// Video viewport (340 px tall, 14 px rounded) with centred 64x64 translucent Play button when paused.

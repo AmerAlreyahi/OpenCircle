@@ -1472,6 +1472,39 @@ fn u06_8_only_the_bar_and_outlines_stay_out_of_captures() {
     assert!(seen(w.toasts.last().unwrap().0), "a pill");
 }
 
+/// U-06 item 15: the trim player hides the result widget (never two widgets at once); closing
+/// it brings the widget back with what it holds now. Its header has no Esc keycap any more.
+#[test]
+fn u06_15_the_trim_player_hides_the_result_widget_and_gives_it_back() {
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::features::snip::screens::trim_player::TrimPlayer;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let secs = std::time::Duration::from_secs(5);
+    let mut w = Windows::default();
+    let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+    assert!(w.record_thumb_shown());
+    let _ = w.show_trim_player(TrimPlayer::new(false, secs), screen);
+    assert!(
+        w.trim_player().is_some() && !w.record_thumb_shown(),
+        "one widget at a time"
+    );
+    // a saved trim changes what the widget holds meanwhile
+    w.record_thumb_mut().unwrap().duration = std::time::Duration::from_secs(2);
+    let _ = w.close_trim_player();
+    assert!(w.record_thumb_shown(), "back after the player closes");
+    assert_eq!(
+        w.record_thumb().unwrap().duration,
+        std::time::Duration::from_secs(2)
+    );
+    let texts = crate::shared::kit::testing::shot::texts(
+        TrimPlayer::new(false, secs).view(8.0).map(|_| ()),
+    );
+    assert!(
+        !texts.iter().any(|t| t == "Esc"),
+        "no Esc keycap: {texts:?}"
+    );
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]

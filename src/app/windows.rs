@@ -242,6 +242,11 @@ pub struct Windows {
     record_opened_at: Option<Point>,
     thumb_spot: Option<Point>,
     thumb_grabbed: bool,
+    /// The result widget's window is closed while the trim player is open (two widgets never
+    /// show at once); its `Thumb` stays, and the window comes back with the player's close.
+    thumb_away: bool,
+    /// The screen the result widget was shown on (where it comes back to).
+    thumb_screen: Rectangle,
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area
     /// (logical px) each shows.
     zone_outlines: Vec<(window::Id, Rectangle)>,
