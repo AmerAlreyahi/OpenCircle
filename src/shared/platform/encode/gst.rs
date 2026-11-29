@@ -91,6 +91,27 @@ impl Lane {
     }
 }
 
+/// The decode pipeline for the file at `loc` (quoted): appsink `vsink` (RGBA picture) and
+/// `asink` (F32 stereo 48 kHz sound), as far as the file has them.
+fn decode_line(loc: &str, audio_only: bool, audio: bool) -> String {
+    let v_branch =
+        "videoconvert ! video/x-raw,format=RGBA ! appsink name=vsink sync=false max-buffers=4";
+    let a_branch = "audioconvert ! audioresample ! \
+         audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! \
+         appsink name=asink sync=false max-buffers=64";
+    match (audio_only, audio) {
+        (true, _) => format!("filesrc location={loc} ! decodebin ! {a_branch}"),
+        (false, true) => format!(
+            "filesrc location={loc} ! decodebin name=d \
+             d. ! queue ! {v_branch} d. ! queue ! {a_branch}"
+        ),
+        (false, false) => format!("filesrc location={loc} ! decodebin ! queue ! {v_branch}"),
+    }
+}
+
+/// A decode that gives no sample for this long is given up (the original stays).
+const STALL: Duration = Duration::from_secs(10);
+
 /// Decodes `src` to an appsink for the picture and one for the sound, keeps what lies in
 /// `[start, end]` by its time stamps and writes it with the recorder's own `FileSink` (as the
 /// Windows side does): no seek reaches the muxer, and the size, bitrate and container are the
@@ -106,21 +127,8 @@ pub(super) fn trim_file(
 ) -> Result<(), String> {
     const RATE: u128 = 48_000;
     let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
-    let loc = quote_location(src);
     let audio = audio_only || gst.has_audio(src);
-    let v_branch =
-        "videoconvert ! video/x-raw,format=RGBA ! appsink name=vsink sync=false max-buffers=4";
-    let a_branch = "audioconvert ! audioresample ! \
-         audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! \
-         appsink name=asink sync=false max-buffers=64";
-    let line = match (audio_only, audio) {
-        (true, _) => format!("filesrc location={loc} ! decodebin ! {a_branch}"),
-        (false, true) => format!(
-            "filesrc location={loc} ! decodebin name=d \
-             d. ! queue ! {v_branch} d. ! queue ! {a_branch}"
-        ),
-        (false, false) => format!("filesrc location={loc} ! decodebin ! queue ! {v_branch}"),
-    };
+    let line = decode_line(&quote_location(src), audio_only, audio);
     let dec = gst.decode(&line)?;
     let check = || match cancel.load(Ordering::Relaxed) {
         true => Err("cancelled".to_string()),
@@ -140,9 +148,13 @@ pub(super) fn trim_file(
     // the first picture fixes the size and rate the file is written at
     let mut fmt = None;
     if !audio_only {
+        let since = std::time::Instant::now();
         while video.held.is_none() && !video.done {
             check()?;
             video.fill(&dec, false)?;
+            if video.held.is_none() && since.elapsed() > STALL {
+                return Err("the recording gave no picture".into());
+            }
         }
         let (first, _) = video.held.as_ref().ok_or("the recording has no picture")?;
         let (w, h, fps) = first.video_caps();
@@ -156,10 +168,17 @@ pub(super) fn trim_file(
     let span = end.saturating_sub(start).as_secs_f64().max(0.001);
     let mut sound_out: u128 = 0;
     let mut waited = 0;
+    let mut last_data = std::time::Instant::now();
     loop {
-        check()?;
+        if let Err(stopped) = check() {
+            sink.abandon();
+            return Err(stopped);
+        }
         video.fill(&dec, false)?;
         sound.fill(&dec, true)?;
+        if video.held.is_some() || sound.held.is_some() {
+            last_data = std::time::Instant::now();
+        }
         if (video.done || video.past) && (sound.done || sound.past) {
             break;
         }
@@ -171,6 +190,9 @@ pub(super) fn trim_file(
             (Some(_), None) if sound.done || waited >= 4 => true,
             (None, Some(_)) if video.done || waited >= 4 => false,
             _ => {
+                if last_data.elapsed() > STALL {
+                    return Err("the recording stopped giving data".into());
+                }
                 waited += 1;
                 continue;
             }
@@ -311,6 +333,9 @@ impl Imp {
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
     pub(super) fn pause(&mut self, _paused: bool) {}
 
+    /// Nothing to tell: dropping the feed stops the pipeline.
+    pub(super) fn abandon(self) {}
+
     pub(super) fn finish(self) -> Result<(), String> {
         self.feed.finish(CLOSE)
     }
@@ -439,8 +464,8 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("oc-enc-{}-{ext}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join(format!("rec.{ext}"));
-            // 3 s, in real time
-            super::super::tests::write_clip(&path, video, 90);
+            // 3 s, stamped by the clip's own clock (no waiting)
+            super::super::tests::write_clip(&path, video, 90).unwrap();
             let out = std::process::Command::new("gst-discoverer-1.0")
                 .arg(&path)
                 .output();
@@ -475,6 +500,38 @@ mod tests {
         }
     }
 
+    /// A file's length by decoding it with this backend's own decoder: from the first buffer's
+    /// start to the last one's end.
+    fn length_of(path: &Path) -> Option<Duration> {
+        let gst = Gst::get()?;
+        let audio = gst.has_audio(path);
+        let dec = gst
+            .decode(&decode_line(&quote_location(path), false, audio))
+            .ok()?;
+        let (mut first, mut last) = (None::<Duration>, Duration::ZERO);
+        let mut idle = std::time::Instant::now();
+        // both lanes together: a full queue on one must not stop the other
+        while !(dec.ended(false) && (!audio || dec.ended(true))) && idle.elapsed() < STALL {
+            for is_audio in [false, true] {
+                let Some(s) = dec.pull(is_audio, Duration::from_millis(20)) else {
+                    continue;
+                };
+                idle = std::time::Instant::now();
+                let Some(t) = s.pts() else { continue };
+                let len = match is_audio {
+                    true => {
+                        let frames = s.bytes(|b| b.len() / 8).unwrap_or(0) as u64;
+                        Duration::from_nanos(frames * 1_000_000_000 / 48_000)
+                    }
+                    false => Duration::from_nanos(1_000_000_000 / u64::from(s.video_caps().2)),
+                };
+                first = Some(first.map_or(t, |f| f.min(t)));
+                last = last.max(t + len);
+            }
+        }
+        first.map(|f| last - f)
+    }
+
     /// U05B-2: the real trim on this backend, for every container this PC can write and read.
     #[test]
     fn a_real_trim_keeps_the_range_and_leaves_the_original() {
@@ -488,7 +545,7 @@ mod tests {
         ];
         for (video, ext, there) in cases {
             match there && gst.has("opusenc") {
-                true => super::super::tests::trim_a_real_clip(ext, video),
+                true => super::super::tests::trim_a_real_clip(ext, video, length_of),
                 false => eprintln!("{ext}: plugins missing, the real trim was not run"),
             }
         }

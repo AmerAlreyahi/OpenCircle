@@ -238,6 +238,11 @@ impl Imp {
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
     pub(super) fn pause(&mut self, _paused: bool) {}
 
+    /// A stopped trim: the file is given up, the writer's drop is no surprise.
+    pub(super) fn abandon(mut self) {
+        self.finished = true;
+    }
+
     pub(super) fn finish(mut self) -> Result<(), String> {
         // SAFETY: a live writer; the shutdown is `Drop`'s (once, whatever way this ends).
         let done = match self.writer.as_ref() {
@@ -335,6 +340,7 @@ pub(super) fn trim_file(
         let expected_bytes = vf.frame_bytes();
         loop {
             if cancel.load(Ordering::Relaxed) {
+                sink.abandon();
                 return Err("cancelled".into());
             }
             let mut flags: u32 = 0;
@@ -398,6 +404,7 @@ pub(super) fn trim_file(
         let mut stereo_out: Vec<f32> = Vec::new();
         loop {
             if cancel.load(Ordering::Relaxed) {
+                sink.abandon();
                 return Err("cancelled".into());
             }
             let mut flags: u32 = 0;
@@ -493,10 +500,39 @@ pub(super) fn trim_file(
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A file's length from Media Foundation's own reader.
+    fn length_of(path: &Path) -> Option<Duration> {
+        thread_init();
+        // SAFETY: plain Media Foundation calls, shut down below.
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
+        let len = (|| {
+            let url = HSTRING::from(path.as_os_str());
+            let reader: IMFSourceReader =
+                unsafe { MFCreateSourceReaderFromURL(&url, None) }.ok()?;
+            let v = unsafe {
+                reader.GetPresentationAttribute(
+                    MF_SOURCE_READER_MEDIASOURCE.0 as u32,
+                    &MF_PD_DURATION,
+                )
+            }
+            .ok()?;
+            let hns = u64::try_from(&v).ok()?;
+            Some(Duration::from_nanos(hns * 100))
+        })();
+        let _ = unsafe { MFShutdown() };
+        len
+    }
+
     /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
+    /// A PC without the H.264 / AAC encoders skips with a note.
     #[test]
     fn a_real_trim_keeps_the_range_and_leaves_the_original() {
-        super::super::tests::trim_a_real_clip("mp4", true);
-        super::super::tests::trim_a_real_clip("m4a", false);
+        super::super::tests::trim_a_real_clip("mp4", true, length_of);
+        super::super::tests::trim_a_real_clip("m4a", false, length_of);
     }
 }
