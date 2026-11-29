@@ -11,6 +11,16 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
+/// Media Foundation's RGB32 pixels (B, G, R, an unused byte) as opaque RGBA, in place. The unused
+/// byte is often 0: left as it is the picture would draw see-through.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
+    for px in pixels.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+        px[3] = 255;
+    }
+}
+
 /// Number of vertical bars shown in the audio result chip's waveform.
 pub const WAVE_BARS: usize = 30;
 /// Minimum normalized bar height so silence still shows a quiet baseline.
@@ -629,10 +639,21 @@ mod win {
         let _mf = MfDown;
 
         let url = HSTRING::from(path.as_os_str());
-        let Ok(reader): Result<IMFSourceReader, _> =
-            (unsafe { MFCreateSourceReaderFromURL(&url, None) })
-        else {
-            return;
+        // RGB32 out of an H.264 / HEVC file needs the reader's own colour conversion: without
+        // it SetCurrentMediaType fails and the worker used to end here silently, leaving the
+        // trim player on its first picture while the sound played (U-06 item 5)
+        let mut attrs = None;
+        let on = unsafe { MFCreateAttributes(&mut attrs, 1) }.is_ok()
+            && attrs.as_ref().is_some_and(|a| {
+                unsafe { a.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1) }.is_ok()
+            });
+        let reader = unsafe { MFCreateSourceReaderFromURL(&url, attrs.as_ref().filter(|_| on)) };
+        let reader: IMFSourceReader = match reader {
+            Ok(r) => r,
+            Err(e) => {
+                crate::log!("[opencircle] trim video: cannot open the file: {e}");
+                return;
+            }
         };
         let vidx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
         let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
@@ -642,7 +663,8 @@ mod win {
         };
         let _ = unsafe { vtype.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video) };
         let _ = unsafe { vtype.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32) };
-        if unsafe { reader.SetCurrentMediaType(vidx, None, &vtype) }.is_err() {
+        if let Err(e) = unsafe { reader.SetCurrentMediaType(vidx, None, &vtype) } {
+            crate::log!("[opencircle] trim video: no RGB32 pictures from this file: {e}");
             return;
         }
         let Ok(actual) = (unsafe { reader.GetCurrentMediaType(vidx) }) else {
@@ -652,6 +674,7 @@ mod win {
         let w = (packed >> 32) as u32;
         let h = (packed & 0xFFFF_FFFF) as u32;
         if w == 0 || h == 0 {
+            crate::log!("[opencircle] trim video: no picture size");
             return;
         }
         let need = (w as usize) * (h as usize) * 4;
@@ -699,9 +722,7 @@ mod win {
                 let mut rgba = Vec::new();
                 if !ptr.is_null() && cur_len as usize >= need {
                     rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, need) });
-                    for px in rgba.as_chunks_mut::<4>().0 {
-                        px.swap(0, 2);
-                    }
+                    super::bgrx_to_rgba(&mut rgba);
                 }
                 let _ = unsafe { buf.Unlock() };
                 if rgba.len() == need {
@@ -850,9 +871,16 @@ type VideoBackend = crate::shared::platform::gst::VideoPlay;
 #[cfg(windows)]
 type VideoBackend = win::WinVideoPlay;
 
+/// A decoded picture: width, height, RGBA pixels.
+#[cfg(test)]
+type Frame = (u32, u32, Vec<u8>);
+
 pub struct VideoPlayer {
     imp: Option<VideoBackend>,
     opening: Option<Receiver<Result<VideoBackend, String>>>,
+    /// Tests: a player that plays these pictures, one per poll while playing.
+    #[cfg(test)]
+    script: Option<(std::collections::VecDeque<Frame>, bool)>,
 }
 
 impl VideoPlayer {
@@ -876,10 +904,26 @@ impl VideoPlayer {
         Self {
             imp: None,
             opening: Some(rx),
+            #[cfg(test)]
+            script: None,
+        }
+    }
+
+    /// Tests: an open player of `frames` (the next one on each poll while it plays).
+    #[cfg(test)]
+    pub fn scripted(frames: Vec<Frame>) -> Self {
+        Self {
+            imp: None,
+            opening: None,
+            script: Some((frames.into(), false)),
         }
     }
 
     pub fn poll_open(&mut self) -> Open {
+        #[cfg(test)]
+        if self.script.is_some() {
+            return Open::Ready;
+        }
         let Some(rx) = &self.opening else {
             return match self.imp {
                 Some(_) => Open::Ready,
@@ -902,12 +946,20 @@ impl VideoPlayer {
     }
 
     pub fn play(&mut self) {
+        #[cfg(test)]
+        if let Some((_, playing)) = &mut self.script {
+            *playing = true;
+        }
         if let Some(imp) = &mut self.imp {
             imp.play();
         }
     }
 
     pub fn pause(&mut self) {
+        #[cfg(test)]
+        if let Some((_, playing)) = &mut self.script {
+            *playing = false;
+        }
         if let Some(imp) = &mut self.imp {
             imp.pause();
         }
@@ -920,6 +972,10 @@ impl VideoPlayer {
     }
 
     pub fn is_playing(&self) -> bool {
+        #[cfg(test)]
+        if let Some((_, playing)) = &self.script {
+            return *playing;
+        }
         self.imp.as_ref().is_some_and(VideoBackend::is_playing)
     }
 
@@ -930,6 +986,10 @@ impl VideoPlayer {
     }
 
     pub fn poll_frame(&mut self) -> Option<(u32, u32, Vec<u8>)> {
+        #[cfg(test)]
+        if let Some((frames, playing)) = &mut self.script {
+            return playing.then(|| frames.pop_front()).flatten();
+        }
         self.imp.as_mut().and_then(|imp| imp.poll_frame())
     }
 
@@ -950,6 +1010,15 @@ mod tests {
     use super::*;
 
     /// U05B-5: a drag's queued seeks become the newest one; the other commands keep their order.
+    /// U-06 item 5: a decoded RGB32 frame becomes an opaque RGBA picture (a 0 in the unused byte
+    /// drew the video see-through).
+    #[test]
+    fn u06_5_decoded_frames_are_opaque_rgba() {
+        let mut px = [10u8, 20, 30, 0, 1, 2, 3, 0];
+        bgrx_to_rgba(&mut px);
+        assert_eq!(px, [30, 20, 10, 255, 3, 2, 1, 255]);
+    }
+
     #[test]
     fn u05b_5_queued_seeks_keep_only_the_newest() {
         use VideoCmd::*;

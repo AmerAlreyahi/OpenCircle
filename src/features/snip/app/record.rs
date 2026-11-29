@@ -3553,4 +3553,36 @@ mod tests {
             assert_eq!(at(&app), Some(dragged), "phase changed");
         }
     }
+    /// U-06 item 5: the trim player's picture follows the video while it plays: each tick puts
+    /// the decoder's newest frame on the player (the pictures differ, so the handle does).
+    #[test]
+    fn u06_5_the_trim_players_picture_changes_while_it_plays() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/u06-5.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let frame = |v: u8| (2u32, 2u32, vec![v; 16]);
+        app.rec.trim_video = Some(VideoPlayer::scripted(vec![
+            frame(10),
+            frame(90),
+            frame(200),
+        ]));
+        let shown = |app: &App| app.windows.trim_player().and_then(|tp| tp.frame.clone());
+        let start = shown(&app);
+        let _ = app.on_trim_player(trim_player::Msg::TogglePlay);
+        assert!(app.windows.trim_player().unwrap().playing);
+        let mut seen = vec![start];
+        let t0 = app.rec.last_beat;
+        for n in 1..=3u32 {
+            let _ = app.on_record_tick(t0 + Duration::from_millis(16 * n as u64));
+            seen.push(shown(&app));
+        }
+        for pair in seen.windows(2).skip(1) {
+            assert_ne!(
+                pair[0].as_ref().map(|h| h.id()),
+                pair[1].as_ref().map(|h| h.id())
+            );
+        }
+    }
 }
