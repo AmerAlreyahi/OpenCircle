@@ -232,7 +232,7 @@ impl App {
             .map(|w| w.window);
         // the bar and the open chat as the user sees them: in the picture, and
         // picks there (in front of the windows)
-        let own = self.draw_own_ui();
+        let own = self.draw_own_ui(picked.is_some());
         windows.splice(0..0, own);
         let start = self.place();
         let mut snip = pick::Snip::new(

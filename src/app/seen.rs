@@ -17,17 +17,25 @@ use crate::features::snip::screens::pick::{OWN, Pick, Place};
 type Parts = Vec<Rectangle>;
 
 impl App {
-    /// Draws the bar and the open AI chat into every screen's frame, and lists
+    /// Draws the bar (`with_bar`) and the open AI chat into every screen's frame, and lists
     /// where they are as picks (physical desktop px, like the windows').
-    /// Only in main mode: nothing else of ours is on the overlay's frame.
-    pub(crate) fn draw_own_ui(&mut self) -> Vec<Pick> {
+    /// Only in main mode: nothing else of ours is on the overlay's frame. The capture widget
+    /// takes the bar's place (the bar is hidden while it shows), so then no bar is drawn.
+    pub(crate) fn draw_own_ui(&mut self, with_bar: bool) -> Vec<Pick> {
         if !matches!(self.o.purpose, Purpose::Search) || self.o.edit.is_some() {
             return Vec::new();
         }
         let start = self.place();
         let mut found: Vec<(Place, Rectangle)> = Vec::new();
         let first = self.o.frame.as_ref().and_then(|frame| {
-            self.paint_own(self.overlay, frame, start.scale, self.o.screen, None)
+            self.paint_own(
+                self.overlay,
+                frame,
+                start.scale,
+                self.o.screen,
+                None,
+                with_bar,
+            )
         });
         if let Some((frame, parts)) = first {
             self.o.frame = Some(frame);
@@ -41,6 +49,7 @@ impl App {
                     s.place.scale,
                     s.place.size(),
                     Some(s.view),
+                    with_bar,
                 )?;
                 Some((i, s.place, at))
             })
@@ -73,11 +82,12 @@ impl App {
         scale: f32,
         size: Size,
         view: Option<View>,
+        with_bar: bool,
     ) -> Option<(image::Handle, Parts)> {
         let to_screen = |r: Rectangle| view.map_or(r, |v| v.rect_to_screen(r));
         let mut layers: Vec<Element<'_, Message>> = Vec::new();
         let mut parts: Parts = Vec::new();
-        if self.bottom_bar_shown() && self.bar_window() == window {
+        if with_bar && self.bottom_bar_shown() && self.bar_window() == window {
             // where the user sees it: still sliding into place as the overlay opens
             let rise = (1.0 - self.appeared()) * SLIDE;
             let at = to_screen(Rectangle::new(
@@ -161,7 +171,7 @@ mod tests {
                     let before = pixels(&app.o.frame);
                     let bar = Rectangle::new(app.bar_at(), app.dock_size()) * scale;
                     let card = app.chat_card_at() * scale;
-                    let picks = app.draw_own_ui();
+                    let picks = app.draw_own_ui(true);
                     let after = pixels(&app.o.frame);
                     let name = format!("ar {arabic} {} {scale}x", theme.id);
                     assert!(
@@ -243,13 +253,25 @@ mod tests {
         assert_eq!(now, want);
     }
 
-    /// The entry every Snip start goes through (`snip_here`) starts from the
-    /// frame with the bar in it.
+    /// U-06 item 9: the capture widget REPLACES the main bar: with nothing picked the bar is
+    /// not drawn into the picture under the widget (it hides, the widget takes its spot);
+    /// Snip pressed on a picked area (the toolbar replaces the bar) still keeps the bar's look.
     #[test]
-    fn snip_here_starts_from_the_composed_frame() {
+    fn u06_9_the_widget_replaces_the_bar_instead_of_overlaying_it() {
         let mut app = open_app(1280, 800, 1.0);
         let before = pixels(&app.o.frame);
         let _ = app.snip_here(None);
-        assert!(pixels(&app.o.frame) != before, "the bar is in the picture");
+        assert_eq!(pixels(&app.o.frame), before, "no bar under the widget");
+        assert!(app.pick_switch_on() && !app.bottom_bar_shown());
+        let mut picked = open_app(1280, 800, 1.0);
+        let before = pixels(&picked.o.frame);
+        let _ = picked.snip_here(Some(Rectangle::new(
+            Point::new(100.0, 100.0),
+            Size::new(300.0, 200.0),
+        )));
+        assert!(
+            pixels(&picked.o.frame) != before,
+            "a picked area: the bar is in the picture"
+        );
     }
 }
