@@ -1611,7 +1611,6 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     start_val: String,
     end_label: &'a str,
     end_val: String,
-    focused_start: bool,
     locked: bool,
     keeping_prefix: &'a str,
     keeping_val: String,
@@ -1620,7 +1619,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     on_focus_start: M,
     on_focus_end: M,
 ) -> Element<'a, M> {
-    let field_pill = |label: &'a str, val: String, _active: bool, msg: M| -> Element<'a, M> {
+    let field_pill = |label: &'a str, val: String, msg: M| -> Element<'a, M> {
         let inner = dir::row(vec![
             iced::widget::text(label)
                 .size(12.0)
@@ -1695,8 +1694,8 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     .align_y(Center);
 
     dir::row(vec![
-        field_pill(start_label, start_val, focused_start, on_focus_start),
-        field_pill(end_label, end_val, !focused_start, on_focus_end),
+        field_pill(start_label, start_val, on_focus_start),
+        field_pill(end_label, end_val, on_focus_end),
         Space::new().width(Fill).into(),
         keep.into(),
     ])

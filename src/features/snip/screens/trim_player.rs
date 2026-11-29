@@ -292,7 +292,6 @@ impl TrimPlayer {
             clock::short(self.range.start),
             t!(trim_end),
             clock::short(self.range.end),
-            self.focused == Handle::Start,
             locked,
             t!(trim_keeping),
             clock::short(self.range.keeping()),
