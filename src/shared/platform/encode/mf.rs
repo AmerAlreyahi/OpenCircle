@@ -361,6 +361,7 @@ pub(super) fn trim_file(
         let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
         let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
         let expected_bytes = vf.frame_bytes();
+        let mut written = 0u32;
         loop {
             if cancel.load(Ordering::Relaxed) {
                 sink.abandon();
@@ -423,10 +424,16 @@ pub(super) fn trim_file(
                 if rgba.len() == expected_bytes {
                     let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
                     sink.video(&rgba, pts)?;
+                    written += 1;
                 }
             }
             let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
             progress(p);
+        }
+        // every picture refused: an error, never a trim of the sound alone (the original stays)
+        if written == 0 {
+            sink.abandon();
+            return Err("the recording gave no usable picture".into());
         }
     }
 
@@ -613,6 +620,38 @@ mod tests {
         })();
         let _ = unsafe { MFShutdown() };
         seen.filter(|(frames, _)| *frames > 0)
+    }
+
+    /// Review fix: a video trim that writes no picture at all (here a range past the end of the
+    /// clip) is an error, never a sound-only file; the original is untouched.
+    #[test]
+    fn a_trim_that_writes_no_picture_is_an_error_not_a_sound_only_file() {
+        let dir = std::env::temp_dir().join(format!("oc-trim-none-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("rec.mp4");
+        if let Err(why) = super::super::tests::write_clip(&src, true, 30) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("no sink here ({why}), not run");
+        }
+        let before = std::fs::read(&src).unwrap();
+        let out = dir.join("out.mp4");
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let done = super::super::trim_file(
+            &src,
+            &out,
+            Duration::from_secs(10),
+            Duration::from_secs(11),
+            false,
+            &stop,
+            &mut |_| {},
+        );
+        assert!(done.is_err(), "no picture: {done:?}");
+        assert_eq!(
+            std::fs::read(&src).unwrap(),
+            before,
+            "the original is untouched"
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
