@@ -222,7 +222,9 @@ mod tests {
             app.chat_win.as_ref().unwrap().hidden,
             "its window away under Snip"
         );
-        let _ = app.update(Message::Escape); // Snip ends, the overlay closes
+        let _ = app.update(Message::Escape); // the widget's Esc is Back: the main bar again
+        assert!(app.bottom_bar_shown(), "the main bar is back");
+        let _ = app.update(Message::Escape); // the overlay closes
         assert!(app.o.is_none(), "closed");
         assert!(
             !app.chat_win.as_ref().unwrap().hidden,

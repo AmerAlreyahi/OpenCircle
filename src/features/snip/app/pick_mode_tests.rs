@@ -232,18 +232,27 @@ fn c01_10_back_goes_to_the_main_bar_or_cancels() {
     assert!(!snip(&alt).from_bar);
     let _ = alt.update(Message::Snip(pick::Msg::Back));
     assert!(alt.o.is_none(), "cancelled");
-    // from the main bar's Snip: Back closes the pick and asks for the main capture again
+    // from the main bar's Snip: Back is the main bar again, in place (no new capture)
     let mut barred = app();
     let Purpose::Snip(s) = &mut barred.o.purpose else {
         unreachable!()
     };
     s.from_bar = true;
-    let _ = barred.snip_back();
+    let _ = barred.update(Message::Snip(pick::Msg::Back));
+    assert!(barred.o.frame.is_some(), "the same frozen screen");
     assert!(
-        barred.o.is_none(),
-        "the pick is gone; main mode is reopened"
+        matches!(barred.o.purpose, Purpose::Search) && barred.bottom_bar_shown(),
+        "the main bar is back"
     );
-    // Esc does what Back does
+    // Esc on the widget is its Back
+    let mut esc_bar = app();
+    let Purpose::Snip(s) = &mut esc_bar.o.purpose else {
+        unreachable!()
+    };
+    s.from_bar = true;
+    let _ = esc_bar.update(Message::Escape);
+    assert!(esc_bar.bottom_bar_shown(), "Esc: the main bar again");
+    // from Alt+A, Esc cancels
     let mut esc = app();
     let _ = esc.update(Message::Escape);
     assert!(esc.o.is_none());
@@ -268,6 +277,50 @@ fn c01_11_the_widget_has_the_bars_spot_and_remembers_it() {
     let _ = app.update(Message::BarReleased);
     assert!(app.bar_target().y < 100.0, "docked at the top");
     assert!(app.pick_switch_on());
+}
+
+/// U-06 item 7: the widget's grip drags it for real: the bar's drag is listened for while the
+/// widget is up (before, only the bar and the editor had it), and its spot is remembered.
+#[test]
+fn u06_7_the_widgets_grip_drags_it_and_remembers_the_spot() {
+    let mut app = app();
+    assert!(
+        app.pick_switch_on() && app.hears_bar_drag(),
+        "the drag is heard"
+    );
+    let first = app.bar_target();
+    let _ = app.update(Message::BarGrab);
+    let _ = app.update(Message::BarMoved(Point::new(300.0, 400.0)));
+    let _ = app.update(Message::BarMoved(Point::new(300.0, 30.0)));
+    let _ = app.update(Message::BarReleased);
+    assert!(app.bar_target().y < first.y, "it moved to the top");
+    let docked = app.o.bar_anchor;
+    // Back to the main bar: the bar sits where the widget was left (one remembered spot)
+    let Purpose::Snip(s) = &mut app.o.purpose else {
+        unreachable!()
+    };
+    s.from_bar = true;
+    let _ = app.update(Message::Snip(pick::Msg::Back));
+    assert!(app.bottom_bar_shown());
+    assert_eq!(app.o.bar_anchor, docked);
+}
+
+/// U-06 item 7: the real route: the main bar's Snip opens the widget, Back (and Esc) bring the
+/// main bar back over the same screen.
+#[test]
+fn u06_7_back_from_the_main_bars_snip_reopens_the_bar() {
+    for key in [false, true] {
+        let mut app = crate::app::tests::open_app(1280, 800, 1.0);
+        assert!(app.bottom_bar_shown());
+        let _ = app.snip_here(None);
+        assert!(app.pick_switch_on() && !app.bottom_bar_shown());
+        let _ = match key {
+            true => app.update(Message::Escape),
+            false => app.update(Message::Snip(pick::Msg::Back)),
+        };
+        assert!(app.o.frame.is_some(), "still the frozen screen");
+        assert!(app.bottom_bar_shown() && !app.pick_switch_on());
+    }
 }
 
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio

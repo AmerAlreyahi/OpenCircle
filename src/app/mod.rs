@@ -570,7 +570,7 @@ impl App {
             // Dragging the bar by its handle: the pointer anywhere, until let go. On
             // whenever the bar shows (not only once held), so no move or release
             // is lost while the grab is still being handled.
-            let bar = match self.bottom_bar_shown() || self.editing() {
+            let bar = match self.hears_bar_drag() {
                 true => iced::event::listen_with(|event, _, id| match touch::drag(&event) {
                     // (in that window's px: Snip's toolbar may be on another screen)
                     Some(touch::Drag::Moved(position)) => Some(Message::BarMovedOn(id, position)),

@@ -359,6 +359,8 @@ impl App {
                 self.o.esc_back = false;
                 Task::none()
             }
+            // the capture widget's Esc is its Back (the main bar, when it came from there)
+            Message::Escape if self.pick_switch_on() => self.snip_back(),
             Message::Escape => self.cancel_snip(),
             Message::EscapeTaken
                 if self.o.edit.is_some()

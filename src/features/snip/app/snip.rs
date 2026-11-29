@@ -469,18 +469,25 @@ impl App {
         Task::batch([closed, self.record_audio_counted(Instant::now())])
     }
 
-    /// The widget's Back: to the main bar when Snip came from it (the screen is frozen again
-    /// with the bar), else it cancels like Esc.
+    /// The widget's Back (and Esc on the pick): to the main bar when Snip came from it, in place
+    /// over the same frozen screen (the bar is back at its spot, no new capture), else it
+    /// cancels like Esc.
     pub(crate) fn snip_back(&mut self) -> Task<Message> {
         let from_bar = matches!(&self.o.purpose, Purpose::Snip(s) if s.from_bar)
             && self.o.translated_view.is_none();
         match from_bar {
-            true => Task::batch([
-                self.close(),
-                Task::done(Message::Trigger(crate::Trigger::Capture(Instant::now()))),
-            ]),
+            true => {
+                self.o.purpose = Purpose::Search;
+                Task::none()
+            }
             false => self.cancel_snip(),
         }
+    }
+
+    /// Whether the bar's drag (its moves and its release) is listened for: whatever sits at the
+    /// bar's spot has a grip: the bar, the editing toolbar, or the capture widget.
+    pub(crate) fn hears_bar_drag(&self) -> bool {
+        self.bottom_bar_shown() || self.editing() || self.pick_switch_on()
     }
 
     /// The pick screen's switch is up (and owns P / V / A and Tab): a Snip pick with nothing
