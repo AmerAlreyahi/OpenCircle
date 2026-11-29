@@ -369,12 +369,8 @@ fn c01_14_esc_back_to_the_pick_brings_the_widget_back() {
 /// The bar's window spot the way `show_record_bar` computes it for the current recording.
 fn expected_bar_spot(app: &App) -> iced::Point {
     let bar = app.windows.record_bar().expect("the bar is up");
-    let scale = crate::shared::kit::recording::widget_scale(app.rec.place.px, app.rec.place.scale)
-        .clamp(1.0, 1.5);
-    let size = bar.size();
-    let size = iced::Size::new((size.width * scale).round(), (size.height * scale).round());
     crate::app::windows::bar_default_at(
-        size,
+        bar.size(),
         bar.default_spot(app.rec.screen).y,
         app.rec.screen,
         app.rec.area,

@@ -28,19 +28,6 @@ pub fn amber() -> Color {
     if current().light { light } else { dark }
 }
 
-/// Extra UI scale (`1.0..=1.5`) for floating recording widgets (R1 bar, video/audio result
-/// widgets) based on the monitor they open on (`px`: physical resolution, `dpi_scale`: OS DPI
-/// scale factor). On a 1080p 1x display this is `1.0`; on larger or high-DPI monitors (1440p,
-/// 4K, 150%-200% DPI) widgets scale up proportionally so they stay comfortable to read and click.
-pub fn widget_scale(px: (u32, u32), dpi_scale: f32) -> f32 {
-    let dpi = dpi_scale.max(1.0);
-    let short_logical = (px.0.min(px.1) as f32) / dpi;
-    let area_boost = (short_logical / 1080.0 - 1.0).max(0.0) * 0.55;
-    let dpi_boost = (dpi - 1.0).max(0.0) * 0.25;
-    let raw = 1.0 + area_boost + dpi_boost;
-    ((raw * 20.0).round() / 20.0).clamp(1.0, 1.5)
-}
-
 /// The bar's height and the buttons' side (`.rec` 52, `.ib` 34).
 pub const BAR_H: f32 = 52.0;
 pub const SIDE: f32 = 34.0;
@@ -1863,28 +1850,5 @@ impl<M> iced::widget::canvas::Program<M> for TrimProgressBar {
             frame.fill(&fill, fixed::TRIM_ACCENT);
         }
         vec![frame.into_geometry()]
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::widget_scale;
-
-    #[test]
-    fn u04_5_widget_scale_grows_with_monitor_size_and_dpi() {
-        assert_eq!(widget_scale((1366, 768), 1.0), 1.0, "small laptop stays 1x");
-        assert_eq!(widget_scale((1920, 1080), 1.0), 1.0, "1080p 1x is 1x");
-        let qhd = widget_scale((2560, 1440), 1.0);
-        let uhd_150 = widget_scale((3840, 2160), 1.5);
-        let uhd_200 = widget_scale((3840, 2160), 2.0);
-        let uhd_100 = widget_scale((3840, 2160), 1.0);
-        assert!(qhd > 1.0, "1440p must scale up: {qhd}");
-        assert!(uhd_150 > qhd, "4K@150% ({uhd_150}) > 1440p@100% ({qhd})");
-        assert!(uhd_200 > 1.0, "4K@200% must scale up: {uhd_200}");
-        assert_eq!(uhd_100, 1.5, "clamped at 1.5x");
-        assert!(
-            widget_scale((1920, 1080), 1.5) > widget_scale((1920, 1080), 1.0),
-            "higher DPI scales up"
-        );
     }
 }

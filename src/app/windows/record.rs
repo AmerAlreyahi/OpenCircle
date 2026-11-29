@@ -90,15 +90,6 @@ impl Windows {
         self.record_thumb.as_ref().map(|(id, _)| *id)
     }
 
-    /// UI scale factor for `window`: recording bar and result widgets scale with their monitor.
-    pub fn record_scale_factor(&self, window: window::Id) -> f32 {
-        if self.record_bar_window() == Some(window) || self.record_thumb_window() == Some(window) {
-            self.record_scale.unwrap_or(1.0)
-        } else {
-            1.0
-        }
-    }
-
     /// Shows `bar`: opens its window, or updates it and resizes the window to what it shows now.
     /// Docks next to `area` (the recorded area, logical desktop px: outside its pixels) when
     /// there is one, else at the top centre of `screen`; a spot the user dragged it to is kept
@@ -108,23 +99,14 @@ impl Windows {
         bar: Bar,
         screen: Rectangle,
         area: Option<Rectangle>,
-        scale: f32,
     ) -> Task<Msg> {
-        let s = scale.clamp(1.0, 1.5);
-        let prev_scale = self.record_scale.unwrap_or(1.0);
-        self.record_scale = Some(s);
-        let scaled = |sz: Size| Size::new((sz.width * s).round(), (sz.height * s).round());
-        let size = scaled(bar.size());
+        let size = bar.size();
         let top_y = bar.default_spot(screen).y;
         let default_at = |sz: Size| bar_default_at(sz, top_y, screen, area);
         let spot = self.record_spot;
         match &mut self.record_bar {
             Some((id, shown)) => {
-                let old_size = Size::new(
-                    (shown.size().width * prev_scale).round(),
-                    (shown.size().height * prev_scale).round(),
-                );
-                let resized = old_size != size;
+                let resized = shown.size() != size;
                 *shown = bar;
                 let id = *id;
                 let at = spot.unwrap_or_else(|| default_at(size));
@@ -153,7 +135,7 @@ impl Windows {
                         resizable: false,
                         ..window::Settings::default()
                     },
-                    record_bar::RADIUS * s,
+                    record_bar::RADIUS,
                     POPUP,
                 );
                 self.record_bar = Some((id, bar));
@@ -205,15 +187,12 @@ impl Windows {
         }
     }
 
-    pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle, scale: f32) -> Task<Msg> {
-        let s = scale.clamp(1.0, 1.5);
-        self.record_scale = Some(s);
-        let base = thumb.size();
-        let size = Size::new((base.width * s).round(), (base.height * s).round());
+    pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
+        let size = thumb.size();
         let at = self
             .thumb_spot
             .unwrap_or_else(|| thumb_spot(size, screen, crate::shared::kit::dir::rtl()));
-        let radius = thumb.radius() * s;
+        let radius = thumb.radius();
         let gone = self.close_record_thumb();
         let (id, open) = floating(
             window::Settings {

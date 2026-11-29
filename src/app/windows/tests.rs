@@ -1448,18 +1448,18 @@ fn c01_19_a_dragged_recording_bar_keeps_its_spot_and_an_undragged_one_docks() {
     let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
     let area = |x| Rectangle::new(Point::new(x, 100.0), Size::new(300.0, 200.0));
     let mut w = Windows::default();
-    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(100.0)), 1.0);
+    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(100.0)));
     let first = w.record_bar_at().expect("placed");
     let _ = w.close_record_bar();
     // not dragged: the next recording docks by its own area
-    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(800.0)), 1.0);
+    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(800.0)));
     let second = w.record_bar_at().expect("placed");
     assert_ne!(first, second, "docked beside the new area");
     // dragged: the spot stays for the session
     let _ = w.grab_record_bar();
     w.bar_moved(Point::new(33.0, 44.0));
     let _ = w.close_record_bar();
-    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(400.0)), 1.0);
+    let _ = w.show_record_bar(Bar::new(false), screen, Some(area(400.0)));
     assert_eq!(w.record_bar_at(), Some(Point::new(33.0, 44.0)));
 }
 
@@ -1481,11 +1481,7 @@ fn u05_6_result_widget_default_position_ltr_rtl_and_drag_memory() {
 
     // Dragging remembers the spot; closing resets grabbed so OS initial-move events don't clobber it.
     let mut windows = Windows::default();
-    let _ = windows.show_record_thumb(
-        Thumb::new(false, std::time::Duration::from_secs(5)),
-        work,
-        1.0,
-    );
+    let _ = windows.show_record_thumb(Thumb::new(false, std::time::Duration::from_secs(5)), work);
     let id = windows.record_thumb_window().expect("result window open");
     // Un-grabbed move does not overwrite default spot.
     let _ = windows.update(Msg::Moved(id, Point::new(10.0, 10.0)));

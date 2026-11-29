@@ -13,7 +13,6 @@ pub fn run(triggers: UnboundedReceiver<Trigger>) -> iced::Result {
     let result = with_fonts(iced::daemon(App::boot, App::update, App::view))
         .title(App::title)
         .theme(App::theme)
-        .scale_factor(App::scale_factor)
         .subscription(App::subscription)
         .run()
         .inspect(|()| crate::features::snip::annotate::dragout::clear_own()); // a drop's grace ends with us

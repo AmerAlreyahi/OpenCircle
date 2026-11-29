@@ -240,7 +240,6 @@ pub struct Windows {
     /// (tests) where the recording bar's window opened.
     #[cfg(test)]
     record_opened_at: Option<Point>,
-    record_scale: Option<f32>,
     thumb_spot: Option<Point>,
     thumb_grabbed: bool,
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area

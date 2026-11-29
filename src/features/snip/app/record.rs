@@ -679,9 +679,7 @@ impl App {
                     }
                 };
                 let bar = b.clone();
-                let scale =
-                    crate::shared::kit::recording::widget_scale(rec.place.px, rec.place.scale);
-                tasks.push(self.windows.show_record_bar(bar, screen, rec.area, scale));
+                tasks.push(self.windows.show_record_bar(bar, screen, rec.area));
             }
             (Some(phase), Surface::Tray) => self.record_tray(phase, elapsed),
             (None, _) => {
@@ -721,12 +719,8 @@ impl App {
                         }
                     }
                 }
-                let scale = crate::shared::kit::recording::widget_scale(
-                    self.rec.place.px,
-                    self.rec.place.scale,
-                );
                 let work = crate::app::windows::work_rect(self.rec.place);
-                tasks.push(self.windows.show_record_thumb(t, work, scale));
+                tasks.push(self.windows.show_record_thumb(t, work));
             }
             _ => {
                 self.rec.player = None;
