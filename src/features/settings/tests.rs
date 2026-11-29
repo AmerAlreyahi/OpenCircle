@@ -7106,6 +7106,50 @@ fn c02_maximised_heading_never_overlaps_the_video() {
     }
 }
 
+/// U-06 item 6: the video does not jump while it plays: frames of one clip differ by a rounded
+/// pixel in size (they are decoded at the stage's width), and the video's box is the same for all
+/// of them, at every window.
+#[test]
+fn u06_maximised_video_rect_is_the_same_for_every_frame_of_the_clip() {
+    use crate::shared::kit::hero::{MAX_VIDEO_ID, Maximised, maximised};
+    use iced::widget::image::Handle;
+    use std::sync::atomic::AtomicU32;
+    for (w, h) in [(1000.0, 740.0), (1480.0, 900.0), (3440.0, 1200.0)] {
+        let rect = |fw: u32, fh: u32| {
+            let frame = Handle::from_rgba(fw, fh, [30u8, 40, 70, 255].repeat((fw * fh) as usize));
+            let view = maximised(Maximised::<()> {
+                eyebrow: "How it works",
+                title: "Circle to Search",
+                desc: "Circle anything",
+                frame: Some(frame),
+                width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+                playing: true,
+                elapsed_secs: 1,
+                total_secs: 5,
+                share: 0.2,
+                reduced_motion: false,
+                rm_label: "",
+                on_play_pause: Some(()),
+                on_close: (),
+                pager: None,
+                prev_tip: "",
+                next_tip: "",
+            });
+            shot::containers(view, Size::new(w, h), MAX_VIDEO_ID)[0]
+        };
+        let first = rect(1280, 720);
+        for (fw, fh) in [
+            (1279, 720),
+            (1281, 720),
+            (1278, 719),
+            (1136, 639),
+            (1137, 640),
+        ] {
+            assert_eq!(rect(fw, fh), first, "{w}x{h}: frame {fw}x{fh}");
+        }
+    }
+}
+
 /// C-02 review 1: the floating scrollbar is drawn in the window margin OUTSIDE the page card, at
 /// every width (on a wide window the scroll area inside is only the content column beside the
 /// preview) and in both directions, and it is the same place the cursor grabs it.

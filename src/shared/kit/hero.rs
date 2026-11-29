@@ -728,6 +728,19 @@ struct Player<'a, Message> {
     frame: Option<Handle>,
 }
 
+/// The clip's aspect from a frame's size. The frames are decoded at the width the stage asks for
+/// (`Media::layout` tells it), so their heights are ROUNDED and a frame's own w / h moves by a
+/// fraction of a percent with the width, between decoded frames and the still: a box fitted to
+/// that moved by a pixel from frame to frame and the picture jumped. Quantised, every frame of a
+/// clip gives the same aspect, so the layout depends on the clip and the window only.
+fn clip_aspect(w: u32, h: u32) -> f32 {
+    let a = w as f32 / h as f32;
+    match (a - ASPECT).abs() < 0.01 {
+        true => ASPECT, // the usual clip, exactly
+        false => (a * 50.0).round() / 50.0,
+    }
+}
+
 /// The video's side padding inside the panel.
 const PLAYER_PAD: f32 = 20.0;
 /// The narrowest panel (the controls need room even for a tall clip).
@@ -757,7 +770,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Messag
         let aspect = (self.frame.as_ref())
             .and_then(|f| renderer.measure_image(f))
             .filter(|s| s.width > 0 && s.height > 0)
-            .map_or(ASPECT, |s| s.width as f32 / s.height as f32);
+            .map_or(ASPECT, |s| clip_aspect(s.width, s.height));
         let measure = |this: &mut Self, tree: &mut Tree, i: usize, w: f32| {
             let l = layout::Limits::new(Size::ZERO, Size::new(w, f32::INFINITY));
             this.parts[i]
