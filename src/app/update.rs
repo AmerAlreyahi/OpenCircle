@@ -161,11 +161,22 @@ impl App {
                 self.record_key(qa.action == QuickId::RecordAudio, at)
             }
             // Esc during 3, 2, 1 cancels it (nothing is saved); a pick open over it takes its
-            // own Esc first
+            // own Esc first. A video that was started from a pick goes one step back: the select
+            // mode again, with the widget (Esc steps back ONE level)
             Message::Escape
                 if self.rec.state.is_counting() && self.capturing.is_none() && self.o.is_none() =>
             {
-                self.record_esc()
+                let from_pick = matches!(
+                    self.rec.state,
+                    crate::features::snip::record::state::State::Countdown(_)
+                ) && self.rec.picked_video();
+                let cancelled = self.record_esc();
+                match from_pick {
+                    true => {
+                        Task::batch([cancelled, self.record_key(false, std::time::Instant::now())])
+                    }
+                    false => cancelled,
+                }
             }
             // Esc while recording or paused does nothing (a pick over it still takes its Esc)
             Message::Escape
@@ -323,6 +334,18 @@ impl App {
             }
             // the right-click menu's Esc closes it, not the overlay
             Message::Escape | Message::EscapeTaken if self.close_context() => Task::none(),
+            // Esc on the capture widget after a mode was chosen: back to the plain select mode
+            // (the widget stays; the next Esc steps back further)
+            Message::Escape
+                if self.pick_switch_on()
+                    && self.capturing.is_none()
+                    && matches!(&self.o.purpose, Purpose::Snip(s) if s.chosen) =>
+            {
+                if let Purpose::Snip(s) = &mut self.o.purpose {
+                    s.unchoose();
+                }
+                Task::none()
+            }
             // Esc on the capture widget (nothing picked): back to the main bar it came from, or
             // cancel (an open menu took its Esc above)
             Message::Escape if self.pick_switch_on() && self.capturing.is_none() => {

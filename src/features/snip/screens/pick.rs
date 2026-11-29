@@ -310,6 +310,9 @@ pub struct Snip {
     pub from_bar: bool,
     /// Audio is chosen on the widget (no pick leads anywhere: Record starts it).
     audio: bool,
+    /// A mode was chosen on the widget (key or click): Esc takes that back first, to the plain
+    /// select mode, before it closes anything.
+    pub chosen: bool,
 }
 
 /// The pill window's size (logical px): countdown.
@@ -349,6 +352,7 @@ impl Snip {
             hinting: true,
             live_pin: false,
             record: false,
+            chosen: false,
             hide: None,
             from_bar: false,
             audio: false,
@@ -833,8 +837,18 @@ impl Snip {
         }
     }
 
+    /// Esc on the widget with a mode chosen: back to the plain select mode (Picture, nothing
+    /// chosen); `false` when nothing was chosen.
+    pub fn unchoose(&mut self) -> bool {
+        let was = std::mem::take(&mut self.chosen);
+        self.record = false;
+        self.audio = false;
+        was
+    }
+
     /// Picture / Video change what the pick leads to; Audio shows the widget's Record.
     pub fn set_mode(&mut self, mode: Mode) {
+        self.chosen = true;
         self.record = mode == Mode::Video;
         self.audio = mode == Mode::Audio;
     }

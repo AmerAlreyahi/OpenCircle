@@ -262,6 +262,12 @@ pub(crate) fn place_for(
 }
 
 impl Recording {
+    /// The video's pick was made on the pick screen (an area picked, 3-2-1 running): Esc goes
+    /// back to it.
+    pub(crate) fn picked_video(&self) -> bool {
+        !self.bar.audio_only && self.pick.is_some()
+    }
+
     /// The time recorded so far, as the bar shows it and the result keeps it: the encoder's own
     /// clock (the one that stamps every frame, so it is the file's length, pauses not counted)
     /// while a session runs, remembered once it is over; else the machine's clock (`now`: since

@@ -471,6 +471,61 @@ fn u06_13_a_click_on_the_screen_starts_audio() {
     assert_eq!(picture.rec.state, State::Idle, "Picture: a press picks");
 }
 
+/// U-06 (owner rule): Esc steps back ONE level; before a pick is confirmed the widget is always
+/// there; only plain select mode closes capture. Every path through the real messages.
+#[test]
+fn u06_esc_steps_back_one_level_and_keeps_the_widget() {
+    let esc = |app: &mut App| {
+        let _ = app.update(Message::Escape);
+    };
+    let open_with_widget = |app: &App| app.o.is_some() && app.pick_switch_on();
+    // Alt+A, V, Esc: select mode again (plain), widget up; the next Esc closes
+    let mut a = app();
+    overlay_key(&mut a, "v");
+    assert_eq!(snip(&a).mode(), Mode::Video);
+    esc(&mut a);
+    assert!(
+        open_with_widget(&a),
+        "V then Esc: capture stays open with the widget"
+    );
+    assert_eq!(snip(&a).mode(), Mode::Picture, "back to plain select mode");
+    esc(&mut a);
+    assert!(a.o.is_none(), "plain select mode: Esc closes capture");
+    // Alt+A, A, Esc
+    let mut a = app();
+    overlay_key(&mut a, "a");
+    esc(&mut a);
+    assert!(open_with_widget(&a), "A then Esc");
+    // Alt+A, P (a click on it as well), Esc
+    let mut a = app();
+    let _ = a.on_pick_mode(Mode::Picture);
+    esc(&mut a);
+    assert!(open_with_widget(&a), "P then Esc");
+    // Alt+A, P, drag an area, Esc (the editor's Esc is its Back): the pick with the widget
+    let mut a = app();
+    overlay_key(&mut a, "p");
+    let _ = a.snip_next(Some(Next::Edit(AREA)));
+    assert!(a.o.edit.is_some() && !a.pick_switch_on());
+    let _ = a.update(Message::Annotate(
+        crate::features::snip::annotate::Message::Back,
+    ));
+    assert!(
+        open_with_widget(&a),
+        "picked area, Esc: the select mode with the widget"
+    );
+    // Alt+A, V, drag an area (3-2-1), Esc: the select mode again (a new pick opens), no recording
+    let mut a = app();
+    overlay_key(&mut a, "v");
+    let _ = a.snip_next(Some(Next::Edit(AREA)));
+    assert!(matches!(a.rec.state, State::Countdown(_)));
+    esc(&mut a);
+    assert_eq!(a.rec.state, State::Idle, "nothing recorded");
+    assert!(
+        a.capturing.is_some() && a.record_next,
+        "the video pick opens again, with its widget"
+    );
+}
+
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
 /// 3-2-1 works the same way.
 #[test]
