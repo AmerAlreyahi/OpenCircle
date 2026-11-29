@@ -11,6 +11,7 @@ use crate::shared::app_language::S;
 pub mod about;
 pub(super) mod ai;
 mod appearance;
+pub mod capture;
 mod custom;
 mod extensions;
 mod general;
@@ -21,9 +22,7 @@ mod labs;
 pub(super) mod look;
 mod privacy;
 mod shortcuts;
-pub mod snip;
 mod song;
-mod studio;
 pub mod text_reading;
 pub mod translate;
 
@@ -86,9 +85,9 @@ const fn page(
 }
 
 /// In the design's order (Settings round 2): General, Appearance | Circle to Search (its Text reading
-/// section included), AI and Search, Translate, Snip, Studio | Shortcuts, Privacy and data (History included)
+/// section included), AI and Search, Translate, Capture | Shortcuts, Privacy and data (History included)
 /// | Extensions, About, Labs. Song (Labs) and the two pages whose content moved have no sidebar row.
-pub const PAGES: [Page; 15] = [
+pub const PAGES: [Page; 14] = [
     Page {
         ..page(
             Section::General,
@@ -149,20 +148,12 @@ pub const PAGES: [Page; 15] = [
         )
     },
     page(
-        Section::Snip,
-        S::nav_snip,
-        Icon::Scissors.glyph(),
+        Section::Capture,
+        S::sn_capture,
+        Icon::Aperture.glyph(),
         1,
         S::s_hero_desc,
-        snip::view,
-    ),
-    page(
-        Section::Studio,
-        S::nav_studio,
-        Icon::Sparkles.glyph(),
-        1,
-        S::pg_studio,
-        studio::view,
+        capture::view,
     ),
     Page {
         lab: Some(Feature::Song),

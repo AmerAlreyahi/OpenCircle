@@ -73,33 +73,15 @@ pub fn view(state: &State) -> Element<'_, Message> {
             welcome_row(),
         ]
     });
-    let saving = section(Some(t!(gp_saving)), None, || {
-        let mut rows = vec![
-            folder_row(state),
-            setting_row::row(
-                title(t!(g_rec_save_on_stop)),
-                t!(g_rec_save_on_stop_d),
-                switch(
-                    t!(g_rec_save_on_stop),
-                    state.draft.snip.recording.save_on_stop,
-                    Message::RecSaveOnStop,
-                ),
-            ),
-        ];
-        if !general.folder_note.is_empty() {
-            rows.push(folder_note_row(state));
-        }
-        rows
-    });
     let updates = section(Some(t!(us_updates)), None, || {
         vec![updates_row(state), update_row(state)]
     });
-    column![basics, tips_card(state), saving, updates]
+    column![basics, tips_card(state), updates]
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
         .into()
 }
 
-/// Tips (R-17, design B3): "Show tips" and the "What can I do?" Open row, between Basics and Saving.
+/// Tips (R-17, design B3): "Show tips" and the "What can I do?" Open row, after Basics.
 fn tips_card(state: &State) -> Element<'_, Message> {
     section(Some(t!(gp_tips)), None, || {
         vec![
@@ -117,8 +99,8 @@ fn tips_card(state: &State) -> Element<'_, Message> {
     })
 }
 
-/// F11: after the migration replaced a Studio folder: one line, dismissible.
-fn folder_note_row(state: &State) -> Element<'_, Message> {
+/// F11: after the migration replaced a Studio folder: one line, dismissible (Capture's Saving).
+pub(super) fn folder_note_row(state: &State) -> Element<'_, Message> {
     let folder = state.draft.general.save_folder.as_str();
     let old = state.draft.general.folder_note.as_str();
     setting_row::row(
@@ -313,32 +295,34 @@ pub fn update_row(state: &State) -> Element<'_, Message> {
 
 /// Where Save starts (General and Snip: the one folder).
 pub(super) fn folder_row(state: &State) -> Element<'_, Message> {
-    setting_row::row(title(t!(g_folder)), t!(g_folder_desc), folder(state))
-}
-
-/// The folder (cut in the middle when long: the tooltip shows it whole), and
-/// Browse… / Reset under it at the right.
-fn folder(state: &State) -> Element<'_, Message> {
     let folder = state.draft.general.save_folder.as_str();
-    folder_control(
-        state,
-        folder,
-        "general.save_folder",
-        Message::BrowseFolder,
-        Message::ClearFolder,
+    setting_row::row(
+        title(t!(cap_pictures)),
+        t!(cap_pictures_d),
+        folder_control(
+            state,
+            t!(cap_pictures),
+            folder,
+            crate::features::circle::actions::save::default_folder(),
+            "general.save_folder",
+            Message::BrowseFolder,
+            Message::ClearFolder,
+        ),
     )
 }
 
-/// A folder field with Browse… and Reset (General's save folder, Studio's default folder).
+/// A folder field with Browse… and Reset (Capture's three folders); `default` is what an empty one means.
 pub(super) fn folder_control<'a>(
     state: &'a State,
+    name: &'static str,
     folder: &'a str,
+    default: Option<std::path::PathBuf>,
     problem: &str,
     browse_to: Message,
     reset_to: Message,
 ) -> Element<'a, Message> {
     let shown = match folder.is_empty() {
-        true => crate::features::circle::actions::save::default_folder().map_or_else(
+        true => default.map_or_else(
             || t!(g_folder_system).into(),
             |p| p.to_string_lossy().into_owned(),
         ),
@@ -351,9 +335,9 @@ pub(super) fn folder_control<'a>(
     ))
     .width(Fill);
     let value = if folder.is_empty() || shorten(folder) == folder {
-        tip(value, t!(g_folder), Position::Top)
+        tip(value, name, Position::Top)
     } else {
-        hint(value, t!(g_folder), Why::Cut(folder), Position::Top)
+        hint(value, name, Why::Cut(folder), Position::Top)
     };
     let browse = button(label(t!(c_browse)), Kind::Elevated, Some(browse_to));
     let reset = button(
@@ -364,8 +348,16 @@ pub(super) fn folder_control<'a>(
     let mut col = column![setting_row::field_with(
         value,
         [
-            tip(browse, t!(g_folder_tip_browse), Position::Bottom),
-            tip(reset, t!(g_folder_tip_reset), Position::Bottom),
+            tip(
+                browse,
+                format!("{name}: {}", t!(g_folder_tip_browse)),
+                Position::Bottom,
+            ),
+            tip(
+                reset,
+                format!("{name}: {}", t!(g_folder_tip_reset)),
+                Position::Bottom,
+            ),
         ],
     )]
     .spacing(space::GAP);

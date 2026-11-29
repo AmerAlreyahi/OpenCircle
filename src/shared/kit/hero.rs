@@ -25,6 +25,8 @@ use super::tooltip::{Why, hint};
 
 /// Container id for the maximised preview panel (layout tests check its 14 px margin).
 pub const MAX_PANEL_ID: &str = "preview-max-panel";
+/// The box the maximised video is fitted in (tests check the heading never overlaps it).
+pub const MAX_VIDEO_ID: &str = "preview-max-video";
 
 /// A keycap's sides round its label.
 const CAP_PAD: f32 = 16.0;
@@ -233,7 +235,7 @@ fn media_box<'a, Message: Clone + 'a>(
     // Rounded "Bigger" button on the clip's top-end corner (top-start in Arabic RTL), no shortcut
     let btn = super::focus::press(
         iced::widget::button(
-            container(glyph(Icon::Maximise.glyph(), size::ICON).color(Color::WHITE)).center(Fill),
+            container(glyph(Icon::Maximize2.glyph(), size::ICON).color(Color::WHITE)).center(Fill),
         )
         .width(settings::PREVIEW_BIGGER_BTN)
         .height(settings::PREVIEW_BIGGER_BTN)
@@ -368,16 +370,15 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     .on_press(m.on_close.clone()); // mouse only: a press on the dim closes the panel (Esc is the host's)
 
     let media: Element<'a, Message> = Element::new(Media {
-        frame: m.frame,
+        frame: m.frame.clone(),
         width: m.width.0,
         scale: m.width.1,
         win_h: m.width.2,
         fixed: None,
-        radius: settings::PREVIEW_MAX_RADIUS,
+        radius: settings::DEMO_MEDIA_RADIUS,
         fill_box: true,
-        cover: true,
+        cover: false,
     });
-    let video_layer = container(media).width(Fill).height(Fill);
 
     let top_text = column![
         iced::widget::text(if super::dir::rtl() {
@@ -463,16 +464,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         .align_y(iced::Alignment::Start),
     )
     .width(Fill)
-    .padding(iced::Padding::from([20.0, 24.0]))
-    .style(|_| container::Style {
-        background: Some(fixed::PREVIEW_SCRIM_TOP.into()),
-        border: Border::default().rounded(
-            iced::border::Radius::default()
-                .top_left(settings::PREVIEW_MAX_RADIUS)
-                .top_right(settings::PREVIEW_MAX_RADIUS),
-        ),
-        ..container::Style::default()
-    });
+    .padding(iced::Padding::from([20.0, 24.0]).bottom(12.0));
 
     let pp_btn = super::focus::press(
         iced::widget::button(
@@ -540,18 +532,11 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     }
     let bottom_bar = container(super::dir::row(ctl_items).spacing(14).align_y(Center))
         .width(Fill)
-        .padding(iced::Padding::from([16.0, 26.0]))
-        .style(|_| container::Style {
-            background: Some(fixed::PREVIEW_SCRIM_BOTTOM.into()),
-            border: Border::default().rounded(
-                iced::border::Radius::default()
-                    .bottom_left(settings::PREVIEW_MAX_RADIUS)
-                    .bottom_right(settings::PREVIEW_MAX_RADIUS),
-            ),
-            ..container::Style::default()
-        });
+        .padding(iced::Padding::from([14.0, 26.0]));
 
-    let middle: Element<'a, Message> = if m.reduced_motion {
+    // The heading sits above the video and the controls under it, never on it: the video is the
+    // largest 16:9 box in what is left of the panel (the still-frame note rests on it).
+    let video: Element<'a, Message> = if m.reduced_motion {
         let rm_chip = container(
             iced::widget::text(m.rm_label)
                 .size(12.0)
@@ -567,19 +552,17 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
                 .color(fixed::PREVIEW_WHITE_22),
             ..container::Style::default()
         });
-        container(rm_chip).center(Fill).into()
+        stack![media, container(rm_chip).center(Fill)].into()
     } else {
-        Space::new().height(Fill).into()
+        media
     };
-
-    let chrome = column![top_bar, middle, bottom_bar]
-        .width(Fill)
-        .height(Fill);
-
-    let panel = container(stack![video_layer, chrome])
+    let video: Element<'a, Message> = container(video).id(Id::new(MAX_VIDEO_ID)).into();
+    let player = Element::new(Player {
+        parts: [top_bar.into(), video, bottom_bar.into()],
+        frame: m.frame,
+    });
+    let panel = container(player)
         .id(Id::new(MAX_PANEL_ID))
-        .width(Fill)
-        .height(Fill)
         .style(|_| container::Style {
             background: Some(fixed::PREVIEW_PANEL_BG.into()),
             border: Border::default()
@@ -589,10 +572,10 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
             ..container::Style::default()
         });
 
-    let framed = container(Element::new(AspectFit::new(panel.into(), ASPECT)))
+    // the group (heading, video, controls) sits in the middle of the window, as big as it needs
+    let framed = container(panel)
         .padding(settings::PREVIEW_MAX_MARGIN)
-        .width(Fill)
-        .height(Fill);
+        .center(Fill);
 
     stack![dim, framed].width(Fill).height(Fill).into()
 }
@@ -737,29 +720,30 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
     }
 }
 
-/// Sizes a single child to the largest `aspect` box that fits inside its limits and centres it.
-struct AspectFit<'a, Message> {
-    child: Element<'a, Message>,
-    aspect: f32,
+/// The maximised player's three parts stacked to their content: the heading, the video (the largest
+/// box of the clip's own aspect that fits, 16:9 until the first frame says otherwise) and the
+/// controls straight under it. It is only as big as that group (`container` centres it in the window).
+struct Player<'a, Message> {
+    parts: [Element<'a, Message>; 3],
+    frame: Option<Handle>,
 }
 
-impl<'a, Message> AspectFit<'a, Message> {
-    fn new(child: Element<'a, Message>, aspect: f32) -> Self {
-        Self { child, aspect }
-    }
-}
+/// The video's side padding inside the panel.
+const PLAYER_PAD: f32 = 20.0;
+/// The narrowest panel (the controls need room even for a tall clip).
+const PLAYER_MIN_W: f32 = 520.0;
 
-impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Message> {
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Message> {
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fill)
+        Size::new(Length::Shrink, Length::Shrink)
     }
 
     fn children(&self) -> Vec<Tree> {
-        vec![Tree::new(&self.child)]
+        self.parts.iter().map(Tree::new).collect()
     }
 
     fn diff(&self, tree: &mut Tree) {
-        tree.diff_children(std::slice::from_ref(&self.child));
+        tree.diff_children(&self.parts);
     }
 
     fn layout(
@@ -769,32 +753,60 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         limits: &layout::Limits,
     ) -> layout::Node {
         let max = limits.max();
-        let max_w = if max.width.is_finite() {
-            max.width.max(1.0)
-        } else {
-            960.0
-        };
-        let max_h = if max.height.is_finite() {
-            max.height.max(1.0)
-        } else {
-            (max_w / self.aspect).round().max(1.0)
-        };
-        let w_from_h = (max_h * self.aspect).round();
-        let (w, h) = if w_from_h <= max_w {
-            (w_from_h.max(1.0), max_h)
-        } else {
-            (max_w, (max_w / self.aspect).round().max(1.0))
-        };
-        let child_limits = layout::Limits::new(Size::new(w, h), Size::new(w, h));
-        let mut node =
-            self.child
+        let cap = max.width.min(settings::PREVIEW_MAX_W);
+        let aspect = (self.frame.as_ref())
+            .and_then(|f| renderer.measure_image(f))
+            .filter(|s| s.width > 0 && s.height > 0)
+            .map_or(ASPECT, |s| s.width as f32 / s.height as f32);
+        let measure = |this: &mut Self, tree: &mut Tree, i: usize, w: f32| {
+            let l = layout::Limits::new(Size::ZERO, Size::new(w, f32::INFINITY));
+            this.parts[i]
                 .as_widget_mut()
-                .layout(&mut tree.children[0], renderer, &child_limits);
-        node.move_to_mut(Point::new(
-            ((max_w - w) * 0.5).round(),
-            ((max_h - h) * 0.5).round(),
-        ));
-        layout::Node::with_children(Size::new(max_w, max_h), vec![node])
+                .layout(&mut tree.children[i], renderer, &l)
+        };
+        // The heading and the controls wrap at the panel's FINAL width, which the video's size sets
+        // (and their height sets back): settle it from the widest the panel can be.
+        let mut panel_w = cap;
+        let (mut vw, mut vh) = (1.0, 1.0);
+        for _ in 0..4 {
+            let (head_h, foot_h) = (
+                measure(self, tree, 0, panel_w).size().height,
+                measure(self, tree, 2, panel_w).size().height,
+            );
+            let room = (max.height - head_h - foot_h).max(1.0);
+            let fit_w = (cap - 2.0 * PLAYER_PAD).max(1.0);
+            (vw, vh) = match fit_w / aspect <= room {
+                true => (fit_w, fit_w / aspect),
+                false => (room * aspect, room),
+            };
+            (vw, vh) = (vw.round().max(1.0), vh.round().max(1.0));
+            let next = (vw + 2.0 * PLAYER_PAD).max(PLAYER_MIN_W.min(cap)).round();
+            let settled = (next - panel_w).abs() < 1.0;
+            panel_w = next;
+            if settled {
+                break;
+            }
+        }
+        let mut head = measure(self, tree, 0, panel_w);
+        let mut foot = measure(self, tree, 2, panel_w);
+        let (head_h, foot_h) = (head.size().height, foot.size().height);
+        // (settled at this width; a last change of height only shrinks the video, never the window)
+        let room = (max.height - head_h - foot_h).max(1.0);
+        if vh > room {
+            (vw, vh) = ((room * aspect).round().max(1.0), room.round().max(1.0));
+        }
+        let video_l = layout::Limits::new(Size::new(vw, vh), Size::new(vw, vh));
+        let mut video =
+            self.parts[1]
+                .as_widget_mut()
+                .layout(&mut tree.children[1], renderer, &video_l);
+        head.move_to_mut(Point::ORIGIN);
+        video.move_to_mut(Point::new(((panel_w - vw) * 0.5).round(), head_h));
+        foot.move_to_mut(Point::new(0.0, head_h + vh));
+        layout::Node::with_children(
+            Size::new(panel_w, head_h + vh + foot_h),
+            vec![head, video, foot],
+        )
     }
 
     fn draw(
@@ -807,16 +819,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        if let Some(child) = layout.children().next() {
-            self.child.as_widget().draw(
-                &tree.children[0],
-                renderer,
-                theme,
-                style,
-                child,
-                cursor,
-                viewport,
-            );
+        for ((part, t), l) in self.parts.iter().zip(&tree.children).zip(layout.children()) {
+            part.as_widget()
+                .draw(t, renderer, theme, style, l, cursor, viewport);
         }
     }
 
@@ -827,10 +832,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
-        if let Some(child) = layout.children().next() {
-            self.child
-                .as_widget_mut()
-                .operate(&mut tree.children[0], child, renderer, operation);
+        for ((part, t), l) in (self.parts.iter_mut())
+            .zip(&mut tree.children)
+            .zip(layout.children())
+        {
+            part.as_widget_mut().operate(t, l, renderer, operation);
         }
     }
 
@@ -845,17 +851,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        if let Some(child) = layout.children().next() {
-            self.child.as_widget_mut().update(
-                &mut tree.children[0],
-                event,
-                child,
-                cursor,
-                renderer,
-                clipboard,
-                shell,
-                viewport,
-            );
+        for ((part, t), l) in (self.parts.iter_mut())
+            .zip(&mut tree.children)
+            .zip(layout.children())
+        {
+            part.as_widget_mut()
+                .update(t, event, l, cursor, renderer, clipboard, shell, viewport);
         }
     }
 
@@ -867,18 +868,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        layout
-            .children()
-            .next()
-            .map(|child| {
-                self.child.as_widget().mouse_interaction(
-                    &tree.children[0],
-                    child,
-                    cursor,
-                    viewport,
-                    renderer,
-                )
+        (self.parts.iter().zip(&tree.children).zip(layout.children()))
+            .map(|((p, t), l)| {
+                p.as_widget()
+                    .mouse_interaction(t, l, cursor, viewport, renderer)
             })
+            .max()
             .unwrap_or_default()
     }
 
@@ -890,14 +885,15 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for AspectFit<'_, Mes
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        let child = layout.children().next()?;
-        self.child.as_widget_mut().overlay(
-            &mut tree.children[0],
-            child,
-            renderer,
-            viewport,
-            translation,
-        )
+        let found: Vec<_> = (self.parts.iter_mut())
+            .zip(&mut tree.children)
+            .zip(layout.children())
+            .filter_map(|((p, t), l)| {
+                p.as_widget_mut()
+                    .overlay(t, l, renderer, viewport, translation)
+            })
+            .collect();
+        (!found.is_empty()).then(|| overlay::Group::with_children(found).overlay())
     }
 }
 

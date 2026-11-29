@@ -5,7 +5,7 @@
 //! reveals (another provider, a Labs switch). A hit lists "row title . page"; Enter
 //! or a click opens the page and marks the row, or the choice that reveals it.
 use super::pages;
-use super::state::{Section, State};
+use super::state::{CaptureTab, Section, State};
 use crate::shared::app_language::tr;
 use crate::shared::kit::setting_row;
 
@@ -36,6 +36,8 @@ pub struct Entry {
     pub mark: Option<String>,
     /// Where the row is down its page, 0 (first row) to 1 (last): the scroll to it.
     pub at: f32,
+    /// The Capture tab the row is on (`None`: any, or not on Capture).
+    pub tab: Option<CaptureTab>,
 }
 
 #[derive(Debug, Default)]
@@ -189,6 +191,79 @@ impl<K> crate::shared::secrets::KeyStore<K> for NoKeys {
     }
 }
 
+/// A group of rows with where it sits down its page: `offset` rows before it, `total` rows in all.
+struct Group {
+    tab: Option<CaptureTab>,
+    offset: usize,
+    total: usize,
+    rows: Rows,
+}
+
+/// Capture's rows by where they are: each tab's own (that tab), then the Saving rows every tab
+/// shares (no tab: they open on whichever is showing), then the Studio tab's extra Saving rows.
+/// A row's place counts the tab's rows and Saving's: Saving is the bottom of the page.
+fn capture_groups(state: &State) -> Vec<Group> {
+    use pages::capture::{saving, tab};
+    let shared = harvest_titles(|| drop(saving(state, CaptureTab::Snip)));
+    let extra: Rows = harvest_titles(|| drop(saving(state, CaptureTab::Studio)))
+        .into_iter()
+        .filter(|r| !shared.contains(r))
+        .collect();
+    let mut groups = Vec::new();
+    for t in CaptureTab::ALL {
+        let own = harvest_titles(|| drop(tab(state, t)));
+        let more = if t == CaptureTab::Studio {
+            extra.len()
+        } else {
+            0
+        };
+        if t == CaptureTab::Snip {
+            // (the shared Saving rows are listed once, with the first tab's place)
+            let total = own.len() + shared.len();
+            let offset = own.len();
+            groups.push(Group {
+                tab: Some(t),
+                offset: 0,
+                total,
+                rows: own,
+            });
+            groups.push(Group {
+                tab: None,
+                offset,
+                total,
+                rows: shared.clone(),
+            });
+        } else {
+            let total = own.len() + shared.len() + more;
+            groups.push(Group {
+                tab: Some(t),
+                offset: 0,
+                total,
+                rows: own,
+            });
+        }
+    }
+    let studio = groups.iter().find(|g| g.tab == Some(CaptureTab::Studio));
+    let offset = studio.map_or(0, |g| g.rows.len() + shared.len());
+    let total = studio.map_or(0, |g| g.total);
+    groups.push(Group {
+        tab: Some(CaptureTab::Studio),
+        offset,
+        total,
+        rows: extra,
+    });
+    groups
+}
+
+/// A page's rows: title, description.
+type Rows = Vec<(String, String)>;
+
+/// The rows (title, description) `build` lays out; a row built without a title has none and is not listed.
+fn harvest_titles(build: impl FnOnce()) -> Rows {
+    let ((), found) = setting_row::harvest(build);
+    found.into_iter().filter(|(t, _)| !t.is_empty()).collect()
+}
+
 /// The page entries and the rows of the pages `state` shows, each row marked itself.
 pub(super) fn rows(state: &State) -> Vec<Entry> {
     let mut all = Vec::new();
@@ -202,25 +277,50 @@ pub(super) fn rows(state: &State) -> Vec<Entry> {
             is_page: true,
             mark: None,
             at: 0.0,
+            tab: None,
         });
-        let ((), found) = setting_row::harvest(|| drop((page.view)(state)));
-        // (a row built without a title has none: it is not listed)
-        let found: Vec<_> = found.into_iter().filter(|(t, _)| !t.is_empty()).collect();
-        let last = found.len().saturating_sub(1).max(1) as f32;
-        all.extend(
-            found
-                .into_iter()
-                .enumerate()
-                .map(|(i, (title, desc))| Entry {
+        // Capture shows one tab at a time: every tab is read, then the Saving section below it
+        // (a row found twice is listed once, under the first). A row's `at` is its place down the
+        // whole page: the tab's rows, then Saving's.
+        let groups: Vec<Group> = match page.id {
+            Section::Capture => capture_groups(state),
+            _ => {
+                let rows = harvest_titles(|| drop((page.view)(state)));
+                vec![Group {
+                    tab: None,
+                    offset: 0,
+                    total: rows.len(),
+                    rows,
+                }]
+            }
+        };
+        for Group {
+            tab,
+            offset,
+            total,
+            rows,
+        } in groups
+        {
+            let last = total.saturating_sub(1).max(1) as f32;
+            for (i, (title, desc)) in rows.into_iter().enumerate() {
+                if all
+                    .iter()
+                    .any(|e| e.section == page.id && !e.is_page && e.title == title)
+                {
+                    continue;
+                }
+                all.push(Entry {
                     section: page.id,
                     page: name,
                     mark: Some(title.clone()),
                     title,
                     desc,
                     is_page: false,
-                    at: i as f32 / last,
-                }),
-        );
+                    at: (offset + i) as f32 / last,
+                    tab,
+                });
+            }
+        }
     }
     all
 }

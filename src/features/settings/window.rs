@@ -20,7 +20,7 @@ use crate::shared::kit::header::regular_with_chip;
 use crate::shared::kit::modal;
 use crate::shared::kit::nav_card::{Entry, Foot, nav_card};
 use crate::shared::kit::page_head::page_head;
-use crate::shared::kit::scroll::scroll;
+use crate::shared::kit::scroll::{floating, quiet};
 use crate::shared::kit::search_card::{Hit, search_card};
 use crate::shared::kit::text::sub;
 use crate::shared::kit::tokens::settings::{self, CONTENT_MAX, CONTENT_PAD, GUTTER, SEARCH_W};
@@ -70,10 +70,13 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     let cards = crate::dir_row![nav(state), page(state)]
         .spacing(GUTTER)
         .height(Fill);
-    let body: Element<'_, Message> = container(cards)
-        .padding(Padding::new(GUTTER).top(0.0))
-        .height(Fill)
-        .into();
+    // (the page's end side is the floating scrollbar's lane: `scroll::LANE` instead of the gutter)
+    let pad = Padding::new(GUTTER).top(0.0);
+    let pad = match crate::shared::kit::dir::rtl() {
+        true => pad.left(0.0),
+        false => pad.right(0.0),
+    };
+    let body: Element<'_, Message> = container(cards).padding(pad).height(Fill).into();
     // F13: the card hangs from the field, over the page
     let body = match search_hits(state) {
         Some(hits) => iced::widget::stack![body, hits].into(),
@@ -110,9 +113,15 @@ fn search_field(state: &State) -> Element<'_, Message> {
         .id(super::search::FIELD)
         .on_input(Message::SearchInput)
         .on_submit(Message::SearchGo);
-    let field = mouse_area(field).on_press(Message::SearchOpen);
+    // Closed: a click anywhere on the field opens the results at once (the field itself would eat
+    // the press, so a layer over it takes it and `SearchOpen` focuses the field) and no tooltip
+    // stays; open: the bare field takes the caret and the selection.
+    if state.search.is_some() {
+        return field.into();
+    }
+    let layer = mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::SearchOpen);
     hint(
-        field,
+        iced::widget::stack![field, layer],
         t!(win_search_ph),
         Why::Keys("Ctrl+K"),
         iced::widget::tooltip::Position::Bottom,
@@ -339,7 +348,7 @@ fn page(state: &State) -> Element<'_, Message> {
             } else {
                 pad.right(0.0)
             };
-            let page = scroll(container(page_col).padding(pad_beside).width(Fill))
+            let page = quiet(container(page_col).padding(pad_beside).width(Fill))
                 .id(super::search::PAGE)
                 .width(page_w + side)
                 .height(Fill);
@@ -371,7 +380,7 @@ fn page(state: &State) -> Element<'_, Message> {
             )
             .center_x(Fill)
             .width(Fill);
-            scroll(centered)
+            quiet(centered)
                 .id(super::search::PAGE)
                 .width(Fill)
                 .height(Fill)
@@ -385,11 +394,8 @@ fn page(state: &State) -> Element<'_, Message> {
             .into(),
         None => inside,
     };
-    floating_card(content)
-        .width(Fill)
-        .height(Fill)
-        .clip(true)
-        .into()
+    // the bar floats in the window margin beside the card (`scroll::floating`)
+    floating(floating_card(content).width(Fill).height(Fill).clip(true))
 }
 
 /// Closing with changes that can't be saved yet: Save / Discard / Keep editing.

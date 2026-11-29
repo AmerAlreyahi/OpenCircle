@@ -554,6 +554,11 @@ pub struct SnipConfig {
 pub struct RecordingConfig {
     /// Capture PC/system sound (OFF by default; remembered once turned on).
     pub sound_on: bool,
+    /// Microphone on when a recording starts (on by default; Settings > Capture).
+    pub mic_on: bool,
+    /// The microphone's device id (empty = the system default).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub mic_device: String,
     /// Video frame rate: 24, 30 or 60.
     pub fps: u32,
     /// Include the mouse cursor in video recordings.
@@ -574,6 +579,8 @@ impl Default for RecordingConfig {
     fn default() -> Self {
         RecordingConfig {
             sound_on: false,
+            mic_on: true,
+            mic_device: String::new(),
             fps: 30,
             show_cursor: true,
             countdown: 3,

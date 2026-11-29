@@ -2767,9 +2767,9 @@ fn hidden_features_have_no_bar_button_and_turning_them_on_brings_them_back() {
     );
     let names = bar_names(&app);
     // the design's bar, no Live translate, no Song search; Snip is out of Labs
-    let snip = names.iter().filter(|n| n.starts_with("Snip")).count();
+    let snip = names.iter().filter(|n| n.starts_with("Capture")).count();
     assert_eq!(snip, 1, "{names:?}");
-    let rest: Vec<_> = names.iter().filter(|n| !n.starts_with("Snip")).collect();
+    let rest: Vec<_> = names.iter().filter(|n| !n.starts_with("Capture")).collect();
     assert_eq!(
         rest,
         [
@@ -3255,7 +3255,7 @@ fn the_bottom_bar_has_every_main_action_on_any_screen() {
         for want in [
             "Live translate (Beta) · Alt+Shift+L",
             "Song search",
-            "Snip the screen · E",
+            "Capture · Alt+A",
         ] {
             assert!(tips.iter().any(|t| t == want), "{want}: {tips:?}");
         }
@@ -6253,7 +6253,7 @@ fn f3_keys_show_on_the_bar_and_after_a_selection() {
     let keys = BarKeys::of(&config::Config::default());
     assert_eq!(
         [&keys.search, &keys.copy_text, &keys.translate, &keys.edit].map(String::as_str),
-        ["L", "T", "R", "E"]
+        ["L", "T", "R", "Alt+A"]
     );
     let mut app = open_app(800, 600, 1.0);
     let texts = texts_of(&app, app.overlay);

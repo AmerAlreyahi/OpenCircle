@@ -117,8 +117,6 @@ strings! {
         | "ينتظر OpenCircle في علبة النظام دون أي نافذة";
     g_folder: "Save folder"
         | "مجلد الحفظ";
-    g_folder_desc: "Where Save starts. Files are OpenCircle-date-time.png"
-        | "يبدأ الحفظ من هنا. يُسمّى الملف OpenCircle مع التاريخ والوقت";
     g_folder_tip_browse: "Choose the save folder"
         | "اختيار مجلد الحفظ";
     g_update: "Keep OpenCircle up to date"
@@ -457,8 +455,8 @@ strings! {
         | "الصينية (التقليدية)";
     lang_zh: "Chinese (Simplified)"
         | "الصينية (المبسّطة)";
-    s_hero_desc: "Capture, mark up and copy a picture."
-        | "التقط صورة، ودوّن عليها، وانسخها.";
+    s_hero_desc: "Take pictures, record video and audio."
+        | "التقط صورًا وسجّل فيديو وصوتًا.";
     s_row_desc: "Click a window or drag an area"
         | "انقر نافذة أو اسحب لتحديد منطقة";
     s_copy: "Copy when picked"
@@ -1602,8 +1600,8 @@ strings! {
         | "البحث عن أغنية";
     bar_snip_image: "Snip image"
         | "لقطة للصورة";
-    bar_snip_screen: "Snip the screen"
-        | "لقطة للشاشة";
+    bar_snip_screen: "Capture"
+        | "الالتقاط";
     bar_select_text: "Select text"
         | "تحديد النص";
     bar_reading: "Reading text…"
@@ -2627,10 +2625,10 @@ strings! {
         | "القيمة 0 تخفي القائمة";
     ss_folder: "Save folder"
         | "مجلد الحفظ";
-    ss_folder_d: "Set once in General"
-        | "يُضبط مرة واحدة في عام";
-    ss_folder_open: "Open General"
-        | "فتح عام";
+    ss_folder_d: "Set once in Capture, under Saving"
+        | "يُضبط مرة واحدة في الالتقاط، ضمن الحفظ";
+    ss_folder_open: "Open Capture"
+        | "افتح الالتقاط";
     ss_name: "File name"
         | "اسم الملف";
     ss_name_d: "{date} and {time} are filled in when you save"
@@ -2841,8 +2839,6 @@ strings! {
         | "السمات، والتوهج حول شاشتك أثناء عمل OpenCircle.";
     pg_ai: "Search your screen in your browser, or ask an AI about what you circled."
         | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة.";
-    pg_studio: "Edit, number steps, hide secrets and export, in a full window."
-        | "حرّر وعدّد الخطوات وأخفِ المعلومات الحساسة وصدّر، في نافذة كاملة.";
     pg_extensions: "Optional tools you add only when you want them. Not added means nothing on disk and nothing running."
         | "أدوات اختيارية تضيفها عندما تريد. غير المُضافة لا تشغل مساحة ولا تعمل.";
     pg_about: "What OpenCircle is, who made it, and what it is built on."
@@ -2897,6 +2893,54 @@ strings! {
         | "قارئ Windows نفسه. الأسرع";
     t_accurate_d: "PaddleOCR. Best on small or mixed text"
         | "PaddleOCR. الأفضل للنص الصغير أو المختلط";
+    cap_snip_d: "Pictures, marked up"
+        | "صور مع تدوين";
+    cap_video_d: "Screen recordings"
+        | "تسجيلات الشاشة";
+    cap_audio_d: "Sound only"
+        | "صوت فقط";
+    cap_studio: "Studio"
+        | "استوديو اللقطات";
+    cap_studio_d: "The full editor"
+        | "المحرر الكامل";
+    cap_countdown_d: "Time to get ready before recording starts"
+        | "وقت للاستعداد قبل بدء التسجيل";
+    cap_mic: "Microphone at start"
+        | "الميكروفون عند البدء";
+    cap_mic_d: "You can mute it on the bar any time"
+        | "يمكنك كتمه من الشريط في أي وقت";
+    cap_pc: "PC sound at start"
+        | "صوت الجهاز عند البدء";
+    cap_pc_d: "Record what your PC plays"
+        | "تسجيل ما يشغّله جهازك";
+    cap_ptr: "Show mouse pointer"
+        | "إظهار مؤشر الماوس";
+    cap_ptr_d: "Draw the pointer into the video"
+        | "رسم المؤشر في الفيديو";
+    cap_fps: "Frame rate"
+        | "معدل الإطارات";
+    cap_fps_d: "Higher is sharper and makes a bigger file"
+        | "الأعلى أوضح ويعطي ملفًا أكبر";
+    cap_devices: "Sound devices"
+        | "أجهزة الصوت";
+    cap_mic_device: "Microphone device"
+        | "جهاز الميكروفون";
+    cap_mic_device_d: "Used by Video and Audio"
+        | "يستخدمه الفيديو والصوت";
+    cap_default_mic: "Default microphone"
+        | "الميكروفون الافتراضي";
+    cap_pictures: "Pictures folder"
+        | "مجلد الصور";
+    cap_pictures_d: "Where pictures are saved"
+        | "أين تُحفظ الصور";
+    cap_videos: "Videos folder"
+        | "مجلد الفيديو";
+    cap_videos_d: "Where videos are saved"
+        | "أين يُحفظ الفيديو";
+    cap_audios: "Audio folder"
+        | "مجلد الصوت";
+    cap_audios_d: "Where audio recordings are saved"
+        | "أين تُحفظ التسجيلات الصوتية";
     sn_capture: "Capture"
         | "الالتقاط";
     sn_picture: "Picture"
@@ -2909,14 +2953,8 @@ strings! {
         | "فيديو";
     sn_mode_audio: "Audio"
         | "صوت";
-    ss_after: "After a capture"
-        | "بعد الالتقاط";
     ss_after_d: "Where a picture opens once you have picked an area"
         | "أين تُفتح الصورة بعد اختيار منطقة";
-    sn_widget_d: "Mark it up in the small toolbar under the area."
-        | "دوّن عليها في الشريط الصغير أسفل المنطقة.";
-    ss_studio_d: "Opens the picture in the full editor window."
-        | "يفتح الصورة في نافذة المحرر الكاملة.";
     c_see_how: "See how it works"
         | "شاهد كيف يعمل";
     sec_answers: "Answers"
@@ -2977,10 +3015,6 @@ strings! {
         | "عندما يكون الوضع داكنًا";
     st_opening: "Opening"
         | "الفتح";
-    ss_open_in_snip: "Chosen in Snip, under After a capture"
-        | "يُختار في «لقطة الشاشة»، ضمن «بعد الالتقاط»";
-    ss_open_snip: "Open Snip"
-        | "افتح لقطة الشاشة";
     rec_pause: "Pause"
         | "إيقاف مؤقت";
     rec_resume: "Resume"
@@ -3061,6 +3095,10 @@ strings! {
         | "العد التنازلي";
     rec_countdown_3s: "3 seconds"
         | "3 ثوانٍ";
+    rec_countdown_5s: "5 seconds"
+        | "5 ثوانٍ";
+    rec_countdown_10s: "10 seconds"
+        | "10 ثوانٍ";
     rec_on: "On"
         | "مفعّل";
     g_rec_save_on_stop: "Save recordings when they stop"

@@ -6,7 +6,7 @@
 //! The host (the Studio window) owns a `Dialog` while it is open:
 //! `Dialog::open(default_folder)`, show `view(window)` mapped to its own message, feed every `Msg` to
 //! `update`, and act on the `Out` (`Changed`: persist with
-//! `config::update(|c| dialog.apply(c))`; `OpenGeneral`: open Settings > General; `Close`: drop it). `theme_of` gives the Studio window's theme.
+//! `config::update(|c| dialog.apply(c))`; `OpenCapture`: open Settings > Capture with Saving in view; `Close`: drop it). `theme_of` gives the Studio window's theme.
 use iced::widget::{column, container};
 use iced::{Element, Fill, Length, Size, widget::tooltip::Position};
 
@@ -122,7 +122,7 @@ pub enum Msg {
     /// Save size (`snip.max_edge`).
     MaxEdge(u32),
     /// Save folder's button: Settings opens on General (the one home of the folder).
-    OpenGeneral,
+    OpenCapture,
     ResetToolStyles,
     /// Interface size (percent, one of `CHAT_ZOOM`): the Studio sets it (C3).
     UiZoom(u16),
@@ -141,8 +141,8 @@ pub enum Out {
     None,
     /// Something changed: persist with `Dialog::apply` and re-read the config.
     Changed,
-    /// Open Settings > General (the Save folder).
-    OpenGeneral,
+    /// Open Settings > Capture with Saving in view (the Save folder).
+    OpenCapture,
     Close,
 }
 
@@ -245,7 +245,7 @@ impl Dialog {
                 self.ui_zoom = z; // (the Studio acts on it before this)
                 Out::None
             }
-            Msg::OpenGeneral => Out::OpenGeneral,
+            Msg::OpenCapture => Out::OpenCapture,
             Msg::ResetToolStyles => {
                 (self.reset_styles, self.tool_styles_set) = (true, false);
                 Out::Changed
@@ -697,7 +697,7 @@ impl Dialog {
                                 setting_row::action(
                                     t!(ss_folder_open),
                                     Kind::Elevated,
-                                    Some(Msg::OpenGeneral),
+                                    Some(Msg::OpenCapture),
                                 ),
                             ),
                         ],
@@ -955,7 +955,7 @@ mod tests {
             assert_eq!(d.update(Msg::Tab(tab)), Out::None);
             assert_eq!(d.tab(), tab);
         }
-        assert_eq!(d.update(Msg::OpenGeneral), Out::OpenGeneral);
+        assert_eq!(d.update(Msg::OpenCapture), Out::OpenCapture);
         assert_eq!(d.update(Msg::Close), Out::Close);
     }
 

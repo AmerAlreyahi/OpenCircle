@@ -303,12 +303,14 @@ impl App {
         let mics = platform::audio::devices(platform::audio::Kind::Mic(None)).unwrap_or_default();
         rec.mic_ids = mics.iter().map(|d| d.id.clone()).collect();
         rec.bar.mics = mics.into_iter().map(|d| d.name).collect();
-        rec.bar.mic = (!rec.bar.mics.is_empty()).then_some(0);
+        let rc = crate::shared::config::current().snip.recording;
+        // Settings > Capture: the chosen microphone (else the system default, listed first)
+        rec.bar.mic = chosen_mic(&rec.mic_ids, &rc.mic_device);
+        rec.bar.muted = !rc.mic_on;
         rec.bar.sound = platform::audio::devices(platform::audio::Kind::System)
             .ok()
             .and_then(|d| d.into_iter().next())
             .map(|d| d.name);
-        let rc = crate::shared::config::current().snip.recording;
         rec.bar.sound_on = rc.sound_on && rec.bar.sound.is_some();
         rec.bar.fps = rc.fps;
         rec.bar.show_cursor = rc.show_cursor;
@@ -418,7 +420,13 @@ impl App {
     fn record_go(&mut self, at: Instant) -> Task<Message> {
         let ready = matches!(self.rec.state, State::Picking | State::Asking);
         let picked = match ready {
-            true => self.record_event(Event::Picked { ask: false }, at),
+            true => self.record_event(
+                Event::Picked {
+                    ask: false,
+                    secs: self.rec.bar.countdown,
+                },
+                at,
+            ),
             false => Task::none(),
         };
         self.rec.count_at = at;
@@ -855,7 +863,7 @@ impl App {
                 return self.record_show(at);
             }
             M::SetCountdown(secs) => {
-                if [0, 3].contains(&secs) {
+                if [0, 3, 5, 10].contains(&secs) {
                     self.rec.bar.countdown = secs;
                     self.rec.bar.menu = Menu::None;
                     crate::shared::config::update_in_background(move |c| {
@@ -1935,6 +1943,12 @@ impl App {
     }
 }
 
+/// The microphone Settings chose (by device id) among `ids`, else the first (the system default
+/// is listed first); `None` when there is none.
+fn chosen_mic(ids: &[String], wanted: &str) -> Option<usize> {
+    (!ids.is_empty()).then(|| ids.iter().position(|id| id == wanted).unwrap_or(0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2152,7 +2166,7 @@ mod tests {
         assert!(app.windows.record_thumb().is_some());
         let mut app2 = App::idle(iced::window::Id::unique());
         let _ = app2.record_start_on(false, Target::WholeScreen, false);
-        let _ = app2.record_event(Event::Picked { ask: true }, Instant::now());
+        let _ = app2.record_event(Event::Picked { ask: true, secs: 3 }, Instant::now());
         let _ = app2.record_event(Event::Denied, Instant::now());
         assert_eq!(
             rows(),
@@ -2225,6 +2239,51 @@ mod tests {
             "the start key skips: {:?}",
             app.rec.state
         );
+    }
+
+    /// C-02: the bar's Options popover picks 5 and 10 s too; the pick is kept and the countdown
+    /// counts from it (the chosen one is the selected row).
+    #[test]
+    fn c02_the_bar_options_offer_5_and_10_seconds() {
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.countdown = 10;
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            app.rec.real = Some(Real::default());
+            app.rec.region = Some((0, 0, 640, 360));
+            let _ = app.record_start_on(false, Target::Area, true);
+            assert_eq!(app.rec.bar.countdown, 10, "the chosen value is the bar's");
+            let _ = app.on_record_bar(B::SetCountdown(5));
+            assert_eq!(app.rec.bar.countdown, 5);
+            let _ = app.on_record_bar(B::Record);
+            assert_eq!(app.rec.state, State::Countdown(5));
+        });
+    }
+
+    /// C-02 (review 5, 10): the recorder starts muted when Settings > Capture has the microphone off,
+    /// uses the chosen device, and counts down from the chosen seconds.
+    #[test]
+    fn c02_the_recorder_follows_the_capture_settings() {
+        let ids = ["default".to_string(), "usb".to_string()];
+        assert_eq!(chosen_mic(&ids, "usb"), Some(1), "the chosen device");
+        assert_eq!(chosen_mic(&ids, ""), Some(0), "none chosen: the first");
+        assert_eq!(chosen_mic(&ids, "unplugged"), Some(0), "gone: the first");
+        assert_eq!(chosen_mic(&[], "usb"), None, "no microphone");
+        for (mic_on, secs) in [(false, 5u8), (true, 10), (true, 3)] {
+            let mut cfg = crate::shared::config::Config::default();
+            cfg.snip.recording.mic_on = mic_on;
+            cfg.snip.recording.countdown = secs;
+            crate::shared::config::with_test_config(cfg, || {
+                let mut app = app();
+                app.rec.real = Some(Real::default());
+                app.rec.region = Some((0, 0, 640, 360));
+                let _ = app.record_start_on(false, Target::Area, true);
+                assert_eq!(app.rec.bar.muted, !mic_on, "muted at start");
+                assert_eq!(app.rec.bar.countdown, secs);
+                let _ = app.on_record_bar(B::Record);
+                assert_eq!(app.rec.state, State::Countdown(secs), "counts from {secs}");
+            });
+        }
     }
 
     /// R04-52 (Q4, hermetic: a temp folder, no real data folder): an unsaved recording goes to

@@ -76,9 +76,13 @@ pub enum Event {
     /// The area, window or screen was picked (`ask`: Wayland asks the desktop).
     Picked {
         ask: bool,
+        /// The countdown's seconds (Settings > Capture: 3, 5 or 10; 0 = off: one step).
+        secs: u8,
     },
     #[cfg_attr(not(test), allow(dead_code))] // R-04: the desktop's answer, the countdown, the key
-    Allowed,
+    Allowed {
+        secs: u8,
+    },
     #[cfg_attr(not(test), allow(dead_code))]
     Denied,
     /// One second of the countdown went by.
@@ -158,16 +162,16 @@ impl State {
             (S::Idle | S::Result { .. } | S::Error(_), E::StartAudio) => {
                 (S::Recording { audio_only: true }, Some(Effect::Begin))
             }
-            (S::Picking, E::Picked { ask: true }) => (S::Asking, None),
-            (S::Picking, E::Picked { ask: false }) | (S::Asking, E::Allowed) => {
-                (S::Countdown(3), None)
+            (S::Picking, E::Picked { ask: true, .. }) => (S::Asking, None),
+            (S::Picking, E::Picked { ask: false, secs }) | (S::Asking, E::Allowed { secs }) => {
+                (S::Countdown(secs.max(1)), None)
             }
             (S::Idle | S::Result { .. } | S::Error(_), E::StartAudioCounted) => {
                 (S::AudioCountdown(3), None)
             }
             (S::Picking | S::Asking, E::Esc) => (S::Idle, None),
             (S::Asking, E::Denied) => (S::Error(Fault::Refused), None),
-            // 3, 2, 1
+            // n .. 1 (the chosen seconds)
             (S::Countdown(n), E::Tick) if n > 1 => (S::Countdown(n - 1), None),
             (S::Countdown(_), E::Tick | E::Skip) => {
                 (S::Recording { audio_only: false }, Some(Effect::Begin))
@@ -242,9 +246,40 @@ mod tests {
                 S::Recording { audio_only: true },
                 Some(F::Begin),
             ),
-            (S::Picking, E::Picked { ask: true }, S::Asking, None),
-            (S::Picking, E::Picked { ask: false }, S::Countdown(3), None),
-            (S::Asking, E::Allowed, S::Countdown(3), None),
+            (
+                S::Picking,
+                E::Picked { ask: true, secs: 3 },
+                S::Asking,
+                None,
+            ),
+            (
+                S::Picking,
+                E::Picked {
+                    ask: false,
+                    secs: 3,
+                },
+                S::Countdown(3),
+                None,
+            ),
+            (
+                S::Picking,
+                E::Picked {
+                    ask: false,
+                    secs: 10,
+                },
+                S::Countdown(10),
+                None,
+            ),
+            (
+                S::Picking,
+                E::Picked {
+                    ask: false,
+                    secs: 5,
+                },
+                S::Countdown(5),
+                None,
+            ),
+            (S::Asking, E::Allowed { secs: 3 }, S::Countdown(3), None),
             (S::Asking, E::Denied, S::Error(Fault::Refused), None),
             (S::Countdown(3), E::Tick, S::Countdown(2), None),
             (S::Countdown(2), E::Tick, S::Countdown(1), None),
@@ -385,7 +420,7 @@ mod tests {
             E::Flushed,
             E::Tick,
             E::Skip,
-            E::Allowed,
+            E::Allowed { secs: 3 },
             E::Denied,
         ];
         for event in all {

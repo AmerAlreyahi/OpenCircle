@@ -115,6 +115,8 @@ ICONS=$(printf '%s,' \
   U+E068 `# camera (Snip pick switch: Picture)` \
   U+E1AA `# volume-2 (recording bar: PC sound on)` \
   U+E1AB `# volume-x (recording bar: PC sound off)` \
+  U+E044 `# aperture (Capture: the Settings page, the bar button)` \
+  U+E116 `# maximize-2 (Settings preview: show bigger)` \
 )
 uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

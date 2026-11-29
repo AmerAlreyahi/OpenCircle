@@ -10,6 +10,6 @@ pub const ACTION: Action = Action {
         ctrl: false,
         letter: 'e',
     },
-    icon: '\u{e151}', // lucide "scissors"
+    icon: '\u{e044}', // lucide "aperture" (Capture)
     run: Run::Snip,
 };

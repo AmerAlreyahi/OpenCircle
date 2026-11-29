@@ -2172,3 +2172,32 @@ fn r04_60_the_recording_keys_join_older_files_once() {
         Config::default().quick_actions.len()
     );
 }
+
+/// C-02 (review 5): the two microphone keys of Settings > Capture: defaults (on, system default),
+/// parsed, written back and read again, and an older file without them still loads.
+#[test]
+fn c02_the_microphone_keys_default_parse_round_trip_and_load_from_old_files() {
+    let d = Config::default().snip.recording;
+    assert!(d.mic_on && d.mic_device.is_empty());
+    let (c, w) =
+        Config::parse("[snip.recording]\nmic_on = false\nmic_device = \"usb-1\"\ncountdown = 10\n");
+    assert!(w.is_empty(), "{w:?}");
+    assert!(!c.snip.recording.mic_on);
+    assert_eq!(c.snip.recording.mic_device, "usb-1");
+    assert_eq!(c.snip.recording.countdown, 10, "5 and 10 s are allowed");
+    let dir = crate::shared::paths::test_dir("c02-mic");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    c.save_to(&path).unwrap();
+    let (back, w) = Config::load_from(&path);
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(back.snip.recording, c.snip.recording);
+    let _ = std::fs::remove_dir_all(&dir);
+    // a file from before the keys: loads clean, the defaults hold
+    let (old, w) = Config::parse("version = 17\n[snip.recording]\nfps = 60\n");
+    assert!(w.is_empty(), "{w:?}");
+    assert!(old.snip.recording.mic_on && old.snip.recording.mic_device.is_empty());
+    assert_eq!(old.snip.recording.fps, 60);
+    let (_, w) = Config::parse("[snip.recording]\ncountdown = 4\n");
+    assert!(!w.is_empty(), "4 s is not a choice");
+}

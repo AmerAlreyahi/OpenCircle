@@ -1722,6 +1722,7 @@ impl Windows {
                     let id = *id;
                     let outcome = settings::update(state, msg);
                     let leaving = state.leaving();
+                    let extras = settings_extras(state);
                     let keys = state.take_key_jobs();
                     let keys = Task::batch(keys.into_iter().map(|(song, job)| {
                         crate::app::background::background(move |tx| {
@@ -1734,6 +1735,7 @@ impl Windows {
                             })
                         })
                     }));
+                    let keys = Task::batch([keys, extras]);
                     match outcome {
                         settings::Outcome::Saved(_) => {} // applied above, when the write landed
                         settings::Outcome::Write(w) => {
@@ -3104,3 +3106,25 @@ pub use record::work_rect;
 mod studio;
 #[cfg(test)]
 mod tests;
+
+/// What a Settings update asked for besides its outcome, batched with it: the microphones listed
+/// off the UI thread (answered as `Message::Mics`) and a scroll the outcome had no room for.
+fn settings_extras(state: &mut settings::State) -> Task<Msg> {
+    let mics = state.take_mics_wanted().then(|| {
+        crate::app::background::background(move |tx| {
+            let kind = crate::shared::platform::audio::Kind::Mic(None);
+            let found = crate::shared::platform::audio::devices(kind).unwrap_or_default();
+            let found: Vec<_> = found.into_iter().map(|d| (d.id, d.name)).collect();
+            let _ = tx.unbounded_send(found);
+        })
+        .map(|m| Msg::Settings(settings::Message::Mics(m)))
+    });
+    let scroll = state.take_scroll().map(|y| {
+        let to = iced::widget::scrollable::RelativeOffset {
+            x: Some(0.0),
+            y: Some(y),
+        };
+        iced::widget::operation::snap_to(crate::features::settings::search::PAGE, to)
+    });
+    Task::batch(mics.into_iter().chain(scroll))
+}

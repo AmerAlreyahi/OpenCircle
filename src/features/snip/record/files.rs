@@ -198,16 +198,9 @@ pub fn touch(file: &Path) {
     }
 }
 
-/// Default OS folder for saved recordings by kind:
-/// video -> Videos/OpenCircle, audio -> Music/OpenCircle (Windows Known Folders / Linux XDG user dirs),
-/// falling back to Pictures/OpenCircle/Recordings when the OS has no Videos/Music dir.
+/// Default OS folder for saved recordings by kind (`paths::recordings_folder`, which Settings shows too).
 pub fn default_folder(audio_only: bool) -> Option<PathBuf> {
-    let base = match audio_only {
-        true => dirs::audio_dir(),
-        false => dirs::video_dir(),
-    };
-    base.map(|d| d.join("OpenCircle"))
-        .or_else(|| dirs::picture_dir().map(|d| d.join("OpenCircle").join("Recordings")))
+    crate::shared::paths::recordings_folder(audio_only)
 }
 
 /// Resolved recording save folder from config (custom folder if set, else default_folder).

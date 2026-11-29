@@ -802,7 +802,7 @@ const FEATURE_LEGACY: &[&str] = &[
     "features/settings/model_list.rs",
     "features/settings/pages/ai.rs",
     "features/settings/pages/general.rs",
-    "features/settings/pages/snip.rs",
+    "features/settings/pages/capture.rs",
     "features/settings/pages/text_reading.rs",
     "features/settings/pages/translate.rs",
     "features/settings/previews/online.rs",

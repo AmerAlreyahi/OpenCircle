@@ -48,7 +48,7 @@ pub enum Menu {
     Audio,
     /// Dedicated Hide zones popover (Hide an area, Hide an app, Clear all).
     Hide,
-    /// Recording options popover (fps 24/30/60, show cursor, countdown 0/3 s).
+    /// Recording options popover (fps 24/30/60, show cursor, countdown off/3/5/10 s).
     Options,
 }
 
@@ -89,7 +89,7 @@ pub enum Msg {
     SetFps(u32),
     /// Show cursor choice from the Options popover.
     SetCursor(bool),
-    /// Countdown choice from the Options popover (0 or 3 s).
+    /// Countdown choice from the Options popover (0, 3, 5 or 10 s).
     SetCountdown(u8),
     /// The error card's fix (record without a microphone) and Try again.
     Fix,
@@ -125,7 +125,7 @@ pub struct Bar {
     pub sound_level: f32,
     /// Show cursor in video recordings.
     pub show_cursor: bool,
-    /// Pre-record countdown seconds (0 or 3).
+    /// Pre-record countdown seconds (0, 3, 5 or 10).
     pub countdown: u8,
     /// True when an unmuted mic is delivering all-zero packets (shows calm notice card).
     pub mic_silent: bool,
@@ -208,7 +208,7 @@ impl Bar {
                 1 + usize::from(self.can_hide_app) + usize::from(self.zones > 0),
                 0,
             ),
-            Menu::Options => (7, 2),
+            Menu::Options => (9, 2),
         }
     }
 
@@ -506,14 +506,20 @@ impl Bar {
         ));
         rows.push(option_list::separator());
         rows.push(parts::heading(t!(rec_countdown)));
-        rows.push(option_list::floating_item(
-            t!(rec_countdown_3s),
-            self.countdown == 3,
-            None,
-            false,
-            self.countdown == 3,
-            Msg::SetCountdown(3),
-        ));
+        for (secs, name) in [
+            (3, t!(rec_countdown_3s)),
+            (5, t!(rec_countdown_5s)),
+            (10, t!(rec_countdown_10s)),
+        ] {
+            rows.push(option_list::floating_item(
+                name,
+                self.countdown == secs,
+                None,
+                false,
+                self.countdown == secs,
+                Msg::SetCountdown(secs),
+            ));
+        }
         rows.push(option_list::floating_item(
             t!(rec_off),
             self.countdown == 0,
@@ -925,6 +931,8 @@ mod tests {
             Msg::SetCursor(true),
             Msg::SetCursor(false),
             Msg::SetCountdown(3),
+            Msg::SetCountdown(5),
+            Msg::SetCountdown(10),
             Msg::SetCountdown(0),
         ] {
             assert!(

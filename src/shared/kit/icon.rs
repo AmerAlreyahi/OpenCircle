@@ -85,6 +85,12 @@ pub enum Icon {
     Chat,
     /// lucide "scissors".
     Scissors,
+    /// lucide "audio-lines" (Capture's Audio tab).
+    AudioLines,
+    /// lucide "maximize-2" (the Settings preview's show bigger).
+    Maximize2,
+    /// lucide "aperture": Capture (the Settings page, the bar's button).
+    Aperture,
     /// lucide "sparkles".
     Sparkles,
     /// lucide "music".
@@ -120,7 +126,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 60] = [
+    pub const ALL: [Icon; 63] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -162,6 +168,9 @@ impl Icon {
         Icon::CircleArrowOut,
         Icon::Chat,
         Icon::Scissors,
+        Icon::Aperture,
+        Icon::Maximize2,
+        Icon::AudioLines,
         Icon::Sparkles,
         Icon::Music,
         Icon::Keyboard,
@@ -236,6 +245,9 @@ impl Icon {
             Icon::CircleArrowOut => '\u{e3fe}',
             Icon::Chat => '\u{e119}',
             Icon::Scissors => '\u{e151}',
+            Icon::Aperture => '\u{e044}',
+            Icon::Maximize2 => '\u{e116}',
+            Icon::AudioLines => '\u{e55e}',
             Icon::Sparkles => '\u{e416}',
             Icon::Music => '\u{e125}',
             Icon::Keyboard => '\u{e283}',

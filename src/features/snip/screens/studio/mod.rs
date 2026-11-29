@@ -338,8 +338,8 @@ pub enum Outcome {
     PickFile,
     /// The preferences dialog changed something: write it (`Studio::apply_prefs`).
     ApplyPrefs,
-    /// Open Settings > General (the Save folder).
-    PrefsOpenGeneral,
+    /// Open Settings > Capture with Saving in view (the Save folder).
+    PrefsOpenCapture,
     /// The open-file dialog for several pictures, then `Msg::AddFiles`.
     PickFiles,
     /// Read these files and add each as a step.
@@ -1579,7 +1579,7 @@ impl Studio {
                 match d.update(m) {
                     preferences::Out::None => Outcome::None,
                     preferences::Out::Changed => Outcome::ApplyPrefs,
-                    preferences::Out::OpenGeneral => Outcome::PrefsOpenGeneral,
+                    preferences::Out::OpenCapture => Outcome::PrefsOpenCapture,
                     preferences::Out::Close => {
                         self.prefs = None;
                         Outcome::None

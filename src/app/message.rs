@@ -232,7 +232,10 @@ impl BarKeys {
             translate: key(&crate::features::translate::action::ACTION),
             live: quick(crate::features::translate::action::ACTION.id, true),
             song: quick("song_search", false),
-            edit: key(&crate::features::snip::action::ACTION),
+            // the Capture button names the global key the user has (Alt+A), else the overlay's letter
+            edit: Some(quick("snip", false))
+                .filter(|k| !k.is_empty())
+                .unwrap_or_else(|| key(&crate::features::snip::action::ACTION)),
         }
     }
 }

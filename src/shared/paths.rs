@@ -8,7 +8,18 @@ use std::path::{Path, PathBuf};
 const CAPITAL: &str = "OpenCircle";
 const LOWER: &str = "opencircle";
 
-/// `<data>/OpenCircle` (the temp folder when the OS has no data folder).
+/// Default OS folder for saved recordings by kind:
+/// video -> Videos/OpenCircle, audio -> Music/OpenCircle (Windows Known Folders / Linux XDG user dirs),
+/// falling back to Pictures/OpenCircle/Recordings when the OS has no Videos/Music dir.
+pub fn recordings_folder(audio_only: bool) -> Option<PathBuf> {
+    let base = match audio_only {
+        true => dirs::audio_dir(),
+        false => dirs::video_dir(),
+    };
+    base.map(|d| d.join("OpenCircle"))
+        .or_else(|| dirs::picture_dir().map(|d| d.join("OpenCircle").join("Recordings")))
+}
+
 /// Where saves go when no folder is set: the Pictures folder + `OpenCircle`.
 pub fn pictures_folder() -> Option<PathBuf> {
     dirs::picture_dir().map(|p| p.join("OpenCircle"))

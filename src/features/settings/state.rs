@@ -42,7 +42,7 @@ use crate::shared::secrets::{KeyStore, Keyring, Secret, SecretsError};
 use crate::shared::theme;
 
 use super::pages;
-use super::pages::snip::open_keyboard_settings;
+use super::pages::capture::open_keyboard_settings;
 use super::pages::text_reading::open_language_settings;
 use super::previews;
 
@@ -529,8 +529,7 @@ pub enum Section {
     Appearance,
     Look,
     Shortcuts,
-    Snip,
-    Studio,
+    Capture,
     Extensions,
     Ai,
     TextReading,
@@ -540,6 +539,64 @@ pub enum Section {
     Privacy,
     Labs,
     About,
+}
+
+/// The Capture page's tool tabs (a view switch: each tab its own rows; Saving always below).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptureTab {
+    #[default]
+    Snip,
+    Video,
+    Audio,
+    Studio,
+}
+
+impl CaptureTab {
+    pub const ALL: [CaptureTab; 4] = [Self::Snip, Self::Video, Self::Audio, Self::Studio];
+}
+
+/// One entry of the Capture page's microphone list (`id` empty: the system default).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MicChoice {
+    pub id: String,
+    pub name: String,
+}
+
+impl std::fmt::Display for MicChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.name)
+    }
+}
+
+/// The microphone list's first entry: whatever the system's default is.
+fn system_mic() -> MicChoice {
+    MicChoice {
+        id: String::new(),
+        name: crate::shared::app_language::tr(crate::shared::app_language::S::cap_default_mic)
+            .to_string(),
+    }
+}
+
+/// The recording folders the Capture page browses for (Pictures is General's `save_folder`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RecFolder {
+    Videos,
+    Audio,
+}
+
+impl RecFolder {
+    pub fn get(self, rc: &config::RecordingConfig) -> &str {
+        match self {
+            Self::Videos => &rc.video_folder,
+            Self::Audio => &rc.audio_folder,
+        }
+    }
+    fn set(self, rc: &mut config::RecordingConfig, dir: String) {
+        match self {
+            Self::Videos => rc.video_folder = dir,
+            Self::Audio => rc.audio_folder = dir,
+        }
+    }
 }
 
 /// A shortcut field: the capture shortcut or quick action `n`.
@@ -571,6 +628,15 @@ fn quick_text(config: &Config) -> Vec<SlotText> {
 
 pub struct State {
     pub(super) section: Section,
+    /// The Capture page's tab, and the folder the picker answers for (`None`: Pictures).
+    pub(super) capture_tab: CaptureTab,
+    pub(super) browsing: Option<RecFolder>,
+    /// The microphones the Capture page lists (read when a recording tab opens): id, name.
+    pub(super) mics: Vec<MicChoice>,
+    pub(super) mics_asked: bool,
+    /// Work the shell batches with whatever an update returned (`take_mics_wanted`, `take_scroll`).
+    mics_wanted: bool,
+    scroll_to: Option<f32>,
     /// A Studio-rows write is on a worker thread / rows changed meanwhile (`studio_write`).
     pub(super) studio_writing: bool,
     pub(super) studio_dirty: bool,
@@ -786,6 +852,15 @@ pub enum Message {
     DismissFolderNote,
     /// The Browse button: the shell opens the folder picker.
     BrowseFolder,
+    /// The Capture page's tab.
+    CaptureTab(CaptureTab),
+    /// Capture with Saving in view (the Studio's preferences point here: its folder is set there).
+    OpenCaptureSaving,
+    /// The microphones found (id, name), answering `Outcome::ListMics`.
+    Mics(Vec<(String, String)>),
+    /// Browse / Reset of the Videos or Audio folder.
+    BrowseRec(RecFolder),
+    ClearRec(RecFolder),
     RecSaveOnStop(bool),
     /// The picker's answer (`None` = cancelled).
     Folder(Option<PathBuf>),
@@ -1258,6 +1333,12 @@ impl State {
         let mut s = State {
             studio: crate::features::snip::screens::studio::preferences::Dialog::from(&config),
             section: Section::General,
+            capture_tab: CaptureTab::default(),
+            browsing: None,
+            mics: vec![system_mic()],
+            mics_asked: false,
+            mics_wanted: false,
+            scroll_to: None,
             studio_writing: false,
             studio_dirty: false,
             studio_seq: 0,
@@ -1343,6 +1424,34 @@ impl State {
     /// What look `theme` is (Custom: the draft's own).
     pub(super) fn look(&self, theme: LookTheme) -> Look {
         theme.look(&self.draft.look.custom)
+    }
+
+    /// Shows `tab`. A recording tab needs the microphones: `true` = they are asked for (once, whatever
+    /// else the update returns: the shell reads `take_mics_wanted`, lists them off the UI thread and
+    /// answers `Message::Mics`).
+    pub(super) fn set_capture_tab(&mut self, tab: CaptureTab) -> bool {
+        self.capture_tab = tab;
+        let wants = matches!(tab, CaptureTab::Video | CaptureTab::Audio) && !self.mics_asked;
+        self.mics_asked |= wants;
+        self.mics_wanted |= wants;
+        wants
+    }
+
+    /// The microphones were asked for since the last call (the shell lists them on a worker).
+    pub fn take_mics_wanted(&mut self) -> bool {
+        std::mem::take(&mut self.mics_wanted)
+    }
+
+    /// A scroll the update could not return (it returned other work): where, 0..1.
+    pub fn take_scroll(&mut self) -> Option<f32> {
+        self.scroll_to.take()
+    }
+
+    /// The Capture page's microphone list: the system default first, then these (id, name).
+    pub(super) fn set_mics(&mut self, found: Vec<(String, String)>) {
+        self.mics = std::iter::once(system_mic())
+            .chain(found.into_iter().map(|(id, name)| MicChoice { id, name }))
+            .collect();
     }
 
     /// The Studio page's rows (by title, in this order): the Studio's own preferences rows.
@@ -1803,12 +1912,20 @@ fn open_hit(state: &mut State, at: Option<usize>) -> Outcome {
     };
     state.search = None;
     let out = update(state, Message::Section(hit.section));
+    if let Some(tab) = hit.tab {
+        state.set_capture_tab(tab);
+    }
     state.marked = hit.mark;
     state.marked_at = state.marked.as_ref().map(|_| Instant::now());
     match (out, state.marked.is_some()) {
         // the page scrolls to the row (a row down the page: where it is in the list)
         (Outcome::None, true) => Outcome::ScrollTo(hit.at),
-        (out, _) => out,
+        // other work came first (the page's clip is fetched): the shell batches the scroll with it
+        (out, true) => {
+            state.scroll_to = Some(hit.at);
+            out
+        }
+        (out, false) => out,
     }
 }
 
@@ -1854,6 +1971,9 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::PreviewPause
             | Message::Caption(_)
             | Message::SearchOpen
+            | Message::CaptureTab(_)
+            | Message::OpenCaptureSaving
+            | Message::Mics(_)
             | Message::SearchInput(_)
             | Message::SearchMove(_)
             | Message::SearchGo
@@ -1957,7 +2077,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.reset_undo = None;
             match s {
                 // the user may have changed it in Windows meanwhile
-                Section::Snip => {
+                Section::Capture => {
+                    state.set_capture_tab(state.capture_tab);
                     state.print_screen_taken =
                         crate::shared::platform::hotkey::windows_snips_print_screen()
                 }
@@ -2247,10 +2368,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             use crate::features::snip::screens::studio::preferences::Out;
             return match state.studio.update(m) {
                 Out::Changed => Outcome::StudioChanged,
-                Out::OpenGeneral => {
-                    state.section = Section::General;
-                    Outcome::None
-                }
+                Out::OpenCapture => return update(state, Message::OpenCaptureSaving),
                 Out::None | Out::Close => Outcome::None,
             };
         }
@@ -2275,9 +2393,34 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::OpenWhatCard => return Outcome::OpenWhatCard,
         Message::DismissFolderNote => state.draft.general.folder_note.clear(),
         Message::BrowseFolder => return Outcome::Browse,
+        Message::BrowseRec(kind) => {
+            state.browsing = Some(kind);
+            return Outcome::Browse;
+        }
+        Message::ClearRec(kind) => kind.set(&mut state.draft.snip.recording, String::new()),
+        Message::CaptureTab(tab) => {
+            state.set_capture_tab(tab);
+        }
+        Message::Mics(found) => state.set_mics(found),
+        Message::OpenCaptureSaving => {
+            let out = update(state, Message::Section(Section::Capture));
+            state.marked = None;
+            return match out {
+                Outcome::None => Outcome::ScrollTo(1.0),
+                out => {
+                    state.scroll_to = Some(1.0);
+                    out
+                }
+            };
+        }
         Message::Folder(dir) => {
+            let kind = state.browsing.take();
             if let Some(dir) = dir {
-                state.draft.general.save_folder = dir.to_string_lossy().into_owned();
+                let dir = dir.to_string_lossy().into_owned();
+                match kind {
+                    Some(kind) => kind.set(&mut state.draft.snip.recording, dir),
+                    None => state.draft.general.save_folder = dir,
+                }
             }
         }
         Message::ClearFolder => state.draft.general.save_folder.clear(),

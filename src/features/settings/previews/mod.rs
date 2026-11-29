@@ -89,9 +89,9 @@ pub const HEROES: [Hero; 6] = [
         clips: ai_clips,
     },
     Hero {
-        page: Section::Snip,
+        page: Section::Capture,
         key: "snip",
-        title: S::nav_snip,
+        title: S::sn_capture,
         desc: S::s_hero_desc,
         lab: None,
         shortcut: snip,

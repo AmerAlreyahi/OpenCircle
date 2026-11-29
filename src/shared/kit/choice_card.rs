@@ -81,8 +81,14 @@ fn card<'a, Message: Clone + 'a>(
     option: Choice<'a>,
     chosen: bool,
     tall: bool,
+    radio: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
+    // a view switch (tabs) draws no ring: the chosen card says it alone
+    let ring = |chosen| match radio {
+        true => ring(chosen),
+        false => Space::new().into(),
+    };
     let words = column![
         text(Role::CHOICE_TITLE, option.title),
         sub(Role::CHOICE_DESC, option.desc).line_height(1.5)
@@ -151,6 +157,20 @@ pub fn choice_cards<'a, Message: Clone + 'a>(
     let cards = options
         .iter()
         .enumerate()
-        .map(|(i, o)| card(*o, i == chosen, tall, pick(i)));
+        .map(|(i, o)| card(*o, i == chosen, tall, true, pick(i)));
+    super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
+}
+
+/// `choice_cards` as a view switch (Capture's tool tabs): the same cards in one row of up to four,
+/// with no radio ring.
+pub fn choice_tabs<'a, Message: Clone + 'a>(
+    options: &[Choice<'a>],
+    chosen: usize,
+    pick: impl Fn(usize) -> Message,
+) -> Element<'a, Message> {
+    let cards = options
+        .iter()
+        .enumerate()
+        .map(|(i, o)| card(*o, i == chosen, true, false, pick(i)));
     super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
 }

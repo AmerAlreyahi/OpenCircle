@@ -2753,10 +2753,10 @@ fn v31_the_preferences_dialog_opens_over_the_studio_and_closes_on_esc() {
         s.update(Msg::Prefs(preferences::Msg::Prefs(Box::new(p)))),
         Outcome::ApplyPrefs
     ));
-    // F11: the Save folder's button opens Settings > General
+    // F11: the Save folder's button opens Settings > Capture (Saving)
     assert!(matches!(
-        s.update(Msg::Prefs(preferences::Msg::OpenGeneral)),
-        Outcome::PrefsOpenGeneral
+        s.update(Msg::Prefs(preferences::Msg::OpenCapture)),
+        Outcome::PrefsOpenCapture
     ));
     let _ = s.update(Msg::Cancel);
     assert!(s.prefs.is_none());

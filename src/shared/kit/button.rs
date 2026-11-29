@@ -200,7 +200,11 @@ pub fn control_stop<'a, Message: Clone + 'a>(
                     false => c().text_muted,
                     true => c().text,
                 },
-                border: Border::default().rounded(radius::CONTROL),
+                // the edge the dropdown's opener has: on a card the fill alone reads as bare text
+                border: Border::default()
+                    .rounded(radius::CONTROL)
+                    .width(1)
+                    .color(c().elevated_border),
                 ..iced_button::Style::default()
             }),
         radius::CONTROL,

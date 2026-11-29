@@ -111,6 +111,8 @@ pub mod settings {
     /// Preview maximise popup (Variant A, `design-v060-preview-max/build.py`).
     pub const PREVIEW_MAX_MARGIN: f32 = 14.0;
     pub const PREVIEW_MAX_RADIUS: f32 = 22.0;
+    /// The maximised preview panel's widest size (ultrawide windows).
+    pub const PREVIEW_MAX_W: f32 = 1240.0;
     pub const PREVIEW_BIGGER_BTN: f32 = 32.0;
     pub const PREVIEW_BIGGER_INSET: f32 = 10.0;
     pub const PREVIEW_MAX_CLOSE: f32 = 34.0;
@@ -299,8 +301,6 @@ pub mod fixed {
     pub const PREVIEW_DIM_DARK: Color = Color::from_rgba8(3, 8, 20, 0.56);
     pub const PREVIEW_PANEL_BG: Color = Color::from_rgb8(0x0b, 0x12, 0x26);
     pub const PREVIEW_EYEBROW: Color = Color::from_rgb8(0x7d, 0xd3, 0xfc);
-    pub const PREVIEW_SCRIM_TOP: Color = Color::from_rgba8(6, 10, 24, 0.62);
-    pub const PREVIEW_SCRIM_BOTTOM: Color = Color::from_rgba8(6, 10, 24, 0.72);
     pub const PREVIEW_BTN_BG: Color = Color::from_rgba8(8, 14, 30, 0.46);
     pub const PREVIEW_BTN_HOT: Color = Color::from_rgba8(8, 14, 30, 0.72);
     pub const PREVIEW_CLOSE_BG: Color = Color::from_rgba8(8, 14, 30, 0.50);

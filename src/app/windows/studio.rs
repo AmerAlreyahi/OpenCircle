@@ -476,11 +476,11 @@ impl Windows {
                 }
                 Task::none()
             }
-            Outcome::PrefsOpenGeneral => Task::batch([
+            Outcome::PrefsOpenCapture => Task::batch([
                 self.open(Kind::Settings),
-                Task::done(Msg::Settings(crate::features::settings::Message::Section(
-                    crate::features::settings::Section::General,
-                ))),
+                Task::done(Msg::Settings(
+                    crate::features::settings::Message::OpenCaptureSaving,
+                )),
             ]),
             Outcome::AddStepDoc(doc) => {
                 // (the strip opens on the first screen when there is none yet)

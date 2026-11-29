@@ -7,6 +7,7 @@ use iced::{Color, Element, Length, Size};
 
 use super::pages::SONG_PRIVACY;
 use super::pages::{self, PAGES};
+use super::state::CaptureTab;
 use super::*;
 use crate::features::settings::labs::{Feature, Labs};
 use crate::features::song;
@@ -377,7 +378,7 @@ fn hidden_features_have_no_settings_page_row_or_shortcut() {
     let (mut s, _) = state(None);
     let side = sidebar(&s);
     assert!(!side.contains(&"Song search"), "{side:?}");
-    assert!(side.contains(&"Labs") && side.contains(&"Snip"));
+    assert!(side.contains(&"Labs") && side.contains(&"Capture"));
     // No song shortcut field, no search-history row (Snip's are there: out of Labs).
     let shortcuts = page(&mut s, Section::Shortcuts);
     assert!(
@@ -1346,6 +1347,7 @@ fn no_visible_tooltip_repeats_its_control() {
     );
     // A save folder cut short does: the whole path.
     let long = "/a".repeat(40);
+    update(&mut s, Message::Section(Section::Capture));
     update(&mut s, Message::Folder(Some(PathBuf::from(&long))));
     let _ = view(&s);
     assert!(shown().contains(&long), "{:?}", shown());
@@ -1383,6 +1385,8 @@ fn general_section_edits_default_action_and_save_folder() {
         &mut s,
         Message::Folder(Some(PathBuf::from("/a".repeat(40)))),
     );
+    // (the folder is on Capture now)
+    update(&mut s, Message::Section(Section::Capture));
     let texts = shot::texts(view(&s));
     assert!(
         texts
@@ -1583,11 +1587,11 @@ fn engine_choice_says_what_offline_means() {
 }
 
 #[test]
-fn snip_section_edits_the_snip_choices() {
+fn capture_section_edits_the_snip_choices() {
     let dir = tmp("snip-section");
     let path = dir.join("config.toml");
     let (mut s, _) = state(Some(path.clone()));
-    update(&mut s, Message::Section(Section::Snip));
+    update(&mut s, Message::Section(Section::Capture));
     let texts = shot::texts(view(&s));
     for label in [
         "Copy when picked",
@@ -1763,7 +1767,7 @@ fn snip_shortcuts_are_listed_and_editable() {
     // (the sidebar's page and the one row)
     assert_eq!(
         texts.iter().filter(|t| *t == "Snip").count(),
-        2,
+        1,
         "{texts:?}"
     );
     for gone in ["Snip a region", "Snip a window", "Snip the full screen"] {
@@ -2109,8 +2113,7 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
             "Circle to Search",
             "AI and Search",
             "Translate",
-            "Snip",
-            "OpenCircle Studio",
+            "Capture",
             "Shortcuts",
             "Privacy & data",
             "Extensions",
@@ -2397,8 +2400,8 @@ fn the_step_33_pages_match_their_golden_images() {
             900.0,
             reset_done,
         ),
-        ("snip", Section::Snip, 1180.0, |_| {}),
-        ("snip-print-screen", Section::Snip, 1280.0, |s| {
+        ("capture", Section::Capture, 1180.0, |_| {}),
+        ("capture-print-screen", Section::Capture, 1280.0, |s| {
             // a user whose Snip key is Print Screen (the note is theirs)
             for c in [&mut s.draft, &mut s.saved] {
                 for q in &mut c.quick_actions {
@@ -2885,7 +2888,7 @@ fn previews_stills_match_their_golden_images() {
             ("text-reading", Section::TextReading, 470.0),
             ("translate-live", Section::Translate, 200.0),
             ("ai", Section::Ai, 470.0),
-            ("snip", Section::Snip, 470.0),
+            ("snip", Section::Capture, 470.0),
             ("song", Section::Song, 120.0),
         ] {
             let (mut s, _) = state(None);
@@ -2977,17 +2980,17 @@ fn the_preview_stage_stays_small_in_a_maximized_window() {
 /// the save folder, the long-capture limit and Recent captures' link to
 /// History, with every Labs switch off; the limit is saved.
 #[test]
-fn the_snip_page_has_its_shortcuts_folder_and_long_capture_limit() {
+fn the_capture_page_has_its_shortcuts_folder_and_long_capture_limit() {
     let dir = tmp("snip-page");
     let path = dir.join("config.toml");
     let (mut s, _) = state(Some(path.clone()));
     assert_eq!(s.draft.labs, Labs::default());
-    let texts = page(&mut s, Section::Snip);
+    let texts = page(&mut s, Section::Capture);
     for want in [
         "Snip",
         "Alt",
         "A",
-        "Save folder",
+        "Pictures folder",
         "Long capture",
         "20,000 px",
         "Recent captures",
@@ -3022,7 +3025,7 @@ fn the_snip_page_has_its_shortcuts_folder_and_long_capture_limit() {
 /// button to Windows' setting (never changed by us), and the Print Screen
 /// row says who has the key. Another app holding a key: its row says so.
 #[test]
-fn the_snip_page_says_when_print_screen_or_a_key_is_taken() {
+fn the_capture_page_says_when_print_screen_or_a_key_is_taken() {
     // The note belongs to a user whose Snip key is Print Screen (Alt+A is the default).
     let mut config = Config::default();
     for q in &mut config.quick_actions {
@@ -3032,7 +3035,7 @@ fn the_snip_page_says_when_print_screen_or_a_key_is_taken() {
     }
     let store = Arc::new(MemoryStore::default());
     let mut s = State::new(config, vec![], None, Box::new(Shared(store)));
-    update(&mut s, Message::Section(Section::Snip));
+    update(&mut s, Message::Section(Section::Capture));
     s.print_screen_taken = true;
     let texts = shot::texts(view(&s));
     for want in [
@@ -3044,7 +3047,7 @@ fn the_snip_page_says_when_print_screen_or_a_key_is_taken() {
     }
     // only bare Print Screen is Windows': the default Alt+A gets no note
     let (mut other, _) = state(None);
-    update(&mut other, Message::Section(Section::Snip));
+    update(&mut other, Message::Section(Section::Capture));
     other.print_screen_taken = true;
     assert!(
         !shot::texts(view(&other))
@@ -3720,10 +3723,12 @@ fn every_page_keeps_its_content_width_on_a_wide_window() {
                     panic!("{language} {section:?} {width}: {found:?}")
                 };
                 // the page card: after the sidebar card and a gutter (before it in Arabic)
-                let card = width - 2.0 - 2.0 * GUTTER - NAV;
+                // (the end side's margin is the floating scrollbar's lane)
+                let lane = crate::shared::kit::scroll::LANE;
+                let card = width - 2.0 - GUTTER - lane - NAV;
                 let (left, right) = match language {
-                    "en" => (1.0 + GUTTER + NAV + GUTTER, width - 1.0 - GUTTER),
-                    _ => (1.0 + GUTTER, width - 1.0 - GUTTER - NAV - GUTTER),
+                    "en" => (1.0 + GUTTER + NAV + GUTTER, width - 1.0 - lane),
+                    _ => (1.0 + lane, width - 1.0 - GUTTER - NAV - GUTTER),
                 };
                 // (the scroll bar's gutter takes up to 10 px of the card's room)
                 let at = |v: f32, want: f32| (v - want).abs() < 11.0;
@@ -4434,10 +4439,11 @@ fn the_studio_page_matches_its_golden_images() {
             if ar {
                 update(&mut s, Message::AppLanguage(Choice("ar")));
             }
-            update(&mut s, Message::Section(Section::Studio));
+            update(&mut s, Message::Section(Section::Capture));
+            update(&mut s, Message::CaptureTab(CaptureTab::Studio));
             themes::set(theme);
             let file = format!(
-                "settings-studio-full{}-{}",
+                "settings-capture-studio{}-{}",
                 if ar { "-ar" } else { "" },
                 theme.id
             );
@@ -4453,28 +4459,29 @@ fn the_studio_page_matches_its_golden_images() {
 }
 
 /// Settings > Studio is one button that asks the app to open the Studio's preferences.
-/// F11-1: Snip has ONE Picture size row and no Save size; F11-2: its Save folder
-/// is a button to General, whose folder row stays the one home.
+/// C-02 AC-3: Saving lives on Capture (three folders and the stop switch) and is gone from
+/// General; Snip still has ONE Picture size row.
 #[test]
-fn f11_snip_has_one_picture_size_row_and_links_to_general_for_the_folder() {
+fn c02_saving_is_on_capture_and_gone_from_general() {
     let (mut s, _) = state(None);
-    update(&mut s, Message::Section(Section::Snip));
+    update(&mut s, Message::Section(Section::Capture));
     let words = shot::texts(view(&s));
     let count = |w: &str| words.iter().filter(|t| *t == w).count();
     assert_eq!(count("Picture size"), 1, "{words:?}");
     assert_eq!(count("Save size"), 0, "{words:?}");
-    assert_eq!(count("Image size"), 0, "{words:?}");
-    assert_eq!(count("Save folder"), 1, "{words:?}");
-    assert_eq!(
-        count("Browse…"),
-        0,
-        "the picker is General's only: {words:?}"
-    );
-    let open = (words.iter()).any(|t| t == "Open General");
-    assert!(open, "{words:?}");
+    for want in [
+        "Pictures folder",
+        "Videos folder",
+        "Audio folder",
+        "Save recordings when they stop",
+    ] {
+        assert_eq!(count(want), 1, "{want}: {words:?}");
+    }
     update(&mut s, Message::Section(Section::General));
     let words = shot::texts(view(&s));
-    assert!(words.iter().any(|t| t == "Save folder"), "{words:?}");
+    for gone in ["Save folder", "Save recordings when they stop", "SAVING"] {
+        assert!(!words.iter().any(|t| t == gone), "{gone}: {words:?}");
+    }
 }
 
 /// F6-4: General's "Show welcome again" asks the shell to open the tour.
@@ -4506,7 +4513,8 @@ fn r17_general_has_the_tips_card() {
 #[test]
 fn the_studio_page_opens_the_studio_preferences() {
     let (mut s, _) = state(None);
-    update(&mut s, Message::Section(Section::Studio));
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Studio));
     assert_eq!(
         update(&mut s, Message::OpenStudioPreferences),
         Outcome::OpenStudioPreferences
@@ -4581,9 +4589,14 @@ fn f13_search_finds_rows_by_title_and_description_with_their_page() {
         "{hits:?}"
     );
     // a page title, and a word of a description only
-    update(&mut s, Message::SearchInput("snip".into()));
+    update(&mut s, Message::SearchInput("capture".into()));
     let search = s.search.as_ref().unwrap();
-    assert!(search.hits().iter().any(|e| e.is_page && e.page == "Snip"));
+    assert!(
+        search
+            .hits()
+            .iter()
+            .any(|e| e.is_page && e.page == "Capture")
+    );
     update(&mut s, Message::SearchInput("zzzz".into()));
     assert!(s.search.as_ref().unwrap().hits().is_empty());
     // every word must match
@@ -4707,7 +4720,7 @@ fn f13_a_hit_scrolls_to_its_row_and_the_mark_fades() {
         .collect();
     assert!(rows.iter().all(|a| (0.0..=1.0).contains(a)), "{rows:?}");
     // a page hit only opens the page
-    update(&mut s, Message::SearchInput("snip".into()));
+    update(&mut s, Message::SearchInput("capture".into()));
     let at = s
         .search
         .as_ref()
@@ -4734,7 +4747,7 @@ fn f13_a_hit_scrolls_to_its_row_and_the_mark_fades() {
 #[test]
 fn f11_general_says_once_that_saving_uses_one_folder() {
     let (mut s, _) = state(None);
-    update(&mut s, Message::Section(Section::General));
+    update(&mut s, Message::Section(Section::Capture));
     let words = shot::texts(view(&s));
     assert!(
         !words.iter().any(|t| t.starts_with("Saving now uses")),
@@ -4805,7 +4818,7 @@ fn f13_the_index_has_every_page_and_each_row_its_own_title() {
         "no row has another row's title"
     );
     // Privacy, About and Studio have their lines
-    for section in [Section::Privacy, Section::About, Section::Studio] {
+    for section in [Section::Privacy, Section::About, Section::Capture] {
         assert!(
             rows.iter().any(|e| e.section == section && !e.is_page),
             "{section:?}"
@@ -4817,10 +4830,16 @@ fn f13_the_index_has_every_page_and_each_row_its_own_title() {
     let hits = find.all_hits();
     assert!(
         hits.iter()
-            .any(|e| e.section == Section::Snip && !e.is_page),
+            .any(|e| e.section == Section::Capture && !e.is_page),
         "Snip rows"
     );
-    assert!(hits.iter().any(|e| e.is_page && e.section == Section::Snip));
+    let mut find = super::search::Search::open(&s);
+    find.typed("capture".into());
+    assert!(
+        find.all_hits()
+            .iter()
+            .any(|e| e.is_page && e.section == Section::Capture)
+    );
     // a row only another provider shows: found, and it marks the provider choice
     let mut find = super::search::Search::open(&s);
     find.typed("api key".into());
@@ -5332,7 +5351,8 @@ fn the_studio_page_writes_the_studios_own_store() {
 #[test]
 fn the_studio_page_has_the_designs_rows() {
     let (mut s, _) = state(None);
-    update(&mut s, Message::Section(Section::Studio));
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Studio));
     let _ = view(&s);
     assert!(matches!(
         update(&mut s, Message::OpenStudioPreferences),
@@ -6202,8 +6222,10 @@ fn preview_maximised_dims_full_card_and_shows_times() {
 }
 
 #[test]
-fn preview_cover_fills_panel_and_block_for_4_3_and_21_9_clips() {
-    use crate::shared::kit::hero::{Hero, Maximised, Words, hero, maximised};
+fn the_player_keeps_the_clips_own_aspect_and_the_block_is_filled_for_4_3_and_21_9_clips() {
+    use crate::shared::kit::hero::{
+        Hero, MAX_PANEL_ID, MAX_VIDEO_ID, Maximised, Words, hero, maximised,
+    };
     use crate::shared::kit::themes;
     use iced::widget::image::Handle;
     use std::sync::Arc;
@@ -6234,9 +6256,10 @@ fn preview_cover_fills_panel_and_block_for_4_3_and_21_9_clips() {
 
     for (tag, cw, ch, colour) in cases {
         let frame = solid(cw, ch, colour);
-        // 1. Maximised panel (1000x740 content card, 14 px margin -> panel x=14..986, y=97..642)
+        // 1. The maximised player: the video box has the CLIP's own aspect (never forced to 16:9,
+        // never cropped), sits inside the panel under the heading, and the clip fills all of it
         let (w, h) = (1000u32, 740u32);
-        let rendered = shot::render(
+        let build = || {
             maximised(Maximised::<()> {
                 eyebrow: "How it works",
                 title: "Circle to Search",
@@ -6254,28 +6277,45 @@ fn preview_cover_fills_panel_and_block_for_4_3_and_21_9_clips() {
                 pager: None,
                 prev_tip: "Previous",
                 next_tip: "Next",
-            }),
-            w,
-            h,
-        );
-        // Mid-height of the panel (clear of top/bottom scrims), 6 px inside left & right edges
-        let mid_y = h / 2;
-        let left_px = px(&rendered, w, 20, mid_y);
-        let right_px = px(&rendered, w, w - 21, mid_y);
+            })
+        };
+        let size = Size::new(w as f32, h as f32);
+        let [video] = shot::containers(build(), size, MAX_VIDEO_ID)[..] else {
+            panic!("{tag}: one video box");
+        };
+        let [panel] = shot::containers(build(), size, MAX_PANEL_ID)[..] else {
+            panic!("{tag}: one panel");
+        };
+        let clip = cw as f32 / ch as f32;
         assert!(
-            close(left_px, colour),
-            "{tag} maximised left edge must be video {colour:?}, got {left_px:?}"
+            (video.width / video.height - clip).abs() < 0.02,
+            "{tag}: video box {video:?} is not the clip's {clip:.3}"
         );
         assert!(
-            close(right_px, colour),
-            "{tag} maximised right edge must be video {colour:?}, got {right_px:?}"
+            video.x >= panel.x
+                && video.x + video.width <= panel.x + panel.width
+                && video.y > panel.y
+                && video.y + video.height < panel.y + panel.height,
+            "{tag}: video {video:?} inside panel {panel:?}"
         );
-        // Corner of the 22 px rounded panel must NOT show raw video colour (clipped to dim)
-        let corner_px = px(&rendered, w, 15, 99);
-        assert!(
-            !close(corner_px, colour),
-            "{tag} maximised rounded corner must clip video, got {corner_px:?}"
-        );
+        let rendered = shot::render(build(), w, h);
+        for (fx, fy) in [
+            (0.02, 0.02),
+            (0.98, 0.02),
+            (0.02, 0.98),
+            (0.98, 0.98),
+            (0.5, 0.5),
+        ] {
+            let (x, y) = (
+                (video.x + video.width * fx) as u32,
+                (video.y + video.height * fy) as u32,
+            );
+            let got = px(&rendered, w, x, y);
+            assert!(
+                close(got, colour),
+                "{tag}: video box at ({x},{y}) must be the clip {colour:?}, got {got:?}"
+            );
+        }
 
         // 2. Small preview block (DEMO_W=372, DEMO_H=210 inside DEMO_PAD=16)
         let (bw, bh) = (820u32, 260u32);
@@ -6429,7 +6469,7 @@ fn ultrawide_preview_column_and_content_form_one_centred_group() {
 
 #[test]
 fn ultrawide_maximised_popup_keeps_16_9_and_is_centred() {
-    use crate::shared::kit::hero::MAX_PANEL_ID;
+    use crate::shared::kit::hero::{MAX_PANEL_ID, MAX_VIDEO_ID};
     use crate::shared::kit::tokens::settings as tok;
 
     let (mut s, _) = state(None);
@@ -6451,11 +6491,9 @@ fn ultrawide_maximised_popup_keeps_16_9_and_is_centred() {
             panic!("{w}x{h}: expected 1 MAX_PANEL_ID, got {found:?}");
         };
         let card_left = 1.0 + tok::GUTTER + tok::NAV + tok::GUTTER;
-        let card_right = w - 1.0 - tok::GUTTER;
+        let card_right = w - 1.0 - crate::shared::kit::scroll::LANE;
         let card_top = 1.0 + tok::HEADER;
         let card_bottom = h - 1.0 - tok::GUTTER;
-        let avail_w = (card_right - card_left) - 2.0 * tok::PREVIEW_MAX_MARGIN;
-        let avail_h = (card_bottom - card_top) - 2.0 * tok::PREVIEW_MAX_MARGIN;
 
         // 14 px margin kept on all 4 sides
         assert!(
@@ -6465,25 +6503,32 @@ fn ultrawide_maximised_popup_keeps_16_9_and_is_centred() {
                 && r.y + r.height <= card_bottom - tok::PREVIEW_MAX_MARGIN + 1.0,
             "{w}x{h}: panel {r:?} violated 14 px margin inside card ({card_left}..{card_right}, {card_top}..{card_bottom})"
         );
-        // 16:9 aspect +- 1 px
-        let want_w = r.height * 16.0 / 9.0;
-        let want_h = r.width * 9.0 / 16.0;
+        // a sensible largest size on ultrawide windows
         assert!(
-            (r.width - want_w).abs() <= 1.5 && (r.height - want_h).abs() <= 1.5,
-            "{w}x{h}: panel {r:?} is not 16:9 (want_w={want_w:.1}, want_h={want_h:.1})"
+            r.width <= tok::PREVIEW_MAX_W + 1.0,
+            "{w}x{h}: panel {r:?} too wide"
         );
-        // Largest 16:9 box inside the available card area (touches either width or height)
+        // the VIDEO keeps the clip's 16:9 (never cropped) inside the panel, under the heading
+        let [v] = shot::containers(view(&s), size, MAX_VIDEO_ID)[..] else {
+            panic!("{w}x{h}: expected 1 MAX_VIDEO_ID");
+        };
+        let want_h = v.width * 9.0 / 16.0;
         assert!(
-            (r.width - avail_w).abs() <= 2.5 || (r.height - avail_h).abs() <= 2.5,
-            "{w}x{h}: panel {r:?} is not the largest 16:9 box inside avail ({avail_w:.1}x{avail_h:.1})"
+            (v.height - want_h).abs() <= 1.5,
+            "{w}x{h}: video {v:?} is not 16:9"
         );
-        // Centred horizontally and vertically inside the content card
+        assert!(
+            v.x >= r.x
+                && v.x + v.width <= r.x + r.width
+                && v.y >= r.y + 40.0
+                && v.y + v.height <= r.y + r.height,
+            "{w}x{h}: video {v:?} not inside panel {r:?} below its heading"
+        );
+        // Centred horizontally inside the content card
         let card_cx = (card_left + card_right) * 0.5;
-        let card_cy = (card_top + card_bottom) * 0.5;
         assert!(
-            ((r.x + r.width * 0.5) - card_cx).abs() <= 2.0
-                && ((r.y + r.height * 0.5) - card_cy).abs() <= 2.0,
-            "{w}x{h}: panel {r:?} not centred on card ({card_cx:.1}, {card_cy:.1})"
+            ((r.x + r.width * 0.5) - card_cx).abs() <= 2.0,
+            "{w}x{h}: panel {r:?} not centred on card ({card_cx:.1})"
         );
     }
 }
@@ -6655,7 +6700,7 @@ fn preview_progress_track_is_visible_at_zero() {
         img[i] as u32 + img[i + 1] as u32 + img[i + 2] as u32
     };
     // the scrim is about 70 (r+g+b), the track about 260
-    let track = (540..642).map(lum).max().unwrap();
+    let track = (560..740).map(lum).max().unwrap();
     themes::set(&themes::SAPPHIRE);
     assert!(track > 200, "no visible track at 0: brightest {track}");
 }
@@ -6942,4 +6987,433 @@ fn openrouter_clock_uses_beats_under_reduced_motion() {
     motion::set_reduced(false);
     update(&mut s, Message::SignInCancel);
     assert_eq!(s.clock(), Clock::None);
+}
+
+/// C-02 AC-4: one click on the closed search box opens the results menu at once (a press on the
+/// field sends `SearchOpen`), and the "Ctrl K" tooltip is not drawn once it is open.
+#[test]
+fn c02_one_click_on_the_search_box_opens_the_results() {
+    let (mut s, _) = state(None);
+    let size = WINDOW_SIZE;
+    let sent = shot::click(view(&s), size, iced::Point::new(size.width / 2.0, 20.0));
+    let sent: Vec<_> = sent.iter().map(|e| format!("{e:?}")).collect();
+    assert_eq!(sent, ["SearchOpen"], "a single click");
+    update(&mut s, Message::SearchOpen);
+    assert!(s.search.is_some());
+    let words = shot::texts(view(&s));
+    assert!(
+        words
+            .iter()
+            .any(|t| t.to_lowercase() == t!(win_search_most).to_lowercase()),
+        "{words:?}"
+    );
+    assert!(
+        !words.iter().any(|t| t == "Search settings · Ctrl+K"),
+        "no tooltip once open: {words:?}"
+    );
+}
+
+/// C-02 AC-2: the Studio rows live on Capture's Studio tab and the search finds them there: a hit
+/// opens the page on that tab.
+#[test]
+fn c02_studio_rows_are_found_by_search_and_open_the_studio_tab() {
+    let (mut s, _) = state(None);
+    assert_eq!(
+        pages::visible(&s.draft.labs)
+            .filter(|p| p.title == crate::shared::app_language::S::nav_studio)
+            .count(),
+        0
+    );
+    update(&mut s, Message::Section(Section::Capture));
+    assert_eq!(s.capture_tab, CaptureTab::Snip);
+    let mut find = super::search::Search::open(&s);
+    find.typed(t!(ss_ask_unsaved).into());
+    let hit = find
+        .all_hits()
+        .into_iter()
+        .next()
+        .cloned()
+        .expect("a Studio row");
+    assert_eq!(
+        (hit.section, hit.tab),
+        (Section::Capture, Some(CaptureTab::Studio))
+    );
+    s.search = Some(find);
+    update(&mut s, Message::SearchPick(0));
+    assert_eq!(
+        (s.section, s.capture_tab),
+        (Section::Capture, CaptureTab::Studio)
+    );
+    let words = shot::texts(view(&s));
+    assert!(words.iter().any(|t| t == t!(ss_ask_unsaved)), "{words:?}");
+    // the four tabs each show their own rows, Saving stays below
+    for (tab, own) in [
+        (CaptureTab::Snip, "Timer"),
+        (CaptureTab::Video, "Frame rate"),
+        (CaptureTab::Audio, "Microphone at start"),
+    ] {
+        update(&mut s, Message::CaptureTab(tab));
+        let words = shot::texts(view(&s));
+        assert!(words.iter().any(|t| t == own), "{tab:?}: {words:?}");
+        assert!(words.iter().any(|t| t == "Pictures folder"), "{tab:?}");
+    }
+}
+
+/// C-02 AC-6: the maximised preview is a normal player: its heading sits ABOVE the video (never on
+/// it), the controls under it, at the clip's 16:9, also on an ultrawide window.
+#[test]
+fn c02_maximised_heading_never_overlaps_the_video() {
+    use crate::shared::kit::hero::{MAX_PANEL_ID, MAX_VIDEO_ID, Maximised, maximised};
+    use iced::widget::image::Handle;
+    use std::sync::atomic::AtomicU32;
+    for (w, h) in [(1000.0, 740.0), (3440.0, 1200.0), (5120.0, 1300.0)] {
+        let build = || {
+            let frame = Handle::from_rgba(16, 9, [30u8, 40, 70, 255].repeat(16 * 9));
+            maximised(Maximised::<()> {
+                eyebrow: "How it works",
+                title: "Circle to Search",
+                desc: "Circle anything",
+                frame: Some(frame),
+                width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+                playing: false,
+                elapsed_secs: 0,
+                total_secs: 5,
+                share: 0.0,
+                reduced_motion: false,
+                rm_label: "",
+                on_play_pause: Some(()),
+                on_close: (),
+                pager: None,
+                prev_tip: "",
+                next_tip: "",
+            })
+        };
+        let size = Size::new(w, h);
+        let panel = shot::containers(build(), size, MAX_PANEL_ID)[0];
+        let video = shot::containers(build(), size, MAX_VIDEO_ID)[0];
+        assert!(
+            video.y >= panel.y + 40.0,
+            "{w}: heading room above the video: {panel:?} {video:?}"
+        );
+        assert!(
+            panel.width <= 1240.0 + 0.5,
+            "{w}: a sensible largest size: {panel:?}"
+        );
+        assert!(
+            video.y + video.height <= panel.y + panel.height,
+            "{w}: {video:?}"
+        );
+    }
+}
+
+/// C-02 review 1: the floating scrollbar is drawn in the window margin OUTSIDE the page card, at
+/// every width (on a wide window the scroll area inside is only the content column beside the
+/// preview) and in both directions, and it is the same place the cursor grabs it.
+#[test]
+fn c02_the_scrollbar_sits_in_the_margin_outside_the_card_at_every_width_ltr_and_rtl() {
+    use crate::shared::app_language::{self, Choice, Lang};
+    use crate::shared::kit::scroll::{GAP, HOVER, LANE, THIN};
+    use iced::mouse::{Event as M, ScrollDelta};
+    let wheel = [iced::Event::Mouse(M::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: -80.0 },
+    })];
+    for ar in [false, true] {
+        for (w, h) in [(1280.0_f32, 520.0_f32), (2560.0, 520.0), (5120.0, 520.0)] {
+            let (mut s, _) = state(None);
+            update(
+                &mut s,
+                Message::AppLanguage(Choice(if ar { "ar" } else { "en" })),
+            );
+            update(&mut s, Message::Section(Section::Translate));
+            with_clip(&mut s);
+            (s.win_w, s.win_h) = (w, h);
+            let size = Size::new(w, h);
+            // over the page itself (beside the preview on a wide window), the pointer scrolls it
+            let offset = if w >= crate::shared::kit::tokens::settings::WIDE {
+                200.0
+            } else {
+                0.0
+            };
+            let at = iced::Point::new(w / 2.0 + if ar { offset } else { -offset }, 300.0);
+            let img = shot::render_with(view(&s), size, Some(at), &wheel);
+            let (wi, hi) = (w as usize, h as usize);
+            let px = |x: usize, y: usize| img[(y * wi + x) * 4..][..3].to_vec();
+            // the margin beside the card, as far as the window's rim
+            let lane = LANE as usize;
+            let range = if ar {
+                1..1 + lane
+            } else {
+                wi - 1 - lane..wi - 1
+            };
+            let top = crate::shared::kit::tokens::settings::HEADER as usize + 20;
+            let drawn: Vec<usize> = range
+                .clone()
+                .filter(|&x| (top..hi - 40).any(|y| px(x, y) != px(x, hi - 4)))
+                .collect();
+            let (gap, thin) = (GAP as usize, THIN as usize);
+            let want: Vec<usize> = match ar {
+                false => (wi - 1 - lane + gap..wi - 1 - lane + gap + thin).collect(),
+                true => (1 + lane - gap - thin..1 + lane - gap).collect(),
+            };
+            assert_eq!(
+                drawn, want,
+                "{w}x{h} ar={ar}: the bar is beside the card, in the margin"
+            );
+            // and it is grabbed there: a press on it scrolls (the cursor over the lane is a hover)
+            let hot = want[0] as f32 + 1.0;
+            let img2 =
+                shot::render_with(view(&s), size, Some(iced::Point::new(hot, 200.0)), &wheel);
+            let px2 = |x: usize, y: usize| img2[(y * wi + x) * 4..][..3].to_vec();
+            let wide: Vec<usize> = range
+                .filter(|&x| (top..hi - 40).any(|y| px2(x, y) != px2(x, hi - 4)))
+                .collect();
+            assert_eq!(
+                wide.len(),
+                HOVER as usize,
+                "{w}x{h} ar={ar}: hover widens the bar in place"
+            );
+            assert!(
+                wide.iter().all(|x| want.contains(x)
+                    || (*x >= want[0].min(want[thin - 1] + 1 - (HOVER as usize)))),
+                "{w}x{h} ar={ar}: {wide:?}"
+            );
+            assert!(
+                if ar {
+                    wide[0] >= 5
+                } else {
+                    wi - 1 - wide[wide.len() - 1] >= 4
+                },
+                "{w}x{h} ar={ar}: 4 px from the window edge, bar {wide:?}"
+            );
+        }
+    }
+    app_language::set(Lang::En);
+}
+
+/// C-02 review 2: the maximised preview is sized to its content on a huge window: the heading, the
+/// video and the controls straight under it form one group, centred in the window.
+#[test]
+fn c02_the_maximised_player_hugs_its_content_and_is_centred_on_an_ultrawide_window() {
+    use crate::shared::kit::hero::{MAX_PANEL_ID, MAX_VIDEO_ID, Maximised, maximised};
+    use iced::widget::image::Handle;
+    use std::sync::atomic::AtomicU32;
+    let (w, h) = (5120.0_f32, 1440.0_f32);
+    let build = || {
+        let frame = Handle::from_rgba(16, 9, [30u8, 40, 70, 255].repeat(16 * 9));
+        maximised(Maximised::<()> {
+            eyebrow: "How it works",
+            title: "Circle to Search",
+            desc: "Circle anything",
+            frame: Some(frame),
+            width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+            playing: false,
+            elapsed_secs: 0,
+            total_secs: 5,
+            share: 0.0,
+            reduced_motion: false,
+            rm_label: "",
+            on_play_pause: Some(()),
+            on_close: (),
+            pager: None,
+            prev_tip: "",
+            next_tip: "",
+        })
+    };
+    let size = Size::new(w, h);
+    let panel = shot::containers(build(), size, MAX_PANEL_ID)[0];
+    let video = shot::containers(build(), size, MAX_VIDEO_ID)[0];
+    let (above, below) = (
+        video.y - panel.y,
+        panel.y + panel.height - (video.y + video.height),
+    );
+    assert!(
+        above > 20.0 && above < 140.0,
+        "the heading is just above the video: {above}"
+    );
+    assert!(
+        below > 20.0 && below < 140.0,
+        "the controls are just under the video: {below}"
+    );
+    assert!(
+        (panel.y + panel.height / 2.0 - h / 2.0).abs() <= 2.0
+            && (panel.x + panel.width / 2.0 - w / 2.0).abs() <= 2.0,
+        "the group is centred: {panel:?}"
+    );
+    assert!(panel.height < h - 100.0, "no empty bands: {panel:?}");
+}
+
+/// C-02 review 4: a Saving hit scrolls DOWN the page (its place counts the tab's rows too), and the
+/// Studio tab has ONE Saving section holding Studio's saving rows.
+#[test]
+fn c02_a_saving_hit_scrolls_down_and_the_studio_tab_has_one_saving_section() {
+    let (mut s, _) = state(None);
+    let find = super::search::Search::open(&s);
+    let at = |q: &str| {
+        let mut f = super::search::Search::open(&s);
+        f.typed(q.into());
+        f.all_hits().first().map(|e| (e.at, e.tab))
+    };
+    drop(find);
+    let (videos, _) = at("Videos folder").expect("a Saving row");
+    let (timer, _) = at("Timer").expect("a Snip row");
+    assert!(
+        videos > 0.5 && videos > timer,
+        "Saving is down the page: {videos} vs {timer}"
+    );
+    let (name, tab) = at(t!(ss_name)).expect("a Studio saving row");
+    assert!(name > 0.4, "{name}");
+    assert_eq!(tab, Some(CaptureTab::Studio));
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Studio));
+    let words = shot::texts(view(&s));
+    let count = |w: &str| words.iter().filter(|t| t.to_lowercase() == w).count();
+    assert_eq!(count("saving"), 1, "one Saving section: {words:?}");
+    assert!(
+        words.iter().any(|t| t == t!(ss_name)),
+        "its rows are in it: {words:?}"
+    );
+    assert!(words.iter().any(|t| t == "Pictures folder"));
+}
+
+/// C-02 review 7: opening a recording tab asks for the microphones OFF the UI thread (an outcome the
+/// shell runs on a worker), once; the answer fills the list after the system default.
+#[test]
+fn c02_the_microphones_are_listed_off_the_ui_thread_once() {
+    let (mut s, _) = state(None);
+    assert_eq!(
+        update(&mut s, Message::CaptureTab(CaptureTab::Video)),
+        Outcome::None
+    );
+    assert!(
+        s.take_mics_wanted(),
+        "asked for, whatever the update returns"
+    );
+    assert!(!s.take_mics_wanted(), "taken");
+    assert_eq!(s.mics.len(), 1, "only the default until the answer");
+    assert_eq!(
+        update(&mut s, Message::CaptureTab(CaptureTab::Audio)),
+        Outcome::None
+    );
+    assert!(!s.take_mics_wanted(), "once");
+    update(&mut s, Message::Mics(vec![("a".into(), "Desk mic".into())]));
+    let names: Vec<_> = s.mics.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, [t!(cap_default_mic), "Desk mic"]);
+    assert_eq!(
+        update(&mut s, Message::CaptureTab(CaptureTab::Snip)),
+        Outcome::None
+    );
+}
+
+/// C-02 review 10: the Capture page offers Off / 3 / 5 / 10 s for the countdown.
+#[test]
+fn c02_the_countdown_offers_off_3_5_and_10_seconds() {
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Video));
+    let words = shot::texts(view(&s));
+    for want in ["Countdown", "Off", "3 s", "5 s", "10 s"] {
+        assert!(words.iter().any(|t| t == want), "{want}: {words:?}");
+    }
+}
+
+/// C-02 re-review 1: a FIRST-RUN search hit on a Video row (opening the page starts the clip's
+/// download, which is the outcome) still asks for the microphones and still scrolls to the row:
+/// neither is replaced by the other work.
+#[test]
+fn c02_a_first_run_search_hit_on_a_video_row_still_lists_the_mics_and_scrolls() {
+    use crate::shared::kit::motion;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    update(&mut s, Message::SearchOpen);
+    update(&mut s, Message::SearchInput("Frame rate".into()));
+    let hit = s
+        .search
+        .as_ref()
+        .unwrap()
+        .hit(0)
+        .cloned()
+        .expect("a Video row");
+    assert_eq!(hit.tab, Some(CaptureTab::Video));
+    let out = update(&mut s, Message::SearchPick(0));
+    assert!(
+        matches!(out, Outcome::Fetch("snip", _)),
+        "the page's clip is fetched: {out:?}"
+    );
+    assert_eq!(s.capture_tab, CaptureTab::Video);
+    assert!(s.take_mics_wanted(), "the microphones are asked for");
+    assert_eq!(
+        s.take_scroll(),
+        Some(hit.at),
+        "and the page scrolls to the row"
+    );
+    assert!(hit.at > 0.0);
+}
+
+/// C-02 re-review 2: the Studio's Save-folder button opens Capture with Saving in view (not General).
+#[test]
+fn c02_the_studio_save_folder_button_opens_capture_saving() {
+    crate::shared::kit::motion::set_reduced(true);
+    let (mut s, _) = state(None);
+    assert_eq!(
+        update(&mut s, Message::OpenCaptureSaving),
+        Outcome::ScrollTo(1.0)
+    );
+    assert_eq!(s.section, Section::Capture);
+    assert!(t!(ss_folder_d).contains("Capture"), "{}", t!(ss_folder_d));
+    assert!(t!(ss_folder_open).contains("Capture"));
+}
+
+/// C-02 re-review 4: the player's heading is measured at the panel's FINAL width: with a tall (9:16)
+/// clip the panel is narrow, a long description wraps there, and the whole group still fits the window.
+#[test]
+fn c02_the_player_heading_wraps_at_the_final_width_so_a_tall_clip_still_fits() {
+    use crate::shared::kit::hero::{MAX_PANEL_ID, MAX_VIDEO_ID, Maximised, maximised};
+    use iced::widget::image::Handle;
+    use std::sync::atomic::AtomicU32;
+    let long = "Circle anything on screen, then search it, read it, translate it or ask an AI about it, all without leaving what you are doing.".to_string();
+    let build = || {
+        let frame = Handle::from_rgba(9, 16, [30u8, 40, 70, 255].repeat(9 * 16));
+        maximised(Maximised::<()> {
+            eyebrow: "How it works",
+            title: "Circle to Search",
+            desc: &long,
+            frame: Some(frame),
+            width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+            playing: false,
+            elapsed_secs: 0,
+            total_secs: 5,
+            share: 0.0,
+            reduced_motion: false,
+            rm_label: "",
+            on_play_pause: Some(()),
+            on_close: (),
+            pager: None,
+            prev_tip: "",
+            next_tip: "",
+        })
+    };
+    let (w, h) = (1000.0_f32, 740.0_f32);
+    let size = Size::new(w, h);
+    let panel = shot::containers(build(), size, MAX_PANEL_ID)[0];
+    let video = shot::containers(build(), size, MAX_VIDEO_ID)[0];
+    assert!(
+        panel.y >= 0.0
+            && panel.y + panel.height <= h
+            && panel.x >= 0.0
+            && panel.x + panel.width <= w,
+        "the whole group is inside the window: {panel:?}"
+    );
+    assert!(
+        video.y >= panel.y + 30.0,
+        "the heading is above the video: {video:?} {panel:?}"
+    );
+    assert!(
+        (video.width / video.height - 9.0 / 16.0).abs() < 0.02,
+        "the tall clip keeps its aspect: {video:?}"
+    );
+    // (the panel is clipped to the window, so overflow shows as the controls losing their room)
+    assert!(
+        panel.y + panel.height - (video.y + video.height) >= 68.0,
+        "the controls (about 72 px) fit under the video: {video:?} {panel:?}"
+    );
 }
