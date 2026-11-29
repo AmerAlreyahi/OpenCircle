@@ -496,11 +496,15 @@ fn u06_esc_steps_back_one_level_and_keeps_the_widget() {
     overlay_key(&mut a, "a");
     esc(&mut a);
     assert!(open_with_widget(&a), "A then Esc");
-    // Alt+A, P (a click on it as well), Esc
+    // Alt+A, P (already the mode; a click on it as well), Esc: plain select mode, Esc closes
     let mut a = app();
     let _ = a.on_pick_mode(Mode::Picture);
+    assert!(open_with_widget(&a));
     esc(&mut a);
-    assert!(open_with_widget(&a), "P then Esc");
+    assert!(
+        a.o.is_none(),
+        "P is the plain mode: the first Esc closes capture"
+    );
     // Alt+A, P, drag an area, Esc (the editor's Esc is its Back): the pick with the widget
     let mut a = app();
     overlay_key(&mut a, "p");

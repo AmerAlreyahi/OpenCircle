@@ -858,7 +858,8 @@ impl Snip {
 
     /// Picture / Video change what the pick leads to; Audio shows the widget's Record.
     pub fn set_mode(&mut self, mode: Mode) {
-        self.chosen = true;
+        // (choosing what is already shown is not a step Esc must take back)
+        self.chosen |= mode != self.mode();
         self.record = mode == Mode::Video;
         self.audio = mode == Mode::Audio;
     }
