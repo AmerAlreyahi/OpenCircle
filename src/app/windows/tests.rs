@@ -1546,6 +1546,23 @@ fn u06_18_the_bars_lists_open_where_there_is_room_inside_the_work_area() {
     assert_eq!(size, size2);
 }
 
+/// Review fix 1: the window-closed event of the result widget's own window (sent after the trim
+/// player hid it) does not lose the widget: it is back when the player closes.
+#[test]
+fn the_hidden_result_widget_survives_its_windows_close_event() {
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::features::snip::screens::trim_player::TrimPlayer;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let secs = std::time::Duration::from_secs(5);
+    let mut w = Windows::default();
+    let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+    let old = w.record_thumb_window().unwrap();
+    let _ = w.show_trim_player(TrimPlayer::new(false, secs), screen);
+    let _ = w.update(Msg::Closed(old));
+    let _ = w.close_trim_player();
+    assert!(w.record_thumb_shown(), "the widget is back");
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]

@@ -2183,7 +2183,8 @@ impl Windows {
                 if self.record_bar_window() == Some(id) {
                     self.record_bar = None;
                 }
-                if self.record_thumb_window() == Some(id) {
+                // (its own window closing while the trim player has it away is not its end)
+                if self.record_thumb_window() == Some(id) && !self.thumb_away {
                     self.record_thumb = None;
                 }
                 if self.trim_player_window() == Some(id) {
