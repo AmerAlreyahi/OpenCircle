@@ -5,6 +5,7 @@
 //! (`arch_tests::kit_depends_only_on_tokens`); components read no
 //! config and no clock (animation progress comes in as an `f32`).
 
+pub mod height_of;
 pub mod looks;
 pub mod motion;
 pub mod themes;

@@ -42,6 +42,8 @@ const BUTTONS: f32 = 3.0 * 46.0 + 8.0;
 pub(super) const PAGE_ID: &str = "settings-page";
 /// The wide-window preview column beside the content (tests check the centred group).
 pub(super) const PREVIEW_COL_ID: &str = "settings-preview-col";
+/// The page's first content card (the preview column's card starts level with it).
+pub(super) const CONTENT_CARD_ID: &str = "settings-content-card";
 
 /// The title bar's chip: this version.
 const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
@@ -315,6 +317,8 @@ fn page(state: &State) -> Element<'_, Message> {
             crate::shared::kit::page_head::link_chevron(text, Message::Preview(key, !open))
         });
     let head = page_head(page.glyph, tr(page.title), tr(page.line), see);
+    // (the wide window's preview column starts as far down as the first card: as tall as this)
+    let head_twin = page_head(page.glyph, tr(page.title), tr(page.line), None);
     let editing =
         state.section == super::state::Section::Translate && state.glossaries.is_editing();
     // (the glossary editor is a sub-page: no preview over it)
@@ -325,13 +329,16 @@ fn page(state: &State) -> Element<'_, Message> {
     };
     let body = column![head]
         .push(above)
-        .push(crate::shared::kit::setting_row::highlighting(
-            state.marked.as_deref(),
-            || match page.sectioned {
-                true => (page.view)(state),
-                false => crate::shared::kit::section::framed((page.view)(state)),
-            },
-        ))
+        .push(
+            container(crate::shared::kit::setting_row::highlighting(
+                state.marked.as_deref(),
+                || match page.sectioned {
+                    true => (page.view)(state),
+                    false => crate::shared::kit::section::framed((page.view)(state)),
+                },
+            ))
+            .id(CONTENT_CARD_ID),
+        )
         .spacing(settings::SECTION_GAP);
     // Content and (on wide windows) the preview column form ONE horizontally centred group. Only
     // the content scrolls: the preview column stays put beside it (sticky, design A5).
@@ -355,13 +362,18 @@ fn page(state: &State) -> Element<'_, Message> {
             let group = crate::dir_row![
                 page,
                 // the same outer side padding as the content, so the group stays centred
-                container(container(clip).id(PREVIEW_COL_ID).width(clip_w)).padding(
-                    if crate::shared::kit::dir::rtl() {
-                        Padding::ZERO.top(CONTENT_PAD[0]).left(side)
-                    } else {
-                        Padding::ZERO.top(CONTENT_PAD[0]).right(side)
-                    }
-                ),
+                container(
+                    column![
+                        crate::shared::kit::height_of::height_of(head_twin, page_w),
+                        container(clip).id(PREVIEW_COL_ID).width(clip_w)
+                    ]
+                    .spacing(settings::SECTION_GAP)
+                )
+                .padding(if crate::shared::kit::dir::rtl() {
+                    Padding::ZERO.top(CONTENT_PAD[0]).left(side)
+                } else {
+                    Padding::ZERO.top(CONTENT_PAD[0]).right(side)
+                }),
             ]
             .spacing(settings::CLIP_GAP)
             .height(Fill);

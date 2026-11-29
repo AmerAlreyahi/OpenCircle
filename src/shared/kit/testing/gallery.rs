@@ -9,9 +9,9 @@ use iced::{Element, Event, Fill, Point, Size, mouse};
 use super::super::themes::{self, c};
 use super::super::tokens::{Role, radius};
 use super::super::{
-    button, card, chip, choice_card, divider, error_card, field, floating_card, header, nav_card,
-    page_head, panel_frame, progress, scroll, search_card, section, segmented, setting_row,
-    surface, theme_preview, tip_hint, toast, what_card,
+    button, card, chip, choice_card, divider, error_card, field, floating_card, header, height_of,
+    nav_card, page_head, panel_frame, progress, scroll, search_card, section, segmented,
+    setting_row, surface, theme_preview, tip_hint, toast, what_card,
 };
 use super::{golden, shot};
 
@@ -2030,6 +2030,32 @@ fn nav_card_sheet() {
         row("collapsed", Act::Rest, view(1, true)),
     ];
     sheet("nav_card", Size::new(280.0, 300.0), &rows);
+}
+
+#[test]
+fn height_of_sheet() {
+    // a bar starting as far down as the heading is tall (the heading itself is not drawn)
+    let rows = vec![row("rest", Act::Rest, |ar| {
+        iced::widget::column![
+            height_of::height_of(
+                page_head::page_head(
+                    '\u{e157}',
+                    s(ar, "General", "عام"),
+                    s(ar, "Language and startup.", "اللغة والتشغيل."),
+                    None,
+                ),
+                300.0,
+            ),
+            container(iced::widget::Space::new().width(Fill).height(8)).style(|_| {
+                container::Style {
+                    background: Some(c().accent.into()),
+                    ..container::Style::default()
+                }
+            }),
+        ]
+        .into()
+    })];
+    sheet("height_of", Size::new(420.0, 90.0), &rows);
 }
 
 #[test]

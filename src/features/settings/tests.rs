@@ -6362,6 +6362,45 @@ fn the_player_keeps_the_clips_own_aspect_and_the_block_is_filled_for_4_3_and_21_
     themes::set(&themes::SAPPHIRE);
 }
 
+/// U-06 item 5: the preview column's card starts level with the page's first content card (their
+/// tops equal), on every page with a preview, left to right and right to left, at every wide
+/// width (the heading's height is measured, not a number).
+#[test]
+fn u06_the_preview_card_starts_level_with_the_first_content_card() {
+    use crate::features::settings::window::{CONTENT_CARD_ID, PREVIEW_COL_ID};
+    use crate::shared::app_language::{self, Choice, Lang};
+    let mut checked = 0;
+    for language in ["en", "ar"] {
+        let (mut s, _) = state(None);
+        update(&mut s, Message::AppLanguage(Choice(language)));
+        let sections: Vec<_> = crate::features::settings::pages::visible(&s.draft.labs)
+            .map(|p| p.id)
+            .collect();
+        for section in sections {
+            update(&mut s, Message::Section(section));
+            with_clip(&mut s);
+            for (w, h) in [(2560.0, 1440.0), (3440.0, 1440.0), (5120.0, 1440.0)] {
+                (s.win_w, s.win_h) = (w, h);
+                let size = Size::new(w, h);
+                let preview = shot::containers(view(&s), size, PREVIEW_COL_ID);
+                let card = shot::containers(view(&s), size, CONTENT_CARD_ID);
+                let ([preview], [card]) = (&preview[..], &card[..]) else {
+                    continue; // (a page with no preview)
+                };
+                assert!(
+                    (preview.y - card.y).abs() < 0.5,
+                    "{language} {section:?} {w}x{h}: preview top {} vs card top {}",
+                    preview.y,
+                    card.y
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 6, "the check ran on several pages: {checked}");
+    app_language::set(Lang::En);
+}
+
 #[test]
 fn ultrawide_preview_column_and_content_form_one_centred_group() {
     use crate::features::settings::window::{PAGE_ID, PREVIEW_COL_ID};
