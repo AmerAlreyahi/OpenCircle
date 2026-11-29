@@ -267,6 +267,7 @@ impl App {
         o.view = o.view.reset();
         o.zoom = None;
         o.purpose = Purpose::Snip(Box::new(snip));
+        o.bar_left = None; // a new session: the widget opens at the remembered spot, not an old drop
         let extras = self.snip_extras(read);
         let Some(area) = picked else {
             return Task::batch([self.snip_next(None), extras]);

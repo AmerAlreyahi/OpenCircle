@@ -253,6 +253,16 @@ mod tests {
         assert_eq!(now, want);
     }
 
+    /// Review fix 4: a new Snip session (here from a translated view's overlay) opens the widget at
+    /// the remembered spot, not at an earlier session's drop point.
+    #[test]
+    fn a_new_snip_session_forgets_the_old_drop_point() {
+        let mut app = open_app(1280, 800, 1.0);
+        app.o.bar_left = Some(Point::new(10.0, 10.0));
+        let _ = app.snip_here(None);
+        assert!(app.o.bar_left.is_none());
+    }
+
     /// U-06 item 9: the capture widget REPLACES the main bar: with nothing picked the bar is
     /// not drawn into the picture under the widget (it hides, the widget takes its spot);
     /// Snip pressed on a picked area (the toolbar replaces the bar) still keeps the bar's look.
