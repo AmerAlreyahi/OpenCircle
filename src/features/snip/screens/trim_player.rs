@@ -331,7 +331,7 @@ impl TrimPlayer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shared::kit::testing::{arabic, golden};
+    use crate::shared::kit::testing::{arabic, golden, shot};
 
     fn sample_wave() -> Vec<f32> {
         (0..WAVE_BARS)
@@ -473,5 +473,34 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// U-06 (owner, d07-b-trim): the Start / End chips' words sit on the chip's middle line and
+    /// the "Keeping" readout shares that line, as the sheet draws them.
+    #[test]
+    fn u06_start_end_and_keeping_share_one_centred_line() {
+        let p = video_ready();
+        let texts = shot::texts_at(p.view(8.0).map(|_| ()), p.size());
+        let cy = |want: &str| {
+            let r = texts
+                .iter()
+                .find(|(_, t)| t == want)
+                .unwrap_or_else(|| panic!("{want}: {texts:?}"))
+                .0;
+            r.y + r.height / 2.0
+        };
+        let (start, end) = (cy(t!(trim_start)), cy(t!(trim_end)));
+        assert!((start - end).abs() < 1.0, "{start} vs {end}");
+        let keep = cy(t!(trim_keeping));
+        assert!(
+            (start - keep).abs() < 2.0,
+            "chips {start} vs keeping {keep}"
+        );
+        // and the words inside a chip share its line (label and time)
+        let time = cy(&clock::short(p.range.end));
+        assert!(
+            (end - time).abs() < 1.5,
+            "End label {end} vs its time {time}"
+        );
     }
 }

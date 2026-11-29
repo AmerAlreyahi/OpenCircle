@@ -1620,7 +1620,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     on_focus_start: M,
     on_focus_end: M,
 ) -> Element<'a, M> {
-    let field_pill = |label: &'a str, val: String, active: bool, msg: M| -> Element<'a, M> {
+    let field_pill = |label: &'a str, val: String, _active: bool, msg: M| -> Element<'a, M> {
         let inner = dir::row(vec![
             iced::widget::text(label)
                 .size(12.0)
@@ -1638,8 +1638,9 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
         ])
         .spacing(8)
         .align_y(Center);
+        // (centred in the chip, as the design: the content is not left at the chip's top)
         focus::press(
-            button(inner)
+            button(container(inner).center_y(Fill))
                 .height(32)
                 .padding([0, 12])
                 .style(move |_, status| {
@@ -1655,10 +1656,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                             .into(),
                         ),
                         text_color: fixed::TRIM_TEXT,
-                        border: Border::default()
-                            .rounded(10.0)
-                            .width(if active && !locked { 1.0 } else { 0.0 })
-                            .color(fixed::TRIM_ACCENT),
+                        border: Border::default().rounded(10.0),
                         ..button::Style::default()
                     }
                 }),
