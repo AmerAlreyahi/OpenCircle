@@ -525,6 +525,15 @@ fn icon<'a>(glyph: char, on: bool, message: Option<Message>, tip: &'a str) -> El
     hinted(icon_button::square(glyph, state, message), tip, Why::Icon)
 }
 
+/// `button` of group `g`, with the corner mark when the group holds more than one tool (drawn
+/// from the group's own tool list, so a new group or tool gets it by itself).
+fn group_marked(g: Group, button: Element<'_, Message>) -> Element<'_, Message> {
+    match g.tools().nth(1).is_some() {
+        true => icon_button::group_mark(button),
+        false => button,
+    }
+}
+
 /// The toolbar (style E: four raised `widget` segments on a recessed `track`
 /// tray, no dividers), and the open panel with its left edge (from the toolbar's).
 #[allow(clippy::type_complexity)]
@@ -576,12 +585,8 @@ fn build(
             false => (tr(g.name()), Why::Keys(tip(shown))),
         };
         let button = icon_button::tool_icon(shown.icon, s, live(m));
-        // Shapes and Hide hold more tools: the corner mark says so (the Pin button's is below)
-        let button = match matches!(g, Group::Shapes | Group::Hide) {
-            true => icon_button::group_mark(button),
-            false => button,
-        };
-        tools.push(hinted(button, label, why));
+        // a group of more than one tool: the corner mark says so (the Pin button's is below)
+        tools.push(hinted(group_marked(g, button), label, why));
     }
     let colour_at = (1usize, tools.len());
     tools.push(hinted(
@@ -1883,6 +1888,28 @@ mod tests {
             Some(Output::LivePin)
         ));
         assert!(e.pin_live && !e.pin_row);
+    }
+
+    /// U-06 item 2: EVERY group of more than one tool carries the corner mark (Shapes, Draw, Text,
+    /// Hide), a one-tool group (Select) does not: found from `Group::ALL`, not a hand-made list.
+    #[test]
+    fn u06_2_every_multi_tool_group_has_the_corner_mark() {
+        use crate::features::snip::annotate::Group;
+        use crate::shared::kit::testing::shot;
+        let face = || icon_button::tool_icon(PIN, State::default(), Some(Message::Undo));
+        let bare = shot::render(face(), 34, 34);
+        let mut marked = Vec::new();
+        for g in Group::ALL {
+            let px = shot::render(group_marked(g, face()), 34, 34);
+            if px != bare {
+                marked.push(g);
+            }
+        }
+        let multi: Vec<Group> = (Group::ALL.into_iter())
+            .filter(|g| g.tools().count() > 1)
+            .collect();
+        assert_eq!(marked, multi);
+        assert_eq!(multi.len(), 4, "Shapes, Draw, Text, Hide");
     }
 
     /// C01-16: a group button shows its last-used tool's icon and a tiny triangle in the bottom
