@@ -195,8 +195,8 @@ impl Bar {
 
     fn bar_width(&self) -> f32 {
         match (self.phase, self.audio_only) {
-            (Phase::Ready, _) => W_READY,
             (_, true) => W_AUDIO,
+            (Phase::Ready, false) => W_READY,
             (_, false) => W_VIDEO,
         }
     }
@@ -267,41 +267,48 @@ impl Bar {
     fn bar(&self, corners: f32) -> Element<'_, Msg> {
         let below = iced::widget::tooltip::Position::Bottom;
         let segments: Vec<Vec<Element<'_, Msg>>> = match self.phase {
-            Phase::Ready => vec![
-                vec![
-                    parts::record_button(
-                        match self.count {
-                            Some(3) => "3",
-                            Some(2) => "2",
-                            Some(1) => "1",
-                            _ => t!(rec_record),
-                        },
-                        Msg::Record,
-                    ),
-                    tip(
-                        icon_button::quiet_close(false, Some(Msg::Cancel)),
-                        t!(rec_cancel),
+            Phase::Ready => {
+                let mut segs = vec![
+                    vec![
+                        parts::record_button(
+                            match self.count {
+                                Some(3) => "3",
+                                Some(2) => "2",
+                                Some(1) => "1",
+                                _ => t!(rec_record),
+                            },
+                            Msg::Record,
+                        ),
+                        tip(
+                            icon_button::quiet_close(false, Some(Msg::Cancel)),
+                            t!(rec_cancel),
+                            below,
+                        ),
+                    ],
+                    self.audio_segment(),
+                ];
+                // sound has no size, no fps and no area to hide: only a picture recording has
+                // the Hide group and the size / fps pill
+                if !self.audio_only {
+                    segs.push(vec![tip(
+                        parts::hide_button(self.zones, self.menu == Menu::Hide, Msg::MenuHide),
+                        t!(rec_hide),
                         below,
-                    ),
-                ],
-                self.audio_segment(),
-                vec![tip(
-                    parts::hide_button(self.zones, self.menu == Menu::Hide, Msg::MenuHide),
-                    t!(rec_hide),
-                    below,
-                )],
-                vec![tip(
-                    parts::meta_button(
-                        self.size.0,
-                        self.size.1,
-                        self.fps_words(),
-                        self.menu == Menu::Options,
-                        Some(Msg::MenuOptions),
-                    ),
-                    t!(rec_options),
-                    below,
-                )],
-            ],
+                    )]);
+                    segs.push(vec![tip(
+                        parts::meta_button(
+                            self.size.0,
+                            self.size.1,
+                            self.fps_words(),
+                            self.menu == Menu::Options,
+                            Some(Msg::MenuOptions),
+                        ),
+                        t!(rec_options),
+                        below,
+                    )]);
+                }
+                segs
+            }
             _ => {
                 let paused = matches!(self.phase, Phase::Paused | Phase::Error(_));
                 let live = matches!(self.phase, Phase::Recording | Phase::Paused);
@@ -946,6 +953,21 @@ mod tests {
                 all.contains(&want),
                 "Options popover missing {want:?}: {all:?}"
             );
+        }
+    }
+
+    /// U-06 (owner): an audio bar has no size / fps pill (nor Hide), before or while it records;
+    /// the video bar keeps both.
+    #[test]
+    fn u06_the_audio_bar_has_no_size_fps_pill() {
+        for phase in [Phase::Ready, Phase::Recording, Phase::Paused] {
+            let mut audio = Bar::new(true);
+            audio.phase = phase;
+            let mut video = Bar::new(false);
+            video.phase = phase;
+            let fps = |b: &Bar| shot::texts(b.view(8.0)).iter().any(|t| t.contains("fps"));
+            assert!(!fps(&audio), "{phase:?}: audio shows no fps");
+            assert!(fps(&video), "{phase:?}: video keeps it");
         }
     }
 }
