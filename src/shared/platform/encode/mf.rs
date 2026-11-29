@@ -254,6 +254,22 @@ impl Imp {
     }
 }
 
+/// A source reader for `path` that can hand out RGB32 pictures: an H.264 file only converts its
+/// colours to RGB32 when the reader's own video processing is on (without it
+/// `SetCurrentMediaType(RGB32)` fails, and a trim that took that failure for "no video" wrote
+/// the sound alone).
+fn video_reader(path: &Path) -> Hr<IMFSourceReader> {
+    let url = HSTRING::from(path.as_os_str());
+    let mut attrs = None;
+    // SAFETY: plain Media Foundation calls on objects this function owns.
+    unsafe {
+        MFCreateAttributes(&mut attrs, 1)?;
+        let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
+        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+        MFCreateSourceReaderFromURL(&url, &attrs)
+    }
+}
+
 pub(super) fn trim_file(
     src: &Path,
     dst: &Path,
@@ -277,13 +293,14 @@ pub(super) fn trim_file(
     let _guard = MfGuard;
 
     let url = HSTRING::from(src.as_os_str());
-    let reader: IMFSourceReader =
-        unsafe { MFCreateSourceReaderFromURL(&url, None) }.map_err(why)?;
+    let reader: IMFSourceReader = video_reader(src).map_err(why)?;
 
     let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     let audio_idx = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 
     let mut video_fmt: Option<VideoFmt> = None;
+    // the picture's own size, and whether its rows run bottom-up (`rgba_rows`)
+    let mut video_px = (0usize, 0usize, 0i32);
     if !audio_only {
         let vtype = media(true).map_err(why)?;
         guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
@@ -303,7 +320,13 @@ pub(super) fn trim_file(
             };
             if w >= 2 && h >= 2 {
                 video_fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
+                let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
+                video_px = (w as usize, h as usize, stride);
             }
+        }
+        // a video that gives no picture is an error, never a quiet trim of its sound
+        if video_fmt.is_none() {
+            return Err("could not decode the recording's picture".into());
         }
     }
 
@@ -373,17 +396,34 @@ pub(super) fn trim_file(
             let mut ptr: *mut u8 = std::ptr::null_mut();
             let mut cur_len: u32 = 0;
             unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.map_err(why)?;
-            let mut rgba = Vec::new();
-            if !ptr.is_null() && cur_len as usize >= expected_bytes {
-                rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, expected_bytes) });
-                for px in rgba.as_chunks_mut::<4>().0 {
-                    px.swap(0, 2);
-                }
-            }
+            let (pw, ph, stride) = video_px;
+            let rgba = match ptr.is_null() {
+                true => None,
+                // SAFETY: the locked buffer holds `cur_len` bytes until `Unlock`.
+                false => crate::shared::platform::audio::player::rgba_rows(
+                    unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) },
+                    stride,
+                    pw,
+                    ph,
+                ),
+            };
             let _ = unsafe { buf.Unlock() };
-            if rgba.len() == expected_bytes {
-                let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
-                sink.video(&rgba, pts)?;
+            if let Some(whole) = rgba {
+                // (an odd size is cut to the even one the file is written at)
+                let rgba = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
+                    (true, true) => whole,
+                    _ => (0..vf.from.1 as usize)
+                        .flat_map(|y| {
+                            whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
+                                .iter()
+                                .copied()
+                        })
+                        .collect(),
+                };
+                if rgba.len() == expected_bytes {
+                    let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+                    sink.video(&rgba, pts)?;
+                }
             }
             let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
             progress(p);
@@ -528,11 +568,58 @@ mod tests {
         len
     }
 
+    /// The decoded pictures of a file by Media Foundation's own reader: how many, and whether
+    /// any of them is not one flat colour. `None`: no video stream.
+    fn picture_of(path: &Path) -> Option<(u32, bool)> {
+        thread_init();
+        // SAFETY: plain Media Foundation calls, shut down below.
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
+        let seen = (|| {
+            let reader = video_reader(path).ok()?;
+            let idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+            let t = media(true).ok()?;
+            guid(&t, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
+            unsafe { reader.SetCurrentMediaType(idx, None, &t) }.ok()?;
+            let (mut frames, mut varied) = (0u32, false);
+            loop {
+                let (mut flags, mut ts) = (0u32, 0i64);
+                let mut samp: Option<IMFSample> = None;
+                unsafe {
+                    reader.ReadSample(
+                        idx,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut samp),
+                    )
+                }
+                .ok()?;
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    break;
+                }
+                let Some(samp) = samp else { continue };
+                let buf = unsafe { samp.ConvertToContiguousBuffer() }.ok()?;
+                let (mut ptr, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
+                unsafe { buf.Lock(&mut ptr, None, Some(&mut len)) }.ok()?;
+                if !ptr.is_null() {
+                    let px = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+                    frames += 1;
+                    varied |= px.chunks(4).any(|p| p[..3] != px[..3]);
+                }
+                let _ = unsafe { buf.Unlock() };
+            }
+            Some((frames, varied))
+        })();
+        let _ = unsafe { MFShutdown() };
+        seen.filter(|(frames, _)| *frames > 0)
+    }
+
     /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
     /// A PC without the H.264 / AAC encoders skips with a note.
     #[test]
     fn a_real_trim_keeps_the_range_and_leaves_the_original() {
-        super::super::tests::trim_a_real_clip("mp4", true, length_of);
-        super::super::tests::trim_a_real_clip("m4a", false, length_of);
+        super::super::tests::trim_a_real_clip("mp4", true, length_of, picture_of);
+        super::super::tests::trim_a_real_clip("m4a", false, length_of, picture_of);
     }
 }

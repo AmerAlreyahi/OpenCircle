@@ -21,6 +21,27 @@ pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
     }
 }
 
+/// One RGB32 sample as top-down RGBA rows of `w` x `h` px, opaque, cut from the reader's
+/// `stride`-wide rows (a negative `stride` = a bottom-up picture, as the video processor gives
+/// by default; 0 = tightly packed). `None`: the sample is too short.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn rgba_rows(src: &[u8], stride: i32, w: usize, h: usize) -> Option<Vec<u8>> {
+    let row = match stride.unsigned_abs() as usize {
+        0 => w * 4,
+        n => n,
+    };
+    if row < w * 4 || src.len() < row * h {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        let at = if stride < 0 { h - 1 - y } else { y };
+        out.extend_from_slice(&src[at * row..at * row + w * 4]);
+    }
+    bgrx_to_rgba(&mut out);
+    Some(out)
+}
+
 /// Number of vertical bars shown in the audio result chip's waveform.
 pub const WAVE_BARS: usize = 30;
 /// Minimum normalized bar height so silence still shows a quiet baseline.
@@ -678,6 +699,7 @@ mod win {
             return;
         }
         let need = (w as usize) * (h as usize) * 4;
+        let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
 
         let read_next = |min_hns: Option<i64>| -> Option<(i64, Vec<u8>)> {
             loop {
@@ -719,11 +741,16 @@ mod win {
                 if unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.is_err() {
                     continue;
                 }
-                let mut rgba = Vec::new();
-                if !ptr.is_null() && cur_len as usize >= need {
-                    rgba.extend_from_slice(unsafe { std::slice::from_raw_parts(ptr, need) });
-                    super::bgrx_to_rgba(&mut rgba);
+                let rgba = match ptr.is_null() {
+                    true => None,
+                    false => super::rgba_rows(
+                        unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) },
+                        stride,
+                        w as usize,
+                        h as usize,
+                    ),
                 }
+                .unwrap_or_default();
                 let _ = unsafe { buf.Unlock() };
                 if rgba.len() == need {
                     return Some((ts, rgba));
@@ -1017,6 +1044,21 @@ mod tests {
         let mut px = [10u8, 20, 30, 0, 1, 2, 3, 0];
         bgrx_to_rgba(&mut px);
         assert_eq!(px, [30, 20, 10, 255, 3, 2, 1, 255]);
+    }
+
+    /// U-06 (trim): rows come out top-down whatever the sample's order, and padded rows are cut.
+    #[test]
+    fn u06_rgb32_rows_come_out_top_down_opaque() {
+        // two 1-px rows, 8-byte stride: row 0 blue, row 1 red (B, G, R, x)
+        let src = [255, 0, 0, 0, 9, 9, 9, 9, 0, 0, 255, 0, 9, 9, 9, 9];
+        let down = rgba_rows(&src, 8, 1, 2).unwrap();
+        assert_eq!(down, [0, 0, 255, 255, 255, 0, 0, 255]);
+        let up = rgba_rows(&src, -8, 1, 2).unwrap();
+        assert_eq!(up, [255, 0, 0, 255, 0, 0, 255, 255], "bottom-up is flipped");
+        assert!(
+            rgba_rows(&src, 8, 1, 3).is_none(),
+            "a short sample is refused"
+        );
     }
 
     #[test]

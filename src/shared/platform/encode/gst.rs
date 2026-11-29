@@ -500,6 +500,32 @@ mod tests {
         }
     }
 
+    /// The decoded pictures of a file by this backend's own decoder: how many, and whether any
+    /// is not one flat colour. `None`: no video stream.
+    fn picture_of(path: &Path) -> Option<(u32, bool)> {
+        let gst = Gst::get()?;
+        let dec = gst
+            .decode(&decode_line(
+                &quote_location(path),
+                false,
+                gst.has_audio(path),
+            ))
+            .ok()?;
+        let (mut frames, mut varied) = (0u32, false);
+        let mut idle = std::time::Instant::now();
+        while !dec.ended(false) && idle.elapsed() < STALL {
+            let Some(s) = dec.pull(false, Duration::from_millis(20)) else {
+                continue;
+            };
+            idle = std::time::Instant::now();
+            frames += 1;
+            varied |= s
+                .bytes(|b| b.chunks(4).any(|p| p[..3] != b[..3]))
+                .unwrap_or(false);
+        }
+        (frames > 0).then_some((frames, varied))
+    }
+
     /// A file's length by decoding it with this backend's own decoder: from the first buffer's
     /// start to the last one's end.
     fn length_of(path: &Path) -> Option<Duration> {
@@ -545,7 +571,7 @@ mod tests {
         ];
         for (video, ext, there) in cases {
             match there && gst.has("opusenc") {
-                true => super::super::tests::trim_a_real_clip(ext, video, length_of),
+                true => super::super::tests::trim_a_real_clip(ext, video, length_of, picture_of),
                 false => eprintln!("{ext}: plugins missing, the real trim was not run"),
             }
         }

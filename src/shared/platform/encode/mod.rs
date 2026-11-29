@@ -202,6 +202,7 @@ mod tests {
         ext: &str,
         video: bool,
         length_of: fn(&Path) -> Option<Duration>,
+        picture_of: fn(&Path) -> Option<(u32, bool)>,
     ) {
         let dir = std::env::temp_dir().join(format!("oc-trim-{}-{ext}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -241,6 +242,16 @@ mod tests {
             "{kept} s kept of 0.5-1.5 s"
         );
         assert!((whole - 2.0).abs() <= 0.1, "{whole} s recorded");
+        // (Save as copy and Save trimmed both write this file) a video keeps its PICTURE: the
+        // length alone is satisfied by the sound, which is how a trim that wrote no video passed
+        if video {
+            let (frames, varied) = picture_of(&copy).expect("the trimmed file has a video stream");
+            assert!(frames >= 20, "{frames} decoded frames for 1 s of video");
+            assert!(
+                varied,
+                "the pictures are not uniform (the pattern's pixels vary)"
+            );
+        }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let other = dir.join(format!("stopped.{ext}"));
         let why = trim_file(
