@@ -28,6 +28,13 @@ impl App {
             let widget = Rectangle::new(self.bar_at(), self.dock_size());
             match event {
                 overlay::Event::Press { at, .. } if widget.contains(at) => return Task::none(),
+                // Audio has no area to pick: a click on the screen starts it, as Record does
+                overlay::Event::Press { .. }
+                    if self.pick_switch_on()
+                        && matches!(&self.o.purpose, Purpose::Snip(s) if s.mode() == pick::Mode::Audio) =>
+                {
+                    return self.on_pick_record();
+                }
                 overlay::Event::Move(_) | overlay::Event::Hover(_) | overlay::Event::Release
                     if self.o.bar_drag.is_some() && matches!(self.o.purpose, Purpose::Snip(_)) =>
                 {

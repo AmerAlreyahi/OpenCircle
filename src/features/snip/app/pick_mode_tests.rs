@@ -451,6 +451,26 @@ fn u06_7_the_widget_lands_where_the_pointer_was_released() {
     assert!(app.bottom_bar_shown() && app.o.bar_left.is_none());
 }
 
+/// U-06 item 13: with Audio chosen, a click on the screen (outside the widget) starts the
+/// recording like Record (3-2-1); in Picture it starts a pick, a click on the widget does nothing.
+#[test]
+fn u06_13_a_click_on_the_screen_starts_audio() {
+    use crate::app::tests::overlay_pointer as ov;
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Audio);
+    let w = app.bar_at();
+    ov(&mut app, "press", Point::new(w.x + 20.0, w.y + 20.0));
+    assert!(app.pick_switch_on(), "a click on the widget starts nothing");
+    assert_eq!(app.rec.state, State::Idle);
+    let away = Point::new(300.0, 200.0);
+    ov(&mut app, "press", away);
+    ov(&mut app, "release", away);
+    assert_audio_started(&app);
+    let mut picture = self::app();
+    ov(&mut picture, "press", away);
+    assert_eq!(picture.rec.state, State::Idle, "Picture: a press picks");
+}
+
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
 /// 3-2-1 works the same way.
 #[test]
