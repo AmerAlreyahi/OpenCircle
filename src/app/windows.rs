@@ -606,7 +606,6 @@ fn copy_keys() -> Subscription<Msg> {
 fn steps_events() -> Subscription<Msg> {
     use keyboard::key::Named;
     iced::event::listen_with(|event, _status, window| match event {
-        iced::Event::Window(window::Event::Moved(at)) => Some(Msg::Moved(window, at)),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key,
             physical_key,
@@ -629,6 +628,15 @@ fn steps_events() -> Subscription<Msg> {
             };
             Some(Msg::StepKey(window, key))
         }
+        _ => None,
+    })
+}
+
+/// Every window's moves: the Steps strip docks once it stops, a dragged recording bar or result
+/// widget keeps its spot. Without this the drag never reached `record_spot` (U-06 item 1).
+fn move_events() -> Subscription<Msg> {
+    iced::event::listen_with(|event, _, window| match event {
+        iced::Event::Window(window::Event::Moved(at)) => Some(Msg::Moved(window, at)),
         _ => None,
     })
 }
@@ -2606,6 +2614,11 @@ impl Windows {
         }
     }
 
+    /// Whether a window of ours needs to hear its own moves (`move_events`).
+    pub(crate) fn wants_moves(&self) -> bool {
+        self.steps_window().is_some() || self.record_bar.is_some() || self.record_thumb.is_some()
+    }
+
     pub fn subscription(&self) -> Subscription<Msg> {
         let keys = match &self.settings {
             Some((_, state)) => settings::subscription(state).map(Msg::Settings),
@@ -2660,6 +2673,10 @@ impl Windows {
             match self.steps_window() {
                 Some(_) => steps_events(),
                 None => Subscription::none(),
+            },
+            match self.wants_moves() {
+                true => move_events(),
+                false => Subscription::none(),
             },
             match &self.studio {
                 Some((_, s)) => studio::studio_events(s.waiting(), s.recording()),

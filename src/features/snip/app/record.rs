@@ -3525,4 +3525,32 @@ mod tests {
             "video Play must never call the external opener"
         );
     }
+    /// U-06 item 1: the real flow of a drag: the bar is grabbed, its window reports its moves
+    /// (the subscription, `wants_moves`), and its Options menu, resize and phase change keep the
+    /// dragged spot. Before, no subscription carried the move, so the bar jumped to the top.
+    #[test]
+    fn u06_1_a_dragged_bar_keeps_its_spot_through_menu_resize_and_phase() {
+        for audio in [false, true] {
+            let mut app = app();
+            let _ = match audio {
+                true => app.record_start_on(true, Target::WholeScreen, true),
+                false => app.record_start_on(false, Target::Area, true),
+            };
+            assert!(app.windows.wants_moves(), "the bar's moves are heard");
+            let id = app.windows.record_bar_window().expect("bar open");
+            let _ = app.on_record_bar(B::Grab);
+            let dragged = iced::Point::new(412.0, 233.0);
+            let _ = app.update(Message::Windows(crate::app::windows::Msg::Moved(
+                id, dragged,
+            )));
+            let at = |app: &App| app.windows.record_bar_at();
+            assert_eq!(at(&app), Some(dragged));
+            let _ = app.on_record_bar(B::MenuOptions);
+            assert_eq!(at(&app), Some(dragged), "Options menu opened");
+            let _ = app.on_record_bar(B::Menu);
+            assert_eq!(at(&app), Some(dragged), "devices menu opened");
+            let _ = app.on_record_bar(B::Record);
+            assert_eq!(at(&app), Some(dragged), "phase changed");
+        }
+    }
 }
