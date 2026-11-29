@@ -453,25 +453,39 @@ impl App {
         Task::none()
     }
 
-    /// The widget's Record (or Enter) with Audio chosen: the pick closes and the audio
-    /// recording counts 3, 2, 1. While a recording runs nothing starts (the pick stays).
+    /// The widget's start button: Capture takes the whole screen (as Enter), Record in Video
+    /// starts a whole-screen video, in Audio it closes the pick and the audio recording counts
+    /// 3, 2, 1. While a recording runs nothing starts (the pick stays).
     pub(crate) fn on_pick_record(&mut self) -> Task<Message> {
         let can_record = matches!(
             self.rec.state,
             RecState::Idle | RecState::Result { .. } | RecState::Error(_)
         );
-        if !can_record
-            || !matches!(&self.o.purpose, Purpose::Snip(s) if s.mode() == pick::Mode::Audio)
-        {
+        let Purpose::Snip(snip) = &self.o.purpose else {
             return Task::none();
+        };
+        match snip.mode() {
+            // Capture: the whole screen under the pointer, as Enter (the editor follows)
+            pick::Mode::Picture => {
+                let next = snip.full();
+                self.snip_next(Some(next))
+            }
+            // Record: a whole-screen video (the pick leads to the bar and its 3-2-1)
+            pick::Mode::Video if can_record => {
+                let next = snip.full();
+                self.snip_next(Some(next))
+            }
+            pick::Mode::Audio if can_record => {
+                // the screen the widget sits on is the recording's (the overlay is gone after `close`)
+                let on = self
+                    .on_area(Rectangle::new(self.bar_at(), self.dock_size()))
+                    .place;
+                let closed = self.close();
+                self.rec.start_on = Some(on);
+                Task::batch([closed, self.record_audio_counted(Instant::now())])
+            }
+            _ => Task::none(),
         }
-        // the screen the widget sits on is the recording's (the overlay is gone after `close`)
-        let on = self
-            .on_area(Rectangle::new(self.bar_at(), self.dock_size()))
-            .place;
-        let closed = self.close();
-        self.rec.start_on = Some(on);
-        Task::batch([closed, self.record_audio_counted(Instant::now())])
     }
 
     /// The widget's Back (and Esc on the pick): to the main bar when Snip came from it, in place

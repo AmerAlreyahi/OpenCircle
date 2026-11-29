@@ -3045,6 +3045,8 @@ strings! {
         | "إظهار كل شيء من جديد";
     rec_off: "Off"
         | "إيقاف";
+    sn_capture_go: "Capture"
+        | "التقاط";
     rec_record: "Record"
         | "تسجيل";
     rec_cancel: "Cancel"

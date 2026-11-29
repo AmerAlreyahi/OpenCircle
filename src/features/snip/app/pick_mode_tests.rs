@@ -323,6 +323,54 @@ fn u06_7_back_from_the_main_bars_snip_reopens_the_bar() {
     }
 }
 
+/// U-06 item 10: the end slot always holds a start button: Capture in Picture, Record in Video
+/// and Audio; the widget keeps one size; Capture takes the whole screen (the editor opens),
+/// Video's Record starts the whole-screen video's 3-2-1.
+#[test]
+fn u06_10_the_end_slot_always_has_a_start_button() {
+    assert!(widget_texts(Mode::Picture).iter().any(|t| t == "Capture"));
+    for mode in [Mode::Video, Mode::Audio] {
+        assert!(widget_texts(mode).iter().any(|t| t == "Record"), "{mode:?}");
+    }
+    let _ = shot::save(
+        "u06-10-widget",
+        crate::features::snip::screens::capture_widget::view(
+            Mode::Picture,
+            crate::features::snip::screens::capture_widget::Send {
+                grab: 0,
+                back: 1,
+                close: 2,
+                record: 3,
+            },
+            |_| 9,
+        ),
+        crate::features::snip::screens::capture_widget::size(),
+    );
+    let screen = Rectangle::new(Point::ORIGIN, iced::Size::new(1280.0, 720.0));
+    let with_screen = || {
+        let mut a = app();
+        if let Purpose::Snip(s) = &mut a.o.purpose {
+            s.set_monitors(vec![screen]);
+        }
+        a
+    };
+    let mut picture = with_screen();
+    assert_eq!(snip(&picture).mode(), Mode::Picture);
+    let _ = picture.on_pick_record();
+    assert!(
+        picture.o.edit.is_some(),
+        "Capture: the whole screen, in the editor"
+    );
+    let mut video = with_screen();
+    let _ = video.on_pick_mode(Mode::Video);
+    let _ = video.on_pick_record();
+    assert!(
+        matches!(video.rec.state, State::Countdown(_)),
+        "Record: a whole-screen video counts 3-2-1: {:?}",
+        video.rec.state
+    );
+}
+
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
 /// 3-2-1 works the same way.
 #[test]

@@ -2,16 +2,16 @@
 //! (bottom centre by default, dragged by its grip, remembered with the main bar's spot).
 //! [grip] [Back] [Picture P | Video V | Audio A] [x]. The Back arrow is always at the start
 //! edge; the widget never grows (its size depends only on the words of the app language).
-use iced::widget::{Space, container};
+use iced::widget::container;
 use iced::{Center, Element, Size};
 
 use crate::features::snip::screens::pick::Mode;
 use crate::shared::kit::icon::Icon;
-use crate::shared::kit::surface::{Material, surface};
+use crate::shared::kit::surface::{Join, segment_row, tray};
 use crate::shared::kit::text;
-use crate::shared::kit::tokens::{Role, radius, space};
+use crate::shared::kit::tokens::{Role, radius, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
-use crate::shared::kit::{dir, grip, icon_button, recording as parts, segmented};
+use crate::shared::kit::{button, dir, grip, icon_button, recording as parts, segmented};
 use crate::t;
 
 /// Its parts' labels, in switch order.
@@ -26,21 +26,32 @@ fn options() -> [(Mode, &'static str); 3] {
 /// The side of the Back and close buttons.
 const SIDE: f32 = 28.0;
 
-/// The end slot's width: room for the red Record button, kept empty unless Audio is chosen,
-/// so the widget never grows.
-fn slot() -> f32 {
-    let role = Role::CONTROL;
-    let label = t!(rec_record);
-    // the button: 14 px each side, its dot (8) and the gap (7)
-    text::width(label, text::size(role), text::font(role)).ceil() + 2.0 * 14.0 + 8.0 + 7.0
+/// The end slot's labels: Capture (Picture) and Record (Video, Audio).
+fn go_labels() -> [&'static str; 2] {
+    [t!(sn_capture_go), t!(rec_record)]
 }
 
-/// The widget's size (logical px).
+/// The end slot's width: room for the widest start button (the red Record button: 14 px each
+/// side, its dot (8) and the gap (7)), so the slot is never empty and the widget never grows.
+fn slot() -> f32 {
+    let role = Role::CONTROL;
+    let widest = go_labels()
+        .into_iter()
+        .map(|l| text::width(l, text::size(role), text::font(role)).ceil())
+        .fold(0.0, f32::max);
+    widest + 2.0 * 14.0 + 8.0 + 7.0
+}
+
+/// The widget's size (logical px): the main bar's height and tray padding, its parts in raised
+/// segments like the bar's.
 pub fn size() -> Size {
-    let width = grip::SIZE.width + 2.0 * SIDE + segmented::keyed_width(&options()) + slot();
+    let seg = 2.0 * widget_e::SEGMENT_PAD_X;
+    let lead =
+        seg + SIDE + segmented::keyed_width(&options()) + slot() + 2.0 * widget_e::SEGMENT_GAP;
+    let tail = seg + SIDE;
     Size::new(
-        width + 4.0 * space::GAP + 2.0 * space::BAR_PAD,
-        segmented::TRACK_H + 2.0 * space::BAR_PAD + 4.0,
+        2.0 * widget_e::TRAY_PAD_X + grip::SIZE.width + lead + tail + 2.0 * space::GAP,
+        widget_e::PILL_H + 2.0 * widget_e::SEGMENT_PAD_Y + 2.0 * widget_e::TRAY_PAD_Y,
     )
 }
 
@@ -50,7 +61,7 @@ pub struct Send<M> {
     pub grab: M,
     pub back: M,
     pub close: M,
-    /// Audio's Record button.
+    /// The end slot's start button (Picture: Capture; Video and Audio: Record).
     pub record: M,
 }
 
@@ -77,29 +88,29 @@ pub fn view<'a, M: Clone + 'a>(
         Why::Icon,
         below,
     );
-    let end: Element<'a, M> = match mode {
-        Mode::Audio => container(parts::record_button(t!(rec_record), send.record))
-            .width(slot())
-            .center_x(slot())
-            .into(),
-        _ => Space::new().width(slot()).into(),
+    // never empty: Picture takes a screenshot, Video and Audio start recording
+    let start: Element<'a, M> = match mode {
+        Mode::Picture => button::regular(t!(sn_capture_go), true, Some(send.record)),
+        Mode::Video | Mode::Audio => parts::record_button(t!(rec_record), send.record),
     };
-    let items = vec![
-        grip::grip(send.grab),
+    let grab = send.grab.clone();
+    let end = container(start).width(slot()).center_x(slot());
+    let lead = segment_row(vec![
         back,
         segmented::inline_keyed(&options(), &marks, mode, on_mode),
-        end,
-        close,
-    ];
+        end.into(),
+    ]);
+    let row = dir::row(vec![grip::grip(send.grab), lead, segment_row(vec![close])])
+        .spacing(space::GAP)
+        .align_y(Center);
     let size = size();
-    let row = dir::row(items).spacing(space::GAP).align_y(Center);
-    surface(
-        Material::Tray,
-        radius::FULL,
-        container(row).center_y(size.height),
-    )
-    .padding([0.0, space::BAR_PAD])
-    .width(size.width)
-    .height(size.height)
-    .into()
+    let tray = tray(false, radius::FULL, Join::None, row)
+        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .width(size.width)
+        .height(size.height);
+    // a press on its padding drags it too, like the bar's
+    iced::widget::mouse_area(tray)
+        .on_press(grab)
+        .interaction(iced::mouse::Interaction::Grab)
+        .into()
 }
