@@ -5,7 +5,7 @@
 use iced::window::{self, Position};
 use iced::{Point, Rectangle, Size, Task};
 
-use super::{Msg, POPUP, Windows, appear, close, floating, platform, shape};
+use super::{Msg, POPUP, Windows, appear, close, floating, floating_in_captures, platform, shape};
 use crate::features::circle::screens::bar::geometry::dock;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
@@ -194,7 +194,7 @@ impl Windows {
             .unwrap_or_else(|| thumb_spot(size, screen, crate::shared::kit::dir::rtl()));
         let radius = thumb.radius();
         let gone = self.close_record_thumb();
-        let (id, open) = floating(
+        let (id, open) = floating_in_captures(
             window::Settings {
                 size,
                 position: Position::Specific(at),
@@ -353,7 +353,7 @@ impl Windows {
             screen.y + ((screen.height - size.height) / 2.0).max(0.0),
         );
         let gone = self.close_trim_player();
-        let (id, open) = floating(
+        let (id, open) = floating_in_captures(
             window::Settings {
                 size,
                 position: Position::Specific(at),

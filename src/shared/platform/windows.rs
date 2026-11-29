@@ -112,6 +112,9 @@ fn floating_as(
     super::shape::recheck_compositor();
     let (id, open) = open(settings);
     FLOATING.lock().unwrap().push((id, radius, how));
+    if seen {
+        SEEN.lock().unwrap().push(id);
+    }
     let open = open.then(move |id| {
         let shown = match fades {
             true => appear(id, how),
@@ -411,6 +414,15 @@ thread_local! {
 }
 
 /// Floating windows and their corner radius (see `floating`).
+/// The floating windows that show in captures (`floating_in_captures`), for the tests.
+pub(crate) static SEEN: Mutex<Vec<window::Id>> = Mutex::new(Vec::new());
+
+/// Tests: the window `id` is one that shows in captures.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn in_captures(id: window::Id) -> bool {
+    SEEN.lock().unwrap().contains(&id)
+}
+
 pub(crate) static FLOATING: Mutex<Vec<(window::Id, f32, Motion)>> = Mutex::new(Vec::new());
 
 pub fn is_floating(id: window::Id) -> bool {
@@ -418,6 +430,7 @@ pub fn is_floating(id: window::Id) -> bool {
 }
 
 fn forget_floating(id: window::Id) {
+    SEEN.lock().unwrap().retain(|f| *f != id);
     FLOATING.lock().unwrap().retain(|(f, ..)| *f != id);
 }
 

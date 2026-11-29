@@ -472,21 +472,6 @@ impl App {
         Task::batch([closed, self.record_show(Instant::now())])
     }
 
-    /// Closes any open recording result widget (and trim player) when a new capture starts.
-    /// In `State::Result`, transitions via `Event::Dismiss` so an unsaved result keeps its
-    /// discard/Undo pill flow.
-    pub(crate) fn record_dismiss_result(&mut self, at: Instant) -> Task<Message> {
-        if matches!(self.rec.state, State::Result { .. }) {
-            self.record_event(Event::Dismiss, at)
-        } else {
-            Task::batch([
-                self.windows.close_record_thumb(),
-                self.windows.close_trim_player(),
-            ])
-            .map(Message::Windows)
-        }
-    }
-
     /// Esc: cancels a pick or the countdown; while recording or paused it does nothing.
     pub(crate) fn record_esc(&mut self) -> Task<Message> {
         self.record_event(Event::Esc, Instant::now())
@@ -3416,10 +3401,10 @@ mod tests {
         );
     }
 
-    /// U05B-6: the real capture start (`App::capture`) closes an open result widget, and the
-    /// trim player beside it.
+    /// U05B-6 (changed by U-06 item 8): the real capture start (`App::capture`) leaves an open
+    /// result widget and the trim player beside it: a Snip can pick them.
     #[test]
-    fn u05b_6_the_capture_start_closes_the_result_widget() {
+    fn u05b_6_the_capture_start_leaves_the_result_widget() {
         let mut app = app();
         recording(&mut app);
         let _ = app.on_record_bar(B::Stop);
@@ -3427,9 +3412,9 @@ mod tests {
         let _ = app.on_record_result(thumb::Msg::Play);
         assert!(app.windows.record_thumb().is_some() && app.windows.trim_player().is_some());
         let _ = app.capture(Instant::now(), None);
-        assert!(app.windows.record_thumb().is_none(), "the result widget");
-        assert!(app.windows.trim_player().is_none(), "the trim player");
-        assert_eq!(app.rec.state, State::Idle);
+        assert!(app.windows.record_thumb().is_some(), "the result widget");
+        assert!(app.windows.trim_player().is_some(), "the trim player");
+        assert_eq!(app.rec.state, State::Result { audio_only: false });
     }
 
     /// U05B-9: Save trimmed on a video reads the new first frame, and the widget's poster is
@@ -3461,37 +3446,29 @@ mod tests {
         assert!(app.windows.record_thumb().unwrap().poster.is_some());
     }
 
-    /// U05-1: starting a new capture or recording closes any open result widget (an unsaved
-    /// result keeps its discard/Undo pill flow on capture, and no result widget ever shows
-    /// while a recording runs).
+    /// U05-1 (changed by U-06 item 8): a new capture leaves the result widget (it can be
+    /// snipped), a new recording closes it (no result widget ever shows while one runs).
     #[test]
-    fn u05_1_new_capture_or_recording_closes_previous_result_widget() {
+    fn u05_1_new_capture_keeps_and_new_recording_closes_previous_result_widget() {
         let dir = crate::shared::paths::test_dir("u05-close-result");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("u05-unsaved.m4a");
         std::fs::write(&f, b"audio").unwrap();
 
-        // A) Unsaved result widget open -> starting a new capture closes it and keeps Undo pill.
+        // A) A new capture leaves the result widget (a Snip can pick it, U-06 item 8).
         let mut app = app();
         let _ = app.record_start(true, Target::WholeScreen);
         let _ = app.on_record_bar(B::Stop);
         assert!(app.windows.record_thumb().is_some());
         app.rec.file = Some(f.clone());
         app.rec.in_use = false;
-        let _ = app.record_dismiss_result(Instant::now());
+        let _ = app.update(Message::Trigger(crate::Trigger::Capture(Instant::now())));
         assert!(
-            app.windows.record_thumb().is_none(),
-            "new capture closes the previous result widget"
+            app.windows.record_thumb().is_some(),
+            "a new capture keeps the result widget up"
         );
-        assert_eq!(app.rec.state, State::Idle);
-        assert!(
-            app.rec_discard_pending(),
-            "unsaved result keeps its discard/Undo pill flow"
-        );
-        // Undo restores the result widget.
-        let _ = app.record_discard_undo();
-        assert!(app.windows.record_thumb().is_some());
+        assert!(matches!(app.rec.state, State::Result { .. }));
 
         // B) Starting a new recording while a result widget is open closes it immediately.
         let _ = app.record_start(true, Target::WholeScreen);

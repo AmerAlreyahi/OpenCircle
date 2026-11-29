@@ -50,9 +50,8 @@ impl App {
         // the window in front, before the overlay takes the focus: every capture
         // (main, Translate, Live, Snip) tells the glossary which game it is
         capture::window_rect::remember_focused();
-        // A result widget never stays open while a new capture runs (an unsaved
-        // result keeps its discard/Undo pill flow via Dismiss).
-        let dismissed = self.record_dismiss_result(at);
+        // (A result widget stays: it is part of the screen a Snip can pick, owner 2026-11-29;
+        // a new recording closes the last one itself, `record_key`.)
         // every capture starts as no recording's pick (the record-video key sets it after this
         // call): a pick that was never finished can never turn Alt+A into a recording
         self.record_next = false;
@@ -168,7 +167,7 @@ impl App {
                     .then(move |()| shot.take().map_or_else(Task::none, |shot| shot()))
             }
         };
-        Task::batch([dismissed, shot, timeout])
+        Task::batch([shot, timeout])
     }
 
     /// Linux: our floating windows out of capture `n`'s grab (`Windows::leave_frame`;

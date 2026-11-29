@@ -1440,6 +1440,38 @@ fn r12_3_the_click_through_look_matches_its_golden_images() {
     app_language::set(Lang::En);
 }
 
+/// U-06 item 8: only the recording bar, the zone outlines and the countdown (on the bar) are out
+/// of captures; the result widgets, the trim player and the pills show in them (and can be
+/// snipped).
+#[test]
+fn u06_8_only_the_bar_and_outlines_stay_out_of_captures() {
+    use crate::features::snip::screens::record_bar::Bar;
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::features::snip::screens::trim_player::TrimPlayer;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let secs = std::time::Duration::from_secs(5);
+    let mut w = Windows::default();
+    let _ = w.show_record_bar(Bar::new(false), screen, None);
+    let _ = w.show_zone_outlines(&[Rectangle::new(
+        Point::new(10.0, 10.0),
+        Size::new(100.0, 80.0),
+    )]);
+    let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+    let _ = w.show_trim_player(TrimPlayer::new(false, secs), screen);
+    let _ = w.toast(
+        "Copied",
+        crate::shared::kit::toast::Tone::Neutral,
+        None,
+        2000,
+    );
+    let seen = platform::windows::in_captures;
+    assert!(!seen(w.record_bar_window().unwrap()), "the recording bar");
+    assert!(!seen(w.zone_outlines[0].0), "a zone outline");
+    assert!(seen(w.record_thumb_window().unwrap()), "the result widget");
+    assert!(seen(w.trim_player_window().unwrap()), "the trim player");
+    assert!(seen(w.toasts.last().unwrap().0), "a pill");
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]

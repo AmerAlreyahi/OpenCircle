@@ -1282,7 +1282,7 @@ impl Windows {
         action: Option<&'static str>,
         size: Size,
     ) -> (window::Id, Task<Msg>) {
-        let (id, open) = floating(
+        let (id, open) = floating_in_captures(
             window::Settings {
                 size,
                 position: match at {
