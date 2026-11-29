@@ -177,13 +177,17 @@ impl Windows {
     /// The window moved: after a drag of the bar began, its spot is kept for the session (the
     /// moves of opening and resizing are ours).
     pub(super) fn bar_moved(&mut self, at: Point) {
-        // (with a list or card open the window's top is not the bar's)
-        let open = self
+        // (the spot is the bar's own top: with a list or card open ABOVE it the window's top is
+        // that much higher)
+        let lift = self
             .record_bar
             .as_ref()
-            .is_some_and(|(_, b)| b.size().height > parts::BAR_H);
-        if self.record_grabbed && !open {
-            self.record_spot = Some(at);
+            .map_or(0.0, |(_, b)| match b.above {
+                true => b.size().height - parts::BAR_H,
+                false => 0.0,
+            });
+        if self.record_grabbed {
+            self.record_spot = Some(Point::new(at.x, at.y + lift));
             self.record_placed = Some(at); // where it is: no move back under the drag
         }
     }

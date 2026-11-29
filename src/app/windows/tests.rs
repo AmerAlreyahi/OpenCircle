@@ -1563,6 +1563,30 @@ fn the_hidden_result_widget_survives_its_windows_close_event() {
     assert!(w.record_thumb_shown(), "the widget is back");
 }
 
+/// Review fix 2: a bar dragged while a list is open (above it, at the bottom) keeps the drop
+/// point: when the list closes the bar is where it was dropped.
+#[test]
+fn a_bar_dragged_with_a_list_open_stays_where_it_was_dropped() {
+    use crate::features::snip::screens::record_bar::{Bar, Menu};
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let mut w = Windows {
+        record_work: Rectangle::new(Point::ORIGIN, Size::new(1280.0, 680.0)),
+        record_spot: Some(Point::new(400.0, 600.0)),
+        ..Windows::default()
+    };
+    let mut bar = Bar::new(false);
+    bar.menu = Menu::Hide;
+    let _ = w.show_record_bar(bar, screen, None);
+    assert!(w.record_bar().unwrap().above);
+    let _ = w.grab_record_bar();
+    // dropped: the window's top (the list is above the bar) is 200 above the bar's
+    let under = w.record_bar().unwrap().size().height - crate::shared::kit::recording::BAR_H;
+    let drop = Point::new(500.0, 450.0 - under);
+    w.bar_moved(drop);
+    let _ = w.show_record_bar(Bar::new(false), screen, None); // the list closed
+    assert_eq!(w.record_bar_at(), Some(Point::new(500.0, 450.0)));
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]
