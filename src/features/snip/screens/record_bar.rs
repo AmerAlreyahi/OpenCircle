@@ -170,9 +170,10 @@ impl Bar {
         }
     }
 
-    /// The Hide group is in the list: a picture recording that has not started or is paused.
+    /// The Hide group is in the list: a picture recording, before it starts, while it records
+    /// (choosing it pauses, picks and resumes by itself) or paused.
     pub fn hides(&self) -> bool {
-        !self.audio_only && matches!(self.phase, Phase::Ready | Phase::Paused)
+        !self.audio_only && matches!(self.phase, Phase::Ready | Phase::Recording | Phase::Paused)
     }
 
     /// The device button's words.
@@ -763,7 +764,10 @@ mod tests {
         };
         let mut plain = bar(Phase::Recording, false);
         plain.menu = Menu::Audio;
-        assert!(!plain.hides() && !open(Phase::Ready, true).hides());
+        assert!(
+            plain.hides() && !open(Phase::Ready, true).hides(),
+            "Hide while recording; never in audio"
+        );
         let ready = open(Phase::Ready, false);
         assert!(ready.hides() && open(Phase::Paused, false).hides());
         let h = |b: &Bar| b.size().height;

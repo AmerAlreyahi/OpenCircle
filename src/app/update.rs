@@ -168,7 +168,9 @@ impl App {
                 self.record_esc()
             }
             // Esc while recording or paused does nothing (a pick over it still takes its Esc)
-            Message::Escape if self.rec.state.is_live() && self.capturing.is_none() => {
+            Message::Escape
+                if self.rec.state.is_live() && self.capturing.is_none() && self.o.is_none() =>
+            {
                 self.record_esc()
             }
             Message::Live(msg) => self.on_live(msg),

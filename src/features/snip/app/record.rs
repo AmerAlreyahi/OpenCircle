@@ -92,6 +92,9 @@ pub(crate) struct Recording {
     /// The screen of whatever started a recording that has no pick (the capture widget's
     /// Record): its widgets open there; none = the screen under the pointer.
     pub(crate) start_on: Option<platform::monitor::Place>,
+    /// Hide an area chosen WHILE recording: it paused the recording for the pick; `Some(false)`
+    /// until the pick's overlay is up, `Some(true)` once it is (it ends the pause when it goes).
+    hide_resume: Option<bool>,
     /// The encoder's last reading of the recorded time (`recorded`).
     kept: Option<Duration>,
     /// In-process playback and background re-encode for the simple trim player (C-03).
@@ -148,6 +151,7 @@ impl Default for Recording {
             area: None,
             pick: None,
             start_on: None,
+            hide_resume: None,
             kept: None,
             trim_video: None,
             trim_audio: None,
@@ -489,6 +493,14 @@ impl App {
     fn record_hide_pick(&mut self, app: bool) -> Task<Message> {
         let at = Instant::now();
         self.rec.bar.menu = Menu::None;
+        // while recording: pause for the pick; the pick's end resumes (`resume_after_hide`)
+        let paused = match self.rec.state {
+            State::Recording { audio_only: false } => {
+                self.rec.hide_resume = Some(false);
+                self.record_event(Event::Pause, at)
+            }
+            _ => Task::none(),
+        };
         self.next = crate::app::message::Purpose::Search;
         self.live_next = false;
         let kind = match app {
@@ -497,7 +509,7 @@ impl App {
         };
         let task = self.capture(at, Some(kind));
         self.hide_next = Some(app); // (after: every capture clears it)
-        Task::batch([task, self.record_show(at)])
+        Task::batch([paused, task, self.record_show(at)])
     }
 
     /// The pick is done: `area` becomes a zone (an app's window is followed), the overlay closes.
@@ -517,6 +529,30 @@ impl App {
         }
         let closed = self.close();
         Task::batch([closed, self.record_show(Instant::now())])
+    }
+
+    /// A Hide pick chosen while recording ends (picked or cancelled with Esc: its overlay is
+    /// gone): the recording goes on by itself.
+    fn resume_after_hide(&mut self, at: Instant) -> Task<Message> {
+        let up = self.o.is_some();
+        let resume = match (self.rec.hide_resume, up) {
+            (Some(false), true) => {
+                self.rec.hide_resume = Some(true);
+                false
+            }
+            (Some(true), false) => true,
+            // the pick never opened (the grab failed): not stuck paused
+            (Some(false), false) if self.capturing.is_none() => true,
+            _ => false,
+        };
+        if !resume {
+            return Task::none();
+        }
+        self.rec.hide_resume = None;
+        match self.rec.state {
+            State::Paused { audio_only: false } => self.record_event(Event::Resume, at),
+            _ => Task::none(),
+        }
     }
 
     /// Esc: cancels a pick or the countdown; while recording or paused it does nothing.
@@ -1389,6 +1425,7 @@ impl App {
 
     /// The beat: the bar's timer and the thumbnail's slide-away (`at` = when).
     pub(crate) fn on_record_tick(&mut self, at: Instant) -> Task<Message> {
+        let resumed = self.resume_after_hide(at);
         let dt = at.saturating_duration_since(self.rec.last_beat);
         self.rec.last_beat = at;
         let trim_task = self.tick_trim_player();
@@ -1498,7 +1535,7 @@ impl App {
             }
             _ => Task::none(),
         };
-        Task::batch([trim_task, main])
+        Task::batch([resumed, trim_task, main])
     }
     /// A recording is on (or being picked / counted down): the beat must run, bar or no bar.
     pub(crate) fn record_beating(&self) -> bool {
@@ -3732,5 +3769,54 @@ mod tests {
             ui - ms(900),
             "kept for the result"
         );
+    }
+    /// U-06 item 17: Hide an area works WHILE recording: choosing it pauses, the pick opens, and
+    /// when it ends (picked, or Esc) the recording goes on by itself.
+    #[test]
+    fn u06_17_hide_an_area_while_recording_pauses_picks_and_resumes() {
+        use crate::app::message::Purpose;
+        use crate::features::snip::screens::pick::{Pick, Snip};
+        let paused = State::Paused { audio_only: false };
+        let rec = State::Recording { audio_only: false };
+        // Esc in the pick
+        let mut app = app();
+        recording(&mut app);
+        assert!(
+            app.windows.record_bar().unwrap().hides(),
+            "the Hide group while recording"
+        );
+        let _ = app.on_record_bar(B::HideArea);
+        assert_eq!(app.rec.state, paused, "choosing it pauses");
+        crate::app::tests::reopen(&mut app, 1280, 720, 1.0); // the pick's overlay is up
+        let mut pick = Snip::new(Vec::new(), app.place(), true, None);
+        pick.hide = Some(false);
+        app.o.purpose = Purpose::Snip(Box::new(pick));
+        app.capturing = None; // (the grab was answered)
+        let _ = app.on_record_tick(Instant::now());
+        assert_eq!(app.rec.state, paused, "paused while picking");
+        let _ = app.update(Message::Escape);
+        assert!(app.o.is_none());
+        let _ = app.on_record_tick(Instant::now());
+        assert_eq!(app.rec.state, rec, "Esc resumes");
+        // a pick
+        let mut app = self::app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::HideArea);
+        crate::app::tests::reopen(&mut app, 1280, 720, 1.0);
+        app.capturing = None;
+        let _ = app.on_record_tick(Instant::now());
+        let window = Pick::window(
+            Rectangle::new(Point::new(50.0, 50.0), Size::new(500.0, 400.0)),
+            "App",
+            7,
+        );
+        let mut snip = Snip::new(vec![window], app.place(), true, None);
+        snip.hide = Some(false);
+        app.o.purpose = Purpose::Snip(Box::new(snip));
+        let area = Rectangle::new(Point::new(100.0, 100.0), Size::new(300.0, 200.0));
+        let _ = app.record_hide_picked(area);
+        let _ = app.on_record_tick(Instant::now());
+        assert_eq!(app.rec.state, rec, "the pick resumes");
+        assert_eq!(app.rec.zones.list().len(), 1, "the zone is added");
     }
 }
