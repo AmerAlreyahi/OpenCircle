@@ -26,16 +26,26 @@ pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
 /// by default; 0 = tightly packed). `None`: the sample is too short.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn rgba_rows(src: &[u8], stride: i32, w: usize, h: usize) -> Option<Vec<u8>> {
+    if h == 0 {
+        return None;
+    }
+    // no stride given: the rows fill the sample
     let row = match stride.unsigned_abs() as usize {
-        0 => w * 4,
+        0 => src.len() / h,
         n => n,
     };
-    if row < w * 4 || src.len() < row * h {
+    if row < w * 4 || row == 0 {
+        return None;
+    }
+    // the rows the sample really holds (a padded surface holds more than `h`: bottom-up, the
+    // picture's top row is the LAST one stored)
+    let rows = src.len() / row;
+    if rows < h {
         return None;
     }
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
-        let at = if stride < 0 { h - 1 - y } else { y };
+        let at = if stride < 0 { rows - 1 - y } else { y };
         out.extend_from_slice(&src[at * row..at * row + w * 4]);
     }
     bgrx_to_rgba(&mut out);

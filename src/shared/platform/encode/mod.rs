@@ -173,10 +173,15 @@ mod tests {
         for n in 0..frames {
             let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
             if video {
+                // the top half red, the bottom half blue (a trim that flips or shears the picture
+                // is seen); a little motion in the green
                 let mut frame = vec![255u8; 640 * 360 * 4];
                 for (i, px) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    px[0] = ((i % 640) as u32 * 255 / 640) as u8;
-                    px[1] = (n * 2) as u8;
+                    let top = i / 640 < 180;
+                    *px = match top {
+                        true => [220, (n % 40) as u8, 30, 255],
+                        false => [30, (n % 40) as u8, 220, 255],
+                    };
                 }
                 sink.video(&frame, pts).unwrap();
             }
@@ -193,6 +198,22 @@ mod tests {
         Ok(())
     }
 
+    /// Whether RGBA `px` (`w` x `h`, top-down) shows the test clip upright and unsheared: red at
+    /// the left, middle and right of the top quarter, blue at the same columns of the bottom
+    /// quarter (a flip swaps them; a sheared row mixes the columns; compression allowed for).
+    pub(super) fn red_over_blue(px: &[u8], w: usize, h: usize) -> bool {
+        let at = |x: usize, y: usize| -> [u8; 3] {
+            let i = (y * w + x) * 4;
+            [px[i], px[i + 1], px[i + 2]]
+        };
+        let red = |p: [u8; 3]| p[0] > 150 && p[2] < 110;
+        let blue = |p: [u8; 3]| p[2] > 150 && p[0] < 110;
+        px.len() >= w * h * 4
+            && [w / 8, w / 2, w * 7 / 8]
+                .into_iter()
+                .all(|x| red(at(x, h / 4)) && blue(at(x, h * 3 / 4)))
+    }
+
     /// U05B-2: about 2 s are recorded with `FileSink`, 0.5-1.5 s of them are trimmed by this
     /// OS's backend: the copy is one second long (within a frame and a sound buffer), the
     /// original is byte for byte as it was, and a stopped trim fails as "cancelled".
@@ -202,7 +223,7 @@ mod tests {
         ext: &str,
         video: bool,
         length_of: fn(&Path) -> Option<Duration>,
-        picture_of: fn(&Path) -> Option<(u32, bool)>,
+        picture_of: fn(&Path) -> Option<(u32, bool, bool)>,
     ) {
         let dir = std::env::temp_dir().join(format!("oc-trim-{}-{ext}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -245,11 +266,16 @@ mod tests {
         // (Save as copy and Save trimmed both write this file) a video keeps its PICTURE: the
         // length alone is satisfied by the sound, which is how a trim that wrote no video passed
         if video {
-            let (frames, varied) = picture_of(&copy).expect("the trimmed file has a video stream");
+            let (frames, varied, upright) =
+                picture_of(&copy).expect("the trimmed file has a video stream");
             assert!(frames >= 20, "{frames} decoded frames for 1 s of video");
             assert!(
                 varied,
                 "the pictures are not uniform (the pattern's pixels vary)"
+            );
+            assert!(
+                upright,
+                "the top stays red, the bottom blue, the rows are not sheared"
             );
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);

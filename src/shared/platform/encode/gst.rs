@@ -500,9 +500,10 @@ mod tests {
         }
     }
 
-    /// The decoded pictures of a file by this backend's own decoder: how many, and whether any
-    /// is not one flat colour. `None`: no video stream.
-    fn picture_of(path: &Path) -> Option<(u32, bool)> {
+    /// The decoded pictures of a file by this backend's own decoder: how many, whether any is not
+    /// one flat colour, and whether the first is upright and unsheared (red over blue). `None`:
+    /// no video stream.
+    fn picture_of(path: &Path) -> Option<(u32, bool, bool)> {
         let gst = Gst::get()?;
         let dec = gst
             .decode(&decode_line(
@@ -511,7 +512,7 @@ mod tests {
                 gst.has_audio(path),
             ))
             .ok()?;
-        let (mut frames, mut varied) = (0u32, false);
+        let (mut frames, mut varied, mut upright) = (0u32, false, false);
         let mut idle = std::time::Instant::now();
         while !dec.ended(false) && idle.elapsed() < STALL {
             let Some(s) = dec.pull(false, Duration::from_millis(20)) else {
@@ -519,11 +520,17 @@ mod tests {
             };
             idle = std::time::Instant::now();
             frames += 1;
+            let (w, h, _) = s.video_caps();
             varied |= s
                 .bytes(|b| b.chunks(4).any(|p| p[..3] != b[..3]))
                 .unwrap_or(false);
+            if frames == 1 {
+                upright = s
+                    .bytes(|b| super::super::tests::red_over_blue(b, w as usize, h as usize))
+                    .unwrap_or(false);
+            }
         }
-        (frames > 0).then_some((frames, varied))
+        (frames > 0).then_some((frames, varied, upright))
     }
 
     /// A file's length by decoding it with this backend's own decoder: from the first buffer's

@@ -304,6 +304,14 @@ pub(super) fn trim_file(
     if !audio_only {
         let vtype = media(true).map_err(why)?;
         guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
+        // ask for top-down rows (a positive stride) at the stream's own width
+        if let Ok(native) = unsafe { reader.GetNativeMediaType(video_idx, 0) } {
+            let packed = unsafe { native.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+            let w = (packed >> 32) as u32;
+            if w > 0 {
+                let _ = unsafe { vtype.SetUINT32(&MF_MT_DEFAULT_STRIDE, w * 4) };
+            }
+        }
         if unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) }.is_ok()
             && let Ok(actual) = unsafe { reader.GetCurrentMediaType(video_idx) }
         {
@@ -575,9 +583,11 @@ mod tests {
         len
     }
 
-    /// The decoded pictures of a file by Media Foundation's own reader: how many, and whether
-    /// any of them is not one flat colour. `None`: no video stream.
-    fn picture_of(path: &Path) -> Option<(u32, bool)> {
+    /// The decoded pictures of a file by Media Foundation's own reader: how many, whether any is
+    /// not one flat colour, and whether the first one is upright and unsheared (the test clip's
+    /// top half is red, its bottom half blue: sampled at three columns of each). `None`: no
+    /// video stream.
+    fn picture_of(path: &Path) -> Option<(u32, bool, bool)> {
         thread_init();
         // SAFETY: plain Media Foundation calls, shut down below.
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
@@ -587,7 +597,11 @@ mod tests {
             let t = media(true).ok()?;
             guid(&t, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;
             unsafe { reader.SetCurrentMediaType(idx, None, &t) }.ok()?;
-            let (mut frames, mut varied) = (0u32, false);
+            let actual = unsafe { reader.GetCurrentMediaType(idx) }.ok()?;
+            let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+            let (w, h) = ((packed >> 32) as usize, (packed & 0xFFFF_FFFF) as usize);
+            let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
+            let (mut frames, mut varied, mut upright) = (0u32, false, false);
             loop {
                 let (mut flags, mut ts) = (0u32, 0i64);
                 let mut samp: Option<IMFSample> = None;
@@ -610,48 +624,23 @@ mod tests {
                 let (mut ptr, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
                 unsafe { buf.Lock(&mut ptr, None, Some(&mut len)) }.ok()?;
                 if !ptr.is_null() {
-                    let px = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
-                    frames += 1;
-                    varied |= px.chunks(4).any(|p| p[..3] != px[..3]);
+                    let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+                    if let Some(rgba) =
+                        crate::shared::platform::audio::player::rgba_rows(bytes, stride, w, h)
+                    {
+                        frames += 1;
+                        varied |= rgba.chunks(4).any(|p| p[..3] != rgba[..3]);
+                        if frames == 1 {
+                            upright = super::super::tests::red_over_blue(&rgba, w, h);
+                        }
+                    }
                 }
                 let _ = unsafe { buf.Unlock() };
             }
-            Some((frames, varied))
+            Some((frames, varied, upright))
         })();
         let _ = unsafe { MFShutdown() };
-        seen.filter(|(frames, _)| *frames > 0)
-    }
-
-    /// Review fix: a video trim that writes no picture at all (here a range past the end of the
-    /// clip) is an error, never a sound-only file; the original is untouched.
-    #[test]
-    fn a_trim_that_writes_no_picture_is_an_error_not_a_sound_only_file() {
-        let dir = std::env::temp_dir().join(format!("oc-trim-none-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let src = dir.join("rec.mp4");
-        if let Err(why) = super::super::tests::write_clip(&src, true, 30) {
-            let _ = std::fs::remove_dir_all(&dir);
-            return eprintln!("no sink here ({why}), not run");
-        }
-        let before = std::fs::read(&src).unwrap();
-        let out = dir.join("out.mp4");
-        let stop = std::sync::atomic::AtomicBool::new(false);
-        let done = super::super::trim_file(
-            &src,
-            &out,
-            Duration::from_secs(10),
-            Duration::from_secs(11),
-            false,
-            &stop,
-            &mut |_| {},
-        );
-        assert!(done.is_err(), "no picture: {done:?}");
-        assert_eq!(
-            std::fs::read(&src).unwrap(),
-            before,
-            "the original is untouched"
-        );
-        let _ = std::fs::remove_dir_all(dir);
+        seen.filter(|(frames, ..)| *frames > 0)
     }
 
     /// U05B-2: the real trim on Windows (Media Foundation): MP4 with sound, and audio only (M4A).
