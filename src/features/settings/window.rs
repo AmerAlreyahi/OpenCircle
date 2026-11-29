@@ -81,7 +81,13 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     let body: Element<'_, Message> = container(cards).padding(pad).height(Fill).into();
     // F13: the card hangs from the field, over the page
     let body = match search_hits(state) {
-        Some(hits) => iced::widget::stack![body, hits].into(),
+        // a click anywhere else (the page, the sidebar, empty space) closes the menu: a scrim
+        // between them (the field is in the header, the card takes its own presses)
+        Some(hits) => {
+            let away =
+                mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::SearchClose);
+            iced::widget::stack![body, away, hits].into()
+        }
         None => body,
     };
     let mut main = column![body];
@@ -190,10 +196,12 @@ fn search_hits(state: &State) -> Option<Element<'_, Message>> {
         (t!(win_search_keys), count_text),
     );
     // under the field, as wide as it (it narrows with the window as the field does)
-    let layer = container(container(card).max_width(SEARCH_W).width(Fill))
-        .padding(Padding::from([0.0, search_margin(state)]).top(0.0))
-        .width(Fill)
-        .center_x(Fill);
+    let layer = container(iced::widget::opaque(
+        container(card).max_width(SEARCH_W).width(Fill),
+    ))
+    .padding(Padding::from([0.0, search_margin(state)]).top(0.0))
+    .width(Fill)
+    .center_x(Fill);
     Some(layer.into())
 }
 

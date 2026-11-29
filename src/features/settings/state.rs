@@ -2742,7 +2742,9 @@ pub fn subscription(state: &State) -> Subscription<Message> {
     }
     // F13: Ctrl+K (Ctrl+F too) opens the search; with it open the arrows move, Esc closes
     let find = match state.search.is_some() {
-        true => event::listen_with(|event, _status, _window| find_key(event, true)),
+        true => event::listen_with(|event, status, _window| {
+            find_key(event.clone(), true).or_else(|| search_away(event, status))
+        }),
         false => event::listen_with(|event, _status, _window| find_key(event, false)),
     };
     if state.recording.is_none() {
@@ -2781,6 +2783,21 @@ pub(super) fn find_key(event: iced::Event, open: bool) -> Option<Message> {
         Code::ArrowDown if open && bare => Some(Message::SearchMove(1)),
         Code::ArrowUp if open && bare => Some(Message::SearchMove(-1)),
         Code::Escape if open && bare => Some(Message::SearchClose),
+        _ => None,
+    }
+}
+
+/// With the search menu open: the window losing the focus, or a press nothing took (the header's
+/// empty space), closes it. (A press on the page, the sidebar or the empty window is the
+/// scrim's, `window::page`; a press on the field or the menu is theirs.)
+pub(super) fn search_away(event: iced::Event, status: event::Status) -> Option<Message> {
+    match event {
+        iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::SearchClose),
+        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))
+            if status == event::Status::Ignored =>
+        {
+            Some(Message::SearchClose)
+        }
         _ => None,
     }
 }

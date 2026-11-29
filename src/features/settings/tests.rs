@@ -6401,6 +6401,62 @@ fn u06_the_preview_card_starts_level_with_the_first_content_card() {
     app_language::set(Lang::En);
 }
 
+/// U-06 item 19: the search menu closes on a click anywhere outside it (the page, the sidebar,
+/// empty space) and when the window loses the focus; a click on a row opens that row; a click on
+/// the card itself keeps it open.
+#[test]
+fn u06_the_search_menu_closes_on_an_outside_press_and_on_focus_loss() {
+    let (mut s, _) = state(None);
+    update(&mut s, Message::SearchOpen);
+    assert!(s.search.is_some());
+    let size = Size::new(1280.0, 800.0);
+    let first = super::search::most_used(&s)[0].title.clone();
+    let texts = shot::texts_at(view(&s), size);
+    let row = texts.iter().find(|(_, t)| *t == first).expect("a row").0;
+    let head = texts
+        .iter()
+        .find(|(_, t)| t.eq_ignore_ascii_case(t!(win_search_most)))
+        .expect("the card's head")
+        .0;
+    let click = |s: &State, at: iced::Point| shot::click(view(s), size, at);
+    // a row opens its row (and is not an outside press)
+    let msgs = click(&s, row.center());
+    assert!(
+        msgs.iter().any(|m| matches!(m, Message::QuickPick(_))),
+        "{msgs:?}"
+    );
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::SearchClose)),
+        "{msgs:?}"
+    );
+    // the card's own heading keeps the menu open
+    let msgs = click(&s, head.center());
+    assert!(
+        !msgs.iter().any(|m| matches!(m, Message::SearchClose)),
+        "{msgs:?}"
+    );
+    // the page, the sidebar and empty space close it
+    for at in [
+        iced::Point::new(900.0, 700.0),
+        iced::Point::new(120.0, 400.0),
+        iced::Point::new(1260.0, 780.0),
+    ] {
+        let msgs = click(&s, at);
+        assert!(
+            msgs.iter().any(|m| matches!(m, Message::SearchClose)),
+            "{at:?}: {msgs:?}"
+        );
+    }
+    // losing the focus closes it
+    let lost = super::state::search_away(
+        iced::Event::Window(iced::window::Event::Unfocused),
+        iced::event::Status::Ignored,
+    );
+    assert!(matches!(lost, Some(Message::SearchClose)));
+    update(&mut s, Message::SearchClose);
+    assert!(s.search.is_none());
+}
+
 #[test]
 fn ultrawide_preview_column_and_content_form_one_centred_group() {
     use crate::features::settings::window::{PAGE_ID, PREVIEW_COL_ID};
