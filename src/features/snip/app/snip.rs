@@ -497,6 +497,7 @@ impl App {
         match from_bar {
             true => {
                 self.o.purpose = Purpose::Search;
+                self.o.bar_left = None;
                 Task::none()
             }
             false => self.cancel_snip(),

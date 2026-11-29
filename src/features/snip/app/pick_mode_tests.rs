@@ -270,12 +270,19 @@ fn c01_11_the_widget_has_the_bars_spot_and_remembers_it() {
         "centred: {at:?}"
     );
     assert!(at.y > 720.0 / 2.0, "bottom: {at:?}");
-    // drag it to the top and let go: it docks to the nearest spot and remembers it
+    // drag it to the top and let go: it stays where it was dropped, the nearest spot is
+    // remembered for the main bar
+    let anchor_before = app.o.bar_anchor;
     let _ = app.update(Message::BarGrab);
     let _ = app.update(Message::BarMoved(Point::new(640.0, 400.0)));
     let _ = app.update(Message::BarMoved(Point::new(640.0, 20.0)));
     let _ = app.update(Message::BarReleased);
-    assert!(app.bar_target().y < 100.0, "docked at the top");
+    assert!(
+        app.bar_target().y < 400.0,
+        "dropped high: {:?}",
+        app.bar_target()
+    );
+    assert_ne!(app.o.bar_anchor, anchor_before, "the spot is remembered");
     assert!(app.pick_switch_on());
 }
 
@@ -400,6 +407,48 @@ fn u06_7_a_press_on_the_grip_moves_the_widget_and_never_starts_the_pick() {
     let _ = app.update(Message::BarReleased);
     assert!(app.pick_switch_on());
     assert_ne!(app.o.bar_anchor, anchor, "the new spot is remembered");
+}
+
+/// U-06 item 7 (VM, 2556x1195): dragged to (700, 500) in 24 steps, the widget is drawn there
+/// (not snapped to the top centre), and the main bar's remembered spot follows.
+#[test]
+fn u06_7_the_widget_lands_where_the_pointer_was_released() {
+    use crate::app::tests::overlay_pointer as ov;
+    let mut app = crate::app::tests::snipping_on(2556, 1195, AREA);
+    let size = crate::features::snip::screens::capture_widget::size();
+    let from = app.bar_at();
+    let grip = Point::new(from.x + 10.0, from.y + size.height / 2.0);
+    ov(&mut app, "press", grip);
+    let _ = app.update(Message::BarGrab);
+    let end = Point::new(700.0, 500.0);
+    for n in 0..=24 {
+        let t = n as f32 / 24.0;
+        let p = Point::new(grip.x + (end.x - grip.x) * t, grip.y + (end.y - grip.y) * t);
+        ov(&mut app, "move", p);
+        let _ = app.update(Message::BarMoved(p));
+    }
+    ov(&mut app, "release", end);
+    let _ = app.update(Message::BarReleased);
+    let t0 = std::time::Instant::now();
+    for k in 1..=90u64 {
+        let _ = app.update(Message::Frame(
+            t0 + std::time::Duration::from_millis(16 * k),
+        ));
+    }
+    let want = Point::new(end.x - 10.0, end.y - size.height / 2.0);
+    let at = app.bar_at();
+    assert!(
+        (at.x - want.x).abs() < 3.0 && (at.y - want.y).abs() < 3.0,
+        "{at:?} vs {want:?}"
+    );
+    assert!(app.pick_switch_on());
+    // Back: the main bar sits at the remembered (nearest) spot
+    let Purpose::Snip(s) = &mut app.o.purpose else {
+        unreachable!()
+    };
+    s.from_bar = true;
+    let _ = app.update(Message::Snip(pick::Msg::Back));
+    assert!(app.bottom_bar_shown() && app.o.bar_left.is_none());
 }
 
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio

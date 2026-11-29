@@ -92,6 +92,10 @@ impl App {
                 fit(at.y, area.y, area.height, size.height),
             );
         }
+        // the capture widget dropped where the user let go (it stays there while it is up)
+        if let (true, Some(at)) = (self.pick_switch_on(), self.o.bar_left) {
+            return at;
+        }
         // Snip's live area: the toolbar docks to it (under, above, inside),
         // clear of the handle being dragged, on the screen holding most of it.
         if let Some(edit) = self.o.edit.as_ref().filter(|e| e.annotator.movable)

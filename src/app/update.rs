@@ -481,6 +481,14 @@ impl App {
                 let held = self.o.bar_drag.is_some().then(|| self.bar_target());
                 self.o.bar_drag = None;
                 match held {
+                    // the capture widget stays where it is dropped, and the nearest spot is
+                    // remembered for the main bar (one remembered spot)
+                    Some(at) if self.pick_switch_on() => {
+                        self.o.bar_left = Some(at);
+                        self.dock_bar(at);
+                        self.o.bar_eased = None;
+                        self.remember_bar()
+                    }
                     // Snip's toolbar stays where it is dropped (this area only)
                     Some(at) if self.o.edit.as_ref().is_some_and(|e| e.annotator.movable) => {
                         self.o.bar_left = Some(at);
