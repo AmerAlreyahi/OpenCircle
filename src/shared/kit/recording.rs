@@ -819,10 +819,7 @@ pub fn audio_result<'a, M: 'a>(
     status: Element<'a, M>,
     left: f32,
 ) -> Element<'a, M> {
-    let card = segment_card(radius::TRACK, player)
-        .padding([0.0, 12.0])
-        .width(Fill)
-        .height(AUDIO_CARD_H);
+    let card = audio_card(player);
     let body = column![
         header,
         card,
@@ -837,6 +834,14 @@ pub fn audio_result<'a, M: 'a>(
             .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
             .into(),
     )
+}
+
+/// The audio card: its row (Play + waveform) centred on the card's middle line.
+fn audio_card<'a, M: 'a>(player: Element<'a, M>) -> iced::widget::Container<'a, M> {
+    segment_card(radius::TRACK, player)
+        .padding([0.0, 12.0])
+        .width(Fill)
+        .center_y(AUDIO_CARD_H)
 }
 
 /// The audio card's height (the waveform's room).
@@ -2002,5 +2007,39 @@ impl<M> iced::widget::canvas::Program<M> for TrimProgressBar {
             frame.fill(&fill, fixed::TRIM_ACCENT);
         }
         vec![frame.into_geometry()]
+    }
+}
+
+#[cfg(test)]
+mod audio_card_tests {
+    use super::*;
+    use crate::shared::kit::testing::shot;
+
+    /// U-06 item 14: the card's row sits on the card's middle line (bars around it), not at
+    /// its top.
+    #[test]
+    fn u06_14_the_audio_row_is_centred_in_its_card() {
+        let red = || {
+            container(Space::new())
+                .width(40)
+                .height(20)
+                .style(|_| container::Style {
+                    background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
+                    ..container::Style::default()
+                })
+        };
+        let (w, h) = (200u32, AUDIO_CARD_H as u32);
+        let px = shot::render(Element::<()>::from(audio_card(red().into())), w, h);
+        let rows: Vec<u32> = (0..h)
+            .filter(|y| {
+                (0..w).any(|x| {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i] > 200 && px[i + 1] < 60 && px[i + 2] < 60
+                })
+            })
+            .collect();
+        let (lo, hi) = (*rows.first().unwrap(), *rows.last().unwrap());
+        let mid = (lo + hi) as f32 / 2.0;
+        assert!((mid - h as f32 / 2.0).abs() <= 1.5);
     }
 }
