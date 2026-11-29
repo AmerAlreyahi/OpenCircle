@@ -22,6 +22,20 @@ impl App {
             self.o.alt = alt;
             return Task::none();
         }
+        // The capture widget is drawn inside this window: a press on it is the widget's (its grip
+        // drags it), and while it is dragged the pick sees nothing (U-06 item 7).
+        if self.pick_switch_on() || self.o.bar_drag.is_some() {
+            let widget = Rectangle::new(self.bar_at(), self.dock_size());
+            match event {
+                overlay::Event::Press { at, .. } if widget.contains(at) => return Task::none(),
+                overlay::Event::Move(_) | overlay::Event::Hover(_) | overlay::Event::Release
+                    if self.o.bar_drag.is_some() && matches!(self.o.purpose, Purpose::Snip(_)) =>
+                {
+                    return Task::none();
+                }
+                _ => {}
+            }
+        }
         // The right-click menu: opens on a right press on the selected text, then drives itself.
         match event {
             _ if self.o.menu.is_some() => {

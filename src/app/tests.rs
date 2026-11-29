@@ -613,6 +613,16 @@ pub(crate) fn reopen(app: &mut App, w: u32, h: u32, scale: f32) {
     app.find_chat(Point::ORIGIN);
 }
 
+/// The overlay's own press, move and release, through `App::update` as the window sends them.
+pub(crate) fn overlay_pointer(app: &mut App, what: &str, at: Point) {
+    let e = match what {
+        "press" => overlay::Event::Press { at, shift: false },
+        "move" => overlay::Event::Move(at),
+        _ => overlay::Event::Release,
+    };
+    let _ = app.update(Message::Overlay(e));
+}
+
 fn event(app: &mut App, e: overlay::Event) {
     let _ = app.on_overlay(e);
 }

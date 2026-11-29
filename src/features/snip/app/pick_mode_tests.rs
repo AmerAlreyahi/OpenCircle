@@ -371,6 +371,37 @@ fn u06_10_the_end_slot_always_has_a_start_button() {
     );
 }
 
+/// U-06 item 7 (VM): a press on the widget's grip is the widget's, never the pick's: through the
+/// overlay's real press, move and release messages the widget follows the pointer, no pick
+/// starts under it (its switch stays up), and the spot is remembered on release.
+#[test]
+fn u06_7_a_press_on_the_grip_moves_the_widget_and_never_starts_the_pick() {
+    use crate::app::tests::overlay_pointer as ov;
+    let mut app = app();
+    let size = crate::features::snip::screens::capture_widget::size();
+    let from = app.bar_at();
+    let grip = Point::new(from.x + 10.0, from.y + size.height / 2.0);
+    ov(&mut app, "press", grip);
+    assert!(app.pick_switch_on(), "the press did not start a pick");
+    let _ = app.update(Message::BarGrab); // what the grip publishes
+    let to = Point::new(grip.x - 300.0, 5.0);
+    for p in [Point::new(grip.x - 150.0, grip.y - 300.0), to] {
+        ov(&mut app, "move", p);
+        let _ = app.update(Message::BarMoved(p));
+    }
+    assert!(app.pick_switch_on(), "the move did not start a pick either");
+    assert!(
+        app.bar_target().y < from.y - 100.0 && app.bar_target().x < from.x - 100.0,
+        "the widget follows the pointer: {:?}",
+        app.bar_target()
+    );
+    let anchor = app.o.bar_anchor;
+    ov(&mut app, "release", grip);
+    let _ = app.update(Message::BarReleased);
+    assert!(app.pick_switch_on());
+    assert_ne!(app.o.bar_anchor, anchor, "the new spot is remembered");
+}
+
 /// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
 /// 3-2-1 works the same way.
 #[test]
