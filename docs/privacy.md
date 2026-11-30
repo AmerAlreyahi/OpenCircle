@@ -78,8 +78,8 @@ only to the server of the provider it belongs to. A remote server must use `http
   runs. Your microphone and PC sound go into it only while they are on, and any
   area or app window you hide is painted out in every frame before the encoder
   sees it, so the file never holds the hidden pixels. When you press Stop, the
-  file moves to `Videos/OpenCircle` (video) or `Music/OpenCircle` (audio) in your
-  system folders, unless you turned off **Settings > General > Save recordings
+  file moves to `Videos/OpenCircle` (video) or `Music/OpenCircle` (audio) by default in your
+  system folders (changeable in Settings > Capture > Saving), unless you turned off **Settings > Capture > Saving > Save recordings
   when they stop**; then **Save** does it. Nothing is uploaded. A recording you
   close without saving moves to Recent captures when that is on, or is deleted
   after a short **Undo** pill when it is off; **Delete** removes it at once. A

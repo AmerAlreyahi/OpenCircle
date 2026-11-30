@@ -44,8 +44,7 @@ chose yourself stays. On KDE Plasma, which remembers a key it already stored, ch
 Snip also opens from the tray menu (**Snip**), the bar's Snip button, and with
 `opencircle run snip`. The colour picker and ruler have no default key, because
 no combination is free on every PC; give them one in **Settings > Shortcuts**.
-On Snip's pick screen, `P`, `V` and `A` choose Picture, Video or Audio and `Tab` goes to the next (after a pick the same letters are the tool keys). While Snip is open: `Enter` full screen (`Shift+Enter` all screens), `Esc` clears
-the area and then closes, arrows nudge the area. After a pick: `Ctrl+C` copies,
+In the capture widget, `P`, `V` and `A` choose Picture, Video or Audio and `Tab` goes to the next (after a pick the same letters are the tool keys). While Snip is open: `Enter` full screen (`Shift+Enter` all screens), `Esc` steps back one level (a drag is cancelled, a chosen Video or Audio mode goes back to the pick, the 3-2-1 goes back to the pick, a plain pick screen closes), arrows nudge the area. After a pick: `Ctrl+C` copies,
 `Ctrl+S` saves, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+V` pastes a picture on the clipboard as an image, else its text
 (into the text being typed, else as a new text), `Ctrl+Enter` adds to steps, `Ctrl+P` pins. The tool keys are in
 [Snip and annotate](snip-and-annotate.md).
@@ -54,7 +53,7 @@ the area and then closes, arrows nudge the area. After a pick: `Ctrl+C` copies,
 `Print Screen` for its own screen capture. To use `Print Screen` anyway, give
 Snip that key in **Settings > Shortcuts**, then free it in Windows Settings >
 Accessibility > Keyboard: turn off **Use the Print screen key to open screen
-capture**, and restart OpenCircle. Settings > Snip shows a note with a button
+capture**, and restart OpenCircle. Settings > Capture > Snip shows a note with a button
 for this when Snip is on `Print Screen` and Windows holds the key. If `Alt+A`
 is already taken by another app (some screenshot tools use it), the shortcut may
 not register: give Snip another key; the rest keep working.

@@ -22,9 +22,10 @@ screen freezes and a glow around its edge shows it is captured. Then:
 - **Press `Enter`** for the full screen (the screen under the pointer;
   `Shift+Enter` takes all screens as one picture). An area may cross screens.
 
-At the top of the pick screen a **Picture | Video | Audio** switch chooses what
-the pick is for. Press `P`, `V` or `A`, or `Tab` to go to the next one. Every
-pick starts on **Picture**. **Video** and **Audio** start a recording: see
+The capture widget, at the main bar's spot (bottom centre by default; drag it by
+its grip), chooses what the pick is for: **Picture | Video | Audio**, with **Back**,
+**Capture** (**Record** for Video and Audio) and a close **x**. Press `P`, `V` or
+`A`, or `Tab` to go to the next one. Every pick starts on **Picture**. **Video** and **Audio** start a recording: see
 [Record video and audio](#record-video-and-audio).
 
 OpenCircle's own floating widgets (the Steps strip, a pin, the AI chat, a pill)
@@ -43,7 +44,7 @@ in the translate pill, after the language chips, or `Alt+A`, or the tray) takes
 the screen as you see it, translation included. Drag an area, or click or press
 `Enter` for the screen; then mark it up, copy, save or add it to Steps as usual.
 
-Everything also works with a finger or a pen on a touch screen. A loupe beside the pointer shows the pixels under it at 8x. `Esc` cancels.
+Everything also works with a finger or a pen on a touch screen. A loupe beside the pointer shows the pixels under it at 8x. `Esc` steps back one level: a drag is cancelled first, then the pick closes.
 
 Once an area is picked, the edge glow goes away and the area gets a soft outline
 with small handles. Drag the handles to resize, drag inside to move it, use the
@@ -56,18 +57,18 @@ area, that area is the pick.
 
 A pick always opens the Snip toolbar beside the area. By default a pick
 copies nothing: press `Ctrl+C` or **Copy** when you want it on the clipboard.
-Turn **Copy when picked** on in **Settings > Snip** to copy the area at the
+Turn **Copy when picked** on in **Settings > Capture > Snip** to copy the area at the
 moment you pick it.
 
-Copy and Save keep the capture's **original size**. Settings > Snip can scale
+Copy and Save keep the capture's **original size**. Settings > Capture > Snip can scale
 the long edge down to 1024, 1568 or 2048 px instead. Copy is the picture only;
 text is copied by selecting it. Drag the size chip on the toolbar to drag the
 picture straight into any app, on any screen.
 
-**Timer** (Settings > Snip: Off / 3 s / 5 s / 10 s): the overlay hides and
+**Timer** (Settings > Capture > Snip: Off / 3 s / 5 s / 10 s): the overlay hides and
 counts down, so you can open a menu or a tooltip first.
 
-**Mouse pointer** (Settings > Snip, off by default) draws the pointer into the
+**Mouse pointer** (Settings > Capture > Snip, off by default) draws the pointer into the
 capture.
 
 ## The toolbar
@@ -162,7 +163,7 @@ back everything one drag erased.
 ## OpenCircle Studio
 
 OpenCircle Studio is a normal window for longer work on a picture: the same editor
-as the Snip toolbar, with a rounded canvas, smoother zoom (110–150 %), a
+as the Snip toolbar, with a rounded canvas, a
 floating Steps card, and Studio Preferences in the Settings look. Open it from
 the tray (**Studio**), the
 Start menu or app grid, **Open in OpenCircle Studio** on the Snip toolbar (`Ctrl+E`,
@@ -217,7 +218,7 @@ header, a chat's message box) are kept once. **Copy** or **Save** finishes it.
   <img src="images/long-capture.png" alt="Long capture: the page so far appears beside the area, with its height." width="800">
 </p>
 
-It stops at 20,000 px by default (Settings > Snip > Long capture: 5,000, 10,000
+It stops at 20,000 px by default (Settings > Capture > Snip > Long capture: 5,000, 10,000
 or 20,000). Nothing is scrolled for you, and only the area is grabbed.
 
 On Wayland the page so far, with Copy, Save, Done and Cancel, shows in a small
@@ -264,14 +265,15 @@ clickable).
 
 Start with `Alt+Shift+R` (video) or `Alt+Shift+M` (audio), the **Record video**
 and **Record audio** rows of the tray menu, or the **Video** and **Audio** choices
-on Snip's pick screen. Change the keys in Settings > Shortcuts.
+of the capture widget. Change the keys in Settings > Shortcuts.
 
 **Video.** The pick screen opens: choose an area, a window or the full screen
-(`Enter`). A bar with a red **Record** button appears at the top centre. Check
-the microphone, PC sound, size and frame rate, then press **Record**. A 3, 2, 1
-countdown runs first (it can be turned off in the recording options).
+(`Enter`). The pick itself starts the recording: a 3, 2, 1 countdown runs, then
+the bar at the top centre records. The countdown is **Off / 3 / 5 / 10 s** in
+**Settings > Capture > Video**.
 
-**Audio.** Recording starts at once, with nothing to pick.
+**Audio.** `Alt+Shift+M` starts at once, with nothing to pick. **Audio** in the
+capture widget, then a click on **Record**, runs the same 3, 2, 1 first.
 
 **While it records**, the bar at the top centre (drag it by its body) has:
 
@@ -280,17 +282,23 @@ countdown runs first (it can be turned off in the recording options).
   a device; a level meter moves with your voice;
 - **PC sound**, the sound your PC plays. It is off until you turn it on, and
   OpenCircle remembers your choice;
-- **Hide**: cover an area, or one app's main window (it is followed when it
-  moves). Covered pixels are painted out in every frame before the encoder sees
-  them, so the file never holds them. **Show everything again** clears them.
-  An app's dialogs and other windows are not followed;
-- the size and the frame rate in a video (24, 30 or 60), the level bars in audio;
-- **Recording options**: frame rate, show the mouse cursor, and the countdown.
+- in a **video** only: **Hide**, which covers an area, or one app's main window
+  (it is followed when it moves). Covered pixels are painted out in every frame
+  before the encoder sees them, so the file never holds them. **Show everything
+  again** clears them. An app's dialogs and other windows are not followed. And
+  the size and frame rate, with **Recording options** (frame rate 24, 30 or 60,
+  show the mouse cursor);
+- in **audio**: level bars instead. Audio has no Hide, size or frame rate.
 
-Press the same record key again to stop and save. `Esc` does nothing while it
-records. On Linux, when the whole screen is recorded, the bar would be in the
-picture, so Pause, Resume, Stop, Discard and the microphone are in the tray menu
-instead, and the tray icon shows a red dot and the time.
+Press the same record key again to stop and save.
+
+**`Esc` steps back one level.** While you drag an area it cancels the drag. In a
+chosen Video or Audio mode it goes back to the pick with the widget. During the
+3, 2, 1 it goes back to the pick. On a plain pick screen it closes. While it
+records or is paused, `Esc` does nothing. On Linux, when the whole screen is
+recorded, the bar would be in the picture, so Pause, Resume, Stop, Discard and
+the microphone are in the tray menu instead, and the tray icon shows a red dot
+and the time.
 
 **After Stop** a small result widget appears. For a video it shows the first
 frame with its length, **Play**, **Copy**, **Show in folder** (**Save** when it
@@ -298,11 +306,16 @@ is not saved yet), **Open with** (your system's own chooser) and **Delete**. Dra
 the picture into another app to drop the file there. For audio it is a chip with
 a waveform, **Play**, **Copy**, **Show in folder** (or **Save**) and **Delete**.
 It goes away by itself after a while, but not while the pointer is on it or it
-is playing.
+is playing. Once you drag it, it stays until you close it.
 
-**Where it is saved.** With **Settings > General > Save recordings when they
+**Trim.** **Play** on a video, or the expand button on the audio chip, opens the
+trim player. Set **Start** and **End**, then **Save trimmed** (replaces the file)
+or **Save as copy**. `Esc` never closes it: with a changed range it asks "Discard
+the trim?"; use Cancel or the close button.
+
+**Where it is saved.** With **Settings > Capture > Saving > Save recordings when they
 stop** on (the default), Stop saves a video to `Videos/OpenCircle` and audio to
-`Music/OpenCircle` (your system's Videos and Music folders). The widget then
+`Music/OpenCircle` by default (your system's Videos and Music folders; you can change both under Saving). The widget then
 shows a "Saved to ..." link that opens the folder. With the setting off, it says
 **Not saved** and **Save** writes the file. A recording you close without saving
 goes to Recent captures when **Recent captures** is on (Settings > Privacy and
@@ -320,7 +333,7 @@ records, what was recorded so far is kept.
 ## Save
 
 **Save** (`Ctrl+S`) writes a PNG or JPEG where you choose, starting in the folder
-from **Settings > General > Saving**. Nothing is written to disk until you save.
+from **Settings > Capture > Saving**. Nothing is written to disk until you save.
 
-**Recent** (Settings > Privacy and data, off by default) keeps your last captures
+**Recent** (Settings > Privacy & data, off by default) keeps your last captures
 on this PC only; turning it off deletes them.

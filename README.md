@@ -94,21 +94,22 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
   translated page as you see it (the translate pill's Snip button). Details:
   [Snip and annotate](docs/snip-and-annotate.md).
 - **Record video and audio.** Press `Alt+Shift+R` (or choose **Record video** in
-  the tray, or the **Video** tab on Snip's pick screen) to pick an area, a window
-  or the full screen, then press Record; press `Alt+Shift+M` (**Record audio**)
+  the tray, or **Video** in the capture widget) to pick an area, a window
+  or the full screen; the pick starts a 3-2-1 countdown (Off / 3 / 5 / 10 s in
+  Settings > Capture). Press `Alt+Shift+M` (**Record audio**)
   to record sound right away. A draggable bar at the top centre has the timer,
   Pause / Resume, Stop, Discard, the microphone (on / off, device list, level
-  meter), PC sound, Hide (cover an area or an app's window in the recording),
-  and the size and frame rate. On Linux, when the whole screen is recorded, the
+  meter) and PC sound; a video also has Hide (cover an area or an app's window
+  in the recording) and the size and frame rate, an audio recording has level bars. On Linux, when the whole screen is recorded, the
   same controls are in the tray instead. After Stop a small result widget shows
   the first frame (video) or a waveform (audio) with Play, Copy, Show in folder
   or Save, Open with (video) and Delete, and a video can be dragged into another
-  app. Recordings go to `Videos/OpenCircle` and `Music/OpenCircle`. Windows
+  app. Recordings go to `Videos/OpenCircle` and `Music/OpenCircle` by default (you can change both in Settings > Capture > Saving). Windows
   records MP4 (H.264 + AAC) or `.m4a`; Linux records MP4 when x264 is installed,
   else WebM (VP8 + Opus), or `.ogg` for audio. Details:
   [Snip and annotate](docs/snip-and-annotate.md#record-video-and-audio).
 - **OpenCircle Studio.** A window for longer work on a picture: the same editor
-  with a rounded canvas, smoother zoom, a floating Steps card (several pictures,
+  with a rounded canvas, a floating Steps card (several pictures,
   exported as images or a GIF / MP4 / WebM walkthrough), Studio Preferences, Copy
   text, Translate, Ask AI, Edit text and Cut out on the picture. Open it from
   the Snip toolbar, the tray or the Start menu.

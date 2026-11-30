@@ -238,7 +238,7 @@ looked; **Check now** looks at once, on request.
 
 ## Settings and config file
 
-Settings (tray icon, left-click) has a title bar with search (`Ctrl+K` or `Ctrl+F`), a collapsible sidebar (`Ctrl+B`), and page cards for General, Appearance, Circle to Search (with Text reading), AI and Search, Translate, Snip, Studio, Shortcuts, Privacy and data (with History), Extensions, About and Labs. It works with the keyboard too: `Tab` / `Shift+Tab` move through the
+Settings (tray icon, left-click) has a title bar with search (`Ctrl+K` or `Ctrl+F`), a collapsible sidebar (`Ctrl+B`), and page cards for General, Appearance, Circle to Search (with Text reading), AI and Search, Translate, Capture (Snip, Video, Audio and Studio tabs), Shortcuts, Privacy & data (with History), Extensions, About and Labs. It works with the keyboard too: `Tab` / `Shift+Tab` move through the
 sidebar and the page, `Enter` / `Space` press, the arrow keys change a choice, `Esc` closes a menu or
 a question. It writes a plain TOML file you may
 also edit by hand:
