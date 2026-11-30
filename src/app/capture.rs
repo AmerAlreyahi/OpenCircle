@@ -332,7 +332,9 @@ impl App {
                 snip.read_later(reader, UIA_WINDOWS); // else dropped: no controls
             }
             snip.live_pin = std::mem::take(&mut self.live_next);
-            snip.record = std::mem::take(&mut self.record_next);
+            if std::mem::take(&mut self.record_next) {
+                snip.start_video();
+            }
             snip.hide = self.hide_next.take();
             self.o.purpose = Purpose::Snip(Box::new(snip));
             extras = self.snip_extras(read);

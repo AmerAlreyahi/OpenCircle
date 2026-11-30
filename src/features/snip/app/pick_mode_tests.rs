@@ -528,6 +528,66 @@ fn u06_esc_steps_back_one_level_and_keeps_the_widget() {
         a.capturing.is_some() && a.record_next,
         "the video pick opens again, with its widget"
     );
+    // finish that reopened capture through `open` (the record flag becomes the pick's Video mode):
+    // Esc is plain select mode with the widget, the next Esc closes
+    let place = a.place();
+    let frame = iced::widget::image::Handle::from_rgba(1280, 720, vec![0u8; 1280 * 720 * 4]);
+    let mut shot = crate::app::message::Shot::plain(
+        frame.clone(),
+        1.0,
+        Point::ORIGIN,
+        iced::Size::new(1280.0, 720.0),
+    );
+    shot.snip = Some((
+        pick::Kind::Region,
+        vec![Pick::window(AREA, "App", 1)],
+        None,
+        vec![(place, frame)],
+    ));
+    let _ = a.open(std::time::Instant::now(), Ok(shot));
+    assert_eq!(
+        snip(&a).mode(),
+        Mode::Video,
+        "the reopened pick is a video pick"
+    );
+    esc(&mut a);
+    assert!(
+        open_with_widget(&a),
+        "video pick, Esc: select mode + widget"
+    );
+    assert_eq!(snip(&a).mode(), Mode::Picture);
+    esc(&mut a);
+    assert!(a.o.is_none(), "then Esc closes");
+    // V then P (back on the plain mode): ONE Esc closes, no empty step in between
+    let mut a = app();
+    overlay_key(&mut a, "v");
+    overlay_key(&mut a, "p");
+    esc(&mut a);
+    assert!(a.o.is_none(), "V, P, Esc: plain select mode closes at once");
+    // a picked area's editor after V then P: Back = select mode with widget, Esc closes
+    let mut a = app();
+    overlay_key(&mut a, "v");
+    overlay_key(&mut a, "p");
+    let _ = a.snip_next(Some(Next::Edit(AREA)));
+    let _ = a.update(Message::Annotate(
+        crate::features::snip::annotate::Message::Back,
+    ));
+    assert!(open_with_widget(&a));
+    esc(&mut a);
+    assert!(a.o.is_none(), "the widget at plain mode: Esc closes");
+    // a pick from the main bar still returns to it
+    let mut a = app();
+    if let Purpose::Snip(s) = &mut a.o.purpose {
+        s.from_bar = true;
+    }
+    overlay_key(&mut a, "v");
+    esc(&mut a);
+    assert!(open_with_widget(&a));
+    esc(&mut a);
+    assert!(
+        matches!(a.o.purpose, Purpose::Search),
+        "Esc from plain select mode returns to the main bar"
+    );
 }
 
 /// Review fix 1: Esc in the middle of a drag cancels the drag (select mode, widget, no selection),

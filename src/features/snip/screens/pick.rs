@@ -856,10 +856,16 @@ impl Snip {
         was
     }
 
+    /// The pick opened for a video (the record key, or a 3-2-1 stepped back to it): Video is
+    /// shown as chosen, so the first Esc lands on plain select mode with the widget.
+    pub fn start_video(&mut self) {
+        self.set_mode(Mode::Video);
+    }
+
     /// Picture / Video change what the pick leads to; Audio shows the widget's Record.
     pub fn set_mode(&mut self, mode: Mode) {
-        // (choosing what is already shown is not a step Esc must take back)
-        self.chosen |= mode != self.mode();
+        // (Esc takes back whatever is not the plain Picture mode, one step, never an empty one)
+        self.chosen = mode != Mode::Picture;
         self.record = mode == Mode::Video;
         self.audio = mode == Mode::Audio;
     }
