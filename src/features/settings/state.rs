@@ -754,6 +754,8 @@ pub struct State {
     pub(super) preview_max: Option<&'static str>,
     /// Whether playback is paused inside the maximised preview panel.
     pub(super) preview_paused: bool,
+    /// Where the bar's pointer is while it is held (thousandths): the bar and time show it.
+    pub(super) preview_scrub: Option<u16>,
     /// When the paused preview stopped (its clock moves on by that much on resume).
     pause_since: Option<Instant>,
     /// Windows opens its own screen capture with Print Screen
@@ -995,6 +997,9 @@ pub enum Message {
     PreviewMax(Option<&'static str>),
     /// Toggle pause/resume inside the maximised preview panel without restarting.
     PreviewPause,
+    /// A press or drag on the maximised preview's bar: that many thousandths into the clip; `true`:
+    /// the button is let go and the clip seeks (before it, only the bar and the time follow).
+    PreviewSeek(u16, bool),
     /// The arrows under a preview with several clips: that many clips on
     /// (-1: back), the loop going on from there.
     Step(&'static str, isize),
@@ -1403,6 +1408,7 @@ impl State {
             failed: Vec::new(),
             preview_max: None,
             preview_paused: false,
+            preview_scrub: None,
             pause_since: None,
             print_screen_taken: crate::shared::platform::hotkey::windows_snips_print_screen(),
             kept: None,
@@ -1969,6 +1975,7 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::Step(..)
             | Message::PreviewMax(_)
             | Message::PreviewPause
+            | Message::PreviewSeek(..)
             | Message::Caption(_)
             | Message::SearchOpen
             | Message::CaptureTab(_)
@@ -2487,11 +2494,26 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::PreviewMax(key) => {
             state.preview_max = key;
+            state.preview_scrub = None;
             if key.is_none() {
                 state.pause(false);
             }
         }
         Message::PreviewPause => state.pause(!state.preview_paused),
+        Message::PreviewSeek(per_mille, false) => state.preview_scrub = Some(per_mille),
+        Message::PreviewSeek(per_mille, true) => {
+            state.preview_scrub = None;
+            let at = state.played_for();
+            let key = state.preview_max;
+            let next = (state.players.iter())
+                .find(|(k, _)| Some(*k) == key)
+                .and_then(|(_, p)| p.seek(per_mille, at));
+            if let Some(next) = next
+                && let Some(slot) = state.players.iter_mut().find(|(k, _)| Some(*k) == key)
+            {
+                slot.1 = next;
+            }
+        }
         Message::Fetch(key) => return start_fetch(state, key),
         Message::Fetched(key, ok) => {
             state.fetching.retain(|k| *k != key);
@@ -2504,10 +2526,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::Height(h) => state.win_h = h,
         Message::Width(w) => state.win_w = w,
         Message::Tick => {
-            if !state.preview_paused
-                && let Some(t) = state.played
-            {
-                let at = t.elapsed();
+            // (paused: only to show a seek's first picture, at the stopped clock)
+            if (!state.preview_paused || state.seek_waiting()) && state.played.is_some() {
+                let at = state.played_for();
                 let mut playing = false;
                 for (_, p) in &mut state.players {
                     playing |= p.advance(at);
@@ -2860,6 +2881,7 @@ impl State {
         self.moved.is_some()
             || self.picked.is_some()
             || (self.played.is_some() && !self.preview_paused)
+            || self.seek_waiting()
             || self.marked_at.is_some()
             || (self.sign_in.is_some() && !motion::reduced())
     }
@@ -2884,6 +2906,22 @@ impl State {
         }
         let plays = self.players.iter().any(|(_, p)| p.playing());
         self.played = plays.then(|| Instant::now() - ago);
+    }
+
+    /// The page's clock now: a paused one stands where the pause began.
+    fn played_for(&self) -> Duration {
+        match (self.played, self.pause_since) {
+            (Some(t), Some(since)) => since.saturating_duration_since(t),
+            (Some(t), None) => t.elapsed(),
+            (None, _) => Duration::ZERO,
+        }
+    }
+
+    /// Paused, with a seek whose picture has not come yet.
+    fn seek_waiting(&self) -> bool {
+        self.preview_paused
+            && self.played.is_some()
+            && self.players.iter().any(|(_, p)| p.awaiting())
     }
 
     /// Pauses the previews' clock (no frame ticks, no decoding ahead) or lets it go on from the

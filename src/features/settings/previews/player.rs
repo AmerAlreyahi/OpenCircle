@@ -7,9 +7,9 @@
 //! dropping the player ends it, so nothing is decoded once the page or
 //! Settings closes. Reduced motion: the still only.
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iced::widget::image::Handle;
@@ -31,6 +31,10 @@ pub fn still(name: &str) -> Option<&'static [u8]> {
 /// The stage's width in px, as last laid out (0: not yet, full size).
 pub type Width = Arc<AtomicU32>;
 
+/// The clips' bytes once the thread has loaded and checked them: a seek's thread reuses them
+/// instead of reading and hashing every file again.
+type Loaded = Arc<Mutex<Option<Arc<Vec<Vec<u8>>>>>>;
+
 /// rav1d's threads for one preview: smooth at 1080p, light on the rest.
 const THREADS: i32 = 2;
 
@@ -51,6 +55,10 @@ struct Frame {
     clip: usize,
     /// The whole clip's real length (0: the still, not known yet).
     total: Duration,
+    /// How far into the clip this frame's end is (a seek begins part way in).
+    pos: Duration,
+    /// The clip's own picture size (0: the still).
+    source: (u32, u32),
 }
 
 pub struct Player {
@@ -72,6 +80,21 @@ pub struct Player {
     clip: usize,
     moving: bool,
     width: Width,
+    /// How long each frame of the clip shows (0: not known yet).
+    frame_len: Duration,
+    /// The clip's own picture size, from its frames (`None`: only the still so far).
+    source: Option<(u32, u32)>,
+    /// Set when the player is dropped: its thread stops decoding.
+    stop: Arc<AtomicBool>,
+    loaded: Loaded,
+    /// A seek's first frame has not come yet (the picture and times are the seek's).
+    awaiting: bool,
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Player {
@@ -94,15 +117,32 @@ impl Player {
         width: Width,
         start: usize,
     ) -> Option<Self> {
+        Self::spawn(names, files, play, width, start, None, Loaded::default())
+    }
+
+    /// `new_at`; with `seek` the first clip's first `seek` frames are decoded but not shown (no
+    /// still comes first); `loaded`: clips already loaded by an earlier player.
+    fn spawn(
+        names: Vec<&'static str>,
+        files: Vec<Clip>,
+        play: bool,
+        width: Width,
+        start: usize,
+        seek: Option<usize>,
+        loaded: Loaded,
+    ) -> Option<Self> {
         let start = start % names.len().max(1);
         let still = still(names.get(start)?)?;
         let on_disk = files.iter().all(Clip::present);
         let clips = (play && on_disk).then(|| files.clone());
         let (tx, rx) = mpsc::sync_channel(1);
         let w = width.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        let l = loaded.clone();
         std::thread::Builder::new()
             .name("preview".into())
-            .spawn(move || run(still, clips, &w, &tx, start))
+            .spawn(move || run(still, clips, &w, &tx, (start, seek), (&s, &l)))
             .ok()?;
         Some(Player {
             names,
@@ -116,6 +156,11 @@ impl Player {
             clip: start,
             moving: play,
             width,
+            frame_len: Duration::ZERO,
+            source: None,
+            stop,
+            loaded,
+            awaiting: false,
         })
     }
 
@@ -127,15 +172,55 @@ impl Player {
     /// A player that begins at clip `to` (wrapping), its first frame due at
     /// `at` on the page's clock.
     pub fn jump(&self, to: usize, at: Duration) -> Option<Player> {
-        let mut p = Self::new_at(
+        let mut p = Self::spawn(
             self.names.clone(),
             self.files.clone(),
             self.moving,
             self.width.clone(),
-            to,
+            to % self.names.len().max(1),
+            None,
+            self.loaded.clone(),
         )?;
         p.until = at;
         Some(p)
+    }
+
+    /// A player of this clip from `per_mille` thousandths of its length (the bar's press), its
+    /// first frame due at `at` on the page's clock; until it comes the frame and the times stay
+    /// where the seek put them. `None`: nothing to seek (a still, or the length not known yet).
+    pub fn seek(&self, per_mille: u16, at: Duration) -> Option<Player> {
+        if !self.moving || !self.on_disk || self.frame_len.is_zero() || self.total.is_zero() {
+            return None;
+        }
+        let frames = (self.total.as_secs_f64() / self.frame_len.as_secs_f64()).round() as usize;
+        let skip = (usize::from(per_mille.min(1000)) * frames / 1000).min(frames.saturating_sub(1));
+        let mut p = Self::spawn(
+            self.names.clone(),
+            self.files.clone(),
+            true,
+            self.width.clone(),
+            self.clip,
+            Some(skip),
+            self.loaded.clone(),
+        )?;
+        p.awaiting = true;
+        p.until = at;
+        p.shown.clone_from(&self.shown);
+        (p.total, p.frame_len, p.source) = (self.total, self.frame_len, self.source);
+        p.elapsed = self.frame_len * skip as u32;
+        Some(p)
+    }
+
+    /// The clip's own width over its height (`None` until a clip frame says).
+    pub fn aspect(&self) -> Option<f32> {
+        (self.source)
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map(|(w, h)| w as f32 / h as f32)
+    }
+
+    /// A seek's first frame is still to come.
+    pub fn awaiting(&self) -> bool {
+        self.awaiting
     }
 
     /// Is this the list it was made from?
@@ -167,24 +252,20 @@ impl Player {
         {
             self.until = at;
         }
-        if f.clip != self.clip {
-            self.elapsed = Duration::ZERO;
-        }
-        if f.total > Duration::ZERO {
-            self.total = f.total;
+        if f.length > Duration::ZERO {
+            // the frame knows how far in the clip it is (a loop and a seek both set it)
+            (self.total, self.frame_len, self.elapsed) = (f.total, f.length, f.pos);
+            self.source = Some(f.source);
+            self.awaiting = false;
         }
         self.until += f.length;
-        self.elapsed += f.length;
-        // a clip that loops starts its count again
-        if self.total > Duration::ZERO && self.elapsed > self.total {
-            self.elapsed = f.length;
-        }
         self.clip = f.clip;
         self.shown = Some(f.image);
     }
 
     fn done(&mut self) {
         self.frames = None;
+        self.awaiting = false;
         self.on_disk = self.files.iter().all(Clip::present);
     }
 
@@ -223,9 +304,10 @@ impl Player {
         self.on_disk
     }
 
-    /// Whole seconds played in the current clip.
+    /// Seconds played in the current clip, rounded like the length so that the time and the
+    /// bar (both from `elapsed`) agree.
     pub fn elapsed_secs(&self) -> u32 {
-        self.elapsed.as_secs() as u32
+        self.elapsed.as_secs_f32().round() as u32
     }
 
     /// The current clip's real length in whole seconds (0: not known yet).
@@ -247,6 +329,10 @@ impl Player {
     }
 }
 
+/// Which test clips were loaded (by address), once per load.
+#[cfg(test)]
+static LOADED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
 impl Clip {
     fn present(&self) -> bool {
         match self {
@@ -260,7 +346,10 @@ impl Clip {
         match self {
             Clip::Disk(path, f) => online::load(path, f),
             #[cfg(test)]
-            Clip::Bytes(b) => Some(b.to_vec()),
+            Clip::Bytes(b) => {
+                LOADED.lock().unwrap().push(b.as_ptr() as usize);
+                Some(b.to_vec())
+            }
         }
     }
 }
@@ -272,7 +361,8 @@ fn run(
     clips: Option<Vec<Clip>>,
     width: &Width,
     tx: &SyncSender<Frame>,
-    start: usize,
+    (start, seek): (usize, Option<usize>),
+    (stop, loaded): (&AtomicBool, &Loaded),
 ) -> Option<()> {
     // the page is laid out right after it opens: its first preview waits for
     // the stage's width (at most 100 ms, then full size; tests: never)
@@ -283,30 +373,65 @@ fn run(
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    tx.send(Frame {
-        image: still_at(still, target(width))?,
-        length: Duration::ZERO,
-        clip: start,
-        total: Duration::ZERO,
-    })
-    .ok()?;
-    let clips: Vec<Vec<u8>> = clips?.iter().map(Clip::load).collect::<Option<_>>()?;
+    // a seek goes on from the frame the screen shows: no still
+    if seek.is_none() {
+        tx.send(Frame {
+            image: still_at(still, target(width))?,
+            length: Duration::ZERO,
+            clip: start,
+            total: Duration::ZERO,
+            pos: Duration::ZERO,
+            source: (0, 0),
+        })
+        .ok()?;
+    }
+    let clips = clips?;
+    let held = loaded.lock().ok()?.clone();
+    let clips = match held {
+        Some(c) => c,
+        None => {
+            let mut all = Vec::new();
+            for c in &clips {
+                if stop.load(Ordering::Relaxed) {
+                    return None;
+                }
+                all.push(c.load()?);
+            }
+            let all = Arc::new(all);
+            *loaded.lock().ok()? = Some(all.clone());
+            all
+        }
+    };
+    let mut skip = seek.unwrap_or(0);
     for i in (0..clips.len()).cycle().skip(start) {
-        play(&clips[i], i, width, tx)?;
+        play(&clips[i], i, width, tx, std::mem::take(&mut skip), stop)?;
     }
     None
 }
 
 /// One clip's frames to `tx`, each at the stage's width then.
-fn play(clip: &[u8], index: usize, width: &Width, tx: &SyncSender<Frame>) -> Option<()> {
+fn play(
+    clip: &[u8],
+    index: usize,
+    width: &Width,
+    tx: &SyncSender<Frame>,
+    skip: usize,
+    stop: &AtomicBool,
+) -> Option<()> {
     let ivf = av1::ivf(clip)?;
     let length = ivf.frame;
     let total = length * ivf.clone().count() as u32;
     let mut decoder = av1::Decoder::new(THREADS)?;
-    for packet in ivf {
+    for (n, packet) in ivf.enumerate() {
+        if stop.load(Ordering::Relaxed) {
+            return None;
+        }
         let mut out = None;
         decoder
             .decode(packet, |pic| {
+                if n < skip {
+                    return; // decoded (the next frames need it), not shown
+                }
                 let (sw, sh) = pic.size();
                 let w = target(width).min(sw as u32).max(1) as usize;
                 let h = ((w * sh + sw / 2) / sw).max(1);
@@ -315,6 +440,8 @@ fn play(clip: &[u8], index: usize, width: &Width, tx: &SyncSender<Frame>) -> Opt
                     length,
                     clip: index,
                     total,
+                    pos: length * (n as u32 + 1),
+                    source: (sw as u32, sh as u32),
                 });
             })
             .ok()?;
@@ -477,5 +604,114 @@ mod tests {
         let mut p = player(&[b"DKIF nope"], true, 0);
         assert!(p.next_frame() && !p.next_frame());
         assert!(p.frame().is_some());
+    }
+
+    /// U-07 B5: the time and the bar read the same `elapsed`: 0.9 s into a 6 s clip the bar has
+    /// moved (15%) and the time says 0:01, not 0:00.
+    #[test]
+    fn u07_the_time_and_the_bar_read_the_same_clock() {
+        let mut p = player(&[TINY_A], true, 0);
+        p.total = Duration::from_secs(6);
+        p.elapsed = Duration::from_millis(900);
+        assert!((p.share() - 0.15).abs() < 0.001);
+        assert_eq!((p.elapsed_secs(), p.total_secs()), (1, 6));
+    }
+
+    /// U-07 B2: a seek goes on from that part of the clip (frames decoded, not shown, up to
+    /// there), keeps the picture meanwhile, and sets the time at once.
+    #[test]
+    fn u07_a_seek_goes_on_from_that_part_of_the_clip() {
+        let ms = Duration::from_millis;
+        let mut p = player(&[TINY_A], true, 0);
+        assert!(
+            p.seek(500, ms(0)).is_none(),
+            "nothing to seek before the clip's length is known"
+        );
+        p.catch_up(ms(0));
+        let first = colour(p.frame().unwrap());
+        let mut q = p.seek(500, ms(0)).expect("a playing clip seeks");
+        assert_eq!(
+            colour(q.frame().unwrap()),
+            first,
+            "the picture stays until the new frame"
+        );
+        assert_eq!(q.elapsed, ms(100), "the time is there at once");
+        q.catch_up(ms(0));
+        // red, green, blue: half way is the second frame
+        assert!(colour(q.frame().unwrap())[1] > 128, "green");
+        assert_eq!(q.elapsed, ms(200));
+        let mut end = p.seek(1000, ms(0)).unwrap();
+        end.catch_up(ms(0));
+        assert!(
+            colour(end.frame().unwrap())[2] > 128,
+            "the last frame is blue"
+        );
+    }
+
+    /// U-07 B3: the clip's aspect is its source's, whatever width the frames were decoded at.
+    #[test]
+    fn u07_the_aspect_is_the_clips_not_the_decoded_frames() {
+        let mut p = player(&[TINY_A], true, 40);
+        assert_eq!(p.aspect(), None, "the still says nothing of the clip");
+        assert!(p.next_frame() && p.next_frame());
+        p.catch_up(Duration::ZERO);
+        assert_eq!(p.aspect(), Some(128.0 / 72.0));
+    }
+
+    /// U-07 fix 1: a seek's thread reuses the clips the first one loaded (and checked); it does
+    /// not read them again.
+    #[test]
+    fn u07_a_seek_does_not_load_the_clips_again() {
+        let mine: &'static [u8] = Box::leak(TINY_A.to_vec().into_boxed_slice());
+        let loads = || {
+            let at = mine.as_ptr() as usize;
+            LOADED.lock().unwrap().iter().filter(|p| **p == at).count()
+        };
+        let mut p = player(&[mine], true, 0);
+        p.catch_up(Duration::ZERO);
+        assert_eq!(loads(), 1);
+        for to in [100, 500, 900] {
+            let mut q = p.seek(to, Duration::ZERO).unwrap();
+            q.catch_up(Duration::ZERO);
+        }
+        assert_eq!(loads(), 1, "the seeks loaded the clip again");
+    }
+
+    /// U-07 fix 5: a seek to the very start shows no poster still on the way (its first frame is
+    /// a clip frame, at the clip's size).
+    #[test]
+    fn u07_a_seek_to_the_start_flashes_no_still() {
+        let mut p = player(&[TINY_A], true, 0);
+        p.catch_up(Duration::ZERO);
+        let mut q = p.seek(0, Duration::ZERO).unwrap();
+        assert!(q.next_frame());
+        let Handle::Rgba { width, .. } = q.frame().unwrap() else {
+            panic!("rgba")
+        };
+        assert_eq!(*width, 128, "the still is 1640 px wide, the clip 128");
+    }
+
+    /// U-07 fix 3: the time is the frame's position in the clip: right after a seek and when
+    /// the clip loops (adding frame lengths gave 0:00 past the end and wrong times after).
+    #[test]
+    fn u07_the_time_is_the_frames_position_after_a_seek_and_a_loop() {
+        let ms = Duration::from_millis;
+        let mut p = player(&[TINY_A], true, 0);
+        p.catch_up(ms(0));
+        let mut q = p.seek(1000, ms(0)).unwrap();
+        assert!(q.awaiting());
+        q.catch_up(ms(0));
+        assert!(!q.awaiting());
+        assert_eq!(q.elapsed, ms(300), "the last frame");
+        q.catch_up(ms(100));
+        assert_eq!(q.elapsed, ms(100), "the loop starts the count again");
+    }
+
+    /// U-07 fix 6: a source of no height has no aspect (it would be infinite).
+    #[test]
+    fn u07_a_source_without_height_has_no_aspect() {
+        let mut p = player(&[TINY_A], true, 0);
+        p.source = Some((128, 0));
+        assert_eq!(p.aspect(), None);
     }
 }

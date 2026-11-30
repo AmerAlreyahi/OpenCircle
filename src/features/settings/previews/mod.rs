@@ -265,9 +265,18 @@ pub fn maximised(state: &State) -> Option<Element<'_, Message>> {
     let reduced = crate::shared::kit::motion::reduced();
     let on_disk = player.is_some_and(|(_, p)| p.on_disk());
     let playing = !reduced && !state.preview_paused && player.is_some_and(|(_, p)| p.playing());
-    let elapsed_secs = player.map_or(0, |(_, p)| p.elapsed_secs());
     let total_secs = player.map_or(0, |(_, p)| p.total_secs());
-    let share = player.map_or(0.0, |(_, p)| p.share());
+    // held on the bar: the bar and the time are where the pointer is
+    let (elapsed_secs, share) = match state.preview_scrub {
+        Some(pm) => (
+            (f32::from(pm) / 1000.0 * total_secs as f32).round() as u32,
+            f32::from(pm) / 1000.0,
+        ),
+        None => (
+            player.map_or(0, |(_, p)| p.elapsed_secs()),
+            player.map_or(0.0, |(_, p)| p.share()),
+        ),
+    };
     let on_play_pause = if state.fetching.contains(&h.key) {
         None
     } else if !on_disk {
@@ -288,6 +297,8 @@ pub fn maximised(state: &State) -> Option<Element<'_, Message>> {
         reduced_motion: reduced,
         rm_label: t!(c_rm_still),
         on_play_pause,
+        aspect: player.and_then(|(_, p)| p.aspect()),
+        on_seek: Some(Message::PreviewSeek),
         on_close: Message::PreviewMax(None),
         pager: player.and_then(|(_, p)| {
             let (at, n) = p.position();

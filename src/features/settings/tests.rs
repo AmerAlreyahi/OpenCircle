@@ -6273,6 +6273,8 @@ fn the_player_keeps_the_clips_own_aspect_and_the_block_is_filled_for_4_3_and_21_
                 reduced_motion: false,
                 rm_label: "Reduced motion: still picture",
                 on_play_pause: Some(()),
+                aspect: None,
+                on_seek: None,
                 on_close: (),
                 pager: None,
                 prev_tip: "Previous",
@@ -6782,6 +6784,8 @@ fn preview_progress_track_is_visible_at_zero() {
             reduced_motion: false,
             rm_label: "",
             on_play_pause: Some(()),
+            aspect: None,
+            on_seek: None,
             on_close: (),
             pager: None,
             prev_tip: "",
@@ -7177,6 +7181,8 @@ fn c02_maximised_heading_never_overlaps_the_video() {
                 reduced_motion: false,
                 rm_label: "",
                 on_play_pause: Some(()),
+                aspect: None,
+                on_seek: None,
                 on_close: (),
                 pager: None,
                 prev_tip: "",
@@ -7225,6 +7231,8 @@ fn u06_maximised_video_rect_is_the_same_for_every_frame_of_the_clip() {
                 reduced_motion: false,
                 rm_label: "",
                 on_play_pause: Some(()),
+                aspect: None,
+                on_seek: None,
                 on_close: (),
                 pager: None,
                 prev_tip: "",
@@ -7352,6 +7360,8 @@ fn c02_the_maximised_player_hugs_its_content_and_is_centred_on_an_ultrawide_wind
             reduced_motion: false,
             rm_label: "",
             on_play_pause: Some(()),
+            aspect: None,
+            on_seek: None,
             on_close: (),
             pager: None,
             prev_tip: "",
@@ -7525,6 +7535,8 @@ fn c02_the_player_heading_wraps_at_the_final_width_so_a_tall_clip_still_fits() {
             reduced_motion: false,
             rm_label: "",
             on_play_pause: Some(()),
+            aspect: None,
+            on_seek: None,
             on_close: (),
             pager: None,
             prev_tip: "",
@@ -7555,4 +7567,282 @@ fn c02_the_player_heading_wraps_at_the_final_width_so_a_tall_clip_still_fits() {
         panel.y + panel.height - (video.y + video.height) >= 68.0,
         "the controls (about 72 px) fit under the video: {video:?} {panel:?}"
     );
+}
+
+// ---- U-07 job B: the maximised preview ----
+
+/// What the maximised panel can say, for the click tests.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Ctl {
+    Close,
+    PlayPause,
+    Prev,
+    Next,
+    Seek(u16, bool),
+    Bigger,
+}
+
+fn ctl_panel<'a>(
+    frame: Option<iced::widget::image::Handle>,
+    aspect: Option<f32>,
+) -> Element<'a, Ctl> {
+    use crate::shared::kit::hero::{Maximised, maximised};
+    use std::sync::atomic::AtomicU32;
+    maximised(Maximised::<Ctl> {
+        eyebrow: "How it works",
+        title: "Circle to Search",
+        desc: "Circle anything on screen.",
+        frame,
+        width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+        playing: true,
+        elapsed_secs: 1,
+        total_secs: 5,
+        share: 0.2,
+        reduced_motion: false,
+        rm_label: "Still",
+        on_play_pause: Some(Ctl::PlayPause),
+        aspect,
+        on_seek: Some(Ctl::Seek),
+        on_close: Ctl::Close,
+        pager: Some((0, 2, Ctl::Prev, Ctl::Next, "1 of 2".into())),
+        prev_tip: "Previous",
+        next_tip: "Next",
+    })
+}
+
+fn flat(w: u32, h: u32) -> iced::widget::image::Handle {
+    iced::widget::image::Handle::from_rgba(w, h, vec![90; (w * h * 4) as usize])
+}
+
+/// U-07 B1: no press inside the panel (the heading, the video, the controls' gaps) closes it;
+/// the dim outside it and the close button do.
+#[test]
+fn u07_no_press_inside_the_maximised_panel_closes_it() {
+    use crate::shared::kit::hero::MAX_PANEL_ID;
+    let size = Size::new(1000.0, 740.0);
+    let [p] = shot::containers(ctl_panel(Some(flat(640, 360)), None), size, MAX_PANEL_ID)[..]
+    else {
+        panic!("one panel");
+    };
+    let at = |x: f32, y: f32| {
+        shot::click(
+            ctl_panel(Some(flat(640, 360)), None),
+            size,
+            iced::Point::new(x, y),
+        )
+    };
+    for (name, x, y) in [
+        ("video", p.x + p.width * 0.5, p.y + p.height * 0.5),
+        ("heading", p.x + p.width * 0.5, p.y + 10.0),
+        ("video corner", p.x + 24.0, p.y + 110.0),
+        (
+            "under the controls",
+            p.x + p.width * 0.5,
+            p.y + p.height - 2.0,
+        ),
+    ] {
+        assert!(
+            !at(x, y).contains(&Ctl::Close),
+            "a press on the {name} must not close the preview"
+        );
+    }
+    assert!(
+        at(p.x - 6.0, p.y + p.height * 0.5).contains(&Ctl::Close),
+        "the dim closes"
+    );
+    let close = at(p.x + p.width - 24.0 - 17.0, p.y + 20.0 + 17.0);
+    assert!(
+        close.contains(&Ctl::Close),
+        "the close button closes: {close:?}"
+    );
+}
+
+/// U-07 B2: the controls answer a click: play/pause, previous, next, and the track seeks (a press
+/// and a drag; the share is where the pointer is).
+#[test]
+fn u07_the_control_bar_answers_clicks_and_the_track_seeks() {
+    use crate::shared::kit::hero::MAX_PANEL_ID;
+    let size = Size::new(1000.0, 740.0);
+    let build = || ctl_panel(Some(flat(640, 360)), None);
+    let [p] = shot::containers(build(), size, MAX_PANEL_ID)[..] else {
+        panic!("one panel");
+    };
+    let y = p.y + p.height - 14.0 - 22.0;
+    let mut seen = Vec::new();
+    let mut x = p.x + 4.0;
+    while x < p.x + p.width {
+        for m in shot::click(build(), size, iced::Point::new(x, y)) {
+            if !seen.contains(&m) && !matches!(m, Ctl::Seek(..)) {
+                seen.push(m);
+            }
+        }
+        x += 3.0;
+    }
+    for want in [Ctl::PlayPause, Ctl::Prev, Ctl::Next] {
+        assert!(seen.contains(&want), "{want:?} not answered: {seen:?}");
+    }
+    // the track: a press sets the position, a drag moves it on, letting go seeks
+    let seeks = |m: Vec<Ctl>| -> Vec<(u16, bool)> {
+        m.into_iter()
+            .filter_map(|m| {
+                if let Ctl::Seek(v, d) = m {
+                    Some((v, d))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    let a = seeks(shot::click(
+        build(),
+        size,
+        iced::Point::new(p.x + p.width * 0.35, y),
+    ));
+    let b = seeks(shot::click(
+        build(),
+        size,
+        iced::Point::new(p.x + p.width * 0.65, y),
+    ));
+    let (&[(a, false), (a2, true)], &[(b, false), (b2, true)]) = (&a[..], &b[..]) else {
+        panic!("a click is a press then a release: {a:?} {b:?}");
+    };
+    assert!(a > 0 && b > a && b < 1000 && a2 == a && b2 == b, "{a} {b}");
+    let dragged = seeks(shot::press_move(
+        build(),
+        size,
+        iced::Point::new(p.x + p.width * 0.35, y),
+        iced::Point::new(p.x + p.width * 0.65, y),
+    ));
+    assert_eq!(
+        dragged,
+        vec![(a, false), (b, false)],
+        "held: the bar follows, no seek yet"
+    );
+}
+
+/// U-07 B3: the video's box comes from the clip's own aspect, so frames decoded a pixel apart
+/// (the same clip at different widths) lay out the same rect.
+#[test]
+fn u07_the_video_rect_is_the_same_for_every_frame_of_a_clip() {
+    use crate::shared::kit::hero::MAX_VIDEO_ID;
+    let size = Size::new(1000.0, 740.0);
+    let rect = |w, h| {
+        let found = shot::containers(ctl_panel(Some(flat(w, h)), Some(1.31)), size, MAX_VIDEO_ID);
+        assert_eq!(found.len(), 1);
+        found[0]
+    };
+    // 1.3100 and 1.3090: either side of a quantising step of the frame's own size
+    let (a, b) = (rect(131, 100), rect(1309, 1000));
+    assert_eq!(a, b, "the video box moved between two frames of one clip");
+    assert!((a.width / a.height - 1.31).abs() < 0.02, "{a:?}");
+}
+
+/// U-07 B4: a press anywhere on the small card's video opens the big one, as its button does.
+#[test]
+fn u07_a_press_anywhere_on_the_small_video_maximises_it() {
+    use crate::shared::kit::hero::{Hero, Words, hero};
+    use std::sync::atomic::AtomicU32;
+    let build = || {
+        hero(Hero::<Ctl> {
+            title: "Circle to Search",
+            desc: "Circle anything on screen.",
+            lab: false,
+            keys: vec![],
+            shown: true,
+            toggle: Some(Ctl::Close),
+            play: Some(("Replay", None)),
+            bigger: Some(Ctl::Bigger),
+            beside: false,
+            note: None,
+            frame: Some(flat(64, 36)),
+            width: (Arc::new(AtomicU32::new(0)), 1.0, 800.0),
+            pager: None,
+            words: Words::default(),
+        })
+    };
+    let size = Size::new(820.0, 260.0);
+    for (x, y) in [(100.0, 100.0), (30.0, 150.0), (350.0, 190.0)] {
+        let got = shot::click(build(), size, iced::Point::new(x, y));
+        assert_eq!(got, vec![Ctl::Bigger], "a press at ({x},{y}) on the video");
+    }
+    // beside the video it does nothing
+    assert!(shot::click(build(), size, iced::Point::new(700.0, 240.0)).is_empty());
+}
+
+/// U-07 B2 (state): letting go on the bar moves the player to that part of the clip, at once
+/// (not after a frame); while held only the bar and the time follow.
+#[test]
+fn u07_a_seek_moves_the_clip_and_its_time_together() {
+    use super::previews::player::TINY_A;
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Look));
+    s.play_clip(&[TINY_A], Duration::ZERO);
+    moving_update(&mut s, Message::PreviewMax(Some("look")));
+    let share = |s: &State| {
+        s.players
+            .iter()
+            .find(|(k, _)| *k == "look")
+            .unwrap()
+            .1
+            .share()
+    };
+    let before = share(&s);
+    moving_update(&mut s, Message::PreviewSeek(900, false));
+    assert_eq!(
+        (s.preview_scrub, share(&s)),
+        (Some(900), before),
+        "held: the player stays"
+    );
+    moving_update(&mut s, Message::PreviewSeek(900, true));
+    assert_eq!(s.preview_scrub, None);
+    assert!(
+        share(&s) > before + 0.3,
+        "a seek to 90% left the bar at {} (was {before})",
+        share(&s)
+    );
+}
+
+/// U-07 fix 4: a seek while paused shows its picture: the clock stays stopped, ticks go on
+/// only until the seeked frame is there.
+#[test]
+fn u07_a_paused_seek_shows_the_new_picture_and_stays_paused() {
+    use super::previews::player::TINY_A;
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Look));
+    s.play_clip(&[TINY_A], Duration::ZERO);
+    (s.moved, s.picked) = (None, None);
+    moving_update(&mut s, Message::PreviewMax(Some("look")));
+    moving_update(&mut s, Message::PreviewPause);
+    assert!(!s.animating(), "paused: no ticks");
+    moving_update(&mut s, Message::PreviewSeek(900, true));
+    assert!(s.animating(), "a picture is due");
+    assert!(player(&s).awaiting(), "the seek replaced the player");
+    fn player(s: &State) -> &super::previews::player::Player {
+        &s.players.iter().find(|(k, _)| *k == "look").unwrap().1
+    }
+    for _ in 0..1000 {
+        if !player(&s).awaiting() {
+            break;
+        }
+        moving_update(&mut s, Message::Tick);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let iced::widget::image::Handle::Rgba { pixels, .. } = player(&s).frame().unwrap() else {
+        panic!("rgba");
+    };
+    assert!(
+        pixels[2] > 128 && pixels[0] < 128,
+        "the last frame (blue) shows"
+    );
+    assert!(s.preview_paused && !s.animating(), "paused again, no ticks");
+}
+
+/// U-07 fix 6: a clip whose aspect is not a finite number is laid out as 16:9, not as a flat box.
+#[test]
+fn u07_a_non_finite_aspect_is_not_used() {
+    use crate::shared::kit::hero::MAX_VIDEO_ID;
+    let size = Size::new(1000.0, 740.0);
+    let rect = |a| shot::containers(ctl_panel(Some(flat(640, 360)), a), size, MAX_VIDEO_ID)[0];
+    assert_eq!(rect(Some(f32::INFINITY)), rect(None));
+    assert_eq!(rect(Some(f32::NAN)), rect(None));
 }

@@ -232,6 +232,11 @@ fn media_box<'a, Message: Clone + 'a>(
     let Some(on_bigger) = bigger else {
         return base;
     };
+    // a press anywhere on the clip opens the big one too (the button above takes its own press)
+    let base: Element<'a, Message> = mouse_area(base)
+        .on_press(on_bigger.clone()) // mouse only: the "Bigger" button over it is the keyboard's way
+        .interaction(mouse::Interaction::Pointer)
+        .into();
     // Rounded "Bigger" button on the clip's top-end corner (top-start in Arabic RTL), no shortcut
     let btn = super::focus::press(
         iced::widget::button(
@@ -290,6 +295,10 @@ pub struct Maximised<'a, Message> {
     pub reduced_motion: bool,
     pub rm_label: &'a str,
     pub on_play_pause: Option<Message>,
+    /// The clip's own width over its height, from its source (`None`: measured from the frame).
+    pub aspect: Option<f32>,
+    /// A press or drag on the bar: the thousandths of the clip under the pointer (`None`: not seekable).
+    pub on_seek: Option<fn(u16, bool) -> Message>,
     pub on_close: Message,
     pub pager: Option<(usize, usize, Message, Message, String)>,
     pub prev_tip: &'a str,
@@ -489,7 +498,12 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
             .font(super::text::MONO)
             .color(fixed::PREVIEW_WHITE_86)
     };
-    let track = container(progress::bar_on(m.share, fixed::PREVIEW_WHITE_28)).width(Fill);
+    let bar = progress::bar_on(m.share, fixed::PREVIEW_WHITE_28);
+    let bar: Element<'a, Message> = match m.on_seek {
+        Some(to) => Element::new(Seek { track: bar, to }),
+        None => bar,
+    };
+    let track = container(bar).width(Fill);
     let mut ctl_items: Vec<Element<'a, Message>> = vec![
         pp_btn.into(),
         time_label(m.elapsed_secs).into(),
@@ -560,6 +574,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     let player = Element::new(Player {
         parts: [top_bar.into(), video, bottom_bar.into()],
         frame: m.frame,
+        aspect: m.aspect.filter(|a| a.is_finite() && *a > 0.0),
     });
     let panel = container(player)
         .id(Id::new(MAX_PANEL_ID))
@@ -578,6 +593,127 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         .center(Fill);
 
     stack![dim, framed].width(Fill).height(Fill).into()
+}
+
+/// The panel's progress bar: a press or drag on it sends the thousandths of the clip under the
+/// pointer (flipped right to left), each value once; `true`: the button is let go (the seek
+/// itself; before it the bar only follows the pointer).
+struct Seek<'a, Message> {
+    track: Element<'a, Message>,
+    to: fn(u16, bool) -> Message,
+}
+
+#[derive(Default)]
+struct Held {
+    down: bool,
+    last: Option<u16>,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Seek<'_, Message> {
+    fn tag(&self) -> iced::advanced::widget::tree::Tag {
+        iced::advanced::widget::tree::Tag::of::<Held>()
+    }
+    fn state(&self) -> iced::advanced::widget::tree::State {
+        iced::advanced::widget::tree::State::new(Held::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.track)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.track));
+    }
+    fn size(&self) -> Size<Length> {
+        self.track.as_widget().size()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.track.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        (self.track.as_widget()).draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &iced::Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _: &Rectangle,
+    ) {
+        let held = tree.state.downcast_mut::<Held>();
+        let bounds = layout.bounds();
+        let released = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+        );
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if cursor.is_over(bounds) =>
+            {
+                *held = Held {
+                    down: true,
+                    last: None,
+                };
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) if held.down => {}
+            _ if released && held.down => held.down = false,
+            _ => return,
+        }
+        let here = cursor.position().map(|at| {
+            let share = ((at.x - bounds.x) / bounds.width.max(1.0)).clamp(0.0, 1.0);
+            let share = if super::dir::rtl() {
+                1.0 - share
+            } else {
+                share
+            };
+            (share * 1000.0).round() as u16
+        });
+        // (let go with the pointer out of the window: where it was last)
+        if let Some(per_mille) = here.or(held.last)
+            && (released || held.last != Some(per_mille))
+        {
+            held.last = Some(per_mille);
+            shell.publish((self.to)(per_mille, released));
+        }
+        shell.capture_event();
+    }
+    fn mouse_interaction(
+        &self,
+        _: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Rectangle,
+        _: &iced::Renderer,
+    ) -> mouse::Interaction {
+        match cursor.is_over(layout.bounds()) {
+            true => mouse::Interaction::Pointer,
+            false => mouse::Interaction::None,
+        }
+    }
 }
 
 /// The arrows, dots (active 16 px pill in accent, inactive 6 px in rim) and "1 of N" count.
@@ -726,6 +862,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
 struct Player<'a, Message> {
     parts: [Element<'a, Message>; 3],
     frame: Option<Handle>,
+    aspect: Option<f32>,
 }
 
 /// The clip's aspect from a frame's size. The frames are decoded at the width the stage asks for
@@ -767,10 +904,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Messag
     ) -> layout::Node {
         let max = limits.max();
         let cap = max.width.min(settings::PREVIEW_MAX_W);
-        let aspect = (self.frame.as_ref())
-            .and_then(|f| renderer.measure_image(f))
-            .filter(|s| s.width > 0 && s.height > 0)
-            .map_or(ASPECT, |s| clip_aspect(s.width, s.height));
+        // the clip's own aspect when it is known: the box then depends on the clip and the window
+        // only, never on the size of the frame decoded now
+        let aspect = self.aspect.unwrap_or_else(|| {
+            (self.frame.as_ref())
+                .and_then(|f| renderer.measure_image(f))
+                .filter(|s| s.width > 0 && s.height > 0)
+                .map_or(ASPECT, |s| clip_aspect(s.width, s.height))
+        });
         let measure = |this: &mut Self, tree: &mut Tree, i: usize, w: f32| {
             let l = layout::Limits::new(Size::ZERO, Size::new(w, f32::INFINITY));
             this.parts[i]
@@ -871,6 +1012,16 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Messag
             part.as_widget_mut()
                 .update(t, event, l, cursor, renderer, clipboard, shell, viewport);
         }
+        // a press on the panel is the panel's, wherever on it: it must not fall through to the
+        // dim under it (which closes the preview)
+        let pressed = matches!(
+            event,
+            Event::Mouse(mouse::Event::ButtonPressed(_))
+                | Event::Touch(iced::touch::Event::FingerPressed { .. })
+        );
+        if pressed && cursor.is_over(layout.bounds()) {
+            shell.capture_event();
+        }
     }
 
     fn mouse_interaction(
@@ -912,7 +1063,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Messag
 
 #[cfg(test)]
 mod tests {
-    use super::stage_width;
+    use super::{Seek, stage_width};
 
     #[test]
     fn the_stage_has_a_smart_size() {
@@ -929,5 +1080,82 @@ mod tests {
         assert_eq!(stage_width(1760.0, 1080.0, 1.5), 806.0);
         assert_eq!(stage_width(3000.0, 3000.0, 3.0), 640.0);
         assert_eq!(stage_width(300.0, 600.0, 1.0), 300.0);
+    }
+
+    /// The bar's events one by one: (the pointer's x, the event) -> (messages, captured).
+    fn seek_events(rtl: bool, events: &[(f32, iced::Event)]) -> Vec<(Vec<(u16, bool)>, bool)> {
+        use iced::advanced::clipboard;
+        use iced::widget::{Space, container};
+        use iced::{Element, Fill, Point, Size, mouse};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let _dir = crate::shared::kit::dir::scope(rtl);
+        let track: Element<'_, (u16, bool)> = Space::new().width(Fill).height(18).into();
+        let view = Element::new(Seek {
+            track,
+            to: |v, d| (v, d),
+        });
+        let mut renderer = crate::shared::kit::testing::shot::renderer();
+        let mut ui = UserInterface::build(
+            Element::from(container(view).width(Fill).height(Fill)),
+            Size::new(400.0, 100.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        events
+            .iter()
+            .map(|(x, e)| {
+                let mut messages = Vec::new();
+                let at = Point::new(*x, 5.0);
+                let (_, st) = ui.update(
+                    std::slice::from_ref(e),
+                    mouse::Cursor::Available(at),
+                    &mut renderer,
+                    &mut clipboard::Null,
+                    &mut messages,
+                );
+                (messages, st[0] == iced::event::Status::Captured)
+            })
+            .collect()
+    }
+
+    /// U-07 fix 3: the bar keeps the press, the drag and the release to itself, sends the held
+    /// positions (`false`) and the let-go one (`true`).
+    #[test]
+    fn u07_the_seek_bar_captures_its_presses_drags_and_releases() {
+        use iced::{Event, mouse::Button, mouse::Event as M};
+        let got = seek_events(
+            false,
+            &[
+                (
+                    300.0,
+                    Event::Mouse(M::CursorMoved {
+                        position: iced::Point::new(300.0, 5.0),
+                    }),
+                ),
+                (300.0, Event::Mouse(M::ButtonPressed(Button::Left))),
+                (
+                    100.0,
+                    Event::Mouse(M::CursorMoved {
+                        position: iced::Point::new(100.0, 5.0),
+                    }),
+                ),
+                (100.0, Event::Mouse(M::ButtonReleased(Button::Left))),
+            ],
+        );
+        assert_eq!(got[0], (vec![], false), "a move with no press is nobody's");
+        assert_eq!(got[1], (vec![(750, false)], true), "press");
+        assert_eq!(got[2], (vec![(250, false)], true), "drag");
+        assert_eq!(got[3], (vec![(250, true)], true), "release");
+    }
+
+    /// U-07 fix 3: right to left the start of the clip is the bar's right end.
+    #[test]
+    fn u07_the_seek_bar_runs_right_to_left_in_arabic() {
+        use iced::{Event, mouse::Button, mouse::Event as M};
+        let got = seek_events(
+            true,
+            &[(390.0, Event::Mouse(M::ButtonPressed(Button::Left)))],
+        );
+        assert_eq!(got[0].0, vec![(25, false)], "the right end is the start");
     }
 }
