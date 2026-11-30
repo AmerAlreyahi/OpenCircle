@@ -769,3 +769,38 @@ fn c01_18_an_audio_start_forgets_the_last_videos_area() {
         );
     }
 }
+
+/// VM A1: a real drag (press, move, release) leaves no stale press: the editor's Back shows the
+/// select mode WITH the widget, and the next Esc closes (it was a hidden widget and a second Esc).
+#[test]
+fn u07_a_dragged_area_then_esc_shows_the_widget_at_once() {
+    use crate::app::tests::overlay_pointer as ov;
+    let mut a = app();
+    ov(&mut a, "press", Point::new(600.0, 200.0));
+    ov(&mut a, "move", Point::new(700.0, 260.0));
+    ov(&mut a, "move", Point::new(800.0, 300.0));
+    ov(&mut a, "release", Point::new(800.0, 300.0));
+    assert!(!snip(&a).pressing(), "the drag is over");
+    let _ = a.snip_next(Some(Next::Edit(Rectangle::new(
+        Point::new(600.0, 200.0),
+        iced::Size::new(200.0, 100.0),
+    ))));
+    let _ = a.update(Message::Annotate(
+        crate::features::snip::annotate::Message::Back,
+    ));
+    assert!(a.pick_switch_on(), "the widget is shown after one Esc");
+    let _ = a.update(Message::Escape);
+    assert!(a.o.is_none(), "the next Esc closes");
+}
+
+/// VM A4: with the overlay gone, the 3, 2, 1 window still hears Esc (it was not listened for).
+#[test]
+fn u07_esc_is_heard_during_the_countdown_without_an_overlay() {
+    let mut a = app();
+    let _ = a.on_pick_mode(Mode::Video);
+    let _ = a.snip_next(Some(Next::Edit(AREA)));
+    assert!(matches!(a.rec.state, State::Countdown(_)));
+    assert!(a.o.is_none() && a.hears_escape_without_overlay());
+    let idle = App::idle(iced::window::Id::unique());
+    assert!(!idle.hears_escape_without_overlay());
+}

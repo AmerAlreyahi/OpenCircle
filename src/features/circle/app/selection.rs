@@ -188,6 +188,12 @@ impl App {
                 snip.hover(at);
                 overlay::Event::Hover(at)
             }
+            // the drag is over: a stale press would hide the capture widget when the pick
+            // comes back (the editor's Back) and make Esc cancel a drag that is not there
+            (Purpose::Snip(snip), overlay::Event::Release) => {
+                snip.cancel_press();
+                overlay::Event::Release
+            }
             (_, event) => event,
         };
         // Over a translation: a tap opens a block's word card, E / A are the

@@ -457,6 +457,12 @@ impl App {
         self.o.frame.is_some() && self.appeared() < 1.0
     }
 
+    /// Esc is heard with no overlay up: a pending capture, or the 3, 2, 1 after a pick (its own
+    /// window has the focus; Esc there cancels it, back to the pick).
+    pub(crate) fn hears_escape_without_overlay(&self) -> bool {
+        self.capturing.is_some() || self.rec.state.is_counting()
+    }
+
     pub(crate) fn subscription(&self) -> Subscription<Message> {
         // Live translate: where its controller was dragged.
         let moved = match self.live {
@@ -535,9 +541,10 @@ impl App {
             })
         };
         // Esc in any of our windows cancels a pending capture.
-        let triggers = match self.capturing {
-            Some(_) => Subscription::batch([triggers, escape()]),
-            None => triggers,
+        // ... and the 3, 2, 1 after a pick (its own window has the focus, the overlay is gone).
+        let triggers = match self.hears_escape_without_overlay() {
+            true => Subscription::batch([triggers, escape()]),
+            false => triggers,
         };
         if self.o.is_some() {
             let escape = escape();
