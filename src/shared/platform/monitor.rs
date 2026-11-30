@@ -336,6 +336,11 @@ fn insets_of(monitor: [i32; 4], work: [i32; 4]) -> [i32; 4] {
 /// `scale`): `[left, top, right, bottom]` logical px. Windows: the monitor's work area (any
 /// edge); X11: `_NET_WORKAREA`; Wayland (the compositor places windows) and any failure: none.
 pub fn work_insets(origin: Point, size: Size, scale: f32) -> [f32; 4] {
+    // tests never read the test machine's own monitors and taskbar (a small CI screen moved
+    // widgets in a test's fake 1920 px screen)
+    if cfg!(test) {
+        return [0.0; 4];
+    }
     #[cfg(windows)]
     let px = monitor_rects(origin, size, scale).map(|(m, w)| insets_of(m, w));
     #[cfg(target_os = "linux")]
