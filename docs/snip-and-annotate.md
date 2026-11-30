@@ -192,9 +192,9 @@ time: opening it again brings it to the front and opens the new picture in it.
 - **Zoom:** the mouse wheel zooms the picture at the pointer, a middle-button drag or
   `Space`+drag pans, `Ctrl+=` / `Ctrl+-` zoom it, `Ctrl+0` fits, `Ctrl+1` shows 100 %.
   The Studio's own text and controls scale in Preferences > Appearance and the View menu.
-- **Preferences:** `Ctrl+,` (File > Preferences, or Settings > Studio > Open Studio
+- **Preferences:** `Ctrl+,` (File > Preferences, or Settings > Capture > Studio > Open Studio
   preferences): theme, where the Steps sidebar sits, saving and export defaults,
-  copy and paste, editing, and every shortcut. Settings > Studio can keep unsaved
+  copy and paste, editing, and every shortcut. Settings > Capture > Studio can keep unsaved
   work if OpenCircle closes unexpectedly (off by default).
 - **Saving:** closing the window or opening another picture with unsaved drawings asks
   first: Don't save, Cancel or Save. `Esc` never closes the Studio.
@@ -287,7 +287,7 @@ capture widget, then a click on **Record**, runs the same 3, 2, 1 first.
   before the encoder sees them, so the file never holds them. **Show everything
   again** clears them. An app's dialogs and other windows are not followed. And
   the size and frame rate, with **Recording options** (frame rate 24, 30 or 60,
-  show the mouse cursor);
+  show the mouse cursor, and the 3-2-1 countdown: Off, 3, 5 or 10 seconds);
 - in **audio**: level bars instead. Audio has no Hide, size or frame rate.
 
 Press the same record key again to stop and save.
@@ -318,7 +318,7 @@ stop** on (the default), Stop saves a video to `Videos/OpenCircle` and audio to
 `Music/OpenCircle` by default (your system's Videos and Music folders; you can change both under Saving). The widget then
 shows a "Saved to ..." link that opens the folder. With the setting off, it says
 **Not saved** and **Save** writes the file. A recording you close without saving
-goes to Recent captures when **Recent captures** is on (Settings > Privacy and
+goes to Recent captures when **Recent captures** is on (Settings > Privacy &
 data), and is deleted, with a short **Undo** pill, when it is off. **Delete**
 removes it at once.
 

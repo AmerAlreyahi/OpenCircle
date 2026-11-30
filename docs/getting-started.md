@@ -139,13 +139,13 @@ on (the default) the selected area goes with it; off sends only your question.
 
 - With no key, the question opens in your browser: with the circled picture
   through Google Lens (Include screen on), or in Google AI Mode (off).
-- With a provider set up (Settings > Ask AI), the answer streams into a chat card
+- With a provider set up (Settings > AI and Search), the answer streams into a chat card
   with markdown. The bar stays beside the open chat, so Translate and Copy text
   still work. Ask a follow-up and the chat pins: it is its own window, the
   overlay closes by itself, and the chat stays open above other apps; a new
   capture asks into the same chat. The pin button in the header unpins and
-  closes it. The first time, a small pill says "Pinned · the chat stays open over your apps". **Settings > Ask AI > AI chat stays open** changes this.
-- **Model** in Settings > Ask AI lists each provider's current models, with the
+  closes it. The first time, a small pill says "Pinned · the chat stays open over your apps". **Settings > AI and Search > AI chat stays open** changes this.
+- **Model** in Settings > AI and Search lists each provider's current models, with the
   provider's own Free or Paid tag where it publishes one; **Load models** asks
   the provider for its full list (with your key, only on that click).
 - If the provider answers with an error, a calm card says what happened in a
@@ -153,7 +153,7 @@ on (the default) the selected area goes with it; off sends only your question.
   another model, Check the key, Retry).
 - Each provider has its own key, kept in the system keyring and shown as dots.
 - Chats are saved on this PC as text (never screenshots). The drawer's History
-  lists them; delete one or clear all. **Settings > Ask AI > Keep chat history**
+  lists them; delete one or clear all. **Settings > AI and Search > Keep chat history**
   turns saving off and deletes the saved chats. See [AI setup](ai-setup.md).
 
 ## Translate
