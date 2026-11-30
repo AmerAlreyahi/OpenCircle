@@ -475,24 +475,12 @@ pub enum Message {
     Order(Order),
     PressCopy(Point),
     Merge,
-    /// Studio (right-click, Library rows): select what is at a point / at an
-    /// index in `doc.items` (`true`: add to the selection), hide / show an
-    /// item, move item `from` to place `to`.
     /// Ctrl+Enter in the Studio: the picture goes to the Steps (`Output::AddStep`).
     AddToSteps,
+    /// Studio (right-click): select what is at a point (`true`: add to the selection).
     SelectAt(Point, bool),
     /// Ctrl+wheel at a point (image px): resizes the selection when over it.
     WheelResize(Point, f32),
-    // (the Objects list is gone in v3.1: the editor's API keeps these, its tests use them)
-    #[allow(dead_code)]
-    SelectIndex(usize, bool),
-    #[allow(dead_code)]
-    ToggleHidden(usize),
-    #[allow(dead_code)]
-    Reorder {
-        from: usize,
-        to: usize,
-    },
     /// Studio's Properties: the selection's box (image px), a pasted
     /// picture's opacity (0-255) and ratio lock.
     Bounds(Rectangle),
@@ -1461,9 +1449,6 @@ impl Annotator {
             Message::WheelResize(p, n) => {
                 self.wheel_resize(p, n, std::time::Instant::now());
             }
-            Message::SelectIndex(i, add) => self.select_index(i, add),
-            Message::ToggleHidden(i) => self.toggle_hidden(i),
-            Message::Reorder { from, to } => self.reorder_to(from, to),
             Message::Bounds(r) => self.set_selection_bounds(r),
             Message::Opacity(o) => self.set_picture(Some(o), None),
             Message::LockRatio(on) => self.set_picture(None, Some(on)),

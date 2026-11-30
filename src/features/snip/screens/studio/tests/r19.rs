@@ -1493,8 +1493,8 @@ fn r19_lab_review_measure() {
             );
 
             // Multi-item group-drag (items 28 and 29 selected together)
-            let _ = lab.send(Msg::Editor(Message::SelectIndex(28, false)));
-            let _ = lab.send(Msg::Editor(Message::SelectIndex(29, true)));
+            lab.s.editor.as_mut().unwrap().select_index(28, false);
+            lab.s.editor.as_mut().unwrap().select_index(29, true);
             let _ = lab.render(0.0);
             let f28 = lab.s.editor.as_ref().unwrap().doc.items[28].frame();
             let g2 = Point::new(f28.x + 12.0, f28.y + 12.0);

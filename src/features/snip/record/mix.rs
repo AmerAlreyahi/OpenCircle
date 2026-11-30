@@ -4,8 +4,6 @@
 //! loopback or device switches), and reports RMS / peak levels for the R1 bar
 //! waveform chip.
 
-#![allow(dead_code)] // wired into the recording session in R-04/R-05
-
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -156,12 +154,6 @@ impl Mixer {
         Self::new(RATE, has_mic, has_system)
     }
 
-    /// Sets the minimum timestamp gap that triggers silence insertion.
-    pub fn with_gap_tolerance(mut self, tolerance: Duration) -> Self {
-        self.gap_tol_frames = frames_for_duration(tolerance, self.rate) as u64;
-        self
-    }
-
     /// Anchors the timeline origin (for example the start of the recording).
     /// If not called, the first pushed packet's timestamp becomes the origin.
     pub fn start(&mut self, origin: Instant) {
@@ -185,20 +177,12 @@ impl Mixer {
         }
     }
 
-    pub fn is_mic_muted(&self) -> bool {
-        self.mic.muted
-    }
-
     /// Mutes or unmutes the system sound track (muted = writes zeros, meter = 0).
     pub fn set_system_muted(&mut self, muted: bool) {
         self.system.muted = muted;
         if muted {
             self.system.level = 0.0;
         }
-    }
-
-    pub fn is_system_muted(&self) -> bool {
-        self.system.muted
     }
 
     /// Feeds an interleaved stereo microphone packet stamped with its start `at`.
@@ -296,11 +280,6 @@ impl Mixer {
         self.level
     }
 
-    /// Most recent mixed output peak amplitude in `0.0..=1.0`.
-    pub fn peak(&self) -> f32 {
-        self.peak
-    }
-
     /// Most recent microphone RMS level in `0.0..=1.0` (`0.0` while muted).
     pub fn mic_level(&self) -> f32 {
         self.mic.level
@@ -309,11 +288,6 @@ impl Mixer {
     /// Most recent system-sound RMS level in `0.0..=1.0` (`0.0` while muted).
     pub fn system_level(&self) -> f32 {
         self.system.level
-    }
-
-    /// Total stereo frames drained out of the mixer so far.
-    pub fn mixed_frames(&self) -> u64 {
-        self.mixed_frames
     }
 
     fn frame_at(&mut self, at: Instant) -> u64 {
@@ -421,7 +395,7 @@ mod tests {
         let mut out = Vec::new();
         let frames = mixer.drain(&mut out);
         assert_eq!(frames, 2);
-        assert_eq!(mixer.mixed_frames(), 2);
+        assert_eq!(mixer.mixed_frames, 2);
         assert_eq!(out[0], 1.0);
         assert_eq!(out[1], -1.0);
         assert!((out[2] - 0.5).abs() < 1e-6);
@@ -435,7 +409,7 @@ mod tests {
         let mut mic_only = Mixer::stereo_48k(true, false);
         mic_only.start(t0);
         mic_only.set_mic_muted(true);
-        assert!(mic_only.is_mic_muted());
+        assert!(mic_only.mic.muted);
         mic_only.push_mic(&[0.9, -0.9, 0.5, -0.5], t0);
         assert_eq!(mic_only.mic_level(), 0.0);
 
@@ -567,7 +541,7 @@ mod tests {
             0,
             "fully late packet must be dropped"
         );
-        assert_eq!(mixer.mixed_frames(), 9_600);
+        assert_eq!(mixer.mixed_frames, 9_600);
 
         // 2) Partially overlapping system packet covering [180 ms, 230 ms) (20 ms stale + 30 ms new):
         // first 20 ms (960 frames of 0.9) must be trimmed; only the 30 ms tail (1,440 frames of 0.25)
@@ -581,7 +555,7 @@ mod tests {
         let drained = mixer.drain(&mut out);
         assert_eq!(drained, 1_440, "only non-overlapping 30 ms tail kept");
         assert_eq!(
-            mixer.mixed_frames(),
+            mixer.mixed_frames,
             frames_for_duration(Duration::from_millis(230), RATE) as u64,
             "total mixed length must equal elapsed time"
         );
@@ -591,8 +565,8 @@ mod tests {
         );
 
         // 3) Direct overlapping push on a single track trims the overlap without duplication.
-        let mut single =
-            Mixer::stereo_48k(true, false).with_gap_tolerance(Duration::from_millis(5)); // overlap >= tolerance is trimmed
+        let mut single = Mixer::stereo_48k(true, false);
+        single.gap_tol_frames = frames_for_duration(Duration::from_millis(5), RATE) as u64; // overlap >= tolerance is trimmed
         single.start(t0);
         single.push_mic(&vec![0.4f32; 960 * 2], t0); // [0, 20 ms)
         let mut overlap_pkt = vec![0.9f32; 480 * 2]; // [10 ms, 20 ms) overlap
@@ -633,7 +607,7 @@ mod tests {
         let mut out = Vec::new();
         assert_eq!(mixer.drain(&mut out), 4_800);
         assert!((mixer.level() - expected_rms).abs() < 1e-4);
-        assert!((mixer.peak() - amp).abs() < 1e-4);
+        assert!((mixer.peak - amp).abs() < 1e-4);
 
         // Silence drops meter back to zero.
         let silence = vec![0.0f32; 480 * 2];
@@ -642,6 +616,6 @@ mod tests {
         out.clear();
         mixer.drain(&mut out);
         assert_eq!(mixer.level(), 0.0);
-        assert_eq!(mixer.peak(), 0.0);
+        assert_eq!(mixer.peak, 0.0);
     }
 }

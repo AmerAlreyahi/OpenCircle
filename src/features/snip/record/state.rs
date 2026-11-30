@@ -49,15 +49,12 @@ pub enum State {
 pub enum Fault {
     /// The microphone is gone or was refused (recording goes on without it when
     /// the user chooses so).
-    #[cfg_attr(not(test), allow(dead_code))] // R-04's recorder raises these
     Mic,
     /// The desktop said no (permission, window gone before the start).
     Refused,
     /// The disk is nearly full: stop and keep what we have.
-    #[cfg_attr(not(test), allow(dead_code))]
     DiskLow,
     /// The captured stream ended (window closed, screen off): stop and keep.
-    #[cfg_attr(not(test), allow(dead_code))]
     StreamEnded,
     /// This PC cannot encode (GStreamer's plugins are missing): nothing was recorded.
     Encoder,
@@ -79,14 +76,14 @@ pub enum Event {
         /// The countdown's seconds (Settings > Capture: 3, 5 or 10; 0 = off: one step).
         secs: u8,
     },
-    #[cfg_attr(not(test), allow(dead_code))] // R-04: the desktop's answer, the countdown, the key
+    // Planned: the desktop's answer (Linux portal flow); nothing raises these yet.
+    #[allow(dead_code)]
     Allowed {
         secs: u8,
     },
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[allow(dead_code)]
     Denied,
     /// One second of the countdown went by.
-    #[cfg_attr(not(test), allow(dead_code))]
     Tick,
     /// Skip / Enter on the countdown.
     Skip,
@@ -95,7 +92,6 @@ pub enum Event {
     /// The bar's Stop.
     Stop,
     /// The start key pressed again (Alt+Shift+R / M): stop and save.
-    #[cfg_attr(not(test), allow(dead_code))]
     Key,
     Esc,
     /// The bar's bin.
@@ -110,7 +106,6 @@ pub enum Event {
     FlushFailed(Fault),
     /// An S2 action ran, or S2 slid away; or the error card was closed.
     Dismiss,
-    #[cfg_attr(not(test), allow(dead_code))] // R-04's recorder raises it
     Fault(Fault),
     /// The capture could not start (nothing was recorded: the card, nothing to keep).
     StartFailed(Fault),

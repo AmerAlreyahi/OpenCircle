@@ -397,7 +397,7 @@ impl Annotator {
         }
     }
 
-    pub(super) fn select_index(&mut self, i: usize, add: bool) {
+    pub(crate) fn select_index(&mut self, i: usize, add: bool) {
         if i >= self.doc.items.len() {
             return;
         }
@@ -408,33 +408,6 @@ impl Annotator {
         } else if !self.doc.selection().contains(&i) {
             self.doc.select_one(Some(i));
         }
-    }
-
-    /// The Objects list's eye: shows / hides item `i` (one undo step).
-    pub(super) fn toggle_hidden(&mut self, i: usize) {
-        self.commit();
-        let Some(before) = self.doc.items.get(i).cloned() else {
-            return;
-        };
-        let after = Item {
-            hidden: !before.hidden,
-            ..before.clone()
-        };
-        self.doc.exec(Edit::Change(i, before, after));
-        self.sync_layers();
-    }
-
-    /// Dragging an Objects row: item `from` goes to place `to` (one undo step;
-    /// it stays selected).
-    pub(super) fn reorder_to(&mut self, from: usize, to: usize) {
-        let n = self.doc.items.len();
-        if from >= n || to >= n || from == to {
-            return;
-        }
-        let mut after = self.doc.items.clone();
-        let moved = after.remove(from);
-        after.insert(to, moved);
-        self.set_items(after, &[to]);
     }
 
     /// The drawings as JSON (crash recovery keeps these, not a flat picture).

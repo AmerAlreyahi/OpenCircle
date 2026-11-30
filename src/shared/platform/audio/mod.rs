@@ -60,7 +60,6 @@ pub enum Kind {
 
 /// An available audio capture or loopback endpoint for the device picker.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // read by Settings / recording picker (R-04)
 pub struct Device {
     /// Stable platform identifier (WASAPI `DeviceId` string; PulseAudio source name).
     pub id: String,
@@ -72,7 +71,6 @@ pub struct Device {
 
 /// Unnormalised device entry produced by a platform backend (or a test fake).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[allow(dead_code)] // produced by platform backends and unit tests
 pub struct RawDevice {
     pub id: String,
     pub name: String,
@@ -81,7 +79,6 @@ pub struct RawDevice {
 
 /// Platform device-enumeration backend (implemented by WASAPI / PulseAudio,
 /// and by fakes in unit tests).
-#[allow(dead_code)] // used by `devices` and unit tests
 pub trait DeviceBackend {
     /// Returns raw devices for `kind` along with the optional default device id.
     fn list(&self, kind: &Kind) -> Result<(Vec<RawDevice>, Option<String>), Error>;
@@ -96,7 +93,6 @@ pub trait DeviceBackend {
 /// change `Kind::System` to `Kind::System(Option<String>)`, resolve the chosen
 /// output id in `wasapi::WasapiInput::open` and `pulse::PulseInput::open`, and
 /// remove the default-only filter here and in the backends.
-#[allow(dead_code)] // called by Settings / recording device picker (R-04)
 pub fn devices(kind: Kind) -> Result<Vec<Device>, Error> {
     struct OsBackend;
     impl DeviceBackend for OsBackend {
@@ -114,7 +110,6 @@ pub fn devices(kind: Kind) -> Result<Vec<Device>, Error> {
 ///
 /// Restricts [`Kind::System`] to the single openable default output until
 /// per-output loopback selection (`Kind::System(Option<String>)`) is added.
-#[allow(dead_code)] // used by `devices` and unit tests
 pub fn devices_from(backend: &dyn DeviceBackend, kind: Kind) -> Result<Vec<Device>, Error> {
     let (raw, default_id) = backend.list(&kind)?;
     let mut devices = map_devices(raw, default_id.as_deref());
@@ -132,7 +127,6 @@ pub fn devices_from(backend: &dyn DeviceBackend, kind: Kind) -> Result<Vec<Devic
 /// - collapses duplicate ids (keeping the first non-empty name and preserving `is_default`)
 /// - ensures at most one default (matching `default_id` if present, else the first `is_default`)
 /// - sorts deterministically: default first, then case-insensitive name, then id
-#[allow(dead_code)] // used by `devices_from` and unit tests
 pub fn map_devices(raw: Vec<RawDevice>, default_id: Option<&str>) -> Vec<Device> {
     let default_id = default_id.map(str::trim).filter(|s| !s.is_empty());
     let mut index_by_id: HashMap<String, usize> = HashMap::new();
@@ -196,7 +190,6 @@ pub struct Packet {
     /// Interleaved `[L0, R0, L1, R1, ...]` samples in `-1.0..=1.0` at [`RATE`].
     pub samples: Vec<f32>,
     /// Monotonic timestamp of the start of this packet.
-    #[allow(dead_code)] // read by recording mixer (R-03/R-04)
     pub at: Instant,
 }
 
@@ -206,10 +199,9 @@ pub enum Error {
     /// Audio host or sound server is unavailable, or the stream disconnected.
     Unavailable(String),
     /// A requested device id was not found.
-    #[allow(dead_code)] // returned when opening a specific device id
     NotFound(String),
     /// The device reported an unsupported stream format.
-    #[allow(dead_code)] // returned by WASAPI on exotic sample formats
+    #[cfg_attr(not(windows), allow(dead_code))] // built by the WASAPI backend only
     Unsupported(String),
 }
 

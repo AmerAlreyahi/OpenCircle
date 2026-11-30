@@ -9,7 +9,7 @@ const OVER: Point = Point::new(35.0, 35.0); // inside the first box (10..60)
 
 fn selected() -> Annotator {
     let mut e = studio();
-    e.update(Message::SelectIndex(0, false));
+    e.select_index(0, false);
     e
 }
 

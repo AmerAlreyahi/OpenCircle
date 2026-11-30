@@ -1427,7 +1427,7 @@ fn v3_the_frame_matches_its_golden_images() {
             let tag = format!("{}{}", theme.id, if ar { "-ar" } else { "" });
             // a rectangle selected with the Select tool: the bar shows ITS groups
             let mut s = two_boxes();
-            let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+            s.editor.as_mut().unwrap().select_index(1, false);
             let name = format!("studio3-selected-{tag}");
             failed.extend(golden::check("screens", &name, SIZE, &[1.0], || {
                 view(&s, &[], false)
@@ -1523,12 +1523,12 @@ fn v3_right_click_menu_acts_on_the_selection() {
     let _ = s.update(Msg::Cancel);
     assert!(s.context.is_none());
     // on the second box (select it first, as a click would): the object's rows
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let _ = s.update(Msg::ContextOpen);
     // (the pointer is over nothing, so the menu is the picture's again)
     assert_eq!(s.context.as_ref().unwrap().entries.len(), picture_rows);
     let _ = s.update(Msg::Cancel);
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let entries = editing::object_menu(s.editor.as_ref().unwrap());
     assert_ne!(
         entries.len(),
@@ -1999,7 +1999,7 @@ fn v3_key_names_have_one_source() {
 fn v3_open_menus_and_sheets_block_the_canvas_keys() {
     use iced::keyboard::{Key, Modifiers, key::Named};
     let mut s = two_boxes();
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let arrow = |s: &Studio| {
         s.editor.as_ref().unwrap().key(
             &Key::Named(Named::ArrowLeft),
@@ -2025,7 +2025,7 @@ fn v3_open_menus_and_sheets_block_the_canvas_keys() {
         assert!(!s.editor.as_ref().unwrap().keys_blocked);
     }
     // the menu's own Esc: closes the menu, never touches the selection
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let _ = s.update(Msg::Menu(Some(Menu::File)));
     let _ = s.update(Msg::Cancel);
     assert!(s.menu.is_none());
@@ -2048,7 +2048,7 @@ fn v3_add_to_steps_reaches_the_host() {
 #[test]
 fn v3_typed_box_is_not_committed_by_the_keys_it_is_typed_with() {
     let mut s = two_boxes();
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let depth = s.editor.as_ref().unwrap().doc.depth();
     for typed in ["1", "12", "120"] {
         let _ = s.update(Msg::BoundsEdit(2, typed.into()));
@@ -2215,7 +2215,7 @@ fn v3_blocked_keys_follow_the_hosts_calls_too() {
 fn v3_a_refused_or_made_grow_is_said_and_refreshes_the_transparent_flag() {
     let mut s = two_boxes();
     s.editor.as_mut().unwrap().grow_canvas = true;
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let r = s.editor.as_ref().unwrap().selection_bounds().unwrap();
     let far = Rectangle::new(Point::new(1.0e9, 0.0), r.size());
     let out = s.update(Msg::Editor(Message::Bounds(far)));
@@ -2259,7 +2259,7 @@ fn v3_esc_closes_the_export_and_restore_sheets() {
 #[test]
 fn v3_properties_restyle_the_selected_object() {
     let mut s = two_boxes();
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     assert_eq!(s.editor.as_ref().unwrap().tool, Tool::Select);
     let before = s.editor.as_ref().unwrap().doc.items[1].colour;
     let other = s.editor.as_ref().unwrap().doc.items[0].colour;
@@ -4366,7 +4366,7 @@ fn f15_popovers_stay_off_the_sidebar_and_edit_text_has_its_own_icon() {
 #[test]
 fn w98_202_6_studio_ctrl_wheel_resizes_over_the_selection_and_zooms_elsewhere() {
     let mut s = two_boxes();
-    let _ = s.update(Msg::Editor(Message::SelectIndex(1, false)));
+    s.editor.as_mut().unwrap().select_index(1, false);
     let _ = s.update(Msg::Ctrl(true));
     let (zoom, depth) = {
         let e = s.editor.as_ref().unwrap();

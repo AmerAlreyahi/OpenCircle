@@ -18,7 +18,7 @@ fn bounds_at(e: &Annotator, x: f32, y: f32) -> Rectangle {
 fn a_move_far_outside_is_refused_and_never_panics_or_cuts_the_picture() {
     let mut e = growing();
     e.doc.image.rgba[0..4].copy_from_slice(&[1, 2, 3, 255]);
-    e.update(Message::SelectIndex(0, false));
+    e.select_index(0, false);
     let (before, depth) = (e.doc.items.clone(), e.doc.depth());
     for (x, y) in [
         (-20000.0, 10.0),
@@ -54,7 +54,7 @@ fn a_move_far_outside_is_refused_and_never_panics_or_cuts_the_picture() {
 fn the_pixel_budget_refuses_a_growth_that_is_too_big() {
     // 1060 x 760 is about 6.7x the area: over 4x
     let mut e = growing();
-    e.update(Message::SelectIndex(2, false));
+    e.select_index(2, false);
     let to = bounds_at(&e, 1000.0, 700.0);
     e.update(Message::Bounds(to));
     assert_eq!((e.doc.image.width, e.doc.image.height), (400, 300));
@@ -90,7 +90,7 @@ fn growth_keeps_every_pixel_and_undo_redo_rebuild_the_same_canvas() {
     let mut e = growing();
     e.doc.image.rgba[0..4].copy_from_slice(&[9, 8, 7, 255]); // pixel (0, 0)
     let first = e.doc.image.clone();
-    e.update(Message::SelectIndex(0, false));
+    e.select_index(0, false);
     let to = bounds_at(&e, -50.0, -40.0);
     e.update(Message::Bounds(to));
     let (w, h) = (e.doc.image.width as usize, e.doc.image.height as usize);
@@ -121,7 +121,7 @@ fn growth_keeps_every_pixel_and_undo_redo_rebuild_the_same_canvas() {
 fn the_history_keeps_one_picture_per_growth_not_two() {
     let e = {
         let mut e = growing();
-        e.update(Message::SelectIndex(2, false));
+        e.select_index(2, false);
         let to = bounds_at(&e, 430.0, 100.0);
         e.update(Message::Bounds(to));
         e
@@ -169,7 +169,7 @@ fn the_drag_out_jpeg_uses_the_studio_quality() {
 fn the_history_of_grown_canvases_has_a_memory_budget() {
     let mut e = growing();
     e.grow_history = 3 * 400 * 300 * 4; // room for about three old pictures
-    e.update(Message::SelectIndex(0, false));
+    e.select_index(0, false);
     let mut refused = None;
     for step in 1..12 {
         let to = bounds_at(&e, 420.0 + 20.0 * step as f32, 100.0);

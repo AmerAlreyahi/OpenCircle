@@ -1,5 +1,5 @@
 //! Studio object API for the view (right-click, Library rows, recovery):
-//! select at a point / index, hide, reorder, annotations as JSON.
+//! select at a point / index, annotations as JSON.
 use super::objects_tests::{CLIP, studio};
 use super::tests::{RED, item, px};
 use super::*;
@@ -31,13 +31,13 @@ fn s1_1_select_at_a_point_for_the_context_menu() {
 #[test]
 fn s1_1_select_index_for_the_objects_list() {
     let mut e = studio();
-    e.update(Message::SelectIndex(2, false));
+    e.select_index(2, false);
     assert_eq!(e.selection(), vec![2]);
-    e.update(Message::SelectIndex(0, true));
+    e.select_index(0, true);
     assert_eq!(e.selection(), vec![0, 2]);
-    e.update(Message::SelectIndex(2, true));
+    e.select_index(2, true);
     assert_eq!(e.selection(), vec![0], "add toggles");
-    e.update(Message::SelectIndex(9, false));
+    e.select_index(9, false);
     assert_eq!(e.selection(), vec![0], "out of range is nothing");
 }
 
@@ -47,13 +47,16 @@ fn s1_5_hidden_objects_are_not_drawn_hit_or_copied_and_it_undoes() {
     let mut e = studio();
     let at = (10u32, 30u32); // on the first box's left edge
     assert_eq!(px(&render(&e.doc), at.0, at.1), RED);
-    let depth = e.doc.depth();
-    e.update(Message::ToggleHidden(0));
-    assert_eq!(e.doc.depth(), depth + 1, "one undo step");
+    let before = e.doc.items[0].clone();
+    let after = Item {
+        hidden: true,
+        ..before.clone()
+    };
+    e.doc.exec(Edit::Change(0, before, after));
     assert_ne!(px(&render(&e.doc), at.0, at.1), RED, "not drawn / exported");
     e.update(Message::SelectAt(Point::new(30.0, 30.0), false));
     assert!(e.selection().is_empty(), "not hit");
-    e.update(Message::SelectIndex(0, false));
+    e.select_index(0, false);
     let Some(Output::Copy(c)) = e.update(Message::CopySelection) else {
         panic!("copy")
     };
@@ -65,19 +68,6 @@ fn s1_5_hidden_objects_are_not_drawn_hit_or_copied_and_it_undoes() {
     e.update(Message::Undo);
     assert!(!e.doc.items[0].hidden);
     assert_eq!(px(&render(&e.doc), at.0, at.1), RED);
-}
-
-#[test]
-fn s1_3_reorder_moves_one_item_in_one_step() {
-    let mut e = studio();
-    let x = |e: &Annotator, i: usize| e.doc.items[i].frame().x;
-    let depth = e.doc.depth();
-    e.update(Message::Reorder { from: 0, to: 2 });
-    assert_eq!([x(&e, 0), x(&e, 1), x(&e, 2)], [100.0, 200.0, 10.0]);
-    assert_eq!(e.selection(), vec![2]);
-    assert_eq!(e.doc.depth(), depth + 1);
-    e.update(Message::Undo);
-    assert_eq!([x(&e, 0), x(&e, 1), x(&e, 2)], [10.0, 100.0, 200.0]);
 }
 
 #[test]

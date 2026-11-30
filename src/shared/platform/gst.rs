@@ -28,7 +28,6 @@ pub(crate) struct Gst {
     object_unref: unsafe extern "C" fn(*mut c_void),
     factory_find: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     query_position: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
-    query_duration: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
     seek_simple: unsafe extern "C" fn(*mut c_void, c_int, c_int, i64) -> c_int,
     get_state: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, u64) -> c_int,
     structure_get_fraction:
@@ -130,7 +129,6 @@ impl Gst {
                 object_unref: f!(c"gst_object_unref"),
                 factory_find: f!(c"gst_element_factory_find"),
                 query_position: f!(c"gst_element_query_position"),
-                query_duration: f!(c"gst_element_query_duration"),
                 seek_simple: f!(c"gst_element_seek_simple"),
                 get_state: f!(c"gst_element_get_state"),
                 structure_get_fraction: f!(c"gst_structure_get_fraction"),
@@ -717,18 +715,6 @@ impl Play {
         let ok = unsafe { (self.gst.query_position)(self.pipe, FORMAT_TIME, &mut pos) };
         if ok != 0 && pos > 0 {
             Duration::from_nanos(pos as u64)
-        } else {
-            Duration::ZERO
-        }
-    }
-
-    #[allow(dead_code)]
-    pub(crate) fn duration(&self) -> Duration {
-        let mut dur: i64 = 0;
-        // SAFETY: `pipe` is live until Drop.
-        let ok = unsafe { (self.gst.query_duration)(self.pipe, FORMAT_TIME, &mut dur) };
-        if ok != 0 && dur > 0 {
-            Duration::from_nanos(dur as u64)
         } else {
             Duration::ZERO
         }

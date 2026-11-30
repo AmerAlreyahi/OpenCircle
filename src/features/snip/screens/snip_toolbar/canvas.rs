@@ -683,10 +683,10 @@ mod tests {
             Message::Press(Point::new(40.0, 40.0)),
             Message::Move(Point::new(120.0, 90.0)),
             Message::Release,
-            Message::SelectIndex(0, false),
         ] {
             e.update(m);
         }
+        e.select_index(0, false);
         let input = super::Input {
             editor: &e,
             grown: 0.0,
