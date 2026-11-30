@@ -112,6 +112,12 @@ where they differ.
   VM pass + AppImage --version / run on Ubuntu. Owner tested build 2177b5b (drawing complaint -> R-19); build 29d0645 sent, not yet
   tried by him. Published assets re-downloaded: byte-identical to the gated draft, SHA256SUMS OK, minisig OK, latest = v0.5.1.
   G-01 GPU renderer not in 0.5.1 (waits for the owner's lab-gpu2 result).
+  v0.6.0 "Snip recording + the new design" published 2026-11-30 18:43 UTC on tag v0.6.0 (d4b54dc8) by the lead on the owner's
+  "Publish" (after his dev-build checks; clean-up first, his pick). Gates: CI green; draft SHA256SUMS + minisig OK ("OpenCircle
+  v0.6.0"); Windows VM gate PASS (0.5.1 Setup + portable -> draft via Restart now + What's new, schema 16 -> 17, model folders,
+  About, overlay, Snip copy, Translate, one Apps & features entry, Setup /quiet, uninstall, winget managed + plain-over-managed
+  after fixing the gate's fake release to 99.0.0); Esc + preview player VM-checked. Published assets re-downloaded:
+  byte-identical to the gated draft, SHA256SUMS OK, minisig OK, latest = v0.6.0. NOT run: the Ubuntu VM AppImage check, Windows 11.
 - Frozen contracts (since v0.1.0): the CLI (`opencircle capture …`, `run …`,
   `quit`) and the config file format: migrate, never break. The update channel
   (GitHub release assets, SHA256SUMS.txt + .minisig, trusted comment
@@ -2004,3 +2010,173 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
 - v0.6.0 release scope (owner, 2026-11-28, "only for this time"): publish after a docs update only; the full clean-up pass is skipped
   for this release (CI, the update gate and the signed assets still run). The recording look fixes (U-03) go to a Sonnet builder
   while Antigravity is out of quota.
+
+- Recording owner check (owner, 2026-11-28, dev build 97390c8 = v060-recux alone, so WITHOUT the pick switch; shots: Hide button's
+  hover, a recording with a Hide area): (1) hover effects must look more NATIVE (the bar's filled hover square on the Hide button is
+  too heavy); (2) the PC sound control is hard to recognise and has no tooltip saying what it does; (3) audio must PLAY inside the
+  result widget, without opening another app; (4) after Open with (or any action that hides the result widget) closing that app
+  leaves no notice: the widget must come back or a pill must say what happened (Saved to ... / Not saved · Save / Undo); (5) the
+  result widgets are far too small on his big monitor: they scale with the user's monitor (size and DPI); (6) Hide zones in a
+  recording use the SOFT STRONG blur (Snip's default Hide style at Strong), not Medium; (7) NEW: a simple preview that can only
+  play and TRIM a video or audio (a simple player like the Settings preview's), opened as a bigger window from the result widget;
+  design shown first.
+- Capture widget (owner, 2026-11-28, refines "Recording triggers" 2026-11-24): one capture entry with the three tools (Picture,
+  Video, Audio) to switch between; the main bar's Snip icon opens it too; Picture is always the main action: pick + confirm ->
+  the Snip toolbar, unless Video / Audio was chosen before confirming. Lead proposal (owner asked for better ideas; design sheet
+  first): the pick-screen switch becomes that small widget, and with Video / Audio chosen it also carries the mic and PC sound
+  toggles, so sound is set before confirming (no separate Ready bar); the main bar's Snip icon becomes a capture icon and runs
+  the same flow as Alt+A.
+- Trim player APPROVED (owner, 2026-11-28, D-07 B sheet .claude/artifacts/v060/d07/png/d07-b-trim-*): a popup in the Settings
+  preview look, one timeline with two handles, Start / End, "Keeping x of y", Cancel | Save as copy | Save trimmed; audio uses its
+  waveform as the timeline; "Save trimmed" replaces the original only after the new file is fully written; video cuts are EXACT
+  (re-encode the kept part, progress + Stop while saving). Capture widget (D-07 A): look liked, behaviour unclear to him and the
+  capture icon not clear: a storyboard sheet + icon candidates first, nothing built before his OK.
+- Capture icon CHOSEN (owner, 2026-11-28, D-07 round 3 page): D = scissors with a red record dot on the main bar (tooltip "Capture ·
+  Alt+A"). The one-bar capture widget (round 3) and its placement are still open: he asked to see each of the bar's options
+  separately first.
+- Capture widget B2 APPROVED (owner, 2026-11-28, review page round 4; private link in AGENTS.local.md), with his changes and the
+  lead's answers: (1) the 3-option widget (Picture | Video | Audio, Picture preselected, P / V / A keycaps, Options ⌄) opens at the
+  BOTTOM centre where the main bar sits, from Alt+A AND from the main bar's capture icon (scissors + red dot); it ALWAYS has a
+  Back arrow that goes to the main widget; it never grows. (2) TOOL widgets dock NEXT TO THE AREA (familiar, shorter travel; all
+  draggable): the Snip toolbar as today; the recording bar beside the recorded area/window, outside its pixels; full-screen video
+  and audio keep the recording bar at top centre (no area). (3) Starting: Video = the pick itself (click a window, drag an area,
+  Enter = full screen) -> 3-2-1 with the recording bar already showing (mic level live, mic / PC sound toggles) -> records; Audio =
+  clicking Audio (or A) starts the same 3-2-1; Esc (or the same key) during 3-2-1 cancels, nothing saved; the same key during
+  3-2-1 skips it (lead UX list 5). (4) Every control card of round 3 approved; Options keeps mic device, size and rate, countdown,
+  save folder. (5) Settings: the Snip page becomes "Capture" (sections Picture (Snip), Video and audio, Saving); the save-folder
+  rows use the simple folder row ("folder icon  Pictures / OpenCircle  ·  Change", quiet Reset), for pictures and recordings.
+  Design sheet of this final state first, then the build.
+- Capture page + Settings search (owner, 2026-11-28): (1) the Settings "Capture" page header uses the NEW capture icon (scissors +
+  red dot); its choice cards ("After a capture": Quick widget / OpenCircle Studio, and any other choice on that page) use the SAME
+  choice-card part as "AI and Search > Answers from" (icon tile, radio at the top end, title, two-line text, selected = accent
+  tile + tinted card). (2) BUG: clicking the Settings search shows a tooltip "Search settings · Ctrl+K"; a click must open the
+  search menu (Most used + results) at once and take typing; no tooltip on click or focus (the Ctrl+K hint may sit as a quiet
+  keycap inside the field). (3) Toolbar group icons with a "more inside" mark: show him first (sheet), with the detached Settings
+  scrollbar proposal (right side, ~6 px off the card, thin, fades after scrolling).
+- APPROVED (owner, 2026-11-28, "ok for the 3"): the Capture settings page (d07 a8), the toolbar group buttons = last-used tool +
+  a tiny "more inside" triangle in the bottom end corner (Shapes, Hide, Pin; mirrored in Arabic), and the detached Settings
+  scrollbar (right side, 6 px off the card edge, 4 px, 8 px on hover, fades ~1 s after scrolling). Owner asked for per-tool
+  settings; lead proposal (redraw first): sections Picture (After a capture, Timer Off/3/5/10, Mouse pointer off), Video
+  (Countdown Off/3/5/10 default 3, Microphone at start on, PC sound at start off, Show mouse pointer on, Size and rate), Audio
+  (Countdown default 3, Microphone at start on, PC sound at start off), Sound devices (one shared microphone device row),
+  Saving (3 folders + Save recordings when they stop). New config keys only, with defaults.
+- General loses its Saving section (owner, 2026-11-28): "Save folder" and "Save recordings when they stop" move to the Capture page
+  only (one place per setting); the config keys stay, only the rows move. Lead note for the same build: General's one-button rows
+  ("Show welcome again", "Open", "Check now") render as bare text in his shot: they must be the kit's setting-row button filling
+  the control column (rule "Setting-row buttons", 2026-11-11).
+- Ultrawide Settings bugs (owner, 2026-11-28, 5120x1440 window maximised, Translate page): (1) the wide-window preview column
+  ("How it works", A5) sits at the far right window edge with a big gap and a stray vertical line: the content column and the
+  preview column are ONE centred group (preview ~24 px beside the content, free space split on both sides), no stray line;
+  (2) the maximised preview popup ("Bigger") stretches to the content card's full width and crops the clip to a thin strip
+  (cover-fit): the panel keeps the clip's 16:9 (the largest 16:9 box inside the card, centred, the rest dimmed), never cropped.
+  Tests at 1280x800, 2560x1440, 3440x1440 and 5120x1440.
+- Capture icon = APERTURE (owner, 2026-11-28, "good icon, use it in the main widget for the snip too"; SUPERSEDES the scissors +
+  red dot pick of the same day): lucide "aperture", monochrome in the surface's own colour, on the Settings Capture page + sidebar
+  AND the main bar's capture button (tooltip "Capture · Alt+A"). No red dot anywhere. The 4-tab Capture page (a11) and the
+  detached scrollbar full-window (a12) are shown, answers pending.
+- Settings scrollbar placement (owner, 2026-11-28, SUPERSEDES "6 px off the card edge" of the same day): the scrollbar floats
+  OUTSIDE the main content card, in the window margin between the card's end edge and the window edge (no track), spanning the
+  card's height inset clear of its rounded corners; ~4 px, ~8 px on hover, fades after scrolling; in Arabic it floats in the
+  left margin. It scrolls the card's content as today.
+- Floating scrollbar APPROVED (owner, 2026-11-28, on the a13 sheet: "yes i approve") with one change: a little MORE space between
+  the bar and the card (small): ~8 px from the card's edge instead of centred in the 13 px margin (~4.5 px); the window margin may
+  grow by a few px (to ~16 px) so the bar never touches the window edge. On hover it grows away from the card, not into it.
+- 4-tab Capture page APPROVED (owner, 2026-11-28, "k" in answer to "OK for the four-tab Capture page?"; lead's reading, he may
+  correct): Settings "Capture" (aperture icon) with tool tabs Snip / Video / Audio / Studio (tabs, no radio), each tab its own
+  settings (d07 a11), Saving always below; the separate "OpenCircle Studio" sidebar entry is removed (its rows move to the Studio
+  tab); Snip's "Open pictures in: Quick widget | Studio". The floating-scrollbar sheet (a13) is approved too (see above).
+- Owner test of dev df9d985 (owner, 2026-11-28 21:20, "needs too much work ... keep the ux at the best possible level"); NOT
+  approved. Each item is his:
+  1. The result widget is half visible while a NEW recording is still running (an audio chip "Not saved · Save" showed at 01:01).
+     A result widget never shows during a recording; a new capture closes or hides the previous one.
+  2. Audio result chip: the time can't be scrubbed (seek by click or drag on the waveform), and the waveform looks cut off (it must fill
+     the chip's width, with no clipped bottom row). Not approved as is.
+  3. Snip toolbar Pin: the "Pin to screen: Pin | Live pin" row popped up at once, with no triangle mark for "more options". Pinning
+     must NOT start until he picks Pin or Live pin.
+  4. Video result: Play plays INSIDE OpenCircle (the trim player), never an external app. The thumbnail must fill the widget (no
+     empty band at the end). The trim controls come from that player.
+  5. Alt+A -> pick an area -> Esc to pick again: the 3-option widget always comes back in that mode, before the pick.
+  6. Result widgets (video, audio) default position is bad: they cover the screen. Default: the bottom END corner (bottom right;
+     bottom left in Arabic), above the taskbar, still draggable. "plsu no delet butnd": unclear, asked.
+  7. ("normalize the widgets, no different sizes") Only the video and audio widgets got bigger: EVERY floating widget (Snip toolbar, pills, badges, the 3-option widget,
+     recording bar, result widgets) uses the SAME widget_scale, so they match.
+  8. Audio recording must NOT start straight away: after choosing Audio, he presses the Record button (then 3-2-1). This
+     SUPERSEDES "an audio recording starts by clicking Audio".
+  9. The 3-option widget renders in the same place as the main widget (as agreed in B2). The C-01 build does this.
+  10. Settings preview maximised (5120x1440): not normal. The heading ("HOW IT WORKS / Ask AI") overlaps the video, and the video
+      is blown up. Make it a normal player: the heading sits ABOVE the video, never on it; the whole video is visible at its own
+      aspect ratio inside the window (with a sensible maximum size); controls sit under it. The "show bigger" button gets a clearer
+      icon (lucide "maximize-2"), not the plain square.
+  11. ("in the preview widgets there is only copy, save and open with, there is no remove"): the picture result widget after a snip
+      gets a Delete button, like the video and audio widgets: the same trash icon and the same "Deleted · Undo" pill flow.
+- Widget size (lead, 2026-11-29, for the owner's "normalize the widgets, no different sizes"; SUPERSEDES U-04 item 5 "size by
+  monitor"): every floating widget has ONE size rule, the OS DPI scale, like the Snip toolbar, pills and badges. The recording
+  bar and result widgets no longer get their own monitor-size boost (`widget_scale` is removed; it also stacked on top of the OS
+  DPI). OPEN, ask the owner: does he want EVERY widget bigger on his 5120x1440 monitor? That needs a kit-wide size multiplier
+  (the overlay's toolbar included), which is a separate job.
+- Owner test of dev cf47d7a (owner, 2026-11-29; "is this what best ux looks like????"). NOT approved. His items:
+  1. After the recording bar (video or audio) has been dragged, opening its Options/devices menu makes it jump back to top
+     centre. A dragged bar NEVER moves on its own, whether a menu opens, it resizes or its phase changes.
+  2. Snip toolbar: EVERY button that holds more than one tool shows the corner triangle. Today Pin and Text have none.
+  3. Pin is a simple DROP-DOWN list (Pin / Live pin) under the button, like a menu, NOT a second widget row like the other options.
+  4. The video and audio result widgets must look better: actions centred, for example. Design first and show him (D-08).
+  5. The trim player's video shows a FROZEN picture while the sound plays. The video frames must play.
+  6. Esc must NOT close the trim player (it loses his trim). It closes only with Cancel / x. When the range has changed, ask first.
+  7. The mode switcher's Back button doesn't open the main widget, and its grip (drag handle) does nothing. Both must work.
+  8. Snip can't capture the result widgets. Only the recording bar, outlines and countdown stay out of a RECORDING. Every
+     OpenCircle widget can be snipped, except the Snip overlay's own.
+  Lead's note: every build is driven on the Windows VM through each owner flow before it is sent: drag, Back, Options, Play,
+  Esc, snip a widget. Unit tests alone missed all of these.
+- Owner answers (2026-11-29):
+  - Size: "no, only the preview widgets, im good with the current widget size". Every widget keeps today's size, except the video
+    and audio RESULT (preview) widgets, which get bigger. D-08 designs their size.
+  - Item 11 (Delete on the picture widget): dropped ("ignore that").
+- Owner (2026-11-29, more on cf47d7a + D-08):
+  9. The mode switcher opened from the main bar OVERLAYS the main bar instead of REPLACING it. The main bar hides while the switcher
+     shows, in the same spot, and comes back on Back/Esc.
+  10. The mode switcher's end slot is NEVER empty: it always has the start button for the chosen mode. Picture = "Capture",
+      Video = "Record", Audio = "Record" (red, as today). Lead's reading, he may correct it: the button starts the WHOLE screen of
+      that mode (Capture = a full-screen snip, Record = a full-screen video). Picking an area still works as before. "it looks
+      bad": the switcher is polished to match the main bar.
+  11. Snip toolbar: the pen tool gets the group triangle too (as item 2: every group).
+  D-08 APPROVED: "go recommended for both vid and audio and pin". Video result 380x295 (poster edge to edge, grip and x on it,
+  centred icons, saved line); audio chip 380x204 (Play + full-width waveform card, times under, centred icons, saved line); Pin
+  drop-down (Pin / Live pin with hints, nothing pins until one is chosen). Spec: .claude/artifacts/v060/d08/d08-spec.md.
+  12. (owner, 2026-11-29) Several monitors: every widget opens on the ACTIVE screen, the one where the action happened, as Snip
+      already does. The audio recording widgets opened in the middle of BOTH screens (half on each). Video was fine. Audio has no
+      pick, so it uses the monitor under the cursor (or the main bar's monitor when it started from there), and it never spans two
+      screens.
+- Owner test of dev 03b7244 (owner, 2026-11-29): "everything else is perfect, All approved". He named three fixes, then wants to
+  see them before he starts publishing:
+  1. In Audio mode, a click on the screen starts the recording, like pressing Record.
+  2. Audio chip: the waveform is centred vertically in its card (bars around the middle line). Today it hangs from the top.
+  3. Opening the trim player HIDES the result widget (no two widgets at once). The result widget comes back when the trim player is
+     closed (x / Cancel). Lead adds: the trim header's "Esc" keycap goes, since Esc no longer closes it.
+  4. Video: "insure the bar is exactly at the correct time". Lead's reading, he may correct it: the recording bar's timer always
+     equals the real recorded time (pauses excluded, no drift, no skipped seconds), checked against the file's length.
+  5. "Hide an area" works ONLY while paused. It must also work while recording. Lead's default: choosing it while recording
+     pauses, opens the pick, adds the zone and resumes on its own. Esc cancels and resumes too.
+  6. When the bar sits at the bottom, its menus (Hide, devices) open BELOW the screen edge. ONE universal rule, as the Snip toolbar
+     already does it: every menu or popover of every floating widget opens on the side with room and stays inside the monitor's
+     work area. One kit place, used by all widgets.
+  7. (owner, 2026-11-29) Settings: the "How it works" preview column's card starts at the SAME level as the page's first content
+     card (their tops aligned), not higher up beside the page heading.
+  8. The maximised preview player looks great but GLITCHES: it moves slightly up and down while playing. It must sit still.
+  9. (owner, 2026-11-29) The Settings search menu (Most used / results) closes when the user clicks anywhere outside it: the page,
+     the sidebar, empty space. The window losing focus closes it too.
+- Owner test of dev fa1d26b (owner, 2026-11-29):
+  1. The AUDIO recording bar shows the size · fps pill as a dotted placeholder. Audio has no size or fps: no pill on audio.
+  2. Trim player: the Start / End chips (and "Keeping …") are not placed as agreed. They must match the d07-b-trim sheet exactly,
+     centred as designed.
+  3. BUG: after Save trimmed on a VIDEO, the preview shows a frozen picture, and the saved MP4 has NO picture at all (sound only,
+     or an empty video track). Save trimmed and Save as copy must keep real video frames.
+  4. Rule, said again: in capture (select) mode, BEFORE a pick is confirmed, the 3-option widget is always shown. Alt+A -> choose a
+     tool -> Esc (cancel) must bring back select mode WITH the 3-option widget. Esc steps back ONE level:
+     - from an in-progress pick or a picked area, back to select mode with the widget;
+     - only from plain select mode does it close capture.
+
+- Widget behaviour generalised (owner, 2026-11-30, disappointed: "the recording widget can't be placed on a different screen";
+  FIRST priority of the next release, roadmap W-01): every floating widget gets the SAME behaviour the owner built into the Snip
+  widget (place it anywhere on any screen, move across monitors, remembered spot, docking, Esc/Back, scaling, capture rules,
+  ...) from ONE shared kit part, never per-widget copies. Start with an audit table: each widget x each Snip-widget behaviour,
+  every gap listed; then one build. Every new widget uses that part from the start. Not in v0.6.0 (owner: publish after U-07).

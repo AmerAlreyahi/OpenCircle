@@ -248,7 +248,7 @@
     {
       "version": "0.6.0",
       "name": "Snip recording + the new design",
-      "status": "active",
+      "status": "shipped",
       "why": "Owner 2026-11-24: video and audio recording in Snip next, and the design he has not approved yet is finished right after the enhancements.",
       "outcome": "Snip records an area, a window or the screen with microphone and/or computer sound; its widget changes with the mode (record mode shows record controls only, no picture tools); the new design is approved and applied.",
       "items": [
@@ -366,6 +366,11 @@
       "why": "Planned features, kept and not dropped.",
       "outcome": "Taken in the board's order after 0.6.0.",
       "items": [
+        {
+          "id": "W-01",
+          "title": "FIRST PRIORITY (owner 2026-11-30): one shared widget behaviour for EVERY floating widget, generalised from the Snip widget (place anywhere on any screen, drag across monitors, remembered position, docking, Esc/Back, scaling, capture rules ...). Audit every widget (recording bar, capture widget, result widgets, pills, Steps strip, pins, chat, trim player) against the Snip widget, list each missing behaviour, then move them all onto one kit part; new widgets get it by default",
+          "status": "todo"
+        },
         {
           "id": "L-10",
           "title": "Extensions page: install optional tools on demand (Core / Extensions / Labs) (#228)",
