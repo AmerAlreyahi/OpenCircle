@@ -3067,6 +3067,8 @@ strings! {
         | "التسجيل يحتاج إلى إضافات GStreamer";
     rec_err_encoder_d: "Install your system's GStreamer video plugins, then try again."
         | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى.";
+    rec_err_pipewire: "Screen recording needs GStreamer's PipeWire plugin (gstreamer1.0-pipewire); install it, then restart OpenCircle."
+        | "تسجيل الشاشة يحتاج إلى إضافة PipeWire لـ GStreamer (gstreamer1.0-pipewire)؛ ثبّتها ثم أعد تشغيل OpenCircle.";
     rec_err_write: "The recording could not be written"
         | "تعذّرت كتابة التسجيل";
     rec_err_write_d: "What was recorded before is kept. Check the disk, then record again."

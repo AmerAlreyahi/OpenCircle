@@ -117,6 +117,7 @@ impl Real {
                 note: why,
             }
         })?;
+        no_pipewire(req, crate::shared::platform::capture::pipewire_missing())?;
         let dir = files::temp_dir();
         std::fs::create_dir_all(&dir).map_err(|e| refused(e.to_string()))?;
         let free = crate::shared::platform::sys::disk::free_bytes(&dir);
@@ -265,6 +266,19 @@ impl Real {
     }
 }
 
+/// A screen recording where the desktop gives no frames (`missing` PipeWire source): the
+/// Encoder card, with the fix in its words, before anything is created.
+fn no_pipewire(req: &Request, missing: bool) -> Result<(), Failure> {
+    if req.audio_only || !missing {
+        return Ok(());
+    }
+    crate::log!("[opencircle] recording could not start: GStreamer's PipeWire source is missing");
+    Err(Failure {
+        fault: Fault::Encoder,
+        note: crate::t!(rec_err_pipewire).into(),
+    })
+}
+
 type Inputs = Vec<(Chan, Box<dyn AudioIn>)>;
 
 /// The sound inputs of a recording, opened with `open`: the microphone when asked for, and the
@@ -338,6 +352,22 @@ mod tests {
         fn read(&mut self, _: Duration) -> Result<Option<(Vec<f32>, std::time::Instant)>, String> {
             Ok(None)
         }
+    }
+
+    /// v0.6.1 P-04: without GStreamer's PipeWire source a screen recording does not start (the
+    /// Encoder card says what to install); audio only and a present source are not touched.
+    #[test]
+    fn p04_a_screen_recording_without_pipewire_fails_at_the_start() {
+        let video = Request::default();
+        let audio = Request {
+            audio_only: true,
+            ..Request::default()
+        };
+        let f = no_pipewire(&video, true).unwrap_err();
+        assert_eq!(f.fault, Fault::Encoder);
+        assert!(f.note.contains("gstreamer1.0-pipewire"), "{}", f.note);
+        assert!(no_pipewire(&video, false).is_ok());
+        assert!(no_pipewire(&audio, true).is_ok());
     }
 
     /// R04B-8: the system input is opened even with the sound switch off (muted at the start),

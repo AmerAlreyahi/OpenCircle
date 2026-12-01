@@ -639,6 +639,11 @@ fn forget_token(path: &Path) {
 /// How long one frame may take to arrive (a screen cast's first frame takes ~0.1 s).
 const FRAME_WAIT: Duration = Duration::from_secs(3);
 
+/// Screen frames are possible on this desktop (GStreamer's PipeWire source is there).
+pub fn has_pipewire() -> bool {
+    pipewire_gst().is_some()
+}
+
 /// GStreamer with its PipeWire source; `None` without either (logged once).
 fn pipewire_gst() -> Option<&'static Gst> {
     static GST: OnceLock<Option<&'static Gst>> = OnceLock::new();

@@ -266,6 +266,19 @@ pub fn choose(
 #[cfg(target_os = "linux")]
 pub use crate::shared::platform::sys::session::wayland_session;
 
+/// Wayland gives screen frames only through GStreamer's PipeWire source: without it a screen
+/// recording gets no frame at all (an empty file, no error), so it must not start.
+pub fn pipewire_missing() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        wayland_session() && !screencast::has_pipewire()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 pub(crate) fn from_png(path: &std::ffi::OsStr) -> Result<Frame, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     decode_png(std::io::BufReader::new(file))
