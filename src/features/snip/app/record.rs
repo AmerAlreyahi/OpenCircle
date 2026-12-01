@@ -312,7 +312,8 @@ impl App {
         region: Option<(i32, i32, u32, u32)>,
     ) -> Task<Message> {
         // a pending discard is final now (its pill goes: an Undo over a new recording means nothing);
-        // the card of the last one is moved to Recent, or kept for the next start's offer
+        // the card of the last one is moved to Recent, or kept for the next start's offer (once;
+        // one already used is kept quietly, see record_offer_leftovers_in)
         let closed = Task::batch([self.record_discard_now(), self.record_unsaved(false, false)]);
         self.rec.real = Some(Real::default());
         self.rec.region = region;
@@ -1101,6 +1102,9 @@ impl App {
             crate::log!("[opencircle] recording {act:?}: there is no file");
             return self.record_event(Event::Dismiss, Instant::now());
         };
+        if !matches!(act, Act::Save | Act::Delete | Act::Copy) {
+            files::mark_seen(&file); // seen and used: never offered at a later start
+        }
         match act {
             Act::Play => {
                 self.rec.in_use = true;
@@ -1136,6 +1140,7 @@ impl App {
             }
             Act::Copy => {
                 if tools::copy_file(&file) {
+                    files::mark_seen(&file);
                     self.rec.in_use = true;
                     return self
                         .windows
@@ -1210,7 +1215,8 @@ impl App {
             Err(e) => {
                 crate::log!("[opencircle] recording not saved: {e}");
                 // pinned: the thumbnail's slide-away must not settle (delete) a file that
-                // could not be saved; it stays for the next start's offer
+                // could not be saved; it stays for the next start's offer, even if it was seen
+                files::unmark_offered(&file);
                 self.rec.in_use = true;
                 (self.windows)
                     .toast(t!(rec_save_failed), Tone::Error, None, 6000)
@@ -1237,7 +1243,7 @@ impl App {
             return self.record_discard_later(file, audio_only);
         }
         // (a new recording starting: with Recent off the file is never deleted without an Undo,
-        // it stays in the temp folder for the next start's offer)
+        // it stays in the temp folder for the next start's offer, or quietly if already used)
         let keep = offered || !notify;
         settle_unsaved(&file, recent.as_deref(), on, keep, RECENT_LIMIT);
         if !file.exists() {
@@ -1367,9 +1373,9 @@ impl App {
 
     /// Boot: the recordings an earlier run left in the temp folder. The newest is offered on the
     /// thumbnail (and marked `.offered`); the older ones go to Recent at once. A leftover that
-    /// WAS offered already is settled without asking: into Recent when Recent is on and takes it,
-    /// else it is offered again (asking twice beats losing it). Nothing is deleted. The ones the
-    /// user discarded (a killed worker left them) are swept first.
+    /// was seen already (offered once, or played / copied / opened by the user) is never shown
+    /// again: into Recent when Recent is on and takes it, else it stays in temp quietly. Nothing
+    /// is deleted. The ones the user discarded (a killed worker left them) are swept first.
     pub(crate) fn record_offer_leftovers(&mut self) -> Task<Message> {
         let recent = crate::shared::history::recent::recordings_dir();
         let on = crate::shared::config::current().snip.history;
@@ -1389,13 +1395,14 @@ impl App {
         let mut fresh = Vec::new();
         for f in files::leftovers(dir) {
             if files::was_offered(&f) {
+                // seen already (offered once, or played / copied / opened): never shown again.
+                // Recent on: into it; off or unable: it stays in temp, quietly (capped above)
                 if recent_on
                     && settle_unsaved(&f, recent, true, false, RECENT_LIMIT) == Settled::Moved
                 {
                     files::unmark_offered(&f);
-                    continue;
                 }
-                files::unmark_offered(&f); // Recent is off or cannot take it: asked again
+                continue;
             }
             fresh.push(f);
         }
@@ -1624,6 +1631,7 @@ impl App {
         let Some(file) = self.rec.file.clone() else {
             return Task::none();
         };
+        files::mark_seen(&file);
         let audio_only = self.rec.bar.audio_only;
         self.rec.in_use = true;
         self.windows.pin_record_thumb();
@@ -2697,11 +2705,12 @@ mod tests {
         assert!(!saved.rec.offered, "a good Save clears it");
     }
 
-    /// R04-61: an offered leftover that was copied / failed to save is, at the next boot, settled
-    /// WITHOUT asking when Recent is on and takes it; with Recent off it is offered again (never
-    /// lost, never hidden); no marker is left without its file.
+    /// R04-61: a leftover seen once (offered, or played / copied) is never offered again: at the
+    /// next boot Recent on takes it without asking; Recent off (or a Recent that cannot take it)
+    /// leaves it in temp quietly; no marker is left without its file. (Owner, v0.6.0: after the
+    /// update restart the last recording popped up again.)
     #[test]
-    fn r04_61_an_already_offered_leftover_is_settled_or_asked_again() {
+    fn r04_61_a_seen_leftover_is_settled_never_asked_again() {
         let dir = crate::shared::paths::test_dir("rec-left3");
         let _ = std::fs::remove_dir_all(&dir);
         let (temp, recent) = (dir.join("tmp"), dir.join("recent").join("recordings"));
@@ -2711,15 +2720,11 @@ mod tests {
         let mut first = app();
         let _ = first.record_offer_leftovers_in(&temp, Some(&recent), false);
         assert_eq!(first.rec.state, State::Result { audio_only: false });
-        // (the user copied it or a Save failed: it stayed in the temp folder, pinned)
+        // Recent off: the next start shows nothing and keeps the file
         let mut second = App::idle(iced::window::Id::unique());
         let _ = second.record_offer_leftovers_in(&temp, Some(&recent), false);
-        assert_eq!(
-            second.rec.state,
-            State::Result { audio_only: false },
-            "Recent off: asked again"
-        );
-        assert!(file.exists());
+        assert_eq!(second.rec.state, State::Idle, "Recent off: not asked again");
+        assert!(file.exists() && files::was_offered(&file));
         // Recent on: settled without asking
         let mut third = App::idle(iced::window::Id::unique());
         let _ = third.record_offer_leftovers_in(&temp, Some(&recent), true);
@@ -2733,7 +2738,7 @@ mod tests {
             !file.exists() && !files::was_offered(&file),
             "no marker without its file"
         );
-        // Recent on but unable to take it: it stays and is asked again
+        // Recent on but unable to take it: it stays, quietly
         let other = temp.join("rec-8.mp4");
         std::fs::write(&other, b"x").unwrap();
         files::mark_offered(&other);
@@ -2741,8 +2746,52 @@ mod tests {
         std::fs::write(&blocked, b"i am a file").unwrap();
         let mut fourth = App::idle(iced::window::Id::unique());
         let _ = fourth.record_offer_leftovers_in(&temp, Some(&blocked.join("r")), true);
-        assert_eq!(fourth.rec.state, State::Result { audio_only: false });
+        assert_eq!(fourth.rec.state, State::Idle);
         assert!(other.exists());
+    }
+
+    /// A recording the user played / copied / opened stays in temp (in use), and the next start
+    /// does NOT open it; a crash's unseen recording still is offered. A saved file never gets a
+    /// marker beside it.
+    #[test]
+    fn a_used_recording_is_not_offered_at_the_next_start() {
+        let temp = crate::shared::paths::test_dir("rec-used");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let used = temp.join("rec-1.mp4");
+        std::fs::write(&used, b"x").unwrap();
+        let mut used_app = app();
+        let _ = used_app.record_start_on(false, Target::Area, true);
+        let _ = used_app.on_record_bar(B::Record);
+        let _ = used_app.on_record_bar(B::Stop);
+        used_app.rec.file = Some(used.clone());
+        let _ = used_app.record_action(Act::ShowInFolder);
+        assert!(files::was_offered(&used), "marked seen");
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&temp, None, false);
+        assert_eq!(next.rec.state, State::Idle, "not opened at the next start");
+        assert!(used.exists(), "kept");
+        // an unseen one (a crash mid-recording) is still offered
+        std::fs::write(temp.join("rec-2.mp4"), b"x").unwrap();
+        let mut crash = App::idle(iced::window::Id::unique());
+        let _ = crash.record_offer_leftovers_in(&temp, None, false);
+        assert_eq!(crash.rec.state, State::Result { audio_only: false });
+        // seen, then a Save that fails: offered again at the next start (never lost)
+        let failed = temp.join("rec-3.mp4");
+        std::fs::write(&failed, b"x").unwrap();
+        let mut f = app();
+        let _ = f.record_start_on(false, Target::Area, true);
+        let _ = f.on_record_bar(B::Record);
+        let _ = f.on_record_bar(B::Stop);
+        f.rec.file = Some(failed.clone());
+        let _ = f.record_action(Act::ShowInFolder);
+        let _ = f.record_save(None); // no folder: the save fails
+        assert!(!files::was_offered(&failed), "a failed Save un-marks it");
+        // a saved file (not `rec-*`) gets no marker
+        let saved = temp.join("OpenCircle-2026-12-01.mp4");
+        std::fs::write(&saved, b"x").unwrap();
+        files::mark_seen(&saved);
+        assert!(!files::was_offered(&saved));
     }
 
     /// R04-62: the automatic (locked-screen) install never starts while anything of a recording

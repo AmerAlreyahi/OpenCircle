@@ -1980,6 +1980,10 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   only when Recent is on; Recent's recordings are pruned by the same count limit as pictures and are visible from the Studio's Recent
   panel (listed, or a "Show recordings" row). With Recent off nothing is moved there: an unsaved one is deleted when its thumbnail
   slides away, crash leftovers stay in the temp folder and are offered at the next start.
+  Offered once (owner, 2026-12-01, P-01): a leftover is offered at one start only. A recording the user already used (played,
+  copied, opened, shown in its folder, saved trimmed in place) is marked seen and never offered again: with Recent on it moves there, with
+  Recent off it stays quietly in the temp folder (the cap of 5 still applies). A failed Save unmarks it so it is offered again. A trim "Save as copy" (rec-*-trimmed) is a new, unseen
+  file and IS offered at the next start (with Recent off that offer is the only way to find it).
 
 - Recording leftovers cap (lead default 2026-11-27, owner may reverse): with Recent off, unsaved recordings kept for the next
   start's offer are capped at 5 in the temp folder; beyond that the oldest is deleted at start (logged). A recording with sound

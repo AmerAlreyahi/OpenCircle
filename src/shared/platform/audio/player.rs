@@ -1046,7 +1046,6 @@ impl win::WinVideoPlay {
 mod tests {
     use super::*;
 
-    /// U05B-5: a drag's queued seeks become the newest one; the other commands keep their order.
     /// U-06 item 5: a decoded RGB32 frame becomes an opaque RGBA picture (a 0 in the unused byte
     /// drew the video see-through).
     #[test]
@@ -1071,6 +1070,7 @@ mod tests {
         );
     }
 
+    /// U05B-5: a drag's queued seeks become the newest one; the other commands keep their order.
     #[test]
     fn u05b_5_queued_seeks_keep_only_the_newest() {
         use VideoCmd::*;

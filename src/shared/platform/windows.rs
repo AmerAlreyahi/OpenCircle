@@ -413,7 +413,6 @@ thread_local! {
     pub static ALPHA_NOW: std::cell::RefCell<Vec<(window::Id, f32)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Floating windows and their corner radius (see `floating`).
 /// The floating windows that show in captures (`floating_in_captures`), for the tests.
 pub(crate) static SEEN: Mutex<Vec<window::Id>> = Mutex::new(Vec::new());
 
@@ -423,6 +422,7 @@ pub fn in_captures(id: window::Id) -> bool {
     SEEN.lock().unwrap().contains(&id)
 }
 
+/// Floating windows and their corner radius (see `floating`).
 pub(crate) static FLOATING: Mutex<Vec<(window::Id, f32, Motion)>> = Mutex::new(Vec::new());
 
 pub fn is_floating(id: window::Id) -> bool {

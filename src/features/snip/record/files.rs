@@ -94,6 +94,18 @@ pub fn mark_offered(file: &Path) {
     let _ = std::fs::write(offered_marker(file), b"");
 }
 
+/// The user acted on `file` (played, copied, opened elsewhere): the next start settles it
+/// quietly instead of offering it again. Only temp recordings (`rec-*`) get the note: a saved
+/// file in the user's folder never gets a marker beside it.
+pub fn mark_seen(file: &Path) {
+    if file
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("rec-"))
+    {
+        mark_offered(file);
+    }
+}
+
 pub fn was_offered(file: &Path) -> bool {
     offered_marker(file).exists()
 }

@@ -828,8 +828,8 @@ mod tests {
         );
         assert!(frames.windows(2).all(|w| w[1].1 > w[0].1), "times rise");
         // `dropped` also counts ticks lost to falling behind (R-06): a busy CI runner can miss a
-        // tick or two; a still screen must never drop more than that.
-        assert!(stats.dropped <= 2, "{} dropped", stats.dropped);
+        // few ticks (Windows CI lost 3 in 400 ms); a still screen must never drop more than that.
+        assert!(stats.dropped <= 4, "{} dropped", stats.dropped);
         assert!(log.finished.load(Ordering::SeqCst));
     }
 

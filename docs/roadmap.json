@@ -10,7 +10,7 @@
     "ref": "owner answers in chat 2026-11-24 (AGENTS.md 37f6ae38)",
     "by": "Owner"
   },
-  "updated": "2026-11-26",
+  "updated": "2026-12-01",
   "links": [
     {
       "label": "Board",
@@ -356,6 +356,35 @@
         {
           "check": "Recording proved on Windows 10, GNOME Wayland, KDE, X11",
           "ok": false
+        }
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "name": "Bug fixes (patch)",
+      "status": "in-progress",
+      "why": "Owner 2026-12-01: v0.6.1 is bug fixes and a simple patch only; W-01 opens 0.7.0.",
+      "outcome": "The v0.6.0 bugs and loose ends are fixed; no new features.",
+      "items": [
+        {
+          "id": "P-01",
+          "title": "A played/copied/opened recording reopened in the preview at every start: offer it once; with Recent captures off it stays quietly in temp (owner 2026-12-01)",
+          "status": "in-progress"
+        },
+        {
+          "id": "P-02",
+          "title": "Flaky test r04_20 (dropped frames after a real 400 ms sleep) failed on Windows CI",
+          "status": "todo"
+        },
+        {
+          "id": "P-03",
+          "title": "Small v0.6.0 leftovers: misplaced doc comments (windows.rs FLOATING, player.rs U05B-5); offered leftover chip shows 0:00",
+          "status": "todo"
+        },
+        {
+          "id": "P-04",
+          "title": "Checks missed in 0.6.0: Ubuntu AppImage, real microphone on the owner's PC, GNOME Wayland pipewire",
+          "status": "todo"
         }
       ]
     },
