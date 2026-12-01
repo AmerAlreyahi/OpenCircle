@@ -542,6 +542,14 @@ impl Bar {
         option_list::floating_menu_width(crate::shared::kit::tokens::widget_e::MENU_W, rows)
     }
 
+    /// A source that failed before its first frame says why, under the translated hint.
+    pub fn with_reason(&self, fault: Fault, hint: &str) -> String {
+        match (fault, self.note.is_empty()) {
+            (Fault::Refused, false) => format!("{hint}\n{}", self.note),
+            _ => hint.into(),
+        }
+    }
+
     fn error(&self, fault: Fault) -> Element<'_, Msg> {
         let (headline, hint, fix) = match fault {
             Fault::Mic => (
@@ -560,9 +568,10 @@ impl Bar {
             Fault::WriteFailed => (t!(rec_err_write), t!(rec_err_write_d), None),
             _ => (t!(rec_err_refused), t!(rec_err_refused_d), None),
         };
+        let hint = self.with_reason(fault, hint);
         let card = error_card::error_card(ErrorCard {
             headline: headline.into(),
-            hint: hint.into(),
+            hint,
             detail: String::new(),
             width: CARD_W,
             open: false,

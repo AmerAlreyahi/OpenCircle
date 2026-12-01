@@ -56,6 +56,11 @@ pub enum Fault {
     DiskLow,
     /// The captured stream ended (window closed, screen off): stop and keep.
     StreamEnded,
+    /// The screen source failed before the first frame (portal error, area off the shared
+    /// screens): nothing was recorded, so it is a start failure, not a stop.
+    NoFrames,
+    /// The user cancelled the desktop's screen-share dialog: ends quietly.
+    Cancelled,
     /// This PC cannot encode (GStreamer's plugins are missing): nothing was recorded.
     Encoder,
     /// The file could not be written (disk error, encoder error): stop, keep what is valid.
@@ -205,6 +210,13 @@ impl State {
             (S::Error(_), E::Dismiss | E::Esc) => (S::Idle, Some(Effect::DeleteTemp)),
             // faults
             (S::Recording { .. }, E::StartFailed(f)) => (S::Error(f), None),
+            // the source gave no frame at all: no file to keep (deleted), the card or nothing
+            (S::Recording { .. } | S::Paused { .. }, E::Fault(Fault::NoFrames)) => {
+                (S::Error(Fault::Refused), Some(Effect::DeleteTemp))
+            }
+            (S::Recording { .. } | S::Paused { .. }, E::Fault(Fault::Cancelled)) => {
+                (S::Idle, Some(Effect::DeleteTemp))
+            }
             // mid-recording, every fault ends in what we have (a lost mic or a desktop that
             // says no at minute 30 must not delete the recording)
             (S::Recording { audio_only } | S::Paused { audio_only }, E::Fault(_)) => {
@@ -298,6 +310,31 @@ mod tests {
             (REC, E::Fault(Fault::DiskLow), STOPPING, Some(F::Flush)),
             (PAU, E::Fault(Fault::StreamEnded), STOPPING, Some(F::Flush)),
             (REC, E::Fault(Fault::Mic), STOPPING, Some(F::Flush)),
+            // P-06: no frame ever came: a start failure (file deleted), a cancel ends quietly
+            (
+                REC,
+                E::Fault(Fault::NoFrames),
+                S::Error(Fault::Refused),
+                Some(F::DeleteTemp),
+            ),
+            (
+                PAU,
+                E::Fault(Fault::NoFrames),
+                S::Error(Fault::Refused),
+                Some(F::DeleteTemp),
+            ),
+            (
+                REC,
+                E::Fault(Fault::Cancelled),
+                S::Idle,
+                Some(F::DeleteTemp),
+            ),
+            (
+                PAU,
+                E::Fault(Fault::Cancelled),
+                S::Idle,
+                Some(F::DeleteTemp),
+            ),
             (REC, E::StartFailed(Fault::Mic), S::Error(Fault::Mic), None),
             (
                 STOPPING,

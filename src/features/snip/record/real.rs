@@ -101,6 +101,35 @@ impl Real {
         }
     }
 
+    /// Tests: a live session (no source, no sound) that has already raised `fault`.
+    #[cfg(test)]
+    pub fn with_fault(fault: Fault, why: &str) -> Real {
+        struct Null;
+        impl encode::Sink for Null {
+            fn video(&mut self, _: &[u8], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn audio(&mut self, _: &[f32], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let session = Session::start(
+            Config::new(30, Box::new(|| None)),
+            None,
+            Vec::new(),
+            Box::new(Null),
+        );
+        session.raise(fault, why);
+        let path = std::env::temp_dir().join(format!("oc-p06-{}.mp4", std::process::id()));
+        Real {
+            live: Some(Live { session, path }),
+            ..Real::default()
+        }
+    }
+
     /// Opens the encoder, the screen and the sound and starts at once.
     pub fn begin(&mut self, req: &Request) -> Result<(), Failure> {
         let refused = |why: String| {
@@ -231,6 +260,14 @@ impl Real {
     /// Why the input ended, if it did (disk low, stream ended, microphone gone, write failed).
     pub fn fault(&self) -> Option<Fault> {
         self.live.as_ref().and_then(|l| l.session.fault())
+    }
+
+    /// Why the source failed before its first frame (after `Fault::NoFrames`).
+    pub fn why(&self) -> String {
+        self.live
+            .as_ref()
+            .map(|l| l.session.why())
+            .unwrap_or_default()
     }
 
     /// Stops, writes the rest and closes the file ON A WORKER (the UI never waits for the

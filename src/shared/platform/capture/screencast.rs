@@ -397,7 +397,7 @@ impl Session {
             }
             CaptureError::Failed(why) if why.contains("cancelled") => {
                 forget_token(&source.token());
-                CaptureError::Refused("Wayland screen cast: cancelled in the dialog".into())
+                CaptureError::Refused(super::CAST_CANCELLED.into())
             }
             CaptureError::Failed(why) => {
                 CaptureError::Failed(format!("Wayland screen cast: {why}"))

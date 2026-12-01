@@ -572,6 +572,13 @@ impl App {
         let leaving = matches!(self.rec.state, State::Result { .. });
         let audio_only = matches!(self.rec.state, State::Result { audio_only: true });
         let rec = &mut self.rec;
+        // (a reason belongs to the failure that gave it: a new attempt starts without one)
+        if matches!(
+            ev,
+            Event::StartVideo | Event::StartAudio | Event::StartAudioCounted
+        ) {
+            rec.bar.note.clear();
+        }
         let (next, effect) = rec.state.on(ev);
         rec.state = next;
         if next == State::Idle {
@@ -585,6 +592,7 @@ impl App {
         let now = at.saturating_duration_since(rec.t0);
         match effect {
             Some(Effect::Begin) => {
+                rec.bar.note.clear();
                 rec.clock = Clock::start(now);
                 rec.kept = None;
             }
@@ -625,7 +633,10 @@ impl App {
             Effect::Begin => match real.begin(&req) {
                 Ok(()) => None, // (the mute state was the session's start state)
                 Err(Failure { fault, note }) => {
-                    rec.bar.note = note;
+                    // (only the Encoder card shows its reason)
+                    if fault == Fault::Encoder {
+                        rec.bar.note = note;
+                    }
                     Some(Event::StartFailed(fault))
                 }
             },
@@ -1552,6 +1563,12 @@ impl App {
                 if fault == Some(Fault::WriteFailed) {
                     self.rec.write_failed = true;
                 }
+                if fault == Some(Fault::NoFrames) {
+                    // (the reason shows on the card)
+                    self.rec.bar.note = (self.rec.real.as_ref())
+                        .map(|r| r.why())
+                        .unwrap_or_default();
+                }
                 match fault {
                     Some(f) => self.record_event(Event::Fault(f), at),
                     None => self.record_show(at),
@@ -2242,6 +2259,70 @@ mod tests {
         assert_eq!(app.rec.state, State::Error(Fault::Mic));
         let _ = app.on_record_bar(B::Cancel);
         assert_eq!(app.rec.fake.log, [Effect::DeleteTemp]);
+    }
+
+    /// P-06: a source that failed before its first frame is a start failure (the card, the
+    /// file deleted, no thumbnail); the portal's Cancel ends quietly; a late end still stops.
+    #[test]
+    fn p06_an_early_source_error_is_a_start_failure_or_a_quiet_end() {
+        let mut a = app();
+        recording(&mut a);
+        let _ = a.record_fault(Fault::NoFrames);
+        assert_eq!(a.rec.state, State::Error(Fault::Refused));
+        assert_eq!(a.rec.fake.log, [Effect::Begin, Effect::DeleteTemp]);
+        assert!(a.windows.record_thumb().is_none());
+        let mut a = app();
+        recording(&mut a);
+        let _ = a.record_fault(Fault::Cancelled);
+        assert_eq!(a.rec.state, State::Idle);
+        assert_eq!(a.rec.fake.log, [Effect::Begin, Effect::DeleteTemp]);
+        assert!(a.windows.record_thumb().is_none());
+        let mut a = app();
+        recording(&mut a);
+        let _ = a.record_fault(Fault::StreamEnded);
+        assert_eq!(a.rec.state, State::Result { audio_only: false });
+        assert!(a.windows.record_thumb().is_some());
+    }
+
+    /// P-06: the tick that finds the session's early fault copies its reason onto the card
+    /// (under the translated hint), deletes the file and shows no thumbnail; the reason is gone
+    /// with the next attempt and never shows on another Refused card.
+    #[test]
+    fn p06_the_tick_puts_the_reason_on_the_card_and_it_does_not_stay() {
+        let mut a = app();
+        recording(&mut a);
+        a.rec.real = Some(Real::with_fault(
+            Fault::NoFrames,
+            "the area is off the shared screens",
+        ));
+        let _ = a.on_record_tick(Instant::now());
+        assert_eq!(a.rec.state, State::Error(Fault::Refused));
+        assert!(a.windows.record_thumb().is_none());
+        let hint = a.rec.bar.with_reason(Fault::Refused, t!(rec_err_refused_d));
+        assert_eq!(
+            hint,
+            format!(
+                "{}\nthe area is off the shared screens",
+                t!(rec_err_refused_d)
+            )
+        );
+        // a new attempt starts without the old reason
+        a.rec.real = None;
+        let _ = a.record_event(Event::StartVideo, Instant::now());
+        assert_eq!(a.rec.bar.note, "");
+        let plain = a.rec.bar.with_reason(Fault::Refused, t!(rec_err_refused_d));
+        assert_eq!(
+            plain,
+            t!(rec_err_refused_d),
+            "a plain refusal says only the hint"
+        );
+        // the Cancel of the portal dialog: back to idle, nothing said
+        let mut a = app();
+        recording(&mut a);
+        a.rec.real = Some(Real::with_fault(Fault::Cancelled, ""));
+        let _ = a.on_record_tick(Instant::now());
+        assert_eq!(a.rec.state, State::Idle);
+        assert_eq!(a.rec.bar.note, "");
     }
 
     /// R02-24: in the tray (whole screen), Error has rows and a press on them leaves the state;

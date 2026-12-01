@@ -27,6 +27,9 @@ pub(crate) mod win;
 use win as platform;
 /// What the portal's response 1 says (the user closed its dialog): `CaptureError::is_cancel`.
 pub const CANCELLED: &str = "cancelled by the user";
+/// The words of a screen cast the user cancelled in the desktop's dialog (the recording's
+/// session reads them to end quietly).
+pub const CAST_CANCELLED: &str = "Wayland screen cast: cancelled in the dialog";
 
 /// Why a capture failed. `Refused` is the one the UI acts on: the desktop said no
 /// (Wayland wants permission, and GNOME asks only while one of our windows has the

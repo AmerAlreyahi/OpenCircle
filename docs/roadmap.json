@@ -390,6 +390,11 @@
           "id": "P-05",
           "title": "No GStreamer PipeWire plugin on Wayland: Record gives an empty 0:00 widget with no message; tell the user, drop the empty file",
           "status": "done"
+        },
+        {
+          "id": "P-06",
+          "title": "A video source failing before the first frame (portal dialog cancelled, portal error, area off the shared screens) gives a silent empty 0:00 result: make it a start failure (cancel = quiet end), delete the empty file",
+          "status": "done"
         }
       ]
     },

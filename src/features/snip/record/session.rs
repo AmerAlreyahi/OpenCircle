@@ -7,7 +7,8 @@
 //!   (memory stays flat). Stop writes every queued frame first.
 //! - Every `Config::disk_every` the free space at the file is read; below `Config::disk_min` a
 //!   `Fault::DiskLow` is raised once: the App stops and keeps the file.
-//! - A source that errors raises `Fault::StreamEnded` (a window closed, the screen went off).
+//! - A source that errors raises `Fault::StreamEnded` (a window closed, the screen went off);
+//!   before its first frame it raises `Fault::NoFrames` (`Cancelled` for the portal's Cancel).
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -18,6 +19,7 @@ use super::clock::Clock;
 use super::mix::Mixer;
 use super::state::Fault;
 use super::zones::Hook;
+use crate::shared::platform::capture::CAST_CANCELLED;
 use crate::shared::platform::capture::window_rect::WinRect;
 use crate::shared::platform::encode::Sink;
 
@@ -114,6 +116,8 @@ struct Shared {
     poster: Mutex<Option<(u32, u32, Vec<u8>)>>,
     /// Per-chunk RMS levels of the written mixed audio, downsampled on stop for the real waveform.
     wave_chunks: Mutex<Vec<f32>>,
+    /// Why the source failed before its first frame (`Fault::NoFrames`), for the error card.
+    why: Mutex<String>,
 }
 
 enum Msg {
@@ -296,6 +300,18 @@ impl Session {
         f32::from_bits(self.shared.sound_level.load(Ordering::Relaxed))
     }
 
+    /// Tests: a fault as the capture thread would raise it.
+    #[cfg(test)]
+    pub fn raise(&self, fault: Fault, why: &str) {
+        *self.shared.why.lock().unwrap() = why.into();
+        let _ = self.fault_tx.send(fault);
+    }
+
+    /// Why the source failed before its first frame (after `Fault::NoFrames`).
+    pub fn why(&self) -> String {
+        self.shared.why.lock().unwrap().clone()
+    }
+
     /// The first problem that ended the recording's input, if one came (disk low, stream ended).
     pub fn fault(&self) -> Option<Fault> {
         self.faults.try_recv().ok()
@@ -329,6 +345,20 @@ impl Session {
 /// The raw frame, the zones it was hidden for, and its hidden copy.
 type Hidden = (Arc<Vec<u8>>, Vec<WinRect>, Arc<Vec<u8>>);
 
+/// The source ended: before it ever answered the start failed (`NoFrames` with its reason, or
+/// `Cancelled` for the desktop dialog's Cancel); after, it is the stream ending (the file is kept).
+fn ended(shared: &Shared, faults: &Sender<Fault>, answered: bool, why: String) {
+    let fault = match (answered, why.contains(CAST_CANCELLED)) {
+        (true, _) => Fault::StreamEnded,
+        (false, true) => Fault::Cancelled,
+        (false, false) => {
+            *shared.why.lock().unwrap() = why;
+            Fault::NoFrames
+        }
+    };
+    let _ = faults.send(fault);
+}
+
 /// The capture thread: a frame every 1/fps, the newest one again while nothing new came. With
 /// zones the frame kept is the raw one and every frame queued is its hidden copy (made again
 /// only when the picture or a zone moved), so a zone added in a pause hides the very next frame.
@@ -346,6 +376,9 @@ fn capture(
     let period = Duration::from_secs(1) / fps;
     let mut next = Instant::now();
     let mut last: Option<Arc<Vec<u8>>> = None;
+    // the source answered at least once (a frame, or "nothing new"): an end after that is the
+    // stream ending, before it the start failing
+    let mut answered = false;
     // the hidden copy of `last` and the zones it was made for
     let mut hidden: Option<Hidden> = None;
     while !shared.stop.load(Ordering::SeqCst) {
@@ -365,14 +398,19 @@ fn capture(
                     f.len(),
                     frame_bytes.unwrap_or(0)
                 );
-                let _ = faults.send(Fault::StreamEnded);
+                ended(
+                    shared,
+                    faults,
+                    answered,
+                    format!("a frame of {} bytes", f.len()),
+                );
                 return;
             }
-            Ok(Some(f)) => last = Some(Arc::new(f)),
-            Ok(None) => {}
+            Ok(Some(f)) => (last, answered) = (Some(Arc::new(f)), true),
+            Ok(None) => answered = true,
             Err(e) => {
                 crate::log!("[opencircle] recording: the screen frames ended ({e})");
-                let _ = faults.send(Fault::StreamEnded);
+                ended(shared, faults, answered, e);
                 return;
             }
         }
@@ -708,6 +746,7 @@ mod tests {
         calls: u32,
         every: u32,
         fail_after: Option<u32>,
+        why: &'static str,
     }
 
     impl FrameSource for Fake {
@@ -715,7 +754,7 @@ mod tests {
             thread::sleep(wait.min(Duration::from_millis(2)));
             self.calls += 1;
             if self.fail_after.is_some_and(|f| self.calls > f) {
-                return Err("window closed".into());
+                return Err(self.why.into());
             }
             if self.calls % self.every == 1 % self.every {
                 self.n += 1;
@@ -811,6 +850,7 @@ mod tests {
             calls: 0,
             every,
             fail_after: None,
+            why: "window closed",
         }
     }
 
@@ -874,6 +914,49 @@ mod tests {
         assert_eq!(s.fault(), Some(Fault::StreamEnded));
         s.stop().unwrap();
         assert!(log.finished.load(Ordering::SeqCst));
+    }
+
+    /// P-06: a source that fails before its first frame raises NoFrames (with its reason), the
+    /// portal's Cancel raises Cancelled; one that fails after frames is still StreamEnded.
+    #[test]
+    fn p06_an_early_source_error_is_no_frames_or_a_cancel() {
+        let early = |why: &'static str| {
+            let dead = Fake {
+                fail_after: Some(0),
+                why,
+                ..fake(1)
+            };
+            let (s, _) = run(cfg(u64::MAX), dead, Duration::ZERO, vec![]);
+            thread::sleep(Duration::from_millis(150));
+            let f = s.fault();
+            let w = s.why();
+            s.stop().ok();
+            (f, w)
+        };
+        let (f, why) = early("the area is off the shared screens");
+        assert_eq!(f, Some(Fault::NoFrames));
+        assert_eq!(why, "the area is off the shared screens");
+        let (f, _) = early(CAST_CANCELLED);
+        assert_eq!(f, Some(Fault::Cancelled));
+        // the source answered ("nothing new": a still screen) and the stream ended later: the
+        // file (the sound written meanwhile) is kept
+        let still = Fake {
+            calls: 1,
+            fail_after: Some(4),
+            ..fake(1000)
+        };
+        let (s, _) = run(cfg(u64::MAX), still, Duration::ZERO, vec![]);
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        s.stop().unwrap();
+        let late = Fake {
+            fail_after: Some(10),
+            ..fake(1)
+        };
+        let (s, _) = run(cfg(u64::MAX), late, Duration::ZERO, vec![]);
+        thread::sleep(Duration::from_millis(150));
+        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        s.stop().unwrap();
     }
 
     /// R04-24: while paused no frame is written and the time stands still; resume goes on.
@@ -1143,7 +1226,11 @@ mod tests {
         });
         let s = Session::start(c, Some(Box::new(move || Box::new(fake(1)))), vec![], sink);
         thread::sleep(Duration::from_millis(150));
-        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        assert_eq!(
+            s.fault(),
+            Some(Fault::NoFrames),
+            "the first frame is wrong: no start"
+        );
         assert!(log.frames.lock().unwrap().is_empty());
         s.stop().unwrap();
     }
