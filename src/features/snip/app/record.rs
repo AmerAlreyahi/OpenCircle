@@ -1420,6 +1420,11 @@ impl App {
         files::mark_offered(&newest);
         // its widget opens on a real screen (the pointer's), not the default 1920x1080 one
         self.rec.place = self.record_place();
+        // no session timed this file: its length is read from the file (unreadable: stays 0:00)
+        self.rec.kept = crate::features::snip::record::length::of_file(&newest);
+        if self.rec.kept.is_none() {
+            crate::log!("[opencircle] offered recording: length unreadable, shown as 0:00");
+        }
         self.rec.file = Some(newest);
         self.rec.offered = true;
         self.rec.in_use = false;
@@ -2681,6 +2686,29 @@ mod tests {
         app.rec.start_on = Some(wide);
         let _ = app.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(app.rec.place, wide);
+    }
+
+    /// P-03: an offered leftover's chip shows the file's real length (read from the file), not
+    /// 0:00; an unreadable file keeps today's 0:00.
+    #[test]
+    fn p03_an_offered_leftover_gets_its_length_from_the_file() {
+        let temp = crate::shared::paths::test_dir("rec-offer-length");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let real = crate::features::snip::record::length::tests::mp4_with(0);
+        std::fs::write(temp.join("rec-1.mp4"), real).unwrap();
+        let mut app = App::idle(iced::window::Id::unique());
+        let _ = app.record_offer_leftovers_in(&temp, None, false);
+        assert_eq!(
+            app.rec.recorded(Duration::ZERO),
+            Duration::from_millis(5500)
+        );
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("rec-2.mp4"), b"x").unwrap();
+        let mut bad = App::idle(iced::window::Id::unique());
+        let _ = bad.record_offer_leftovers_in(&temp, None, false);
+        assert_eq!(bad.rec.recorded(Duration::ZERO), Duration::ZERO);
     }
 
     /// R04-63: `offered` never outlives its card: a new recording and a good Save clear it (it

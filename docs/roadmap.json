@@ -369,17 +369,17 @@
         {
           "id": "P-01",
           "title": "A played/copied/opened recording reopened in the preview at every start: offer it once; with Recent captures off it stays quietly in temp (owner 2026-12-01)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "P-02",
           "title": "Flaky test r04_20 (dropped frames after a real 400 ms sleep) failed on Windows CI",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "P-03",
           "title": "Small v0.6.0 leftovers: misplaced doc comments (windows.rs FLOATING, player.rs U05B-5); offered leftover chip shows 0:00",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "P-04",
