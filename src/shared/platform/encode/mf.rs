@@ -10,7 +10,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, Interface, Result as Hr};
 
-use super::{Plan, RatePlan, VideoFmt, keyframe_interval};
+use super::{Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
 
 /// Media Foundation's time unit: 100 ns.
 const HNS: i64 = 10_000_000;
@@ -624,6 +624,19 @@ impl Imp {
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
     pub(super) fn pause(&mut self, _paused: bool) {}
 
+    /// A stream that ended long before the other: tell the writer (`SendStreamTick`), else it
+    /// waits for that stream's next sample and throttles the other (a 57 min recording sat at 0 %).
+    pub(super) fn lane_ended(&mut self, audio: bool, at: Duration) {
+        let index = match audio {
+            true => self.audio,
+            false => self.video.map(|(i, _)| i),
+        };
+        if let (Some(i), Some(w)) = (index, self.writer.as_ref()) {
+            // SAFETY: a live writer.
+            let _ = unsafe { w.SendStreamTick(i, (at.as_nanos() / 100) as i64) };
+        }
+    }
+
     /// A stopped trim: the file is given up, the writer's drop is no surprise.
     pub(super) fn abandon(mut self) {
         self.finished = true;
@@ -655,6 +668,16 @@ fn video_reader(path: &Path) -> Hr<IMFSourceReader> {
         let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
         attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
         MFCreateSourceReaderFromURL(&url, &attrs)
+    }
+}
+
+/// Moves `reader` to `at` (100 ns): it lands on the keyframe at or before it. Not seekable or
+/// at the start already: it reads from the beginning, and the caller skips by time stamps.
+fn seek_to(reader: &IMFSourceReader, at: i64) {
+    let prop = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(at);
+    // SAFETY: a live reader; GUID_NULL is the 100 ns time format.
+    if let Err(e) = unsafe { reader.SetCurrentPosition(&GUID::zeroed(), &prop) } {
+        crate::log!("[opencircle] trim: SetCurrentPosition({at}) failed: {e}");
     }
 }
 
@@ -782,6 +805,9 @@ pub(super) fn trim_file(
             let atype2 = media(false).map_err(why)?;
             guid(&atype2, &MF_MT_SUBTYPE, &MFAudioFormat_Float).map_err(why)?;
             unsafe { r.SetCurrentMediaType(audio_idx, None, &atype2) }.map_err(why)?;
+            if start_hns > 0 {
+                seek_to(&r, start_hns);
+            }
             Some(r)
         }
         None => None,
@@ -792,10 +818,11 @@ pub(super) fn trim_file(
     // writes the sound up to `until` (100 ns; the end of the range and of the file for MAX)
     let mut pump_audio = |sink: &mut dyn super::Sink,
                           progress: &mut dyn FnMut(f32),
-                          until: i64|
-     -> Result<(), String> {
+                          until: i64,
+                          video_over: bool|
+     -> Result<bool, String> {
         let Some(areader) = &areader else {
-            return Ok(());
+            return Ok(true);
         };
         let (rate, ch) = audio_info.unwrap_or((48_000, 2));
         while !a_done && a_last < until {
@@ -869,6 +896,9 @@ pub(super) fn trim_file(
             }
             if !stereo_out.is_empty() {
                 let pts = Duration::from_nanos(audio_frames_out * 1_000_000_000 / 48_000);
+                if video_over {
+                    sink.lane_ended(false, pts);
+                }
                 sink.audio(&stereo_out, pts)?;
                 audio_frames_out += (stereo_out.len() / 2) as u64;
             }
@@ -886,13 +916,18 @@ pub(super) fn trim_file(
             }
             resampler = None;
         }
-        Ok(())
+        Ok(a_done)
     };
 
     // Decode video stream (if video recording)
     if let Some(vf) = video_fmt {
         let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
         let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
+        // straight to the keyframe before the start (the pictures up to it are dropped below),
+        // never a decode from the beginning of an hour
+        if start_hns > 0 {
+            seek_to(&reader, start_hns);
+        }
         let expected_bytes = vf.frame_bytes();
         let mut written = 0u32;
         loop {
@@ -946,11 +981,16 @@ pub(super) fn trim_file(
                     .collect(),
             };
             if rgba.len() == expected_bytes {
-                if let Err(e) = pump_audio(&mut *sink, progress, ts) {
-                    sink.abandon();
-                    return Err(e);
-                }
                 let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+                match pump_audio(&mut *sink, progress, ts, false) {
+                    // the sound ended long before the picture: the writer is told, else it waits
+                    Ok(true) if audio_info.is_some() => sink.lane_ended(true, pts),
+                    Ok(_) => {}
+                    Err(e) => {
+                        sink.abandon();
+                        return Err(e);
+                    }
+                }
                 sink.video(&rgba, pts)?;
                 written += 1;
             }
@@ -965,11 +1005,254 @@ pub(super) fn trim_file(
     }
 
     // the rest of the sound (all of it for a recording without picture)
-    if let Err(e) = pump_audio(&mut *sink, progress, i64::MAX) {
+    if let Err(e) = pump_audio(&mut *sink, progress, i64::MAX, video_fmt.is_some()) {
         sink.abandon();
         return Err(e);
     }
     sink.finish()?;
+    progress(1.0);
+    Ok(())
+}
+
+/// The stream of `reader` whose major type is `major`: its index and native (compressed) type.
+fn native_stream(reader: &IMFSourceReader, major: &GUID) -> Option<(u32, IMFMediaType)> {
+    (0u32..16).find_map(|i| {
+        // SAFETY: plain queries on a live reader; a stream number past the last one is an error.
+        let t = unsafe { reader.GetNativeMediaType(i, 0) }.ok()?;
+        (unsafe { t.GetGUID(&MF_MT_MAJOR_TYPE) }.ok()? == *major).then_some((i, t))
+    })
+}
+
+/// Cuts `[start, end]` by copying the compressed samples (no decoder, no encoder): the source
+/// reader hands out each stream in its own compressed type and the sink writer takes it as it is.
+/// The picture starts at the keyframe at or before `start`; the sound starts there too.
+pub(super) fn trim_copy(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    thread_init();
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(why)?;
+    struct MfGuard;
+    impl Drop for MfGuard {
+        fn drop(&mut self) {
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+    // declared first: dropped last, after the reader and the writer
+    let _guard = MfGuard;
+
+    let url = HSTRING::from(src.as_os_str());
+    let mut attrs = None;
+    unsafe { MFCreateAttributes(&mut attrs, 1) }.map_err(why)?;
+    let attrs = attrs.ok_or("Media Foundation: no attributes")?;
+    unsafe {
+        attrs.SetGUID(
+            &MF_TRANSCODE_CONTAINERTYPE,
+            &MFTranscodeContainerType_FMPEG4,
+        )
+    }
+    .map_err(why)?;
+    let out_url = HSTRING::from(dst.as_os_str());
+    let writer: IMFSinkWriter =
+        unsafe { MFCreateSinkWriterFromURL(&out_url, None, &attrs) }.map_err(why)?;
+
+    // The streams copied, each read by a reader of its own (the picture's lands on a keyframe
+    // BEFORE the in-point, the sound is then moved to that keyframe's time: one reader has one
+    // position): (its reader, the stream's index there, the writer's stream index, is the picture)
+    let mut lanes: Vec<(IMFSourceReader, u32, u32, bool)> = Vec::new();
+    for (major, is_video) in [(&MFMediaType_Video, true), (&MFMediaType_Audio, false)] {
+        if audio_only && is_video {
+            continue;
+        }
+        let reader: IMFSourceReader =
+            unsafe { MFCreateSourceReaderFromURL(&url, None) }.map_err(why)?;
+        let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+        let Some((idx, native)) = native_stream(&reader, major) else {
+            continue;
+        };
+        // the stream's own type asked for as the output: the reader adds no decoder
+        let set = unsafe { reader.SetStreamSelection(idx, true) }
+            .and_then(|()| unsafe { reader.SetCurrentMediaType(idx, None, &native) });
+        let out = unsafe { writer.AddStream(&native) }
+            .and_then(|w| unsafe { writer.SetInputMediaType(w, &native, None) }.map(|()| w));
+        match (set, out) {
+            (Ok(()), Ok(w)) => lanes.push((reader, idx, w, is_video)),
+            (a, b) => {
+                let e = a.err().or(b.err()).map(why).unwrap_or_default();
+                return Err(format!(
+                    "the recording cannot be cut without re-encoding: {e}"
+                ));
+            }
+        }
+    }
+    if lanes.is_empty() {
+        return Err("could not find any audio or video stream".into());
+    }
+    unsafe { writer.BeginWriting() }.map_err(why)?;
+    let (start_hns, end_hns) = (
+        (start.as_nanos() / 100) as i64,
+        (end.as_nanos() / 100) as i64,
+    );
+    let picture = lanes.iter().position(|l| l.3);
+    let sound = lanes.iter().position(|l| !l.3);
+    // the picture samples already read and still to be written (see below): at most one GOP
+    let lead: std::cell::RefCell<std::collections::VecDeque<(i64, IMFSample)>> =
+        std::cell::RefCell::new(std::collections::VecDeque::new());
+    // the next sample of lane `k` (its time, the sample); none at the end of its stream
+    let read = |k: usize| -> Result<Option<(i64, IMFSample)>, String> {
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("cancelled".into());
+            }
+            let (mut flags, mut ts) = (0u32, 0i64);
+            let mut samp: Option<IMFSample> = None;
+            // SAFETY: plain call on a live reader with out-parameters of the right types.
+            unsafe {
+                lanes[k].0.ReadSample(
+                    lanes[k].1,
+                    0,
+                    None,
+                    Some(&mut flags),
+                    Some(&mut ts),
+                    Some(&mut samp),
+                )
+            }
+            .map_err(why)?;
+            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                return Ok(None);
+            }
+            if let Some(s) = samp {
+                return Ok(Some((ts, s)));
+            }
+        }
+    };
+    // the next sample of lane `k`: the picture's run read ahead first
+    let next = |k: usize| -> Result<Option<(i64, IMFSample)>, String> {
+        if Some(k) == picture
+            && let Some(first) = lead.borrow_mut().pop_front()
+        {
+            return Ok(Some(first));
+        }
+        read(k)
+    };
+    // the picture first: it lands on the keyframe at or before the in-point (1 ms past it: a
+    // keyframe stamped 100 ns under the in-point would otherwise be missed); the sound follows
+    // to that keyframe's time
+    let mut held: Vec<Option<(i64, IMFSample)>> = (0..lanes.len()).map(|_| None).collect();
+    if start_hns > 0 {
+        // the picture's reader (or the sound's, for a sound alone) goes to the in-point
+        seek_to(&lanes[picture.or(sound).unwrap_or(0)].0, start_hns + 10_000);
+    }
+    // The reader lands on a keyframe somewhere before the in-point, up to two GOPs early. Read
+    // forward and start the run again at every keyframe at or before the in-point, so the copy
+    // begins on the LAST one and at most one GOP is held; the first sample past the in-point ends
+    // the reading and is the next to be written after the run.
+    if let (Some(k), true) = (picture, start_hns > 0) {
+        while let Some((ts, samp)) = read(k)? {
+            if ts > start_hns && !lead.borrow().is_empty() {
+                lead.borrow_mut().push_back((ts, samp));
+                break;
+            }
+            // SAFETY: a live sample.
+            let key = unsafe { samp.GetUINT32(&MFSampleExtension_CleanPoint) }.unwrap_or(0) != 0;
+            if key && ts <= start_hns {
+                lead.borrow_mut().clear();
+            }
+            lead.borrow_mut().push_back((ts, samp));
+        }
+    }
+    if let Some(k) = picture {
+        held[k] = next(k)?;
+    }
+    // `base`: the time the file starts at, the first picture's (the keyframe), else the first
+    // sound's. `shift`: where the file's own time 0 lies on the source's clock: the earlier of the
+    // first picture's presentation time and its decode time, so a decode time that runs ahead of
+    // the presentation time (reordered pictures) keeps its distance and never goes below 0
+    let mut base_shift = picture.and_then(|k| held[k].as_ref()).map(|(ts, samp)| {
+        // SAFETY: a live sample.
+        let dts =
+            unsafe { samp.GetUINT64(&MFSampleExtension_DecodeTimestamp) }.map_or(*ts, |d| d as i64);
+        (*ts, (*ts).min(dts))
+    });
+    if let Some(k) = sound {
+        if let Some((base, _)) = base_shift {
+            // the sound starts where the picture does, not at the in-point
+            seek_to(&lanes[k].0, base);
+        }
+        held[k] = next(k)?;
+        if picture.is_none() {
+            // a sound alone has no keyframes: it starts at the in-point (the reader lands on a
+            // packet a little before it)
+            while held[k].as_ref().is_some_and(|(ts, _)| *ts < start_hns) {
+                held[k] = next(k)?;
+            }
+            base_shift = held[k].as_ref().map(|(ts, _)| (*ts, *ts));
+        }
+    }
+    let (base, shift) = base_shift.ok_or("the recording gave nothing to copy")?;
+    let mut over = vec![false; lanes.len()];
+    let mut written = 0u32;
+    let mut shown = 0.0f32;
+    progress(0.0);
+    while over.iter().any(|o| !*o) {
+        // the lane whose next sample is earliest goes first (the writer wants them interleaved)
+        let Some(k) = (0..lanes.len())
+            .filter(|k| !over[*k])
+            .min_by_key(|k| held[*k].as_ref().map_or(i64::MAX, |h| h.0))
+        else {
+            break;
+        };
+        let Some((ts, samp)) = held[k].take() else {
+            over[k] = true;
+            continue;
+        };
+        if ts >= end_hns {
+            over[k] = true;
+            continue;
+        }
+        // (the sound before the first picture is no part of the copy)
+        if ts >= base {
+            let at = moved_time(ts as u64, shift as u64) as i64;
+            // SAFETY: a live writer and sample.
+            unsafe {
+                samp.SetSampleTime(at).map_err(why)?;
+                // the decode time moves by the same amount (none on this sample: nothing to move)
+                if let Ok(dts) = samp.GetUINT64(&MFSampleExtension_DecodeTimestamp) {
+                    let _ = samp.SetUINT64(
+                        &MFSampleExtension_DecodeTimestamp,
+                        moved_time(dts, shift as u64),
+                    );
+                }
+                writer.WriteSample(lanes[k].2, &samp).map_err(why)?;
+                // a stream that has ended must not make the writer wait for it
+                for (j, lane) in lanes.iter().enumerate() {
+                    if over[j] {
+                        let _ = writer.SendStreamTick(lane.2, at);
+                    }
+                }
+            }
+            written += 1;
+            // (the readers hand out the streams a little apart: never back)
+            let span = (end_hns - base).max(1) as f64;
+            shown = shown.max(((ts - base) as f64 / span).clamp(0.0, 0.99) as f32);
+            progress(shown);
+        }
+        held[k] = next(k)?;
+        if held[k].is_none() {
+            over[k] = true;
+        }
+    }
+    if written == 0 {
+        return Err("the recording gave nothing to copy".into());
+    }
+    unsafe { writer.Finalize() }.map_err(why)?;
     progress(1.0);
     Ok(())
 }
@@ -1002,6 +1285,151 @@ mod tests {
         })();
         let _ = unsafe { MFShutdown() };
         len
+    }
+
+    /// The last end time (100 ns to s) of the picture stream and of the sound stream of a file,
+    /// each read alone from its own reader: how long each of the two really is.
+    fn stream_ends(path: &Path) -> (Option<f64>, Option<f64>) {
+        thread_init();
+        // SAFETY: plain Media Foundation calls, shut down below.
+        if unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.is_err() {
+            return (None, None);
+        }
+        let end_of = |major: &GUID| -> Option<f64> {
+            let url = HSTRING::from(path.as_os_str());
+            let reader: IMFSourceReader =
+                unsafe { MFCreateSourceReaderFromURL(&url, None) }.ok()?;
+            let (idx, native) = native_stream(&reader, major)?;
+            let _ =
+                unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+            unsafe { reader.SetStreamSelection(idx, true) }.ok()?;
+            unsafe { reader.SetCurrentMediaType(idx, None, &native) }.ok()?;
+            let mut last = None;
+            loop {
+                let (mut flags, mut ts) = (0u32, 0i64);
+                let mut samp: Option<IMFSample> = None;
+                unsafe {
+                    reader.ReadSample(
+                        idx,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut samp),
+                    )
+                }
+                .ok()?;
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    return last;
+                }
+                if let Some(s) = samp {
+                    let len = unsafe { s.GetSampleDuration() }.unwrap_or(0);
+                    last = Some((ts + len) as f64 / HNS as f64);
+                }
+            }
+        };
+        let both = (end_of(&MFMediaType_Video), end_of(&MFMediaType_Audio));
+        let _ = unsafe { MFShutdown() };
+        both
+    }
+
+    /// The times (s) of a file's keyframes, read from its compressed picture stream.
+    fn keyframes_of(path: &Path) -> Vec<f64> {
+        thread_init();
+        // SAFETY: plain Media Foundation calls, shut down below.
+        if unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.is_err() {
+            return Vec::new();
+        }
+        let keys = (|| {
+            let url = HSTRING::from(path.as_os_str());
+            let reader: IMFSourceReader =
+                unsafe { MFCreateSourceReaderFromURL(&url, None) }.ok()?;
+            let (idx, native) = native_stream(&reader, &MFMediaType_Video)?;
+            let _ =
+                unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+            unsafe { reader.SetStreamSelection(idx, true) }.ok()?;
+            unsafe { reader.SetCurrentMediaType(idx, None, &native) }.ok()?;
+            let mut keys = Vec::new();
+            loop {
+                let (mut flags, mut ts) = (0u32, 0i64);
+                let mut samp: Option<IMFSample> = None;
+                unsafe {
+                    reader.ReadSample(
+                        idx,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut samp),
+                    )
+                }
+                .ok()?;
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    return Some(keys);
+                }
+                if let Some(s) = samp
+                    && unsafe { s.GetUINT32(&MFSampleExtension_CleanPoint) }.unwrap_or(0) != 0
+                {
+                    keys.push(ts as f64 / HNS as f64);
+                }
+            }
+        })();
+        let _ = unsafe { MFShutdown() };
+        keys.unwrap_or_default()
+    }
+
+    /// R-16 / P-10 follow-up (run on the Windows VM: `cargo test r16_ -- --nocapture`): a clip is
+    /// cut both ways and, in each result, the sound ends where the picture ends (within 150 ms).
+    /// A PC without the encoders skips with a note.
+    #[test]
+    fn r16_the_sound_and_the_picture_of_a_cut_end_together() {
+        let dir = std::env::temp_dir().join(format!("oc-r16-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("rec.mp4");
+        if let Err(why) = super::super::tests::write_clip(&src, true, 120) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("no sink here ({why}), not run");
+        }
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (a, b) = (Duration::from_secs(1), Duration::from_secs(3));
+        for (name, copy) in [("exact.mp4", false), ("copy.mp4", true)] {
+            let out = dir.join(name);
+            let done = match copy {
+                true => super::super::trim_copy(&src, &out, a, b, false, &stop, &mut |_| {}),
+                false => super::super::trim_exact(&src, &out, a, b, false, &stop, &mut |_| {}),
+            };
+            done.unwrap();
+            let (v, au) = stream_ends(&out);
+            let (v, au) = (v.expect("a picture"), au.expect("a sound"));
+            assert!(
+                (v - au).abs() <= 0.15,
+                "{name}: picture {v} s, sound {au} s"
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// R-16: the stream copy on Windows (no encoder): 5-7 s and 8-9 s of a 10 s clip, MP4 and M4A.
+    #[test]
+    fn r16_a_stream_copy_keeps_the_range_within_one_gop() {
+        // the copy starts on the last keyframe at or before the in-point (the reader lands up to
+        // two GOPs earlier; the copy reads forward to the right one): no early window
+        super::super::tests::copy_a_real_clip(
+            "mp4",
+            true,
+            length_of,
+            picture_of,
+            keyframes_of,
+            0.0,
+        );
+        super::super::tests::copy_a_real_clip(
+            "m4a",
+            false,
+            length_of,
+            picture_of,
+            |_| Vec::new(),
+            0.0,
+        );
     }
 
     /// The decoded pictures of a file by Media Foundation's own reader: how many, whether any is
@@ -1295,7 +1723,7 @@ mod tests {
         let before = std::fs::read(&src).unwrap();
         let out = dir.join("out.mp4");
         let stop = std::sync::atomic::AtomicBool::new(false);
-        let done = super::super::trim_file(
+        let done = super::super::trim_exact(
             &src,
             &out,
             Duration::from_secs(10),
@@ -1338,7 +1766,7 @@ mod tests {
         let (s2, o2) = (src.clone(), out.clone());
         std::thread::spawn(move || {
             let stop = std::sync::atomic::AtomicBool::new(false);
-            let done = super::super::trim_file(
+            let done = super::super::trim_exact(
                 &s2,
                 &o2,
                 Duration::ZERO,

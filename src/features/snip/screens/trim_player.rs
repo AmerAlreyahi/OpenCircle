@@ -39,6 +39,10 @@ pub enum Msg {
     Cancel,
     SaveCopy,
     SaveTrimmed,
+    /// Save trimmed with a frame-exact re-encode (slower). No approved design shows a control
+    /// for it yet: the export menu (R-18) will send this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    SaveExact,
     StopSaving,
     /// The discard question's answers (Esc with the range changed).
     Discard,
@@ -56,6 +60,7 @@ pub enum Action {
     Cancel,
     SaveCopy,
     SaveTrimmed,
+    SaveExact,
     StopSaving,
 }
 
@@ -202,11 +207,19 @@ impl TrimPlayer {
                 self.saving = Some(0.0);
                 Action::SaveCopy
             }
+            // nothing trimmed (both handles at the ends): nothing to save, no processing
+            Msg::SaveTrimmed | Msg::SaveExact if self.range.is_full() => Action::None,
             Msg::SaveTrimmed => {
                 self.playing = false;
                 self.dragging = None;
                 self.saving = Some(0.0);
                 Action::SaveTrimmed
+            }
+            Msg::SaveExact => {
+                self.playing = false;
+                self.dragging = None;
+                self.saving = Some(0.0);
+                Action::SaveExact
             }
         }
     }
@@ -311,7 +324,7 @@ impl TrimPlayer {
                 t!(win_discard),
                 Some(t!(trim_discard_ask)),
                 Msg::KeepEditing,
-                Msg::Discard,
+                Some(Msg::Discard),
             ),
             (None, false) => parts::trim_actions(
                 t!(rec_cancel),
@@ -319,7 +332,8 @@ impl TrimPlayer {
                 t!(trim_save),
                 None,
                 Msg::Cancel,
-                Msg::SaveTrimmed,
+                // stays off until a handle has moved
+                (!self.range.is_full()).then_some(Msg::SaveTrimmed),
             ),
         };
 
@@ -429,6 +443,18 @@ mod tests {
         assert_eq!(p.range.end, end_before - Duration::from_secs(1));
 
         // While saving, Space and Arrows are locked, Esc stops saving
+        // nothing trimmed (R-16): Save does nothing until a handle has moved
+        let mut whole = video_saving();
+        whole.saving = None;
+        whole.range = TrimRange::full(Duration::from_secs(60));
+        assert_eq!(whole.update(Msg::SaveTrimmed), Action::None);
+        assert_eq!(whole.update(Msg::SaveExact), Action::None);
+        assert!(!whole.is_saving());
+        assert_eq!(
+            whole.update(Msg::SaveCopy),
+            Action::SaveCopy,
+            "a copy of it all is allowed"
+        );
         assert_eq!(p.update(Msg::SaveTrimmed), Action::SaveTrimmed);
         assert!(p.is_saving());
         assert_eq!(p.update(Msg::Key(TrimKey::Space)), Action::None);

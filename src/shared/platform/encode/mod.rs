@@ -267,9 +267,103 @@ pub fn plan(video: bool) -> Result<Plan, String> {
     imp::plan(video)
 }
 
+/// How a trim is written: `Copy` moves the compressed streams as they are (no encoder, no
+/// quality loss, starts at the keyframe at or before the in-point); `Exact` re-encodes to cut at
+/// the very frame (slower).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cut {
+    Copy,
+    Exact,
+}
+
+/// Writes `[start, end]` of `src` into `dst` the way `how` says, reporting progress `0.0..=1.0`
+/// and aborting if `cancel` becomes `true`. `whole`: both handles are at the ends, so there is
+/// nothing to cut and the file is just copied (no processing, whatever `how` says).
+#[allow(clippy::too_many_arguments)]
+pub fn save_cut(
+    how: Cut,
+    whole: bool,
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    match (whole, how) {
+        (true, _) => copy_file(src, dst, cancel, progress),
+        (false, Cut::Copy) => trim_copy(src, dst, start, end, audio_only, cancel, progress),
+        (false, Cut::Exact) => trim_exact(src, dst, start, end, audio_only, cancel, progress),
+    }
+}
+
+/// A plain byte copy of `src` to `dst`, by chunks so the progress moves and a stop is seen
+/// within one chunk; a stopped copy leaves no `dst`.
+pub fn copy_file(
+    src: &Path,
+    dst: &Path,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::sync::atomic::Ordering;
+    let mut run = || -> std::io::Result<Result<(), String>> {
+        let mut from = std::fs::File::open(src)?;
+        let total = from.metadata()?.len().max(1);
+        let mut to = std::fs::File::create(dst)?;
+        let mut buf = vec![0u8; 1 << 20];
+        let mut done = 0u64;
+        progress(0.0);
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(Err("cancelled".into()));
+            }
+            let n = from.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            to.write_all(&buf[..n])?;
+            done += n as u64;
+            progress((done as f64 / total as f64).min(0.99) as f32);
+        }
+        to.sync_all()?;
+        progress(1.0);
+        Ok(Ok(()))
+    };
+    let res = run().map_err(|e| format!("could not copy the recording: {e}"))?;
+    if res.is_err() {
+        let _ = std::fs::remove_file(dst);
+    }
+    res
+}
+
+/// Cuts `[start, end]` of `src` into `dst` WITHOUT re-encoding: the compressed streams are
+/// copied, starting at the keyframe at or before `start` (nothing the user kept is lost), so a
+/// copy can run up to one GOP longer at the front.
+pub fn trim_copy(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    if end <= start {
+        return Err("trim range is empty".into());
+    }
+    let done = imp::trim_copy(src, dst, start, end, audio_only, cancel, progress);
+    // a copy that ended early (stopped, or failed) leaves nothing behind
+    if done.is_err() {
+        let _ = std::fs::remove_file(dst);
+    }
+    done
+}
+
 /// Re-encodes `[start, end]` of `src` into `dst` (exact-frame cut), reporting progress `0.0..=1.0`
-/// and aborting if `cancel` becomes `true`.
-pub fn trim_file(
+/// and aborting if `cancel` becomes `true`. The explicit "Exact cut (slower)" choice.
+pub fn trim_exact(
     src: &Path,
     dst: &Path,
     start: Duration,
@@ -284,6 +378,21 @@ pub fn trim_file(
     imp::trim_file(src, dst, start, end, audio_only, cancel, progress)
 }
 
+// Tests: how many encoders this thread has opened (a copy must open none).
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ENCODERS_OPENED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// A time `t` (ns on Linux, 100 ns on Windows; `u64::MAX` is "none") moved `shift` earlier, never
+/// below 0: the one shift of a cut for presentation and decode times (a stream copy starts at 0).
+pub(crate) fn moved_time(t: u64, shift: u64) -> u64 {
+    match t == u64::MAX {
+        true => t,
+        false => t.saturating_sub(shift),
+    }
+}
+
 /// A file being written. `video` is none for audio only, `audio` none for a silent recording.
 pub struct FileSink(imp::Imp);
 
@@ -293,6 +402,8 @@ impl FileSink {
         video: Option<VideoFmt>,
         audio: bool,
     ) -> Result<Box<dyn Sink>, String> {
+        #[cfg(test)]
+        ENCODERS_OPENED.with(|n| n.set(n.get() + 1));
         if video.is_none() && !audio {
             return Err("nothing to record".into());
         }
@@ -314,6 +425,10 @@ pub trait Sink: Send {
     fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String>;
     /// The recording is paused (`true`) or goes on (nothing is pushed in between).
     fn pause(&mut self, _paused: bool) {}
+    /// The sound (`audio`) or the picture has no more to give, though the other goes on (it
+    /// ended long before): the writer must not wait for it (Windows: SendStreamTick; GStreamer:
+    /// that source's end of stream). `at` is where the other stream is.
+    fn lane_ended(&mut self, _audio: bool, _at: Duration) {}
     /// Writes the rest and closes the file.
     fn finish(self: Box<Self>) -> Result<(), String>;
     /// Gives the file up on purpose (a stopped trim): no warning about an unfinished writer.
@@ -329,6 +444,9 @@ impl Sink for FileSink {
     }
     fn pause(&mut self, paused: bool) {
         self.0.pause(paused);
+    }
+    fn lane_ended(&mut self, audio: bool, at: Duration) {
+        self.0.lane_ended(audio, at);
     }
     fn finish(self: Box<Self>) -> Result<(), String> {
         self.0.finish()
@@ -414,7 +532,7 @@ mod tests {
         let copy = dir.join(format!("rec-trimmed.{ext}"));
         let stop = std::sync::atomic::AtomicBool::new(false);
         let mut last = 0.0;
-        trim_file(
+        trim_exact(
             &src,
             &copy,
             Duration::from_millis(500),
@@ -458,7 +576,7 @@ mod tests {
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let other = dir.join(format!("stopped.{ext}"));
-        let why = trim_file(
+        let why = trim_exact(
             &src,
             &other,
             Duration::ZERO,
@@ -468,6 +586,358 @@ mod tests {
             &mut |_| {},
         );
         assert_eq!(why, Err("cancelled".to_string()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// R-16: stream copies of a 10 s clip (sound all along), each cut compared with what the cut
+    /// must give; a copy that ignores the seek or the stop keeps the whole 10 s and fails both:
+    /// - 5-7 s and 8-9 s: each starts on the clip's last keyframe (read from the file) at or
+    ///   before its in-point, or up to `max_early` s before that one (GStreamer lands on it
+    ///   exactly; Media Foundation's mp4 reader lands up to two GOPs earlier, measured), and
+    ///   ends at its out-point;
+    /// - audio only: no keyframes, the cut is the range: 2 s and 1 s.
+    ///
+    /// The picture, the original and the progress (1 at the end) are checked, and no encoder is
+    /// opened. A PC without the encoders or the demuxers skips with a note.
+    pub(super) fn copy_a_real_clip(
+        ext: &str,
+        video: bool,
+        length_of: fn(&Path) -> Option<Duration>,
+        picture_of: fn(&Path) -> Option<(u32, bool, bool)>,
+        keyframes_of: fn(&Path) -> Vec<f64>,
+        max_early: f64,
+    ) {
+        let dir = std::env::temp_dir().join(format!("oc-copy-{}-{ext}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join(format!("rec.{ext}"));
+        if let Err(why) = write_clip(&src, video, 300) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("{ext}: no sink here ({why}), the real copy was not run");
+        }
+        let before = std::fs::read(&src).unwrap();
+        let whole = length_of(&src)
+            .expect("the clip has a length")
+            .as_secs_f64();
+        assert!((9.9..=10.2).contains(&whole), "{whole} s recorded");
+        // where the pictures of THIS clip can be cut: the file's own keyframes, so a cut starts
+        // on the last one at or before `a`
+        let keys = keyframes_of(&src);
+        assert!(
+            !video || keys.first() == Some(&0.0),
+            "{ext}: keyframes {keys:?}"
+        );
+        let cuts: [(u64, u64); 2] = [(5, 7), (8, 9)];
+        for (n, (a, b)) in cuts.into_iter().enumerate() {
+            // a sound alone is cut where asked (a little over: one packet), a picture on its keyframe
+            let from = match video {
+                true => keys
+                    .iter()
+                    .rev()
+                    .find(|k| **k <= a as f64)
+                    .copied()
+                    .unwrap_or(0.0),
+                false => a as f64,
+            };
+            // the backend may start up to `max_early` s before that keyframe, never later
+            let early = match video {
+                true => max_early,
+                false => 0.0,
+            };
+            let (low, high) = ((b as f64 - from) - 0.1, (b as f64 - from) + early + 0.15);
+            let out = dir.join(format!("cut{n}.{ext}"));
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let mut last = 0.0;
+            let opened = ENCODERS_OPENED.with(std::cell::Cell::get);
+            let done = trim_copy(
+                &src,
+                &out,
+                Duration::from_secs(a),
+                Duration::from_secs(b),
+                !video,
+                &stop,
+                &mut |p| last = p,
+            );
+            if let Err(why) = &done
+                && why.starts_with("Cutting needs")
+            {
+                let _ = std::fs::remove_dir_all(&dir);
+                return eprintln!("{ext}: {why}, the real copy was not run");
+            }
+            done.unwrap();
+            assert_eq!(
+                ENCODERS_OPENED.with(std::cell::Cell::get),
+                opened,
+                "no encoder"
+            );
+            assert_eq!(last, 1.0, "progress ends at 1");
+            let kept = length_of(&out)
+                .expect("the copy has a length")
+                .as_secs_f64();
+            assert!(
+                (low..=high).contains(&kept),
+                "{ext}: {a}-{b} s kept {kept} s, wanted {low}-{high} s (keyframes {keys:?})"
+            );
+            if video {
+                let (frames, varied, upright) = picture_of(&out).expect("the copy has a picture");
+                assert!(
+                    frames >= 25 && varied && upright,
+                    "{frames} {varied} {upright}"
+                );
+            }
+        }
+        assert_eq!(
+            std::fs::read(&src).unwrap(),
+            before,
+            "the original is untouched"
+        );
+        // Stop raised in the middle of a copy (from its own progress, after the first picture
+        // is written): the copy ends "cancelled" within a deadline and leaves no file
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let out = dir.join(format!("stopped.{ext}"));
+        let begun = std::time::Instant::now();
+        let why = trim_copy(
+            &src,
+            &out,
+            Duration::from_secs(5),
+            Duration::from_secs(7),
+            !video,
+            &stop,
+            &mut |p| {
+                if p > 0.0 {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+        );
+        assert_eq!(why, Err("cancelled".to_string()), "{ext}");
+        assert!(
+            begun.elapsed() < Duration::from_secs(5),
+            "{ext}: {:?}",
+            begun.elapsed()
+        );
+        assert!(!out.exists(), "{ext}: a stopped copy leaves no file");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// R-16: a clip whose sound starts 6 s after its picture (8 s of picture), made by `make`
+    /// (our own recorder cannot write one: its muxer queue blocks the picture): the picture is
+    /// all queued for the muxer long before the first sound arrives; the copy must still end
+    /// (a blocked push would wait forever), with the whole 7 s asked for. The copy runs on its
+    /// own thread and is polled against a deadline; past it the copy is stopped and the test
+    /// fails.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(super) fn copy_a_clip_whose_sound_starts_late(
+        ext: &str,
+        length_of: fn(&Path) -> Option<Duration>,
+        make: fn(&Path) -> Result<(), String>,
+    ) {
+        let dir = std::env::temp_dir().join(format!("oc-late-{}-{ext}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, out) = (
+            dir.join(format!("rec.{ext}")),
+            dir.join(format!("cut.{ext}")),
+        );
+        if let Err(why) = make(&src) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("{ext}: no sink here ({why}), the late-sound copy was not run");
+        }
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (s2, o2, st2) = (src.clone(), out.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let done = trim_copy(
+                &s2,
+                &o2,
+                Duration::ZERO,
+                Duration::from_secs(7),
+                false,
+                &st2,
+                &mut |_| {},
+            );
+            let _ = tx.send(done);
+        });
+        let deadline = std::time::Instant::now() + Duration::from_secs(60);
+        let done = loop {
+            match rx.try_recv() {
+                Ok(done) => break done,
+                Err(_) if std::time::Instant::now() >= deadline => {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    panic!("{ext}: the copy of a clip with late sound did not end in 60 s");
+                }
+                Err(_) => std::thread::yield_now(),
+            }
+        };
+        if let Err(why) = &done
+            && why.starts_with("Cutting needs")
+        {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("{ext}: {why}, the late-sound copy was not run");
+        }
+        done.unwrap();
+        let kept = length_of(&out).expect("a length").as_secs_f64();
+        assert!((6.9..=7.2).contains(&kept), "{ext}: {kept} s kept of 0-7 s");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// R-16, run by hand: `OC_R16_OUT=<file> OC_R16_SECONDS=<n> cargo test r16_vm_make -- --ignored
+    /// --nocapture` records a 1080p 30 fps clip with sound (a moving pattern, a tone) with this
+    /// OS's own recorder encoder, as fast as it takes frames: a long recording-like file to cut.
+    #[test]
+    #[ignore = "a manual helper that writes a long file (see the doc)"]
+    fn r16_vm_make_a_long_clip() {
+        let (Ok(out), Ok(secs)) = (std::env::var("OC_R16_OUT"), std::env::var("OC_R16_SECONDS"))
+        else {
+            return eprintln!("OC_R16_OUT / OC_R16_SECONDS not set");
+        };
+        let frames = secs.parse::<u32>().expect("seconds") * 30;
+        let began = std::time::Instant::now();
+        let mut sink =
+            FileSink::open(Path::new(&out), Some(VideoFmt::of(1920, 1080, 30)), true).unwrap();
+        // the flat picture is made once; each frame is a copy of it with a bar that moves
+        let mut base = vec![255u8; 1920 * 1080 * 4];
+        for (i, px) in base.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            *px = match i / 1920 < 540 {
+                true => [220, 30, 30, 255],
+                false => [30, 30, 220, 255],
+            };
+        }
+        let mut frame = base.clone();
+        let mut tone = 0u64;
+        for n in 0..frames {
+            frame.copy_from_slice(&base);
+            let x = (n as usize * 7) % 1800;
+            for y in 0..1080usize {
+                let row = &mut frame[(y * 1920 + x) * 4..(y * 1920 + x + 120) * 4];
+                for px in row.as_chunks_mut::<4>().0.iter_mut() {
+                    *px = [40, 220, (n % 200) as u8, 255];
+                }
+            }
+            let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
+            sink.video(&frame, pts).unwrap();
+            let mut pcm = Vec::with_capacity(3200);
+            for _ in 0..1600 {
+                let v = (tone as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
+                pcm.extend([v, v]);
+                tone += 1;
+            }
+            sink.audio(&pcm, pts).unwrap();
+        }
+        sink.finish().unwrap();
+        eprintln!(
+            "R16 wrote {frames} frames to {out} in {:.1} s",
+            began.elapsed().as_secs_f64()
+        );
+    }
+
+    /// R-16, run by hand on the VMs: `OC_R16_SRC=<file> OC_R16_FROM=<s> OC_R16_TO=<s>
+    /// [OC_R16_OUT=<file>] cargo test r16_vm_cut -- --ignored --nocapture` stream-copies that
+    /// range and prints how long it took and when the progress moved (a cut deep in a long file
+    /// must move from its start, not sit at 0 %).
+    #[test]
+    #[ignore = "a manual check on a real file (see the doc)"]
+    fn r16_vm_cut_a_real_file() {
+        let env = |k: &str| std::env::var(k).ok();
+        let (Some(src), Some(a), Some(b)) =
+            (env("OC_R16_SRC"), env("OC_R16_FROM"), env("OC_R16_TO"))
+        else {
+            return eprintln!("OC_R16_SRC / OC_R16_FROM / OC_R16_TO not set");
+        };
+        let src = std::path::PathBuf::from(src);
+        let dst = env("OC_R16_OUT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+                std::env::temp_dir().join(format!("oc-r16-cut.{ext}"))
+            });
+        let audio_only = matches!(
+            dst.extension().and_then(|e| e.to_str()),
+            Some("ogg" | "m4a")
+        );
+        let secs = |v: &str| Duration::from_secs_f64(v.parse().expect("seconds"));
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let began = std::time::Instant::now();
+        let mut marks: Vec<(u32, f64)> = Vec::new();
+        let mut seen = 0u32;
+        let done = trim_copy(
+            &src,
+            &dst,
+            secs(&a),
+            secs(&b),
+            audio_only,
+            &stop,
+            &mut |p| {
+                let tenth = (p * 10.0) as u32;
+                if marks.last().is_none_or(|m| m.0 != tenth) {
+                    marks.push((tenth, began.elapsed().as_secs_f64()));
+                }
+                seen += 1;
+            },
+        );
+        let took = began.elapsed().as_secs_f64();
+        eprintln!(
+            "R16 cut {a}-{b} s of {}: {done:?} in {took:.2} s",
+            src.display()
+        );
+        eprintln!("R16 progress (tenth: seconds in): {marks:?}; {seen} reports");
+        eprintln!(
+            "R16 out {} bytes -> {}",
+            std::fs::metadata(&dst).map_or(0, |m| m.len()),
+            dst.display()
+        );
+        done.unwrap();
+    }
+
+    /// R-16: nothing trimmed is a plain byte copy that opens no encoder; a stopped one leaves no
+    /// file; progress reaches 1.
+    #[test]
+    fn r16_a_whole_range_is_a_byte_copy_with_no_encoder() {
+        let dir = std::env::temp_dir().join(format!("oc-whole-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (src, dst) = (dir.join("a.mp4"), dir.join("b.mp4"));
+        let bytes: Vec<u8> = (0..3_000_000u32).map(|n| (n % 251) as u8).collect();
+        std::fs::write(&src, &bytes).unwrap();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let opened = ENCODERS_OPENED.with(std::cell::Cell::get);
+        save_cut(
+            Cut::Copy,
+            true,
+            &src,
+            &dst,
+            Duration::ZERO,
+            Duration::from_secs(5),
+            false,
+            &stop,
+            &mut |p| seen.push(p),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), bytes);
+        assert_eq!(seen.last(), Some(&1.0));
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        assert_eq!(
+            ENCODERS_OPENED.with(std::cell::Cell::get),
+            opened,
+            "no encoder"
+        );
+        // Exact on a whole range copies too (nothing to cut)
+        save_cut(
+            Cut::Exact,
+            true,
+            &src,
+            &dst,
+            Duration::ZERO,
+            Duration::from_secs(5),
+            false,
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(ENCODERS_OPENED.with(std::cell::Cell::get), opened);
+        // stopped: within one chunk, no file left
+        let gone = dir.join("c.mp4");
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        let why = copy_file(&src, &gone, &stop, &mut |_| {});
+        assert_eq!(why, Err("cancelled".to_string()));
+        assert!(!gone.exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 

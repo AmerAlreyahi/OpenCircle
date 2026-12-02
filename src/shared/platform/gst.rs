@@ -32,12 +32,15 @@ pub(crate) struct Gst {
     factory_find: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     query_position: unsafe extern "C" fn(*mut c_void, c_int, *mut i64) -> c_int,
     seek_simple: unsafe extern "C" fn(*mut c_void, c_int, c_int, i64) -> c_int,
+    element_seek:
+        unsafe extern "C" fn(*mut c_void, f64, c_int, c_int, c_int, i64, c_int, i64) -> c_int,
     get_state: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, u64) -> c_int,
     structure_get_fraction:
         unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_int, *mut c_int) -> c_int,
     factory_list: unsafe extern "C" fn(u64, u32) -> *mut glib::ffi::GList,
     factory_can_sink: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
     caps_from_string: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    caps_to_string: unsafe extern "C" fn(*mut c_void) -> *mut c_char,
     feature_list_free: unsafe extern "C" fn(*mut glib::ffi::GList),
     element_get_static_pad: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
     pad_add_probe: unsafe extern "C" fn(
@@ -66,7 +69,13 @@ const STATE_PAUSED: c_int = 3;
 const STATE_PLAYING: c_int = 4;
 const FORMAT_TIME: c_int = 3;
 const SEEK_FLAG_FLUSH: c_int = 1;
-const SEEK_FLAG_ACCURATE: c_int = 4;
+/// GstSeekFlags: ACCURATE (the exact target, not the nearest keyframe) and KEY_UNIT (the nearest
+/// keyframe: quick); SNAP_BEFORE with KEY_UNIT lands on the keyframe at or before the target.
+const SEEK_FLAG_ACCURATE: c_int = 2;
+const SEEK_FLAG_KEY_UNIT: c_int = 4;
+const SEEK_FLAG_SNAP_BEFORE: c_int = 32;
+const SEEK_KEYFRAME_BEFORE: c_int = SEEK_FLAG_FLUSH | SEEK_FLAG_KEY_UNIT | SEEK_FLAG_SNAP_BEFORE;
+const SEEK_TYPE_SET: c_int = 1;
 const STATE_CHANGE_FAILURE: c_int = 0;
 const STATE_CHANGE_ASYNC: c_int = 2;
 const PAD_PROBE_TYPE_BUFFER: c_int = 1 << 4;
@@ -148,11 +157,13 @@ impl Gst {
                 factory_find: f!(c"gst_element_factory_find"),
                 query_position: f!(c"gst_element_query_position"),
                 seek_simple: f!(c"gst_element_seek_simple"),
+                element_seek: f!(c"gst_element_seek"),
                 get_state: f!(c"gst_element_get_state"),
                 structure_get_fraction: f!(c"gst_structure_get_fraction"),
                 factory_list: f!(c"gst_element_factory_list_get_elements"),
                 factory_can_sink: f!(c"gst_element_factory_can_sink_any_caps"),
                 caps_from_string: f!(c"gst_caps_from_string"),
+                caps_to_string: f!(c"gst_caps_to_string"),
                 feature_list_free: f!(c"gst_plugin_feature_list_free"),
                 element_get_static_pad: f!(c"gst_element_get_static_pad"),
                 pad_add_probe: f!(c"gst_pad_add_probe"),
@@ -328,6 +339,19 @@ impl Sample {
         }
     }
 
+    /// When the buffer must be decoded, in the file's own time; none when it carries none.
+    pub(crate) fn dts(&self) -> Option<Duration> {
+        // SAFETY: a live sample; its buffer is borrowed, the dts is read at the public offset.
+        unsafe {
+            let buf = (self.gst.sample_get_buffer)(self.raw);
+            if buf.is_null() {
+                return None;
+            }
+            let dts = buf.cast::<u8>().add(BUFFER_PTS + 8).cast::<u64>().read();
+            (dts != u64::MAX).then(|| Duration::from_nanos(dts))
+        }
+    }
+
     /// A video buffer's width, height and whole frames per second (30 when the caps give none).
     pub(crate) fn video_caps(&self) -> (u32, u32, u32) {
         let (mut w, mut h, mut num, mut den) = (0, 0, 0, 0);
@@ -343,6 +367,33 @@ impl Sample {
         }
         let fps = if num > 0 && den > 0 { num / den } else { 30 };
         (w.max(0) as u32, h.max(0) as u32, fps.clamp(1, 120) as u32)
+    }
+
+    /// The buffer is not a keyframe (GST_BUFFER_FLAG_DELTA_UNIT, bit 13 of the mini object's flags).
+    pub(crate) fn is_delta(&self) -> bool {
+        // SAFETY: a live sample; its buffer is borrowed, the flags are read at the public offset.
+        unsafe {
+            let buf = (self.gst.sample_get_buffer)(self.raw);
+            !buf.is_null() && buf.cast::<u8>().add(16).cast::<u32>().read() & (1 << 13) != 0
+        }
+    }
+
+    /// The sample's caps as text (to build the muxer side's source with the same caps).
+    pub(crate) fn caps_text(&self) -> Option<String> {
+        // SAFETY: a live sample; the caps are borrowed, the text is ours and freed.
+        unsafe {
+            let caps = (self.gst.sample_get_caps)(self.raw);
+            if caps.is_null() {
+                return None;
+            }
+            let text = (self.gst.caps_to_string)(caps);
+            if text.is_null() {
+                return None;
+            }
+            let own = CStr::from_ptr(text).to_string_lossy().into_owned();
+            glib::ffi::g_free(text as *mut c_void);
+            Some(own)
+        }
     }
 
     /// `take` over the buffer's bytes (none when they cannot be read).
@@ -411,6 +462,78 @@ impl Decode {
     /// The pipeline's first error message, if it posted one.
     pub(crate) fn error(&self) -> Option<String> {
         self.gst.bus_error(self.pipe)
+    }
+
+    /// Moves a demux-only pipeline to the keyframe at or before `start` and ends its stream at
+    /// `end`. Waits (at most `wait`, looking at `cancel` every 50 ms) for the pipeline to be
+    /// ready; "cancelled" when stopped, an error when it cannot cut.
+    pub(crate) fn seek_cut(
+        &self,
+        start: Duration,
+        end: Duration,
+        wait: Duration,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
+        let g = self.gst;
+        let deadline = std::time::Instant::now() + wait;
+        // SAFETY: a live pipeline; the state out-parameters are plain ints.
+        unsafe {
+            loop {
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err("cancelled".into());
+                }
+                let ok = (g.element_seek)(
+                    self.pipe,
+                    1.0,
+                    FORMAT_TIME,
+                    SEEK_KEYFRAME_BEFORE,
+                    SEEK_TYPE_SET,
+                    start.as_nanos() as i64,
+                    SEEK_TYPE_SET,
+                    end.as_nanos() as i64,
+                );
+                if ok != 0 {
+                    return Ok(());
+                }
+                // not ready for a seek yet (the demuxer has not exposed its streams): wait a
+                // little for the state change, then try again
+                let (mut state, mut pending) = (0, 0);
+                let ret = (g.get_state)(self.pipe, &mut state, &mut pending, 50_000_000);
+                if ret == STATE_CHANGE_FAILURE || std::time::Instant::now() >= deadline {
+                    return Err("the recording cannot be cut without re-encoding".into());
+                }
+            }
+        }
+    }
+
+    /// Moves the decode to `to` (the decoders drop what lies before it), so a trim never decodes
+    /// from the start of an hour-long file. Waits (at most `wait`) for the pipeline to be ready;
+    /// `false` when it could not seek: the caller then reads from the start and skips by time.
+    pub(crate) fn seek(&self, to: Duration, wait: Duration) -> bool {
+        let g = self.gst;
+        let deadline = std::time::Instant::now() + wait;
+        // SAFETY: a live pipeline; the state out-parameters are plain ints.
+        unsafe {
+            loop {
+                let (mut state, mut pending) = (0, 0);
+                let ret = (g.get_state)(self.pipe, &mut state, &mut pending, 50_000_000);
+                if ret == STATE_CHANGE_FAILURE {
+                    return false;
+                }
+                if state == STATE_PAUSED || state == STATE_PLAYING {
+                    break;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return false;
+                }
+            }
+            (g.seek_simple)(
+                self.pipe,
+                FORMAT_TIME,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE, // the first picture is the target's
+                to.as_nanos() as i64,
+            ) != 0
+        }
     }
 }
 
@@ -551,21 +674,83 @@ impl Feed {
                 .add(BUFFER_PTS)
                 .cast::<u64>()
                 .write(pts.as_nanos() as u64);
-            let mut ret: c_int = 0;
+            self.emit(src, buf)
+        }
+    }
+
+    /// Pushes `buf` into the appsrc `src` (the signal takes its own reference; ours is freed).
+    ///
+    /// SAFETY: `src` is a live appsrc and `buf` a live buffer we own one reference of.
+    unsafe fn emit(&self, src: *mut c_void, buf: *mut c_void) -> Result<(), String> {
+        let mut ret: c_int = 0;
+        unsafe {
             glib::gobject_ffi::g_signal_emit_by_name(
                 src as *mut _,
                 c"push-buffer".as_ptr(),
                 buf,
                 &mut ret as *mut c_int,
             );
-            (g.mini_object_unref)(buf);
-            match ret {
-                r if r >= 0 => Ok(()),
-                -3 => Err("the file was closed".into()),
-                _ => Err(self
-                    .error()
-                    .unwrap_or_else(|| format!("GStreamer: flow {ret}"))),
+            (self.gst.mini_object_unref)(buf);
+        }
+        match ret {
+            r if r >= 0 => Ok(()),
+            -3 => Err("the file was closed".into()),
+            _ => Err(self
+                .error()
+                .unwrap_or_else(|| format!("GStreamer: flow {ret}"))),
+        }
+    }
+
+    /// Pushes a copy of the compressed buffer of `sample` into the appsrc `name`, as it is (its
+    /// bytes, duration, delta-unit and other flags) with its time stamps moved `shift` earlier
+    /// (the stream copy of a cut: the file starts at 0).
+    pub(crate) fn push_sample(
+        &self,
+        name: &str,
+        sample: &Sample,
+        shift: Duration,
+    ) -> Result<(), String> {
+        let src = self.src(name).ok_or("no such source")?;
+        let g = self.gst;
+        // SAFETY: the sample's buffer is borrowed while mapped; the copy is ours until pushed.
+        unsafe {
+            let from = (g.sample_get_buffer)(sample.raw);
+            if from.is_null() {
+                return Err("GStreamer: an empty buffer".into());
             }
+            let mut read: MapInfo = std::mem::zeroed();
+            if (g.buffer_map)(from, &mut read, MAP_READ) == 0 {
+                return Err("GStreamer: a buffer could not be read".into());
+            }
+            let buf =
+                (g.buffer_new_allocate)(std::ptr::null_mut(), read.size, std::ptr::null_mut());
+            let mut write: MapInfo = std::mem::zeroed();
+            if buf.is_null() || (g.buffer_map)(buf, &mut write, MAP_WRITE) == 0 {
+                (g.buffer_unmap)(from, &mut read);
+                return Err("GStreamer: no memory for a buffer".into());
+            }
+            std::ptr::copy_nonoverlapping(read.data, write.data, read.size);
+            (g.buffer_unmap)(buf, &mut write);
+            (g.buffer_unmap)(from, &mut read);
+            // GstBuffer's public layout (64-bit): the mini object (flags at 16), the pool, then
+            // pts 72, dts 80, duration 88 (u64::MAX: none)
+            let at = |b: *mut c_void, off: usize| (b as *mut u8).add(off);
+            let moved =
+                |t: u64| crate::shared::platform::encode::moved_time(t, shift.as_nanos() as u64);
+            at(buf, BUFFER_PTS)
+                .cast::<u64>()
+                .write(moved(at(from, BUFFER_PTS).cast::<u64>().read()));
+            at(buf, BUFFER_PTS + 8)
+                .cast::<u64>()
+                .write(moved(at(from, BUFFER_PTS + 8).cast::<u64>().read()));
+            at(buf, BUFFER_PTS + 16)
+                .cast::<u64>()
+                .write(at(from, BUFFER_PTS + 16).cast::<u64>().read());
+            // the buffer's own flags (delta unit: not a keyframe), not the mini object's lock bits
+            let old = at(from, 16).cast::<u32>().read();
+            let own = at(buf, 16).cast::<u32>();
+            own.write((own.read() & 0xF) | (old & !0xF));
+            self.emit(src, buf)
         }
     }
 
@@ -668,8 +853,33 @@ impl Feed {
         }
     }
 
+    /// Ends the one source `name` (its stream has nothing more), so the muxer does not wait for
+    /// it while the other source goes on. A later push on it fails.
+    pub(crate) fn end(&self, name: &str) {
+        if let Some(src) = self.src(name) {
+            let mut ret: c_int = 0;
+            // SAFETY: a live appsrc; "end-of-stream" is its action signal.
+            unsafe {
+                glib::gobject_ffi::g_signal_emit_by_name(
+                    src as *mut _,
+                    c"end-of-stream".as_ptr(),
+                    &mut ret as *mut c_int,
+                );
+            }
+        }
+    }
+
     /// Ends every source and waits (at most `wait`) until the muxer wrote and closed the file.
     pub(crate) fn finish(&self, wait: Duration) -> Result<(), String> {
+        self.finish_unless(wait, &std::sync::atomic::AtomicBool::new(false))
+    }
+
+    /// `finish`, looking at `cancel` every 50 ms: "cancelled" when stopped.
+    pub(crate) fn finish_unless(
+        &self,
+        wait: Duration,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> Result<(), String> {
         let g = self.gst;
         for (_, src) in &self.srcs {
             let mut ret: c_int = 0;
@@ -691,7 +901,7 @@ impl Feed {
             }
             let done = loop {
                 // one pop for both: whichever comes first (an error is not read as the end)
-                let msg = (g.bus_timed_pop_filtered)(bus, 100_000_000, MESSAGE_EOS | MESSAGE_ERROR);
+                let msg = (g.bus_timed_pop_filtered)(bus, 50_000_000, MESSAGE_EOS | MESSAGE_ERROR);
                 if !msg.is_null() {
                     let kind = (msg as *const u8).add(MESSAGE_TYPE).cast::<u32>().read();
                     break match kind as c_int & MESSAGE_ERROR != 0 {
@@ -701,6 +911,9 @@ impl Feed {
                             Ok(())
                         }
                     };
+                }
+                if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                    break Err("cancelled".into());
                 }
                 if std::time::Instant::now() >= deadline {
                     break Err("GStreamer: the file did not close in time".into());
@@ -761,6 +974,53 @@ impl Drop for Feed {
             }
             (self.gst.object_unref)(self.pipe);
         }
+    }
+}
+
+/// How far a cut has come: the file's time `pos`, between the first position seen (`first`: the
+/// keyframe the cut started on, however deep into the clip) and the cut's `end`; never 100 % before
+/// the end of stream.
+pub(crate) fn cut_fraction(first: i64, pos: i64, end: i64) -> f32 {
+    let span = (end - first).max(1) as f64;
+    ((pos - first).max(0) as f64 / span).clamp(0.0, 0.99) as f32
+}
+
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+    use crate::shared::platform::encode::moved_time;
+
+    /// R-16: pictures decoded before they are shown have a decode time under the keyframe's
+    /// presentation time; one shift (the earlier of the two) keeps the distance between them and
+    /// leaves no time under 0, where a shift by the presentation time alone would flatten the
+    /// decode time to 0.
+    #[test]
+    fn r16_a_decode_time_below_the_keyframe_keeps_its_distance() {
+        let s = 1_000_000_000u64;
+        let (pts, dts) = (2 * s, 2 * s - s / 25);
+        let shift = pts.min(dts);
+        assert_eq!(moved_time(pts, shift), s / 25);
+        assert_eq!(moved_time(dts, shift), 0);
+        assert_eq!(moved_time(pts, shift) - moved_time(dts, shift), pts - dts);
+        // the old shift (the presentation time alone) lost the distance
+        assert_eq!(moved_time(dts, pts), 0);
+        assert_eq!(moved_time(u64::MAX, shift), u64::MAX, "none stays none");
+    }
+
+    /// R-16: a cut deep in a long clip moves from its first position, not from 0 (the position
+    /// of the file starts near the cut, so a fraction of the whole file would sit at 0 %).
+    #[test]
+    fn r16_progress_of_a_deep_cut_moves_from_the_start_of_the_cut() {
+        let s = 1_000_000_000i64;
+        let (first, end) = (298 * s, 360 * s); // 300-360 s landed on the keyframe at 298 s
+        assert_eq!(cut_fraction(first, first, end), 0.0);
+        let mid = cut_fraction(first, 329 * s, end);
+        assert!((mid - 0.5).abs() < 0.01, "{mid}");
+        assert!(
+            cut_fraction(first, end + s, end) <= 0.99,
+            "never full before the end"
+        );
+        assert!(cut_fraction(first, 329 * s, end) > cut_fraction(first, 310 * s, end));
     }
 }
 
@@ -873,7 +1133,7 @@ impl Play {
             (self.gst.seek_simple)(
                 self.pipe,
                 FORMAT_TIME,
-                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_KEY_UNIT,
                 to.as_nanos().min(i64::MAX as u128) as i64,
             );
         }
@@ -1073,7 +1333,7 @@ impl VideoPlay {
             (self.gst.seek_simple)(
                 self.pipe,
                 FORMAT_TIME,
-                SEEK_FLAG_FLUSH | SEEK_FLAG_ACCURATE,
+                SEEK_FLAG_FLUSH | SEEK_FLAG_KEY_UNIT,
                 to.as_nanos().min(i64::MAX as u128) as i64,
             );
         }

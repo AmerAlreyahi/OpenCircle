@@ -1713,8 +1713,9 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     save_label: &'a str,
     question: Option<&'a str>,
     on_cancel: M,
-    on_save: M,
+    on_save: Option<M>,
 ) -> Element<'a, M> {
+    let enabled = on_save.is_some();
     let cancel = focus::press(
         button(
             container(
@@ -1791,17 +1792,16 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         )
     });
 
+    let ink = fixed::TRIM_ACCENT_TEXT.scale_alpha(if enabled { 1.0 } else { 0.4 });
     let save = focus::press(
         button(
             container(
                 dir::row(vec![
-                    icon(Icon::Check, 16.0)
-                        .color(fixed::TRIM_ACCENT_TEXT)
-                        .into(),
+                    icon(Icon::Check, 16.0).color(ink).into(),
                     iced::widget::text(save_label)
                         .size(13.0)
                         .font(text::font(Role::CHOICE_TITLE))
-                        .color(fixed::TRIM_ACCENT_TEXT)
+                        .color(ink)
                         .into(),
                 ])
                 .spacing(8)
@@ -1811,21 +1811,24 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         )
         .height(40)
         .padding([0, 18])
-        .style(|_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        .style(move |_, status| {
+            let hot =
+                enabled && matches!(status, button::Status::Hovered | button::Status::Pressed);
+            // off (nothing trimmed yet): the same button, faded, that does not answer
+            let fade = if enabled { 1.0 } else { 0.4 };
             button::Style {
                 background: Some(
                     fixed::TRIM_ACCENT
-                        .scale_alpha(if hot { 0.9 } else { 1.0 })
+                        .scale_alpha(if hot { 0.9 } else { 1.0 } * fade)
                         .into(),
                 ),
-                text_color: fixed::TRIM_ACCENT_TEXT,
+                text_color: ink,
                 border: Border::default().rounded(12.0),
                 ..button::Style::default()
             }
         }),
         12.0,
-        Some(on_save),
+        on_save,
     );
 
     let ask: Option<Element<'a, M>> = question.map(|q| {

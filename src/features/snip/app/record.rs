@@ -25,6 +25,7 @@ use crate::features::snip::screens::record_bar::{self, Bar, Menu, Phase};
 use crate::features::snip::screens::record_result::{self as thumb, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::platform::audio::player::{Open, Player, VideoPlayer, WAVE_BARS};
+use crate::shared::platform::encode::Cut;
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
 use crate::shared::widget::dismiss::{Countdown, Hold};
 use crate::shared::widget::{Dismiss, screen};
@@ -1824,18 +1825,16 @@ impl App {
                 self.reopen_trim_playback();
                 Task::none()
             }
-            trim_player::Action::SaveCopy => self.start_trim_save(false, range, audio_only),
-            // nothing trimmed: the file is already what the user asked for, no processing
-            trim_player::Action::SaveTrimmed if range.is_full() => {
-                self.stop_trim_session();
-                Task::batch([
-                    self.windows.close_trim_player().map(Message::Windows),
-                    self.windows
-                        .toast(t!(trim_nothing), Tone::Neutral, None, 2200)
-                        .map(Message::Windows),
-                ])
+            trim_player::Action::SaveCopy => {
+                self.start_trim_save(false, range, audio_only, Cut::Copy)
             }
-            trim_player::Action::SaveTrimmed => self.start_trim_save(true, range, audio_only),
+            // (nothing trimmed never gets here: the player answers None and the button is off)
+            trim_player::Action::SaveTrimmed => {
+                self.start_trim_save(true, range, audio_only, Cut::Copy)
+            }
+            trim_player::Action::SaveExact => {
+                self.start_trim_save(true, range, audio_only, Cut::Exact)
+            }
         }
     }
 
@@ -1844,6 +1843,7 @@ impl App {
         replace_original: bool,
         range: trim::TrimRange,
         audio_only: bool,
+        cut: Cut,
     ) -> Task<Message> {
         let Some(src) = self.rec.file.clone() else {
             if let Some(tp) = self.windows.trim_player_mut() {
@@ -1856,11 +1856,15 @@ impl App {
         };
         // Release open playback handles before replacing the original file (Windows locks open
         // files). A copy leaves it alone; a failed or stopped save reopens them.
-        if replace_original {
-            self.rec.trim_video = None;
-            self.rec.trim_audio = None;
-            self.rec.player = None;
-        }
+        // (dropped by the worker, not here: closing a player can wait on its decoder or sound
+        // device, and the window must never wait on that)
+        let release = replace_original.then(|| {
+            (
+                self.rec.trim_video.take(),
+                self.rec.trim_audio.take(),
+                self.rec.player.take(),
+            )
+        });
 
         let target = if replace_original {
             src.clone()
@@ -1876,10 +1880,14 @@ impl App {
         let _ = std::thread::Builder::new()
             .name("trim-encode".into())
             .spawn(move || {
+                drop(release);
+                let whole = range.is_full();
                 let res = trim::run_safe_commit(
                     &target,
                     |tmp| {
-                        platform::encode::trim_file(
+                        platform::encode::save_cut(
+                            cut,
+                            whole,
                             &src,
                             tmp,
                             start,
@@ -2118,8 +2126,11 @@ impl App {
         if let Some(job) = self.rec.trim_job.take() {
             job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        self.rec.trim_video = None;
-        self.rec.trim_audio = None;
+        // closed off the UI thread: a player's close can wait on its decoder
+        let players = (self.rec.trim_video.take(), self.rec.trim_audio.take());
+        let _ = std::thread::Builder::new()
+            .name("trim-release".into())
+            .spawn(move || drop(players));
         self.rec.trim_wave = None;
     }
 }
@@ -3928,7 +3939,7 @@ mod tests {
         assert!(app.rec.trim_video.is_some());
         let range = trim::TrimRange::full(Duration::from_secs(5));
 
-        let _ = app.start_trim_save(false, range, false);
+        let _ = app.start_trim_save(false, range, false, Cut::Copy);
         assert!(app.rec.trim_video.is_some(), "a copy keeps the player");
         app.rec
             .trim_job
@@ -3937,7 +3948,7 @@ mod tests {
             .cancel
             .store(true, std::sync::atomic::Ordering::Relaxed);
 
-        let _ = app.start_trim_save(true, range, false);
+        let _ = app.start_trim_save(true, range, false, Cut::Copy);
         assert!(
             app.rec.trim_video.is_none(),
             "Save trimmed releases the file"
@@ -3945,8 +3956,10 @@ mod tests {
         let _ = app.on_trim_player(trim_player::Msg::StopSaving);
         assert!(app.rec.trim_video.is_some(), "Stop gives Play back");
 
-        // a failed save (the file is no recording): the same
-        let _ = app.start_trim_save(true, range, false);
+        // a failed save (the file is no recording; a cut, as a whole range is only copied): the same
+        let mut cut = range;
+        cut.set_start(Duration::from_secs(1));
+        let _ = app.start_trim_save(true, cut, false, Cut::Copy);
         assert!(app.rec.trim_video.is_none());
         let mut at = app.rec.last_beat;
         for _ in 0..200 {
@@ -4170,10 +4183,11 @@ mod tests {
         let _ = app.on_trim_player(trim_player::Msg::Discard);
         assert!(app.windows.trim_player().is_none());
     }
-    /// P-10: Save trimmed with nothing trimmed does no processing: the player closes, no save job
-    /// starts, the file is not touched; with a handle moved it does start one.
+    /// R-16: Save trimmed with nothing trimmed does nothing: no job, the player stays as it is,
+    /// the file is not touched; with a handle moved it starts a save. Save as copy of the whole
+    /// recording is a plain file copy: no encoder is opened.
     #[test]
-    fn p10_save_trimmed_with_nothing_trimmed_starts_no_save() {
+    fn r16_save_trimmed_with_nothing_trimmed_does_nothing() {
         let mut app = app();
         recording(&mut app);
         let _ = app.on_record_bar(B::Stop);
@@ -4182,16 +4196,48 @@ mod tests {
         let range = &mut app.windows.trim_player_mut().unwrap().range;
         (range.duration, range.end) = (Duration::from_secs(3471), Duration::from_secs(3471));
         let _ = app.on_trim_player(trim_player::Msg::SaveTrimmed);
+        let _ = app.on_trim_player(trim_player::Msg::SaveExact);
         assert!(app.rec.trim_job.is_none(), "no save job for a full range");
-        assert!(app.windows.trim_player().is_none(), "the player closed");
+        let tp = app.windows.trim_player().expect("the player stays open");
+        assert!(!tp.is_saving(), "no progress row");
         assert_eq!(app.rec.file, Some(PathBuf::from("/nowhere/p10.mp4")));
 
-        let _ = app.on_record_result(thumb::Msg::Play);
         let range = &mut app.windows.trim_player_mut().unwrap().range;
         (range.duration, range.end) = (Duration::from_secs(60), Duration::from_secs(60));
         range.set_end(Duration::from_secs(30));
         let _ = app.on_trim_player(trim_player::Msg::SaveTrimmed);
         assert!(app.rec.trim_job.is_some(), "a trimmed range is saved");
+    }
+
+    /// R-16: the save runs off the UI thread: the progress moves to 100 % and the job ends, all
+    /// polled by the UI's tick (a plain copy of a whole recording; no encoder).
+    #[test]
+    fn r16_a_save_as_copy_of_the_whole_recording_runs_in_the_background_to_the_end() {
+        let dir = crate::shared::paths::test_dir("r16-copy");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("r16.mp4");
+        std::fs::write(&file, vec![7u8; 3_000_000]).unwrap();
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(file.clone());
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let range = trim::TrimRange::full(Duration::from_secs(5));
+        let _ = app.start_trim_save(false, range, false, Cut::Copy);
+        assert!(app.rec.trim_job.is_some());
+        let mut at = app.rec.last_beat;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while app.rec.trim_job.is_some() && Instant::now() < deadline {
+            at += Duration::from_millis(50);
+            let _ = app.on_record_tick(at);
+            std::thread::yield_now();
+        }
+        assert!(app.rec.trim_job.is_none(), "the save ended");
+        assert_eq!(
+            std::fs::read(dir.join("r16-trimmed.mp4")).unwrap().len(),
+            3_000_000
+        );
     }
     /// U-06 item 12: with two monitors, a recording with no pick (audio) opens its widgets on one
     /// screen whole: where the capture widget was, else the one under the pointer.

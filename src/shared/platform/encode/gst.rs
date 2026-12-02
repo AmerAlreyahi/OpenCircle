@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use super::{FileSink, Plan, RatePlan, VideoFmt, keyframe_interval};
-use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, quote_location};
+use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, cut_fraction, quote_location};
 
 /// How long closing the file may take.
 const CLOSE: Duration = Duration::from_secs(20);
@@ -173,6 +173,23 @@ fn decode_line(loc: &str, audio_only: bool, audio: bool) -> String {
     }
 }
 
+const RATE: u128 = 48_000;
+
+/// Nanoseconds of `f` sound frames at 48 kHz.
+fn frames_ns(f: u128) -> u128 {
+    f * 1_000_000_000 / RATE
+}
+
+/// Of a sound buffer starting at `t` with `frames` stereo frames: the frames to skip at its front
+/// and the frame it is cut at (`take`, counted from its front) so only `[start, end)` is kept;
+/// none when the buffer lies outside the range.
+fn audio_cut(t: Duration, frames: u128, start: Duration, end: Duration) -> Option<(u128, u128)> {
+    let (t0, t1) = (t.as_nanos(), t.as_nanos() + frames_ns(frames));
+    let skip = start.as_nanos().saturating_sub(t0) * RATE / 1_000_000_000;
+    let take = end.as_nanos().min(t1).saturating_sub(t0) * RATE / 1_000_000_000;
+    (t1 > start.as_nanos() && take > skip && take <= frames).then_some((skip, take))
+}
+
 /// A decode that gives no sample for this long is given up (the original stays).
 const STALL: Duration = Duration::from_secs(10);
 
@@ -189,11 +206,15 @@ pub(super) fn trim_file(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), String> {
-    const RATE: u128 = 48_000;
     let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
     let audio = audio_only || gst.has_audio(src);
     let line = decode_line(&quote_location(src), audio_only, audio);
     let dec = gst.decode(&line)?;
+    // straight to the start (never a decode from the beginning of an hour): when the pipeline
+    // cannot seek, it is read from the start and skipped by time stamps as before
+    if !start.is_zero() && !dec.seek(start, Duration::from_secs(10)) {
+        crate::log!("[opencircle] trim: no seek, decoding from the start");
+    }
     let check = || match cancel.load(Ordering::Relaxed) {
         true => Err("cancelled".to_string()),
         false => Ok(()),
@@ -231,6 +252,8 @@ pub(super) fn trim_file(
 
     let span = end.saturating_sub(start).as_secs_f64().max(0.001);
     let mut sound_out: u128 = 0;
+    let mut ended = [false; 2];
+    let has_both = audio && !audio_only;
     let mut waited = 0;
     let mut last_data = std::time::Instant::now();
     loop {
@@ -243,16 +266,27 @@ pub(super) fn trim_file(
         if video.held.is_some() || sound.held.is_some() {
             last_data = std::time::Instant::now();
         }
-        if (video.done || video.past) && (sound.done || sound.past) {
+        let (v_over, a_over) = (video.done || video.past, sound.done || sound.past);
+        if v_over && a_over {
             break;
+        }
+        // a stream that ended long before the other: its source is ended so the muxer does not
+        // wait for it (the stream tick of the Windows side)
+        for (over, audio) in [(v_over, false), (a_over, true)] {
+            if over && !ended[usize::from(audio)] && !(audio_only || !has_both) {
+                ended[usize::from(audio)] = true;
+                let other = if audio { &video } else { &sound };
+                let at = other.held.as_ref().map_or(start, |(_, t)| *t);
+                sink.lane_ended(audio, at);
+            }
         }
         // the earlier of the two goes first (the muxer wants them interleaved); one alone is
         // written once the other has ended, or has been silent for ~200 ms (a stuck decode
         // must not hang the save)
         let take_video = match (&video.held, &sound.held) {
             (Some((_, tv)), Some((_, ta))) => tv <= ta,
-            (Some(_), None) if sound.done || waited >= 4 => true,
-            (None, Some(_)) if video.done || waited >= 4 => false,
+            (Some(_), None) if sound.done || sound.past || waited >= 4 => true,
+            (None, Some(_)) if video.done || video.past || waited >= 4 => false,
             _ => {
                 if last_data.elapsed() > STALL {
                     return Err("the recording stopped giving data".into());
@@ -281,11 +315,7 @@ pub(super) fn trim_file(
         } else {
             // 8 bytes a stereo frame; cut the buffer to the range by whole frames
             let frames = sample.bytes(|b| b.len() / 8).unwrap_or(0) as u128;
-            let ns = |f: u128| f * 1_000_000_000 / RATE;
-            let (t0, t1) = (t.as_nanos(), t.as_nanos() + ns(frames));
-            let skip = start.as_nanos().saturating_sub(t0) * RATE / 1_000_000_000;
-            let take = (end.as_nanos().min(t1) - t0) * RATE / 1_000_000_000;
-            if t1 > start.as_nanos() && take > skip {
+            if let Some((skip, take)) = audio_cut(t, frames, start, end) {
                 let pcm = sample
                     .bytes(|b| {
                         b.as_chunks::<4>().0[skip as usize * 2..take as usize * 2]
@@ -294,7 +324,7 @@ pub(super) fn trim_file(
                             .collect::<Vec<f32>>()
                     })
                     .ok_or("a sound buffer could not be read")?;
-                sink.audio(&pcm, Duration::from_nanos(ns(sound_out) as u64))?;
+                sink.audio(&pcm, Duration::from_nanos(frames_ns(sound_out) as u64))?;
                 sound_out += take - skip;
                 if audio_only {
                     progress(
@@ -305,6 +335,242 @@ pub(super) fn trim_file(
         }
     }
     sink.finish()?;
+    progress(1.0);
+    Ok(())
+}
+
+/// The muxer element (with its options) the extension `ext` of a file written here picks.
+fn muxer(ext: &str) -> &'static str {
+    match ext {
+        // 2 s fragment duration aligns with the 2 s keyframe interval so every fragment starts on IDR.
+        "mp4" => "mp4mux name=mux fragment-duration=2000 fragment-mode=first-moov-then-finalise",
+        "webm" => "webmmux name=mux",
+        _ => "oggmux name=mux",
+    }
+}
+
+/// The demuxer a file written here is read with (its extension), or why it cannot be cut.
+fn demuxer_of(ext: &str) -> Result<&'static str, String> {
+    match ext {
+        "mp4" | "m4a" | "mov" => Ok("qtdemux"),
+        "webm" | "mkv" => Ok("matroskademux"),
+        "ogg" => Ok("oggdemux"),
+        _ => Err(format!(
+            "a .{ext} recording cannot be cut without re-encoding"
+        )),
+    }
+}
+
+/// Names the plugins of `needs` that `has` does not know.
+fn need(has: &impl Fn(&str) -> bool, needs: &[&str]) -> Result<(), String> {
+    let missing: Vec<&str> = needs.iter().copied().filter(|n| !has(n)).collect();
+    match missing.is_empty() {
+        true => Ok(()),
+        false => Err(format!(
+            "Cutting needs GStreamer plugins: {}",
+            missing.join(", ")
+        )),
+    }
+}
+
+/// The first half of a stream copy: the file's demuxer into one appsink per stream (`vsink`,
+/// `asink`) that hands out the COMPRESSED buffers as they are. No parser, decoder, encoder or
+/// converter. (The muxer is a second pipeline, `copy_mux_line`, fed from these: a seek of the
+/// demuxer then never reaches the muxer, which would have written the preroll before it.)
+fn copy_demux_line(
+    has: impl Fn(&str) -> bool,
+    src: &Path,
+    ext: &str,
+    audio_only: bool,
+    audio: bool,
+) -> Result<String, String> {
+    let demux = demuxer_of(ext)?;
+    need(&has, &[demux, "queue", "appsink"])?;
+    let head = format!("filesrc location={} ! {demux} name=d", quote_location(src));
+    // a queue of its own (no limit) in front of each sink: the demuxer pushes the streams one
+    // after the other from one thread, so a sink that waits for its first buffer (preroll) would
+    // block it while the other stream's sink waits for ITS first one
+    let sink = |name: &str| {
+        format!(
+            "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0 ! appsink name={name} sync=false async=false"
+        )
+    };
+    Ok(match (audio_only, audio) {
+        (true, _) => format!("{head} d. ! {}", sink("asink")),
+        (false, true) => format!(
+            "{head} d.video_0 ! {} d.audio_0 ! {}",
+            sink("vsink"),
+            sink("asink")
+        ),
+        (false, false) => format!("{head} d.video_0 ! {}", sink("vsink")),
+    })
+}
+
+/// The second half: one appsrc per stream, with the caps the demuxer gave, into the container's
+/// muxer and the file `dst` (each stream asks the muxer for its own pad by name: an unnamed
+/// request takes the first template whatever the caps).
+fn copy_mux_line(
+    has: impl Fn(&str) -> bool,
+    dst: &Path,
+    video_caps: Option<&str>,
+    audio_caps: Option<&str>,
+) -> Result<String, String> {
+    let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("");
+    demuxer_of(ext)?;
+    let mux = muxer(ext);
+    need(&has, &[mux.split(' ').next().unwrap_or(mux), "appsrc"])?;
+    let file = dst
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"");
+    let mut line = format!("{mux} ! filesink location=\"{file}\"");
+    let src = |name: &str, caps: &str, pad: &str| {
+        let caps = caps.replace('\\', "\\\\").replace('"', "\\\"");
+        format!(
+            " appsrc name={name} is-live=false do-timestamp=false format=time block=true \
+             max-bytes=0 max-buffers=0 max-time=0 caps=\"{caps}\" ! \
+             queue max-size-buffers=0 max-size-bytes=0 max-size-time=0 ! mux.{pad}"
+        )
+    };
+    if let Some(c) = video_caps {
+        line += &src("vsrc", c, "video_%u");
+    }
+    if let Some(c) = audio_caps {
+        line += &src("asrc", c, "audio_%u");
+    }
+    Ok(line)
+}
+
+/// Cuts `[start, end]` by copying the compressed streams (no encoder, no decoder): the demuxer
+/// is moved to the keyframe at or before `start` and stopped at `end`, its buffers are written to
+/// the same container again with their times moved so the file starts at 0.
+pub(super) fn trim_copy(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
+    let audio = audio_only || gst.has_audio(src);
+    let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let line = copy_demux_line(|e| gst.has(e), src, ext, audio_only, audio)?;
+    let dec = gst.decode(&line)?;
+    dec.seek_cut(start, end, Duration::from_secs(10), cancel)?;
+    let check = || match cancel.load(Ordering::Relaxed) {
+        true => Err("cancelled".to_string()),
+        false => Ok(()),
+    };
+    let mut video = Lane {
+        held: None,
+        done: audio_only,
+        past: false,
+    };
+    let mut sound = Lane {
+        held: None,
+        done: !audio,
+        past: false,
+    };
+    progress(0.0);
+    // the first buffer of each stream: its caps build the muxer side, and the picture's time is
+    // where the file starts (the keyframe at or before `start`)
+    let since = std::time::Instant::now();
+    let caps_of = |lane: &Lane| lane.held.as_ref().and_then(|(s, _)| s.caps_text());
+    let (mut v_caps, mut a_caps) = (None, None);
+    while (video.held.is_none() && !video.done) || (sound.held.is_none() && !sound.done) {
+        check()?;
+        video.fill(&dec, false)?;
+        sound.fill(&dec, true)?;
+        v_caps = v_caps.or_else(|| caps_of(&video));
+        a_caps = a_caps.or_else(|| caps_of(&sound));
+        // the demuxer may hand out a frame or two from before the keyframe: a copy begins on
+        // the keyframe itself
+        if video.held.as_ref().is_some_and(|(s, _)| s.is_delta()) {
+            video.held = None;
+        }
+        // a sound alone has no keyframes: its copy begins at the in-point (the demuxer starts
+        // on the page before it)
+        if audio_only && sound.held.as_ref().is_some_and(|(_, t)| *t < start) {
+            sound.held = None;
+        }
+        if since.elapsed() > STALL {
+            return Err("the recording gave no data to copy".into());
+        }
+    }
+    let base = match audio_only {
+        true => sound.held.as_ref().map(|(_, t)| *t),
+        false => video.held.as_ref().map(|(_, t)| *t),
+    }
+    .ok_or("the recording has nothing to copy")?;
+    let mux = copy_mux_line(|e| gst.has(e), dst, v_caps.as_deref(), a_caps.as_deref())?;
+    let names: &[&'static str] = match (v_caps.is_some(), a_caps.is_some()) {
+        (true, true) => &["vsrc", "asrc"],
+        (true, false) => &["vsrc"],
+        _ => &["asrc"],
+    };
+    let feed = gst.feed(&mux, names)?;
+    // Where the file's own time 0 lies: the first picture's presentation time, or its decode
+    // time when that is earlier (pictures decoded before they are shown), so a decode time never
+    // has to go below 0 and its distance from the presentation time stays.
+    let shift = match audio_only {
+        true => base,
+        false => video
+            .held
+            .as_ref()
+            .and_then(|(s, _)| s.dts())
+            .map_or(base, |d| d.min(base)),
+    };
+    let (base_ns, end_ns) = (base.as_nanos() as i64, end.as_nanos() as i64);
+    let mut ended = [false; 2];
+    let mut waited = 0;
+    let mut last_data = std::time::Instant::now();
+    loop {
+        check()?;
+        video.fill(&dec, false)?;
+        sound.fill(&dec, true)?;
+        if video.held.is_some() || sound.held.is_some() {
+            last_data = std::time::Instant::now();
+        }
+        let (v_over, a_over) = (video.done || video.past, sound.done || sound.past);
+        if v_over && a_over {
+            break;
+        }
+        // a stream that is over has its source ended: the muxer does not wait for it
+        for (over, audio_lane, name) in [(v_over, false, "vsrc"), (a_over, true, "asrc")] {
+            if over && !ended[usize::from(audio_lane)] && names.contains(&name) {
+                ended[usize::from(audio_lane)] = true;
+                feed.end(name);
+            }
+        }
+        let take_video = match (&video.held, &sound.held) {
+            (Some((_, tv)), Some((_, ta))) => tv <= ta,
+            (Some(_), None) if sound.done || sound.past || waited >= 4 => true,
+            (None, Some(_)) if video.done || video.past || waited >= 4 => false,
+            _ => {
+                if last_data.elapsed() > STALL {
+                    return Err("the recording stopped giving data".into());
+                }
+                waited += 1;
+                continue;
+            }
+        };
+        waited = 0;
+        let lane = if take_video { &mut video } else { &mut sound };
+        let (sample, t) = lane.held.take().expect("chosen because held");
+        if t >= end {
+            lane.past = true;
+            continue;
+        }
+        // the sound before the first picture is not part of the copy
+        if !take_video && !audio_only && t < base {
+            continue;
+        }
+        feed.push_sample(if take_video { "vsrc" } else { "asrc" }, &sample, shift)?;
+        progress(cut_fraction(base_ns, t.as_nanos() as i64, end_ns));
+    }
+    feed.finish_unless(CLOSE, cancel)?;
     progress(1.0);
     Ok(())
 }
@@ -322,12 +588,7 @@ fn pipeline_with(
         .to_string_lossy()
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
-    // 2 s fragment duration aligns with the 2 s keyframe interval so every fragment starts on IDR.
-    let mux = match ext {
-        "mp4" => "mp4mux name=mux fragment-duration=2000 fragment-mode=first-moov-then-finalise",
-        "webm" => "webmmux name=mux",
-        _ => "oggmux name=mux",
-    };
+    let mux = muxer(ext);
     let mut line = format!("{mux} ! filesink location=\"{file}\"");
     if let Some(v) = video {
         let rate = RatePlan::for_video(v);
@@ -646,6 +907,16 @@ impl Imp {
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
     pub(super) fn pause(&mut self, _paused: bool) {}
 
+    /// That source has nothing more: it is ended, the muxer stops waiting for it.
+    pub(super) fn lane_ended(&mut self, audio: bool, _at: Duration) {
+        let Some(feed) = &self.feed else { return };
+        match (audio, self.audio, self.video.is_some()) {
+            (true, true, _) => feed.end("asrc"),
+            (false, _, true) => feed.end("vsrc"),
+            _ => {}
+        }
+    }
+
     /// Nothing to tell: dropping the feed stops the pipeline.
     pub(super) fn abandon(self) {}
 
@@ -671,6 +942,90 @@ mod tests {
 
     fn hd() -> VideoFmt {
         VideoFmt::of(1280, 720, 30)
+    }
+
+    const CODECS: [&str; 5] = ["enc", "decodebin", "avdec", "videoconvert", "audioconvert"];
+
+    /// R-16: a copy of every container is demuxer -> appsinks, appsrcs -> muxer only: nothing
+    /// that decodes, encodes or converts, whatever the container.
+    #[test]
+    fn r16_the_copy_pipelines_have_no_encoder_decoder_or_converter() {
+        let all = |_: &str| true;
+        let caps = "video/x-h264, stream-format=(string)avc";
+        for (ext, audio_only, audio) in [
+            ("mp4", false, true),
+            ("mp4", false, false),
+            ("webm", false, true),
+            ("ogg", true, true),
+        ] {
+            let dec = copy_demux_line(all, Path::new("/s/in"), ext, audio_only, audio).unwrap();
+            let mux = copy_mux_line(
+                all,
+                Path::new(&format!("/d/o.{ext}")),
+                (!audio_only).then_some(caps),
+                audio.then_some("audio/x-opus"),
+            )
+            .unwrap();
+            for line in [&dec, &mux] {
+                for word in CODECS {
+                    assert!(!line.contains(word), "{word} in {line}");
+                }
+            }
+            assert!(
+                dec.contains("demux") && mux.contains("mux name=mux"),
+                "{dec} / {mux}"
+            );
+            assert_eq!(dec.contains("d.audio_0"), audio && !audio_only, "{dec}");
+            // each stream asks the muxer for ITS pad by name: an unnamed request takes the first
+            // template whatever the caps, and the picture then cannot link ("not-linked")
+            assert_eq!(mux.contains("mux.video_%u"), !audio_only, "{mux}");
+            assert_eq!(mux.contains("mux.audio_%u"), audio, "{mux}");
+            assert!(
+                mux.contains("caps=\""),
+                "the demuxer's caps are the source's: {mux}"
+            );
+        }
+    }
+
+    #[test]
+    fn r16_a_missing_demuxer_is_named_and_an_unknown_container_is_refused() {
+        let no_qt = |e: &str| e != "qtdemux";
+        let why = copy_demux_line(no_qt, Path::new("/i.mp4"), "mp4", false, true);
+        assert_eq!(why.unwrap_err(), "Cutting needs GStreamer plugins: qtdemux");
+        let all = |_: &str| true;
+        assert!(copy_demux_line(all, Path::new("/i.avi"), "avi", false, true).is_err());
+        assert!(copy_mux_line(all, Path::new("/o.avi"), None, None).is_err());
+    }
+
+    /// P-10 follow-up: the sound kept of `[0.5 s, 1.5 s)` of buffers of any size, and the pictures
+    /// kept of the same range at 30 fps, are the same length within one picture.
+    #[test]
+    fn p10_the_sound_and_the_picture_kept_have_the_same_length() {
+        let (start, end) = (Duration::from_millis(500), Duration::from_millis(1500));
+        for buffer in [480u128, 1024, 1600, 4800, 7777] {
+            let (mut kept, mut at) = (0u128, 0u128);
+            while frames_ns(at) < 3_000_000_000 {
+                let t = Duration::from_nanos(frames_ns(at) as u64);
+                if let Some((skip, take)) = audio_cut(t, buffer, start, end) {
+                    kept += take - skip;
+                }
+                at += buffer;
+            }
+            let sound = kept as f64 / 48_000.0;
+            let pictures = (0..90)
+                .map(|n| Duration::from_millis(n * 1000 / 30))
+                .filter(|t| *t >= start && *t < end)
+                .count() as f64
+                / 30.0;
+            assert!(
+                (sound - pictures).abs() <= 1.0 / 30.0,
+                "{buffer}: {sound} vs {pictures}"
+            );
+            assert!((sound - 1.0).abs() < 0.001, "{buffer}: {sound}");
+        }
+        // outside the range: nothing
+        assert_eq!(audio_cut(Duration::from_secs(2), 1024, start, end), None);
+        assert_eq!(audio_cut(Duration::ZERO, 1024, start, end), None);
     }
 
     #[test]
@@ -946,13 +1301,67 @@ mod tests {
         (frames > 0).then_some((frames, varied, upright))
     }
 
+    /// An 8 s clip whose sound starts at 6 s, made with `gst-launch-1.0` (tests' own muxer
+    /// queues are unbounded, the recorder's are not). Err when that tool is not installed.
+    fn late_sound_clip(path: &Path) -> Result<(), String> {
+        let q = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=0";
+        let line = format!(
+            "mp4mux name=mux ! filesink location=\"{}\" \
+             videotestsrc pattern=snow num-buffers=240 ! \
+             video/x-raw,width=640,height=360,framerate=30/1 ! \
+             x264enc key-int-max=60 tune=zerolatency bitrate=4000 ! {q} ! mux.video_%u \
+             audiotestsrc num-buffers=400 samplesperbuffer=1024 timestamp-offset=6000000000 ! \
+             audio/x-raw,rate=48000,channels=2 ! opusenc ! {q} ! mux.audio_%u",
+            path.display()
+        );
+        let done = std::process::Command::new("gst-launch-1.0")
+            .arg("-e")
+            .args(line.split_whitespace())
+            .output()
+            .map_err(|e| format!("gst-launch-1.0: {e}"))?;
+        match done.status.success() && path.exists() {
+            true => Ok(()),
+            false => Err(String::from_utf8_lossy(&done.stderr).into_owned()),
+        }
+    }
+
+    /// The times (s) of a video file's keyframes, read from its compressed buffers (the demuxer
+    /// side of the stream copy; no decoding): where a cut can start.
+    fn keyframes_of(path: &Path) -> Vec<f64> {
+        let Some(gst) = Gst::get() else {
+            return Vec::new();
+        };
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let Ok(line) = copy_demux_line(|e| gst.has(e), path, ext, false, false) else {
+            return Vec::new();
+        };
+        let Ok(dec) = gst.decode(&line) else {
+            return Vec::new();
+        };
+        let (mut keys, mut idle) = (Vec::new(), std::time::Instant::now());
+        while !dec.ended(false) && idle.elapsed() < STALL {
+            let Some(s) = dec.pull(false, Duration::from_millis(20)) else {
+                continue;
+            };
+            idle = std::time::Instant::now();
+            if let (false, Some(t)) = (s.is_delta(), s.pts()) {
+                keys.push(t.as_secs_f64());
+            }
+        }
+        keys
+    }
+
     /// A file's length by decoding it with this backend's own decoder: from the first buffer's
     /// start to the last one's end.
     fn length_of(path: &Path) -> Option<Duration> {
         let gst = Gst::get()?;
         let audio = gst.has_audio(path);
         let dec = gst
-            .decode(&decode_line(&quote_location(path), false, audio))
+            .decode(&decode_line(
+                &quote_location(path),
+                path.extension().is_some_and(|e| e == "ogg"),
+                audio,
+            ))
             .ok()?;
         let (mut first, mut last) = (None::<Duration>, Duration::ZERO);
         let mut idle = std::time::Instant::now();
@@ -991,7 +1400,24 @@ mod tests {
         ];
         for (video, ext, there) in cases {
             match there && gst.has("opusenc") {
-                true => super::super::tests::trim_a_real_clip(ext, video, length_of, picture_of),
+                true => {
+                    super::super::tests::trim_a_real_clip(ext, video, length_of, picture_of);
+                    super::super::tests::copy_a_real_clip(
+                        ext,
+                        video,
+                        length_of,
+                        picture_of,
+                        keyframes_of,
+                        0.0,
+                    );
+                    if ext == "mp4" {
+                        super::super::tests::copy_a_clip_whose_sound_starts_late(
+                            ext,
+                            length_of,
+                            late_sound_clip,
+                        );
+                    }
+                }
                 false => eprintln!("{ext}: plugins missing, the real trim was not run"),
             }
         }
