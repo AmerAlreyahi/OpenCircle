@@ -20,6 +20,7 @@ pub fn open(
         how,
         b.capture.seen(),
         b.capture.unpicked(),
+        super::focus::never_activated(b),
     )
 }
 

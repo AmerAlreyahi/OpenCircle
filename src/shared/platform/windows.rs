@@ -60,7 +60,8 @@ pub fn setup_window(size: Size, radius: f32) -> (window::Id, Task<window::Id>) {
 /// After a `window::resize` nothing is needed: the resize event reshapes it.
 /// It comes and goes by `how` (`Motion`): faded in once its shape is cut,
 /// faded out by `close`.
-/// `seen`: it shows in captures; `unpicked`: never a Snip target nor lifted into its grab (`no_pick`).
+/// `seen`: it shows in captures; `unpicked`: never a Snip target nor lifted into its grab (`no_pick`);
+/// `never_activated`: Windows never activates it (`no_activate`, asked before it shows).
 /// (Windows: the strip stays out of every picture and clickable above Snip's overlay, P-09, owner 2026-12-02.)
 pub fn floating_as(
     settings: window::Settings,
@@ -68,6 +69,7 @@ pub fn floating_as(
     how: Motion,
     seen: bool,
     unpicked: bool,
+    never_activated: bool,
 ) -> (window::Id, Task<window::Id>) {
     let fades = settings.visible && super::shape::can_fade();
     let settings = window::Settings {
@@ -106,6 +108,10 @@ pub fn floating_as(
         true => Some(no_pick::<window::Id>(id)),
         false => None,
     };
+    let mut quiet = match never_activated {
+        true => Some(no_activate::<window::Id>(id)),
+        false => None,
+    };
     let open = open.then(move |id| {
         let shown = match fades {
             true => appear(id, how),
@@ -115,6 +121,7 @@ pub fn floating_as(
             .discard()
             .chain(keep_out(id, seen))
             .chain(unpick.take().unwrap_or_else(Task::none))
+            .chain(quiet.take().unwrap_or_else(Task::none))
             .chain(shown)
             .chain(Task::done(id))
     });
@@ -405,6 +412,7 @@ enum Rec {
     Stacked,
     Raised,
     NoActivate,
+    Activatable,
     StayTop,
 }
 
@@ -416,6 +424,7 @@ fn record(what: Rec, id: window::Id, owner: Option<window::Id>) {
         (Rec::Stacked, Some(owner)) => STACKED.with(|s| s.borrow_mut().push((id, owner))),
         (Rec::Raised, _) => RAISED.with(|s| s.borrow_mut().push(id)),
         (Rec::NoActivate, _) => NO_ACTIVATED.with(|s| s.borrow_mut().push(id)),
+        (Rec::Activatable, _) => ACTIVATABLE.with(|s| s.borrow_mut().push(id)),
         (Rec::StayTop, _) => STAY_TOP.with(|s| s.borrow_mut().push(id)),
         (Rec::Stacked, None) => {}
     }
@@ -428,6 +437,7 @@ thread_local! {
     /// `raise`'s and `no_activate`'s calls (this test's thread).
     pub static RAISED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static NO_ACTIVATED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static ACTIVATABLE: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static STAY_TOP: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -608,24 +618,25 @@ pub fn stay_topmost<T: Send + 'static>(id: window::Id) -> Task<T> {
 /// the user's app); it still gets the mouse. Elsewhere nothing.
 pub fn no_activate<T: Send + 'static>(id: window::Id) -> Task<T> {
     record(Rec::NoActivate, id, None);
-    window::run(id, |w| {
+    activation(id, false)
+}
+
+/// Windows: a click on the window `id` activates it again, so it takes keys (`no_activate` undone).
+pub fn activatable<T: Send + 'static>(id: window::Id) -> Task<T> {
+    record(Rec::Activatable, id, None);
+    activation(id, true)
+}
+
+fn activation<T: Send + 'static>(id: window::Id, on: bool) -> Task<T> {
+    window::run(id, move |w| {
         #[cfg(windows)]
         if let Ok(handle) = w.window_handle()
             && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
         {
-            use windows::Win32::Foundation::HWND;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_NOACTIVATE,
-            };
-            let hwnd = HWND(h.hwnd.get() as *mut _);
-            // SAFETY: this window's live handle (an iced window of ours); one style bit.
-            unsafe {
-                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as isize);
-            }
+            crate::shared::platform::sys::open::set_activatable(h.hwnd.get(), on);
         }
         #[cfg(not(windows))]
-        let _ = w;
+        let _ = (w, on);
     })
     .discard()
 }

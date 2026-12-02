@@ -40,6 +40,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             drag: true,
             remember: Remember::Session,
             dock: Dock::BesideArea,
+            keys: Keys::Never,
             ..B::BASE
         },
     ),
@@ -50,6 +51,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             drag: true,
             remember: Remember::Session,
             capture: Capture::In,
+            keys: Keys::Never,
             dismiss: Some(dismiss::RESULT),
             ..B::BASE
         },
@@ -67,6 +69,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::ZoneOutline,
         B {
             capture: Capture::OutUnpicked,
+            keys: Keys::Never,
             click_through: true,
             ..B::BASE
         },
@@ -79,7 +82,8 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             dock: Dock::Sides,
             capture: Capture::OutUnpicked,
             leaves_grab: true,
-            keys: Keys::Never,
+            // never activated while Snip's overlay is up, on a click otherwise (`focus::lock`)
+            keys: Keys::OnClick,
             over_snip: true,
             after_hand_off: true,
             ..B::BASE
@@ -100,6 +104,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             capture: Capture::In,
             leaves_grab: true,
+            keys: Keys::Never,
             ..B::BASE
         },
     ),
@@ -133,6 +138,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             open_at: OpenAt::Corner,
             capture: Capture::In,
+            keys: Keys::Never,
             ..B::BASE
         },
     ),
@@ -149,7 +155,8 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             drag: true,
             dock: Dock::Sides,
-            esc: Esc::Close,
+            // (the chat's Esc is its own: it leaves a field first, `app::keys`)
+            esc: Esc::Ignore,
             over_snip: true,
             after_hand_off: true,
             ..B::BASE
@@ -160,6 +167,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             open_at: OpenAt::Corner,
             drag: true,
+            keys: Keys::Never,
             ..B::BASE
         },
     ),
@@ -246,6 +254,52 @@ mod tests {
         }
         for k in [StepsStrip, ZoneOutline] {
             assert_eq!(behaviours(k).capture, Capture::OutUnpicked, "{k:?}");
+        }
+    }
+
+    /// K5-1: the widgets that must never take the user's keys (G4) say so; the cards, pins,
+    /// the tray menu and the chat take them on a click.
+    #[test]
+    fn k5_1_keys_per_kind() {
+        use WidgetKind::*;
+        for k in [
+            RecordBar,
+            ResultWidget,
+            ZoneOutline,
+            Toast,
+            UpdatePill,
+            LiveController,
+        ] {
+            assert_eq!(behaviours(k).keys, Keys::Never, "{k:?}");
+        }
+        for k in [
+            TrimPlayer, StepsStrip, Pin, Failure, WhatCard, UpdateCard, TrayMenu, AiChat,
+        ] {
+            assert_eq!(behaviours(k).keys, Keys::OnClick, "{k:?}");
+        }
+    }
+
+    /// K5-2: Esc per kind is today's: pins, the cards and the tray menu close, the trim player
+    /// asks, the rest ignore it (the chat's Esc is its own).
+    #[test]
+    fn k5_2_esc_per_kind_is_todays() {
+        use WidgetKind::*;
+        for k in [Pin, Failure, WhatCard, TrayMenu] {
+            assert_eq!(behaviours(k).esc, Esc::Close, "{k:?}");
+        }
+        assert_eq!(behaviours(TrimPlayer).esc, Esc::Ask);
+        for k in [
+            RecordBar,
+            ResultWidget,
+            ZoneOutline,
+            StepsStrip,
+            Toast,
+            UpdateCard,
+            UpdatePill,
+            AiChat,
+            LiveController,
+        ] {
+            assert_eq!(behaviours(k).esc, Esc::Ignore, "{k:?}");
         }
     }
 

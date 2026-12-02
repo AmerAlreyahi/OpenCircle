@@ -273,6 +273,7 @@ impl App {
         );
         let size = shot.size;
         let purpose = std::mem::replace(&mut self.next, Purpose::Search);
+        self.windows.strip_unpick(); // a step picked before this Snip keeps no keys
         self.o.start(Opening {
             purpose,
             windows: shot.windows,
@@ -445,7 +446,10 @@ impl App {
             true => Task::none(), // at the reveal (`Message::Frame`)
             false => self.unfloat_chat(),
         };
-        self.show_steps(self.place(), clear, chat)
+        // (Windows: from now a click on the Steps strip never activates it: its keys come
+        // through the overlay)
+        let strip = self.windows.overlay_up(true).map(Message::Windows);
+        self.show_steps(self.place(), clear, chat).chain(strip)
     }
 
     /// Snip: the overlay shows on the monitor it will open on, fully clear,
@@ -595,11 +599,13 @@ impl App {
             }
             _ => Task::none(),
         };
+        // the strip takes keys after a click again, once the focus is back with the user's app
+        let unlock = self.windows.overlay_up(false).map(Message::Windows);
         let chat = Task::batch([
             chat,
             crate::app::monitors::close_all(&opening.screens),
             back,
-            refocus,
+            refocus.chain(unlock),
         ]);
         drop(opening); // the panel, translate, song, helper and frame stop or free themselves
         // hidden or closed alike: the editor's glyphs go with the opening

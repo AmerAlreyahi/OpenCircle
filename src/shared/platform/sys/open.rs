@@ -371,16 +371,39 @@ fn only_the_marked_strip_goes_back_to_topmost_after_a_hand_off() {
     );
 }
 
+/// Windows: a click on `hwnd` (ours) activates it (`on`) or never does (`WS_EX_NOACTIVATE`): the
+/// one place the style bit is set, for every widget and the live layer.
+#[cfg(windows)]
+pub fn set_activatable(hwnd: isize, on: bool) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+    };
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: a live window of this process; one style bit.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let bit = WS_EX_NOACTIVATE.0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if on { ex & !bit } else { ex | bit });
+    }
+}
+
 /// Windows: `hwnd` at the top of the topmost band, not activated. Also used after a hand-off to
 /// the browser dropped the overlay (and the windows it owns) out of that band.
 #[cfg(windows)]
 pub fn raise_topmost(hwnd: isize) {
+    let _ = try_raise_topmost(hwnd);
+}
+
+/// `raise_topmost`, with the OS's answer.
+#[cfg(windows)]
+pub fn try_raise_topmost(hwnd: isize) -> windows::core::Result<()> {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
         HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     };
     // SAFETY: a live window of this process; the flags change only its z-order.
-    let _ = unsafe {
+    unsafe {
         SetWindowPos(
             HWND(hwnd as *mut _),
             Some(HWND_TOPMOST),
@@ -390,7 +413,7 @@ pub fn raise_topmost(hwnd: isize) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         )
-    };
+    }
 }
 
 /// Windows keeps a new window behind the always-on-top overlay, and only lets a

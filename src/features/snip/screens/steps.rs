@@ -273,6 +273,16 @@ impl Strip {
         }
     }
 
+    /// Lets go of the picked step (Snip starts, the overlay is clicked).
+    pub fn unpick(&mut self) {
+        self.focus = None;
+    }
+
+    /// The step picked (a click, the arrows): the keys act on it.
+    pub fn focus(&self) -> Option<usize> {
+        self.focus
+    }
+
     pub fn len(&self) -> usize {
         self.steps.len()
     }

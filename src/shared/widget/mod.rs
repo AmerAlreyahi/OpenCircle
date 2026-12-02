@@ -3,17 +3,20 @@
 //! over `platform::windows`, not styling (that is `kit`). The registry of kinds is
 //! `app::windows::host::WIDGETS`: a widget is one line there.
 //!
-//! K1 applies `capture` only; every other field is today's value as plain data, applied
-//! by its slice (K2 `open_at`, K3 `drag`/`remember`, K4 `dock`, K5 `esc`/`keys`/`over_snip`/
-//! `after_hand_off`, K6 `dismiss`/`click_through`, K8 `sized`). No trait, no builder.
+//! Applied so far: `capture` (K1), `esc`, `keys`, `over_snip` and `after_hand_off` (K5); every
+//! other field is today's value as plain data, applied by its slice (K2 `open_at`, K3
+//! `drag`/`remember`, K4 `dock`, K6 `dismiss`/`click_through`, K8 `sized`). No trait, no builder.
 pub(crate) mod capture;
 pub(crate) mod click_through;
 pub mod dismiss;
 pub mod drag;
+pub(crate) mod esc;
+pub(crate) mod focus;
 pub mod memory;
 pub(crate) mod screen;
 pub(crate) mod spawn;
 pub mod spot;
+pub(crate) mod stacking;
 
 pub use capture::Capture;
 pub use dismiss::Dismiss;
@@ -46,7 +49,7 @@ pub enum Dock {
     BesideArea,
 }
 
-/// What Esc does in its window (applied from slice K5). `Back` is the overlay's, not in the host yet.
+/// What Esc does in its window (`esc`). `Back` is the overlay's, not in the host yet.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Esc {
@@ -56,7 +59,7 @@ pub enum Esc {
     Ask,
 }
 
-/// Whether it may take the keyboard (applied from slice K5).
+/// Whether it may take the keyboard (`focus`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keys {
     Never,

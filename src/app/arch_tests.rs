@@ -1082,3 +1082,30 @@ fn k6_4_no_sleeping_thread_per_dismiss() {
         }
     }
 }
+
+/// W-01 K5: ONE Esc listener for every widget window (`shared::widget::esc`), routed by id to
+/// the kind's `Behaviours::esc`: no widget window listens to the Escape key on its own. (The
+/// Studio's window and the overlay's own Esc are not widget windows.)
+#[test]
+fn one_esc_router_for_widget_windows() {
+    for (name, src) in sources("") {
+        let widgets = name.starts_with("app/windows")
+            && name != "app/windows/studio.rs"
+            && !name.ends_with("tests.rs");
+        if !widgets {
+            continue;
+        }
+        let prod = src.split("#[cfg(test)]").next().unwrap();
+        for l in code(prod) {
+            assert!(
+                !l.contains("Escape"),
+                "{name}: Esc outside widget::esc: {l}"
+            );
+        }
+    }
+    let router = std::fs::read_to_string("src/shared/widget/esc.rs").unwrap();
+    let router = router.split("#[cfg(test)]").next().unwrap();
+    assert_eq!(router.matches("listen_with").count(), 1);
+    let host = std::fs::read_to_string("src/app/windows.rs").unwrap();
+    assert_eq!(host.matches("esc::pressed()").count(), 1);
+}

@@ -780,6 +780,54 @@ fn floating_windows_are_known_until_they_close() {
     assert!(!is_floating(id));
 }
 
+/// K5: Esc is ONE message (`Msg::Esc`) routed by the window's id to the kind's `esc` value:
+/// a pin closes (it fades, so its window stays until the OS says closed), a window that is no
+/// widget's does nothing, and kinds that ignore Esc (the strip, toasts) do nothing.
+#[test]
+fn k5_esc_closes_a_pin_and_nothing_else() {
+    let acts = |t: Task<Msg>| iced_runtime::task::into_stream(t).is_some();
+    let (mut windows, pin, strip) = floating_windows();
+    assert!(!acts(windows.update(Msg::Esc(window::Id::unique()))));
+    assert!(
+        !acts(windows.update(Msg::Esc(strip))),
+        "the strip ignores it"
+    );
+    let toast = windows.toasts[0].0;
+    assert!(!acts(windows.update(Msg::Esc(toast))), "a toast ignores it");
+    assert!(acts(windows.update(Msg::Esc(pin))), "a pin closes");
+    assert!(
+        windows.pins[0].id == pin,
+        "(it fades out: gone at the OS's closed)"
+    );
+}
+
+/// K5 (G4): a widget that never takes the keys is created no-activate (the window helper's
+/// `record()` hook on Windows), one that takes them on a click is not.
+#[test]
+fn k5_a_never_widget_is_created_no_activate() {
+    use crate::shared::platform::windows::NO_ACTIVATED;
+    let open = |kind| host::open(kind, window::Settings::default(), 12.0, POPUP).0;
+    let never = [
+        WidgetKind::Toast,
+        WidgetKind::RecordBar,
+        WidgetKind::ResultWidget,
+        WidgetKind::UpdatePill,
+    ];
+    for kind in never {
+        let id = open(kind);
+        assert!(NO_ACTIVATED.with(|s| s.borrow().contains(&id)), "{kind:?}");
+    }
+    for kind in [WidgetKind::Failure, WidgetKind::Pin, WidgetKind::WhatCard] {
+        let id = open(kind);
+        assert!(!NO_ACTIVATED.with(|s| s.borrow().contains(&id)), "{kind:?}");
+    }
+    // and the real opener of a toast (a live toast of the app) asks it too
+    let mut w = Windows::default();
+    let _ = w.toast("Copied", true, None, 1000);
+    let id = w.toasts[0].0;
+    assert!(NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
+}
+
 /// K1-4: the real openers keep today's capture rules, written out here as literals (not read
 /// from `WIDGETS`): a toast shows in captures, a pin never does, and the strip is out of
 /// them and never picked (`no_pick` asked).
@@ -1060,7 +1108,8 @@ fn f12_the_failure_card_folds_its_details_and_its_fix_runs_then_closes_it() {
     // a new failure replaces an open one; Esc closes it
     let _ = windows.failure(failure.clone());
     let _ = windows.failure(failure);
-    let _ = windows.update(Msg::FailureEsc);
+    // (Esc in ANY of our windows closes an open failure card, as before the router)
+    let _ = windows.update(Msg::Esc(window::Id::unique()));
     assert!(windows.failure_open().is_none());
 }
 
@@ -1777,11 +1826,14 @@ mod p09_strip {
     #[test]
     fn p09_2_the_strip_stacks_above_the_overlay_and_never_takes_the_keys() {
         let overlay = window::Id::unique();
-        let (_, id) = opened(Some(overlay));
+        let (mut w, id) = opened(Some(overlay));
         let stacked = platform::windows::STACKED.with(|s| s.borrow().clone());
         assert!(stacked.contains(&(id, overlay)), "{stacked:?}");
-        assert!(platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
         assert!(platform::windows::STAY_TOP.with(|s| s.borrow().contains(&id)));
+        // (the overlay is not up yet: nothing locks it)
+        assert!(!platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
+        let _ = w.overlay_up(true);
+        assert!(platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
         let (w, other) = opened(None);
         let stacked = platform::windows::STACKED.with(|s| s.borrow().clone());
         assert!(!stacked.iter().any(|(s, _)| *s == other));
@@ -1789,6 +1841,40 @@ mod p09_strip {
         // a screen's overlay window opening later re-raises it
         let _ = w.raise_strip();
         assert!(platform::windows::RAISED.with(|s| s.borrow().contains(&other)));
+    }
+
+    /// K5 (G7): a strip opened while Snip's overlay is up is never activated from its first
+    /// frame; one opened with no overlay up is not.
+    #[test]
+    fn k5_a_strip_opened_during_snip_is_locked_at_creation() {
+        let overlay = window::Id::unique();
+        let mut w = Windows {
+            overlay: Some(overlay),
+            overlay_up: true,
+            steps: Some((None, Strip::new(screen(), [0.0; 4], false))),
+            ..Windows::default()
+        };
+        let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+        let _ = w.update(Msg::Steps(S::Ready(step, None)));
+        let id = w.steps_window().unwrap();
+        assert!(platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
+    }
+
+    /// K5 (G7): outside Snip the strip takes keys after a click: when the overlay goes, the
+    /// no-activate bit is cleared (Windows; the overlay's window is `overlay`).
+    #[test]
+    fn k5_outside_snip_a_click_on_the_strip_lets_it_take_keys() {
+        let overlay = window::Id::unique();
+        let (mut w, id) = opened(Some(overlay));
+        let _ = w.overlay_up(true);
+        assert!(!platform::windows::ACTIVATABLE.with(|s| s.borrow().contains(&id)));
+        let _ = w.overlay_up(false);
+        assert!(platform::windows::ACTIVATABLE.with(|s| s.borrow().contains(&id)));
+        // and Linux (no overlay window of ours): nothing to toggle
+        let (mut w, other) = opened(None);
+        let _ = w.overlay_up(true);
+        let _ = w.overlay_up(false);
+        assert!(!platform::windows::ACTIVATABLE.with(|s| s.borrow().contains(&other)));
     }
 
     /// P09-3: the strip outside Snip: still there after a grab out and back (Linux); the

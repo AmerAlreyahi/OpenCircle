@@ -197,11 +197,10 @@ mod win {
     use std::sync::atomic::Ordering;
     use windows::Win32::Foundation::{COLORREF, HWND};
     use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW, HWND_TOPMOST,
-        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowDisplayAffinity, SetWindowLongPtrW,
-        SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-        WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        GWL_EXSTYLE, GetLayeredWindowAttributes, GetWindowLongPtrW,
+        LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, SetLayeredWindowAttributes,
+        SetWindowDisplayAffinity, SetWindowLongPtrW, WDA_EXCLUDEFROMCAPTURE, WS_EX_LAYERED,
+        WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
     };
 
     /// A message-only window on its own thread for the rest of the run: WTS
@@ -334,7 +333,7 @@ mod win {
     pub fn prepare(hwnd: isize, click_through: bool) -> Result<Layer, LayerError> {
         let hwnd = HWND(hwnd as *mut _);
         let os = |e: windows::core::Error| LayerError::Os(e.to_string());
-        let ex = WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+        let ex = WS_EX_LAYERED;
         let ex = if click_through {
             ex | WS_EX_TRANSPARENT
         } else {
@@ -347,6 +346,8 @@ mod win {
             let old = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             // tool window: no taskbar button, not in Alt+Tab
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, old | (ex | WS_EX_TOOLWINDOW).0 as isize);
+            // never activated: the widgets' one call (`widget::focus`), set here as before
+            crate::shared::platform::sys::open::set_activatable(hwnd.0 as isize, false);
             // a fade under way (`app::windows::fade`, the controller) keeps its alpha
             let (mut alpha, mut flags) = (255, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
             let fading = old & WS_EX_LAYERED.0 as isize != 0
@@ -359,16 +360,8 @@ mod win {
             };
             SetLayeredWindowAttributes(hwnd, COLORREF(r | g << 8 | b << 16), alpha, flags)
                 .map_err(os)?;
-            SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-            )
-            .map_err(os)?;
+            // topmost (the widgets' one call, `stacking`), the OS's answer kept
+            crate::shared::platform::sys::open::try_raise_topmost(hwnd.0 as isize).map_err(os)?;
             // Not WDA_MONITOR as a fallback: it blacks the window out of
             // captures, and a monitor-sized layer would black out the frame.
             // (Test hook: in captures, so recordings show the patches.)

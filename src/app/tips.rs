@@ -410,10 +410,8 @@ mod tests {
         let id = w.what_card_id().unwrap();
         // Esc in another window leaves the card alone; Esc in its own closes it
         let acts = |task: Task<WinMsg>| iced_runtime::task::into_stream(task).is_some();
-        assert!(!acts(
-            w.update(WinMsg::WhatCardEsc(iced::window::Id::unique()))
-        ));
-        assert!(acts(w.update(WinMsg::WhatCardEsc(id))));
+        assert!(!acts(w.update(WinMsg::Esc(iced::window::Id::unique()))));
+        assert!(acts(w.update(WinMsg::Esc(id))));
         let _ = w.update(WinMsg::WhatCard(what_card::Msg::Close));
         // (the window closing is the OS's answer)
         let _ = w.update(WinMsg::Closed(id));

@@ -17,10 +17,25 @@ use crate::app::App;
 use crate::app::monitors::keep_on;
 
 impl App {
+    /// The strip's key `event` is, while Snip's overlay is up and the strip takes keys.
+    fn strip_key_of(
+        &self,
+        event: &overlay::Event,
+    ) -> Option<crate::features::snip::screens::steps::Key> {
+        match (&self.o.purpose, self.windows.strip_takes()) {
+            (Purpose::Snip(_), true) => crate::app::windows::strip_key(event),
+            _ => None,
+        }
+    }
+
     pub(crate) fn on_overlay(&mut self, event: overlay::Event) -> Task<Message> {
         if let overlay::Event::Alt(alt) = event {
             self.o.alt = alt;
             return Task::none();
+        }
+        // A click on the overlay lets go of the strip's picked step: its keys are the overlay's.
+        if matches!(event, overlay::Event::Press { .. }) {
+            self.windows.strip_unpick();
         }
         // The capture widget is drawn inside this window: a press on it is the widget's (its grip
         // drags it), and while it is dragged the pick sees nothing (U-06 item 7).
@@ -524,6 +539,15 @@ impl App {
             {
                 return self.on_pick_record();
             }
+            // Windows: the Steps strip is never activated during Snip, so a key the overlay
+            // has no use above (menu, held keys, long capture, editor, bar focus) goes on to
+            // the strip when a step is picked (G7, P-09).
+            event if let Some(key) = self.strip_key_of(&event) => {
+                let msg = crate::app::windows::Msg::Steps(
+                    crate::features::snip::screens::steps::Msg::Key(key),
+                );
+                return self.windows.update(msg).map(Message::Windows);
+            }
             // Snip: Enter takes the whole screen the pointer is on.
             overlay::Event::Enter if let Purpose::Snip(snip) = &self.o.purpose => {
                 let next = snip.full();
@@ -611,6 +635,7 @@ impl App {
             | overlay::Event::ZoomReset
             | overlay::Event::Context(_)
             | overlay::Event::ContextKey
+            | overlay::Event::Delete
             | overlay::Event::Cancel => {}
         }
         Task::none()

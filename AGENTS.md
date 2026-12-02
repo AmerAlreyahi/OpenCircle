@@ -2233,3 +2233,16 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
      dispatcher while the overlay is up and the strip takes them on click otherwise; no grip on the trim player for now
      (needs a design round); remembered spots: Saved for the Steps strip (as today), Session for the recording bar and the
      result widget, per screen.
+- W-02 widget sizes APPROVED (owner, 2026-12-03, "Sizing Approved", on the d62 review page): Settings > General "Widget size"
+  S / M / L / XL under App language; M = today's exact size (the default); S 0.85, L 1.15, XL 1.30 of every widget token (icon,
+  button, bar height, padding, radius, text, gaps, Steps thumbs, result thumbnail); all floating widgets + the main
+  Ctrl+Shift+Space bar; NOT the Settings window, the Studio or the overlay itself. Spec: .claude/artifacts/v062/d62/SPEC.md §B.
+  The R-19 border look is still waiting for his OK.
+- R-19 border APPROVED (owner, 2026-12-03, "Do recommended"): variant 1 = 2 px solid app accent just OUTSIDE the recorded area,
+  dimmed to 40 % + dashed while paused, removed at stop; static; Windows (SetWindowRgn ring, click-through, excluded from capture),
+  X11 (SHAPE ring), KDE/wlroots Wayland (layer-shell); GNOME Wayland: no ring (said once in Settings > Capture help); whole-screen
+  recording: no ring. Spec: .claude/artifacts/v062/d62/SPEC.md §A. The smaller d62 questions take their recommended answers.
+- Bug (owner, 2026-12-03): right after updating to v0.6.1, a SOUND recording's result widget (preview) appeared by itself at
+  start; he had not triggered anything. Lead default (owner may reverse): at start, offer ONLY a real crash leftover (a
+  recording whose session did not end cleanly: the app or PC died while recording); never offer anything after an update
+  restart or a clean quit, and never a recording that ended cleanly (kept quietly in temp with Recent off). Fix in v0.6.2 (P-12).

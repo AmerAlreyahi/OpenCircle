@@ -197,6 +197,148 @@ fn p09_the_strip_through_a_snip() {
     assert_eq!(app.windows.steps(), Some(1), "its steps stay");
 }
 
+/// A Snip over a 800x600 screen with a Steps strip of three steps; `windows`: the Windows
+/// wiring (the overlay's window owns the strip and is up), else Linux's (none).
+fn snip_with_strip(windows: bool) -> App {
+    use crate::features::snip::screens::steps::{Msg as S, Step};
+    let area = Rectangle::new(Point::new(100.0, 80.0), Size::new(300.0, 200.0));
+    let mut app = snipping(area);
+    let place = crate::shared::platform::monitor::Place {
+        origin: (0, 0),
+        px: (1920, 1080),
+        scale: 1.0,
+    };
+    for v in [1, 2, 3] {
+        let crop = Crop {
+            width: 40,
+            height: 30,
+            rgba: vec![v; 40 * 30 * 4],
+        };
+        let _ = app.windows.add_step(crop.clone(), None, place);
+        let step = std::sync::Arc::new(Step::new(&crop).unwrap());
+        let _ = app
+            .windows
+            .update(crate::app::windows::Msg::Steps(S::Ready(step, None)));
+    }
+    assert_eq!(app.windows.steps(), Some(3));
+    if windows {
+        app.windows.overlay = Some(app.overlay);
+        let _ = app.windows.overlay_up(true);
+    }
+    app
+}
+
+fn arrow_down() -> overlay::Event {
+    overlay::Event::Arrow {
+        dx: 0,
+        dy: 1,
+        ctrl: false,
+        shift: false,
+    }
+}
+
+fn pick_a_step(app: &mut App) {
+    use crate::features::snip::screens::steps::{Key, Msg as S};
+    let _ = app
+        .windows
+        .update(crate::app::windows::Msg::Steps(S::Key(Key::Down)));
+}
+
+/// W-01 K5 (G7): while the Snip overlay is up the Steps strip is never activated, so its keys
+/// (arrows, Enter, Delete, Ctrl+C, Ctrl+Z) reach it through the overlay's one dispatcher
+/// (`on_overlay`) once a step is picked. With none picked the overlay keeps its own keys
+/// (the arrows nudge the area); a key the strip does not use stays the overlay's.
+#[test]
+fn k5_strip_keys_during_snip_reach_the_strip_through_the_overlay() {
+    let mut app = snip_with_strip(true);
+    // nothing picked: the strip takes no key, the overlay's arrows are its own
+    assert!(!app.windows.strip_takes());
+    let _ = app.update(Message::Overlay(arrow_down()));
+    assert_eq!(app.windows.strip_focus(), None);
+    // a step picked: the arrows walk the strip, Delete removes the step, Ctrl+Z brings it back
+    pick_a_step(&mut app);
+    let picked = app.windows.strip_focus().expect("picked");
+    assert!(app.windows.strip_takes());
+    let _ = app.update(Message::Overlay(arrow_down()));
+    assert_eq!(app.windows.strip_focus(), Some(picked + 1), "Down walks it");
+    let up = overlay::Event::Arrow {
+        dx: 0,
+        dy: -1,
+        ctrl: false,
+        shift: false,
+    };
+    let _ = app.update(Message::Overlay(up));
+    assert_eq!(app.windows.strip_focus(), Some(picked), "Up walks back");
+    let _ = app.update(Message::Overlay(overlay::Event::Delete));
+    assert_eq!(app.windows.steps(), Some(2), "Delete removes the step");
+    let ctrl_z = overlay::Event::Key {
+        letter: 'z',
+        ctrl: true,
+    };
+    let _ = app.update(Message::Overlay(ctrl_z));
+    assert_eq!(app.windows.steps(), Some(3), "Ctrl+Z brings it back");
+    // a letter is the overlay's; and outside Snip the overlay is no dispatcher for the strip
+    let letter = overlay::Event::Key {
+        letter: 'q',
+        ctrl: false,
+    };
+    assert!(crate::app::windows::strip_key(&letter).is_none());
+    app.o.purpose = Purpose::Search;
+    let before = app.windows.strip_focus();
+    let _ = app.update(Message::Overlay(arrow_down()));
+    assert_eq!(app.windows.strip_focus(), before);
+}
+
+/// K5: a step picked BEFORE Snip leaves its keys with the overlay (Enter, Ctrl+C, the arrows):
+/// Snip's start and a click on the overlay let go of the pick.
+#[test]
+fn k5_a_step_picked_before_snip_leaves_the_keys_with_the_overlay() {
+    let mut app = snip_with_strip(true);
+    pick_a_step(&mut app);
+    assert!(app.windows.strip_takes());
+    // Snip starts (a capture opens): the pick is let go
+    let _ = app.open(Instant::now(), a_shot());
+    assert!(!app.windows.strip_takes());
+    // a click on the overlay lets go of a pick made during Snip
+    pick_a_step(&mut app);
+    assert!(app.windows.strip_takes());
+    let _ = app.update(Message::Overlay(overlay::Event::Press {
+        at: Point::new(5.0, 5.0),
+        shift: false,
+    }));
+    assert!(!app.windows.strip_takes());
+    let before = app.windows.strip_focus();
+    for key in [overlay::Event::Enter, arrow_down()] {
+        let _ = app.update(Message::Overlay(key));
+    }
+    assert_eq!(app.windows.strip_focus(), before, "the strip got none");
+}
+
+/// K5: the overlay's own guards come first: with the right-click menu open its keys drive the
+/// menu, not a picked step.
+#[test]
+fn k5_the_context_menu_keeps_its_keys_over_a_picked_step() {
+    use crate::features::circle::screens::context_menu::Menu;
+    let mut app = snip_with_strip(true);
+    pick_a_step(&mut app);
+    let picked = app.windows.strip_focus();
+    app.o.menu = Some(Menu::new(Point::new(10.0, 10.0), true, None, true));
+    let _ = app.update(Message::Overlay(arrow_down()));
+    assert_eq!(app.windows.strip_focus(), picked, "the menu took the key");
+}
+
+/// K5 (Linux): the strip is hidden during Snip and the overlay has no owner there: no key is
+/// forwarded to it, picked or not.
+#[test]
+fn k5_linux_snip_forwards_no_key_to_the_strip() {
+    let mut app = snip_with_strip(false);
+    pick_a_step(&mut app);
+    let picked = app.windows.strip_focus();
+    assert!(!app.windows.strip_takes());
+    let _ = app.update(Message::Overlay(arrow_down()));
+    assert_eq!(app.windows.strip_focus(), picked);
+}
+
 /// P-09: the overlay's window is wired into `Windows` at boot where the strip is owned by it
 /// (Windows), and nowhere else (Linux keeps main's behaviour).
 #[test]

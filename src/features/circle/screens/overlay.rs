@@ -89,6 +89,8 @@ pub enum Event {
     ShiftEnter,
     /// Space: activates the bar's focused control (nothing else).
     Space,
+    /// Delete: the Steps strip's picked step goes (nothing else in the overlay takes it).
+    Delete,
     /// Tab / Shift+Tab (`back`): moves focus through the bar.
     Tab {
         back: bool,
@@ -1040,6 +1042,7 @@ impl canvas::Program<Event> for Overlay<'_> {
                 keyboard::Key::Named(Named::Enter) if modifiers.shift() => Event::ShiftEnter,
                 keyboard::Key::Named(Named::Enter) => Event::Enter,
                 keyboard::Key::Named(Named::Space) => Event::Space,
+                keyboard::Key::Named(Named::Delete) => Event::Delete,
                 keyboard::Key::Named(Named::ContextMenu) => Event::ContextKey,
                 keyboard::Key::Named(Named::F10) if modifiers.shift() => Event::ContextKey,
                 keyboard::Key::Named(Named::Tab) => Event::Tab {

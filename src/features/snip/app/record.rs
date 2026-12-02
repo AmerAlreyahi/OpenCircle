@@ -4183,6 +4183,31 @@ mod tests {
         let _ = app.on_trim_player(trim_player::Msg::Discard);
         assert!(app.windows.trim_player().is_none());
     }
+    /// W-01 K5: Esc through the one router (`Msg::Esc`) reaches the trim player as its own
+    /// question (`Esc::Ask`): it asks about a changed trim, keeps the player open.
+    #[test]
+    fn k5_esc_router_asks_the_trim_player_its_question() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/k5-esc.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let id = app.windows.trim_player_window().unwrap();
+        let range = &mut app.windows.trim_player_mut().unwrap().range;
+        (range.duration, range.end) = (Duration::from_secs(60), Duration::from_secs(60));
+        range.set_end(Duration::from_secs(30));
+        // Esc in some other window: nothing
+        let other = crate::app::windows::Msg::Esc(iced::window::Id::unique());
+        let task = app.windows.update(other).map(Message::Windows);
+        crate::app::tests::run_task(&mut app, task);
+        assert!(app.windows.trim_player().is_some_and(|t| !t.asking));
+        // Esc in the player's own window: it asks
+        let task = (app.windows)
+            .update(crate::app::windows::Msg::Esc(id))
+            .map(Message::Windows);
+        crate::app::tests::run_task(&mut app, task);
+        assert!(app.windows.trim_player().is_some_and(|t| t.asking));
+    }
     /// R-16: Save trimmed with nothing trimmed does nothing: no job, the player stays as it is,
     /// the file is not touched; with a handle moved it starts a save. Save as copy of the whole
     /// recording is a plain file copy: no encoder is opened.

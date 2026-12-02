@@ -28,8 +28,8 @@ use crate::shared::platform::sys::pointer;
 use crate::shared::theme;
 use crate::shared::widget::dismiss::{Countdown, Hold};
 use crate::shared::widget::spot::{Corner, Spot};
-use crate::shared::widget::{Dismiss, click_through, spawn};
-use crate::shared::widget::{drag, memory, screen};
+use crate::shared::widget::{Dismiss, Esc, click_through, spawn};
+use crate::shared::widget::{drag, esc, focus, memory, screen, stacking};
 use crate::{
     app::screens::{update_card, update_pill, what_card},
     features::settings,
@@ -97,8 +97,8 @@ pub enum Msg {
     UpdateCard(update_card::Msg),
     /// From the "What can I do?" card.
     WhatCard(what_card::Msg),
-    /// Esc in a window: closes the card when it is the card's own.
-    WhatCardEsc(window::Id),
+    /// Esc in a window (`widget::esc`): the host does what that window's widget asked.
+    Esc(window::Id),
     /// F1 in one of our windows: the "What can I do?" card.
     F1,
     /// From the update pill (`app::App` decides what its buttons do).
@@ -172,10 +172,9 @@ pub enum Msg {
     /// The Studio's download card: Download / Try again, and dismissed.
     StudioDownload,
     StudioDismiss,
-    /// The failure card's Show / Hide details, its fix, and Esc on it.
+    /// The failure card's Show / Hide details and its fix.
     FailureDetails,
     FailureFix,
-    FailureEsc,
     /// A toast's action word was pressed (`Windows::toast_with`; the App decides).
     ToastAction,
     /// A frame while an action toast's timer line runs.
@@ -236,6 +235,8 @@ pub struct Windows {
     /// owned by it, so it stays above it and gets its own clicks during Snip. Linux: none
     /// (the strip leaves every Snip grab and the overlay's time with the other widgets).
     pub overlay: Option<window::Id>,
+    /// Snip's overlay shows now (`overlay_up`): the strip is never activated meanwhile.
+    overlay_up: bool,
     /// OpenCircle Studio, at most one.
     studio: Option<(window::Id, crate::features::snip::screens::studio::Studio)>,
     /// The walkthrough encoder that runs: set to stop it.
@@ -588,8 +589,8 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
         .into()
 }
 
-/// Esc, Ctrl+C and Ctrl+S in whichever window has the focus; `Windows::update`
-/// ignores ids that are not pins.
+/// Ctrl+C and Ctrl+S in whichever window has the focus; `Windows::update`
+/// ignores ids that are not pins (Esc is the one router's, `widget::esc`).
 fn pin_keys() -> Subscription<Msg> {
     iced::event::listen_with(|event, _status, window| {
         let iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -602,7 +603,6 @@ fn pin_keys() -> Subscription<Msg> {
             return None;
         };
         let msg = match (&key, modifiers.command(), key.to_latin(physical_key)) {
-            (keyboard::Key::Named(keyboard::key::Named::Escape), ..) => PinMsg::Close,
             (_, true, Some('c')) => PinMsg::Copy,
             (_, true, Some('s')) => PinMsg::Save,
             _ => return None,
@@ -634,7 +634,6 @@ fn copy_keys() -> Subscription<Msg> {
 /// and the keys of whichever window has the focus (`Windows::update` keeps
 /// the strip's).
 fn steps_events() -> Subscription<Msg> {
-    use keyboard::key::Named;
     iced::event::listen_with(|event, _status, window| match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key,
@@ -642,24 +641,70 @@ fn steps_events() -> Subscription<Msg> {
             modifiers,
             ..
         }) => {
-            use steps::Key;
-            let ctrl = modifiers.command();
-            let key = match (&key, key.to_latin(physical_key)) {
-                (keyboard::Key::Named(Named::ArrowUp), _) if ctrl => Key::MoveUp,
-                (keyboard::Key::Named(Named::ArrowDown), _) if ctrl => Key::MoveDown,
-                (keyboard::Key::Named(Named::ArrowUp), _) => Key::Up,
-                (keyboard::Key::Named(Named::ArrowDown), _) => Key::Down,
-                (keyboard::Key::Named(Named::Enter), _) => Key::Enter,
-                (keyboard::Key::Named(Named::Delete), _) => Key::Delete,
-                (_, Some('c')) if ctrl && modifiers.shift() => Key::CopyAll,
-                (_, Some('c')) if ctrl => Key::Copy,
-                (_, Some('z')) if ctrl => Key::Undo,
-                _ => return None,
+            let named = match &key {
+                keyboard::Key::Named(n) => Some(*n),
+                _ => None,
             };
+            let key = step_key(
+                named,
+                key.to_latin(physical_key),
+                modifiers.command(),
+                modifiers.shift(),
+            )?;
             Some(Msg::StepKey(window, key))
         }
         _ => None,
     })
+}
+
+/// THE key map of the Steps strip: what a key is to it (`steps_events` for its own window, and
+/// `strip_key` for the overlay's dispatcher). `named`: the key if it is a named one.
+fn step_key(
+    named: Option<keyboard::key::Named>,
+    letter: Option<char>,
+    ctrl: bool,
+    shift: bool,
+) -> Option<steps::Key> {
+    use keyboard::key::Named;
+    use steps::Key;
+    Some(match (named, letter) {
+        (Some(Named::ArrowUp), _) if ctrl => Key::MoveUp,
+        (Some(Named::ArrowDown), _) if ctrl => Key::MoveDown,
+        (Some(Named::ArrowUp), _) => Key::Up,
+        (Some(Named::ArrowDown), _) => Key::Down,
+        (Some(Named::Enter), _) => Key::Enter,
+        (Some(Named::Delete), _) => Key::Delete,
+        (_, Some('c')) if ctrl && shift => Key::CopyAll,
+        (_, Some('c')) if ctrl => Key::Copy,
+        (_, Some('z')) if ctrl => Key::Undo,
+        _ => return None,
+    })
+}
+
+/// The Steps strip's key an overlay event is (Snip's dispatcher hands it over while the strip
+/// is never activated, `Windows::strip_takes`), through `step_key`. (The overlay's event does
+/// not carry Shift: Ctrl+Shift+C reaches the strip as Ctrl+C.)
+pub(crate) fn strip_key(
+    event: &crate::features::circle::screens::overlay::Event,
+) -> Option<steps::Key> {
+    use crate::features::circle::screens::overlay::Event as E;
+    use keyboard::key::Named;
+    let (named, letter, ctrl) = match *event {
+        E::Arrow {
+            dx: 0,
+            dy: -1,
+            ctrl,
+            ..
+        } => (Some(Named::ArrowUp), None, ctrl),
+        E::Arrow {
+            dx: 0, dy: 1, ctrl, ..
+        } => (Some(Named::ArrowDown), None, ctrl),
+        E::Enter => (Some(Named::Enter), None, false),
+        E::Delete => (Some(Named::Delete), None, false),
+        E::Key { letter, ctrl } => (None, Some(letter), ctrl),
+        _ => return None,
+    };
+    step_key(named, letter, ctrl, false)
 }
 
 /// Every window's moves: the Steps strip docks once it stops, a dragged recording bar or result
@@ -679,7 +724,6 @@ fn trim_events() -> Subscription<Msg> {
             let coarse = modifiers.shift();
             let k = match key {
                 keyboard::Key::Named(Named::Space) => TrimKey::Space,
-                keyboard::Key::Named(Named::Escape) => TrimKey::Esc,
                 keyboard::Key::Named(Named::ArrowLeft) => TrimKey::Left { coarse },
                 keyboard::Key::Named(Named::ArrowRight) => TrimKey::Right { coarse },
                 keyboard::Key::Named(Named::Tab) => TrimKey::Tab,
@@ -931,24 +975,113 @@ impl Windows {
         if let Some((window, _)) = &mut self.steps {
             *window = Some(id);
         }
-        // Windows: owned by the overlay (always above it, its clicks its own) and never
-        // activated (the keys stay with the overlay or the user's app): P-09
-        let above = match self.overlay {
-            Some(overlay) => keep_above(id, overlay)
-                .chain(platform::windows::no_activate(id))
-                .chain(platform::windows::stay_topmost(id)),
-            None => Task::none(),
+        // Windows: owned by the overlay (always above it, its clicks its own) and, while the
+        // overlay is up, never activated (the keys stay with the overlay, which hands the
+        // strip its own): P-09, G7
+        let b = host::behaviours(WidgetKind::StepsStrip);
+        let locked = match (self.overlay, self.overlay_up) {
+            (Some(_), true) => focus::lock(id),
+            _ => Task::none(),
         };
-        spawn::placed(id, open, Some(place), POPUP).chain(above)
+        let above = stacking::on_open(b, id, self.overlay);
+        spawn::placed(id, open.chain(locked), Some(place), POPUP).chain(above)
+    }
+
+    /// Snip's overlay shows (`up`) or went. Windows: while it is up a click on the strip never
+    /// activates it (its keys reach it through the overlay, `strip_takes`); once it is gone
+    /// the strip takes keys after a click. (The App asks for the unlock only after the focus
+    /// is handed back from the strip, `refocus_from_strip`.)
+    pub fn overlay_up(&mut self, up: bool) -> Task<Msg> {
+        self.overlay_up = up;
+        match (self.steps_window(), self.overlay) {
+            (Some(id), Some(_)) if up => focus::lock(id),
+            (Some(id), Some(_)) => focus::unlock(id),
+            _ => Task::none(),
+        }
+    }
+
+    /// Whether the strip takes `key` from the overlay's dispatcher: it is open and a step is
+    /// picked (a click or the arrows). With none picked the overlay's own keys stay its own
+    /// (Enter takes the screen, the arrows nudge the area).
+    pub fn strip_takes(&self) -> bool {
+        // (Windows only: elsewhere the strip is out of Snip and the overlay has no owner)
+        self.overlay.is_some()
+            && self.overlay_up
+            && self.steps_window().is_some()
+            && self.strip_focus().is_some()
+    }
+
+    /// Lets go of the strip's picked step.
+    pub fn strip_unpick(&mut self) {
+        if let Some((_, s)) = &mut self.steps {
+            s.unpick();
+        }
+    }
+
+    /// The step the strip's keys act on.
+    pub fn strip_focus(&self) -> Option<usize> {
+        self.steps.as_ref().and_then(|(_, s)| s.focus())
     }
 
     /// Windows: the strip above every overlay window again (the ones over the other
     /// screens open after the first): topmost, never activated.
     pub fn raise_strip(&self) -> Task<Msg> {
         match self.steps_window() {
-            Some(id) => platform::windows::raise(id),
+            Some(id) => stacking::reraise(host::behaviours(WidgetKind::StepsStrip), id),
             None => Task::none(),
         }
+    }
+
+    /// Whether a window that answers Esc is open (`esc::pressed` listens only then).
+    fn hears_esc(&self) -> bool {
+        !self.pins.is_empty()
+            || self.what_card.is_some()
+            || self.tray_menu.is_some()
+            || self.failure.is_some()
+            || self.trim_player_window().is_some()
+    }
+
+    /// The widget kind of the window `id`, for the kinds that answer Esc.
+    fn esc_kind(&self, id: window::Id) -> Option<WidgetKind> {
+        if self.pins.iter().any(|p| p.id == id) {
+            Some(WidgetKind::Pin)
+        } else if self.what_card.as_ref().is_some_and(|(w, _)| *w == id) {
+            Some(WidgetKind::WhatCard)
+        } else if self.failure.as_ref().is_some_and(|(w, ..)| *w == id) {
+            Some(WidgetKind::Failure)
+        } else if self.tray_menu.as_ref().is_some_and(|(w, _)| *w == id) {
+            Some(WidgetKind::TrayMenu)
+        } else if self.trim_player_window() == Some(id) {
+            Some(WidgetKind::TrimPlayer)
+        } else {
+            None
+        }
+    }
+
+    /// Esc in the window `id` (`esc::pressed`, the only listener): what its widget asked,
+    /// `Behaviours::esc`. A window that is no widget's (the key feed reports every window)
+    /// does nothing.
+    fn on_esc(&mut self, id: window::Id) -> Task<Msg> {
+        use crate::features::snip::screens::trim_player::TrimKey;
+        // An open failure card closes on Esc in ANY of our windows (as before the router)
+        let failure = self.failure_close();
+        let Some(kind) = self.esc_kind(id) else {
+            return failure;
+        };
+        let routed = match host::behaviours(kind).esc {
+            Esc::Close => match kind {
+                WidgetKind::Pin => self.on_pin(id, PinMsg::Close),
+                WidgetKind::Failure => self.failure_close(),
+                WidgetKind::TrayMenu => {
+                    self.update(Msg::TrayMenu(tray_menu::Msg::Key(tray_menu::Key::Escape)))
+                }
+                _ => close(id),
+            },
+            // the trim player's own question (the App answers it: `TrimKey::Esc`)
+            Esc::Ask => Task::done(Msg::TrimKey(id, TrimKey::Esc)),
+            Esc::Ignore | Esc::Back => Task::none(),
+        };
+        Task::batch([failure, routed])
     }
 
     /// "Copied" (or why not) under the strip.
@@ -999,18 +1132,7 @@ fn help_key() -> Subscription<Msg> {
     })
 }
 
-/// While the card is open: Esc closes it.
-fn what_card_esc() -> Subscription<Msg> {
-    iced::event::listen_with(|event, _status, window| match event {
-        iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Named(keyboard::key::Named::Escape),
-            ..
-        }) => Some(Msg::WhatCardEsc(window)),
-        _ => None,
-    })
-}
-
-/// While the tray menu is open: its keys (it has the focus; it closes when it loses it) and
+/// While the tray menu is open: its keys (Esc is the router's; it has the focus; it closes when it loses it) and
 /// any window's focus loss.
 fn tray_menu_events() -> Subscription<Msg> {
     use keyboard::key::Named;
@@ -1024,7 +1146,6 @@ fn tray_menu_events() -> Subscription<Msg> {
                 Named::ArrowUp => tray_menu::Key::Up,
                 Named::ArrowDown => tray_menu::Key::Down,
                 Named::Enter => tray_menu::Key::Enter,
-                Named::Escape => tray_menu::Key::Escape,
                 _ => return None,
             };
             Some(Msg::TrayMenu(tray_menu::Msg::Key(key)))
@@ -1387,7 +1508,7 @@ impl Windows {
     /// with the keys the config has now, or brings the open one forward.
     pub fn open_what_card(&mut self) -> Task<Msg> {
         if let Some((id, _)) = &self.what_card {
-            return window::gain_focus(*id);
+            return focus::gain(host::behaviours(WidgetKind::WhatCard), *id);
         }
         let card = what_card::Card::new(&config::current());
         let size = spoken(|| card.size());
@@ -1405,7 +1526,8 @@ impl Windows {
             POPUP,
         );
         self.what_card = Some((id, card));
-        spawn::placed(id, open, place, POPUP).chain(window::gain_focus(id))
+        spawn::placed(id, open, place, POPUP)
+            .chain(focus::gain(host::behaviours(WidgetKind::WhatCard), id))
     }
 
     /// The card's window (tests).
@@ -1556,7 +1678,9 @@ impl Windows {
         let placed = platform::monitor::place_window(id, place);
         Task::batch([
             before,
-            open.discard().chain(placed).chain(window::gain_focus(id)),
+            open.discard()
+                .chain(placed)
+                .chain(focus::gain(host::behaviours(WidgetKind::TrayMenu), id)),
         ])
     }
 
@@ -2073,7 +2197,6 @@ impl Windows {
             Msg::StudioDownload | Msg::StudioDismiss | Msg::ToastAction | Msg::ToastFrame => {}
             Msg::FailureDetails => return self.failure_details(),
             Msg::FailureFix => return self.failure_fix(),
-            Msg::FailureEsc => return self.failure_close(),
             Msg::StudioText(epoch, read) => return self.studio_copy_text(epoch, read),
             Msg::StudioWalk(walked) => return self.on_walked(walked),
             Msg::StudioExported(Ok(path)) => return self.exported(path),
@@ -2109,11 +2232,7 @@ impl Windows {
                 }
             }
             Msg::F1 => return self.open_what_card(),
-            Msg::WhatCardEsc(window) => {
-                if let Some((id, _)) = self.what_card.as_ref().filter(|(id, _)| *id == window) {
-                    return close(*id);
-                }
-            }
+            Msg::Esc(window) => return self.on_esc(window),
             Msg::WhatCard(msg) => {
                 let Some((id, _)) = &self.what_card else {
                     return Task::none();
@@ -2709,9 +2828,9 @@ impl Windows {
             },
             // F1 in any of our windows; Esc closes the card
             help_key(),
-            match self.what_card {
-                Some(_) => what_card_esc(),
-                None => Subscription::none(),
+            match self.hears_esc() {
+                true => esc::pressed().map(Msg::Esc),
+                false => Subscription::none(),
             },
             match self.tray_menu {
                 Some(_) => tray_menu_events(),
@@ -2720,16 +2839,6 @@ impl Windows {
             match self.timer_lines() && !crate::shared::kit::motion::reduced() {
                 true => crate::shared::kit::motion::frames().map(|_| Msg::ToastFrame),
                 false => Subscription::none(),
-            },
-            match self.failure {
-                Some(_) => iced::event::listen_with(|event, _, _| match event {
-                    iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
-                        ..
-                    }) => Some(Msg::FailureEsc),
-                    _ => None,
-                }),
-                None => Subscription::none(),
             },
             match self.steps_window() {
                 Some(_) => steps_events(),
