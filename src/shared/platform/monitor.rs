@@ -1,8 +1,8 @@
 //! Monitors as windows meet them: where a monitor sits (`Place`), putting the overlay
-//! over one, the taskbar's share of its bottom, and whether windows can hide at all.
+//! over one, what the taskbar and panels take of its edges, and whether windows can hide at all.
 
 use iced::window;
-use iced::{Point, Size, Task};
+use iced::{Point, Rectangle, Size, Task};
 
 pub use crate::shared::platform::sys::session::can_hide_windows;
 
@@ -32,6 +32,14 @@ impl Place {
         Size::new(self.px.0 as f32, self.px.1 as f32) * (1.0 / self.scale)
     }
 
+    /// It as a rectangle of the desktop, physical px.
+    pub fn rect(&self) -> Rectangle {
+        Rectangle::new(
+            Point::new(self.origin.0 as f32, self.origin.1 as f32),
+            Size::new(self.px.0 as f32, self.px.1 as f32),
+        )
+    }
+
     /// Its origin in logical px (the overlay window's position).
     pub fn logical_origin(&self) -> Point {
         Point::new(
@@ -50,20 +58,6 @@ pub fn places() -> Vec<Place> {
             scale: m.scale.max(0.1),
         })
         .collect()
-}
-
-/// The monitor holding the middle of a window at `at` (`size`), logical px at
-/// the window's own `scale` (`window::scale_factor`: it changes as the window
-/// crosses to a monitor of another DPI, so ask after it stopped). THE way a
-/// floating widget finds the screen it was dragged to (the Steps strip, the
-/// pinned chat); `None`: none holds it, it stays where it was docked.
-pub fn holding(places: &[Place], at: Point, size: Size, scale: f32) -> Option<Place> {
-    let x = ((at.x + size.width / 2.0) * scale).round() as i32;
-    let y = ((at.y + size.height / 2.0) * scale).round() as i32;
-    places.iter().copied().find(|m| {
-        let (ox, oy) = m.origin;
-        (ox..ox + m.px.0 as i32).contains(&x) && (oy..oy + m.px.1 as i32).contains(&y)
-    })
 }
 
 /// THE way to resize one of our windows at run time (a test forbids
@@ -168,22 +162,6 @@ pub fn place_window<T: Send + 'static>(id: window::Id, place: Place) -> Task<T> 
     }
 }
 
-/// How much of the bottom of the monitor at `origin` (`size`, logical px at
-/// `scale`) the taskbar takes: the bottom bar keeps above it.
-// ponytail: the bottom edge only (a taskbar on the left, right or top
-// doesn't push the bar); mixed-DPI monitors map approximately.
-#[cfg(windows)]
-pub fn taskbar_inset(origin: Point, size: Size, scale: f32) -> f32 {
-    let Some((m, w)) = monitor_rects(origin, size, scale) else {
-        return 0.0;
-    };
-    let band = [m[0], w[3], m[2], m[3]];
-    match !covered(band) {
-        true => ((m[3] - w[3]) as f32 / scale).max(0.0),
-        false => 0.0,
-    }
-}
-
 /// The monitor holding the middle of the window at `origin` (`size`, logical px at `scale`) and
 /// its work area, as `[left, top, right, bottom]` physical px; `None` when Windows won't say.
 #[cfg(windows)]
@@ -277,12 +255,6 @@ fn over_band(class: &str, rect: [i32; 4], band: [i32; 4]) -> Option<bool> {
     (l <= band[0] && r >= band[2] && t <= band[1] && b >= band[3]).then_some(true)
 }
 
-/// Elsewhere the desktop's panels aren't known: the bar keeps its own gap.
-#[cfg(not(windows))]
-pub fn taskbar_inset(_: Point, _: Size, _: f32) -> f32 {
-    0.0
-}
-
 /// The air a normal window keeps from its monitor's work area (logical px).
 pub const WINDOW_MARGIN: f32 = 24.0;
 
@@ -342,7 +314,22 @@ pub fn work_insets(origin: Point, size: Size, scale: f32) -> [f32; 4] {
         return [0.0; 4];
     }
     #[cfg(windows)]
-    let px = monitor_rects(origin, size, scale).map(|(m, w)| insets_of(m, w));
+    let px = monitor_rects(origin, size, scale).map(|(m, w)| {
+        // a window over the taskbar (a game or a picture full screen) hides it: no inset there
+        let bands = [
+            [m[0], m[1], w[0], m[3]],
+            [m[0], m[1], m[2], w[1]],
+            [w[2], m[1], m[2], m[3]],
+            [m[0], w[3], m[2], m[3]],
+        ];
+        let mut i = insets_of(m, w);
+        for (inset, band) in i.iter_mut().zip(bands) {
+            if *inset > 0 && covered(band) {
+                *inset = 0;
+            }
+        }
+        i
+    });
     #[cfg(target_os = "linux")]
     let px = {
         let at = |v: f32| (v * scale).round() as i32;
@@ -414,24 +401,8 @@ thread_local! {
 
 #[cfg(test)]
 mod tests {
-    use super::{Place, holding, over_band};
+    use super::over_band;
     use iced::{Point, Size};
-
-    /// A 4K monitor at 200 % (left of the origin) and a 1080p one at 100 %.
-    fn two() -> [Place; 2] {
-        [
-            Place {
-                origin: (0, 0),
-                px: (1920, 1080),
-                scale: 1.0,
-            },
-            Place {
-                origin: (-3840, 0),
-                px: (3840, 2160),
-                scale: 2.0,
-            },
-        ]
-    }
 
     #[test]
     fn fit_window_shrinks_to_the_work_area_and_centres_inside_it() {
@@ -506,34 +477,6 @@ mod tests {
         // a work area that is bigger or equal: nothing taken
         assert_eq!(insets_of([0, 0, 800, 600], [0, 0, 800, 600]), [0; 4]);
         assert_eq!(insets_of([0, 0, 800, 600], [-10, -10, 900, 700]), [0; 4]);
-    }
-
-    #[test]
-    fn a_widget_is_on_the_monitor_holding_its_middle_at_its_own_scale() {
-        let m = two();
-        let size = Size::new(400.0, 300.0);
-        // on the 1080p one (logical = physical)
-        assert_eq!(
-            holding(&m, Point::new(1000.0, 100.0), size, 1.0),
-            Some(m[0])
-        );
-        // on the 4K one at 200 %: logical x -1500 is physical -3000
-        assert_eq!(
-            holding(&m, Point::new(-1500.0, 100.0), size, 2.0),
-            Some(m[1])
-        );
-        // the same numbers at 100 % are another spot: x 1500 at 200 % is off both
-        assert_eq!(holding(&m, Point::new(3000.0, 100.0), size, 2.0), None);
-        // half over the bezel: the middle decides
-        assert_eq!(
-            holding(&m, Point::new(-250.0, 100.0), size, 2.0),
-            Some(m[1])
-        );
-        assert_eq!(
-            holding(&m, Point::new(-150.0, 100.0), size, 1.0),
-            Some(m[0])
-        );
-        assert_eq!(holding(&m, Point::new(9000.0, 9000.0), size, 1.0), None);
     }
 
     /// A 1920x1080 monitor, a 40 px taskbar band at the bottom.

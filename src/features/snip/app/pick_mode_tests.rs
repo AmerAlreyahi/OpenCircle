@@ -666,16 +666,16 @@ fn c01_12_esc_cancels_and_the_same_key_skips_the_countdown() {
 /// keeps the top centre.
 #[test]
 fn c01_13_the_recording_bar_docks_beside_the_area() {
-    use crate::app::windows::bar_default_at;
+    use crate::app::windows::bar_spot;
     use iced::Size;
     let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
     let bar = Size::new(590.0, 52.0);
-    let at = bar_default_at(bar, 14.0, screen, Some(AREA));
+    let at = bar_spot(bar, screen, 1.0, Some(AREA));
     assert!(
         !Rectangle::new(at, bar).intersects(&AREA),
         "{at:?} outside {AREA:?}"
     );
-    let whole = bar_default_at(bar, 14.0, screen, None);
+    let whole = bar_spot(bar, screen, 1.0, None);
     assert_eq!(
         (whole.x + bar.width / 2.0, whole.y),
         (640.0, 14.0),
@@ -706,10 +706,10 @@ fn c01_14_esc_back_to_the_pick_brings_the_widget_back() {
 /// The bar's window spot the way `show_record_bar` computes it for the current recording.
 fn expected_bar_spot(app: &App) -> iced::Point {
     let bar = app.windows.record_bar().expect("the bar is up");
-    crate::app::windows::bar_default_at(
+    crate::app::windows::bar_spot(
         bar.size(),
-        bar.default_spot(app.rec.screen).y,
         app.rec.screen,
+        app.rec.place.scale,
         app.rec.area,
     )
 }

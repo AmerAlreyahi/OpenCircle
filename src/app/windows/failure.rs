@@ -12,6 +12,8 @@ use crate::shared::kit::error_card::{ErrorCard, error_card};
 use crate::shared::kit::text;
 use crate::shared::kit::themes::c;
 use crate::shared::kit::tokens::{Role, radius, size};
+use crate::shared::widget::spawn;
+use crate::shared::widget::spot::Spot;
 
 /// The window's width (the card's).
 const WIDTH: f32 = 400.0;
@@ -157,21 +159,26 @@ impl Windows {
     fn show_failure(&mut self, failure: Failure, open: bool) -> Task<Msg> {
         let old = self.failure.take().map(|(id, ..)| close(id));
         let size = spoken(|| failure.size(open));
+        let place = Spot::Centre.place_active(None, size, false);
         let (id, shown) = host::open(
             WidgetKind::Failure,
             window::Settings {
                 size,
-                position: Position::Centered,
+                position: spawn::position(place, Position::Centered),
+                visible: place.is_none(),
                 resizable: false,
                 ..window::Settings::default()
             },
             RADIUS,
             super::TOAST,
         );
-        // (placed by the desktop: centred; shown once cut)
-        let shown = shown
-            .then(move |id| appear::<()>(id, super::TOAST))
-            .discard();
+        // (centred on the active screen, else by the desktop; shown once cut)
+        let shown = match place {
+            Some(_) => spawn::placed(id, shown, place, super::TOAST),
+            None => shown
+                .then(move |id| appear::<()>(id, super::TOAST))
+                .discard(),
+        };
         self.failure = Some((id, failure, open));
         Task::batch([old.unwrap_or_else(Task::none), shown])
     }

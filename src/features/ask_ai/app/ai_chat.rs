@@ -18,8 +18,9 @@ use crate::features::ask_ai::screens::ai_chat;
 use crate::features::settings;
 use crate::shared::kit::motion;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::platform::monitor::{self, Place, place_window};
+use crate::shared::platform::monitor::{Place, place_window};
 use crate::shared::platform::shape::Anchor;
+use crate::shared::widget::{screen, spot};
 
 use crate::app::App;
 use crate::shared::picture::{Crop, stack_crops};
@@ -186,17 +187,6 @@ pub(crate) fn desk_pointer(placed: Place, p: Point) -> Point {
             Point::new(x as f32 + p.x * placed.scale, y as f32 + p.y * placed.scale)
         },
         |(x, y)| Point::new(x as f32, y as f32),
-    )
-}
-
-/// A dragged widget's top-left `at` (`size`) held inside the `screen`: 6 px
-/// from its left, right and top, 54 px from its bottom (design 3.4).
-pub(crate) fn held_in(at: Point, size: Size, desk: Rectangle) -> Point {
-    let (e, b) = (motion::DRAG_EDGE, motion::DRAG_EDGE_BOTTOM);
-    let (right, bottom) = (desk.x + desk.width, desk.y + desk.height);
-    Point::new(
-        at.x.clamp(desk.x + e, (right - e - size.width).max(desk.x + e)),
-        at.y.clamp(desk.y + e, (bottom - b - size.height).max(desk.y + e)),
     )
 }
 
@@ -508,14 +498,10 @@ impl App {
     /// Where the chat docks with no overlay: the right of the screen the
     /// pointer is on (`None`: unknown, the desktop decides).
     fn dock_beside_pointer(&self) -> Option<Placing> {
-        let (x, y) = crate::shared::platform::capture::pointer()?;
-        let places = monitor::places();
-        let m = places.iter().copied().find(|m| {
-            (m.origin.0..m.origin.0 + m.px.0 as i32).contains(&x)
-                && (m.origin.1..m.origin.1 + m.px.1 as i32).contains(&y)
-        })?;
-        let (origin, screen) = (m.logical_origin(), m.size());
-        let inset = monitor::taskbar_inset(origin, screen, m.scale);
+        let m = screen::active(None)?;
+        // docked in the work area, all four edges (a taskbar on the left or top counts)
+        let work = screen::work_area(m);
+        let (origin, screen, inset) = (work.logical_origin(), work.size(), 0.0);
         let dock = self.chat_dock(screen, self.chat_side.unwrap_or(card::Side::Right), inset);
         let at = origin + (dock.position() - Point::ORIGIN);
         Some((
@@ -758,9 +744,9 @@ impl App {
             return Task::none();
         };
         let id = chat.id;
-        if let Some(m) = monitor::holding(monitors, chat.at, chat.size, scale) {
-            let (origin, size) = (m.logical_origin(), m.size());
-            chat.home = (origin, size, monitor::taskbar_inset(origin, size, m.scale));
+        if let Some(m) = screen::holding_place(monitors, chat.at, chat.size, scale) {
+            let work = screen::work_area(m);
+            chat.home = (work.logical_origin(), work.size(), 0.0);
         }
         let (origin, screen, inset) = chat.home;
         let here = Rectangle::new(chat.at - iced::Vector::new(origin.x, origin.y), chat.size);
@@ -1105,7 +1091,12 @@ impl App {
                         dock.height.min(area.height - e - b).max(0.0),
                     ),
                 };
-                let at = held_in(held.position(), size, area);
+                // 6 px from its left, right and top, 54 px from its bottom (design 3.4)
+                let kept = Rectangle::new(
+                    Point::new(area.x + e, area.y + e),
+                    Size::new(area.width - 2.0 * e, area.height - e - b),
+                );
+                let at = spot::inside(held.position(), size, kept);
                 // too tall to move up or down inside the edges: only across,
                 // never a jump up when picked up
                 match dock.height + e + b > screen.height / k {

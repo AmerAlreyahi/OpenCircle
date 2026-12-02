@@ -7,13 +7,15 @@
 //! by its slice (K2 `open_at`, K3 `drag`/`remember`, K4 `dock`, K5 `esc`/`keys`/`over_snip`/
 //! `after_hand_off`, K6 `dismiss`/`click_through`, K8 `sized`). No trait, no builder.
 pub(crate) mod capture;
+pub(crate) mod screen;
 pub(crate) mod spawn;
+pub mod spot;
 
 pub use capture::Capture;
 
-/// Where a widget opens (applied from slice K2).
+/// Where a widget opens (the kind of `spot::Spot` it asks for; applied from slice K2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Spot {
+pub enum OpenAt {
     Corner,
     BesideArea,
     At,
@@ -66,7 +68,7 @@ pub struct Dismiss {
 /// What a widget opts into. Values are today's behaviour, kind by kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Behaviours {
-    pub open_at: Spot,
+    pub open_at: OpenAt,
     /// A press on it moves it, across monitors.
     pub drag: bool,
     pub remember: Remember,
@@ -91,7 +93,7 @@ pub struct Behaviours {
 impl Behaviours {
     /// A floating widget that is out of captures and asks for nothing else.
     pub const BASE: Behaviours = Behaviours {
-        open_at: Spot::At,
+        open_at: OpenAt::At,
         drag: false,
         remember: Remember::No,
         dock: Dock::None,

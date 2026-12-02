@@ -162,7 +162,7 @@ fn p09_the_strip_through_a_snip() {
     };
     let mut app = App::idle(window::Id::unique());
     let step = std::sync::Arc::new(Step::new(&crop).unwrap());
-    let _ = app.windows.add_step(crop, None, place, 0.0);
+    let _ = app.windows.add_step(crop, None, place);
     let _ = app
         .windows
         .update(crate::app::windows::Msg::Steps(S::Ready(step, None)));

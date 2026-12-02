@@ -6,12 +6,13 @@ use iced::window::{self, Position};
 use iced::{Point, Rectangle, Size, Task};
 
 use super::host::{self, WidgetKind};
-use super::{Msg, POPUP, Windows, appear, close, platform, shape};
-use crate::features::circle::screens::bar::geometry::dock;
+use super::{Msg, POPUP, Windows, close, platform, shape};
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::kit::{popover, recording as parts};
+use crate::shared::widget::spot::{self, Corner, Spot};
+use crate::shared::widget::{screen, spawn};
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -19,38 +20,32 @@ const ZONE_CORNERS: f32 = 8.0;
 /// The result widget's margin from the monitor work area's bottom-end corner.
 const CORNER: f32 = 16.0;
 
-/// The monitor's work area (taskbar and panels excluded) in logical px.
+/// The monitor's work area (taskbar and panels excluded, all four edges) in logical px.
 pub fn work_rect(place: platform::monitor::Place) -> Rectangle {
-    let origin = place.logical_origin();
-    let size = place.size();
-    let [l, t, r, b] = platform::monitor::work_insets(origin, size, place.scale);
-    Rectangle::new(
-        Point::new(origin.x + l, origin.y + t),
-        Size::new(
-            (size.width - l - r).max(1.0),
-            (size.height - t - b).max(1.0),
-        ),
-    )
+    let work = screen::work_area(place);
+    Rectangle::new(work.logical_origin(), work.size())
 }
 
-/// Where a result widget goes by default: the bottom-end corner of `work` (bottom right in LTR,
-/// bottom left in RTL/Arabic), above the taskbar, with a margin.
-pub fn thumb_spot(size: Size, work: Rectangle, rtl: bool) -> Point {
-    let x = match rtl {
-        true => work.x + CORNER,
-        false => (work.x + work.width - size.width - CORNER).max(work.x),
-    };
-    let y = (work.y + work.height - size.height - CORNER).max(work.y);
-    Point::new(x, y)
-}
-
-/// Where the recording bar opens: next to the recorded `area` (outside its pixels, as Snip's
-/// toolbar docks), or, with a whole screen, at the top centre of `screen` (`top_y` down).
-pub fn bar_default_at(size: Size, top_y: f32, screen: Rectangle, area: Option<Rectangle>) -> Point {
-    match area {
-        Some(a) => dock(a, size, &[screen], None, None),
-        None => Point::new(screen.x + (screen.width - size.width) / 2.0, top_y),
+/// `r` (logical px at `scale`) as a physical `Place` at that scale.
+fn physical(r: Rectangle, scale: f32) -> platform::monitor::Place {
+    let px = |v: f32| (v * scale).round();
+    platform::monitor::Place {
+        origin: (px(r.x) as i32, px(r.y) as i32),
+        px: (px(r.width) as u32, px(r.height) as u32),
+        scale,
     }
+}
+
+/// Where the recording bar opens on `screen` (logical px at `scale`): next to the recorded
+/// `area` (outside its pixels, as Snip's toolbar docks), or, with a whole screen, at the top
+/// centre of `screen` (`TOP` down).
+pub fn bar_spot(size: Size, screen: Rectangle, scale: f32, area: Option<Rectangle>) -> Point {
+    let spot = match area {
+        Some(a) => Spot::BesideArea(physical(a, scale).rect()),
+        None => Spot::Corner(Corner::TopCentre, 0.0, record_bar::TOP),
+    };
+    spot.place(physical(screen, scale), size, false)
+        .logical_origin()
 }
 
 impl Windows {
@@ -72,7 +67,7 @@ impl Windows {
     }
 
     #[cfg(test)]
-    pub fn zone_outlines(&self) -> Vec<Rectangle> {
+    pub fn zone_outlines(&self) -> Vec<platform::monitor::Place> {
         self.zone_outlines.iter().map(|(_, a)| *a).collect()
     }
 
@@ -104,8 +99,8 @@ impl Windows {
     ) -> Task<Msg> {
         let mut bar = bar;
         let size = bar.size();
-        let top_y = bar.default_spot(screen).y;
-        let default_at = |sz: Size| bar_default_at(sz, top_y, screen, area);
+        let scale = self.record_place.scale;
+        let default_at = |sz: Size| bar_spot(sz, screen, scale, area);
         let spot = self.record_spot;
         // the bar's own place is where it sits with nothing under it; its list or card goes on
         // the side with room, and the window stays inside the work area (`kit::popover`)
@@ -118,7 +113,7 @@ impl Windows {
         let base = spot.unwrap_or_else(|| default_at(closed));
         bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
         let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
-        let held = popover::inside(held, size, work);
+        let held = spot::inside(held, size, work);
         match &mut self.record_bar {
             Some((id, shown)) => {
                 let resized = shown.size() != size;
@@ -129,10 +124,13 @@ impl Windows {
                 // (a dragged bar's spot is where it already is)
                 let moved = self.record_placed != Some(at);
                 self.record_placed = Some(at);
-                match (resized, moved) {
-                    (true, _) => window::move_to(id, at).chain(platform::monitor::resize(id, size)),
-                    (false, true) => window::move_to(id, at),
-                    (false, false) => Task::none(),
+                // in physical px: a logical move is read at the scale of the monitor the window is on
+                match resized || moved {
+                    true => platform::monitor::place_window(
+                        id,
+                        physical(Rectangle::new(at, size), scale),
+                    ),
+                    false => Task::none(),
                 }
             }
             None => {
@@ -142,11 +140,12 @@ impl Windows {
                 {
                     self.record_opened_at = Some(at);
                 }
+                let place = physical(Rectangle::new(at, size), scale);
                 let (id, open) = host::open(
                     WidgetKind::RecordBar,
                     window::Settings {
                         size,
-                        position: Position::Specific(at),
+                        position: spawn::position(Some(place), Position::Default),
                         visible: false,
                         resizable: false,
                         ..window::Settings::default()
@@ -155,7 +154,7 @@ impl Windows {
                     POPUP,
                 );
                 self.record_bar = Some((id, bar));
-                open.then(move |id| appear::<Msg>(id, POPUP))
+                spawn::placed(id, open, Some(place), POPUP)
             }
         }
     }
@@ -215,16 +214,24 @@ impl Windows {
     pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
         self.thumb_screen = screen;
         let size = thumb.size();
-        let at = self
-            .thumb_spot
-            .unwrap_or_else(|| thumb_spot(size, screen, crate::shared::kit::dir::rtl()));
+        let scale = self.record_place.scale;
+        // where it was dragged to, else the bottom-end corner of the work area
+        let spot = match self.thumb_spot {
+            Some(at) => Spot::At(physical(Rectangle::new(at, size), scale).origin),
+            None => Spot::Corner(Corner::BottomEnd, CORNER, CORNER),
+        };
+        let place = spot.place(
+            physical(screen, scale),
+            size,
+            crate::shared::kit::dir::rtl(),
+        );
         let radius = thumb.radius();
         let gone = self.close_record_thumb();
         let (id, open) = host::open(
             WidgetKind::ResultWidget,
             window::Settings {
                 size,
-                position: Position::Specific(at),
+                position: spawn::position(Some(place), Position::Default),
                 visible: false,
                 resizable: false,
                 ..window::Settings::default()
@@ -233,7 +240,7 @@ impl Windows {
             POPUP,
         );
         self.record_thumb = Some((id, thumb));
-        Task::batch([gone, open.then(move |id| appear::<Msg>(id, POPUP))])
+        Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
 
     pub fn close_record_thumb(&mut self) -> Task<Msg> {
@@ -251,9 +258,9 @@ impl Windows {
         self.record_thumb.is_some() && !self.thumb_away
     }
 
-    /// Shows `areas` (logical px) as the outlines of the zones hidden in the recording: one
-    /// click-through window each, replaced only when the list changed.
-    pub fn show_zone_outlines(&mut self, areas: &[Rectangle]) -> Task<Msg> {
+    /// Shows `areas` (physical px, each at its monitor's scale) as the outlines of the zones
+    /// hidden in the recording: one click-through window each, replaced only when the list changed.
+    pub fn show_zone_outlines(&mut self, areas: &[platform::monitor::Place]) -> Task<Msg> {
         if self
             .zone_outlines
             .iter()
@@ -270,7 +277,7 @@ impl Windows {
                 WidgetKind::ZoneOutline,
                 window::Settings {
                     size: area.size(),
-                    position: Position::Specific(area.position()),
+                    position: spawn::position(Some(area), Position::Default),
                     visible: false,
                     resizable: false,
                     ..window::Settings::default()
@@ -279,9 +286,10 @@ impl Windows {
                 POPUP,
             );
             self.zone_outlines.push((id, area));
-            tasks.push(open.then(move |id| {
-                appear::<Msg>(id, POPUP).chain(window::enable_mouse_passthrough(id))
-            }));
+            tasks.push(
+                spawn::placed::<Msg>(id, open, Some(area), POPUP)
+                    .chain(window::enable_mouse_passthrough(id)),
+            );
         }
         Task::batch(tasks)
     }
@@ -381,10 +389,8 @@ impl Windows {
     /// Opens the simple trim player centred on `screen` (replacing any open one).
     pub fn show_trim_player(&mut self, player: TrimPlayer, screen: Rectangle) -> Task<Msg> {
         let size = player.size();
-        let at = Point::new(
-            screen.x + ((screen.width - size.width) / 2.0).max(0.0),
-            screen.y + ((screen.height - size.height) / 2.0).max(0.0),
-        );
+        let scale = self.record_place.scale;
+        let place = Spot::Centre.place(physical(screen, scale), size, false);
         let gone = self.close_trim_player();
         // the result widget steps aside: one widget at a time
         let aside = match (&self.record_thumb, self.thumb_away) {
@@ -399,7 +405,7 @@ impl Windows {
             WidgetKind::TrimPlayer,
             window::Settings {
                 size,
-                position: Position::Specific(at),
+                position: spawn::position(Some(place), Position::Default),
                 visible: false,
                 resizable: false,
                 ..window::Settings::default()
@@ -408,7 +414,7 @@ impl Windows {
             POPUP,
         );
         self.trim_player = Some((id, player));
-        Task::batch([gone, open.then(move |id| appear::<Msg>(id, POPUP))])
+        Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
 
     /// Closes the trim player; the result widget comes back at its spot (with what it holds

@@ -11,8 +11,9 @@ use crate::shared::config::BarAnchor;
 use crate::shared::kit::tokens::{size, space, widget_e};
 use crate::shared::kit::{field, grip};
 
-/// Between a bar or chip and the selection, and the minimum distance to screen edges.
-pub(crate) const GAP: f32 = 16.0;
+/// Between a bar or chip and the selection, and the minimum distance to screen edges; and
+/// where Snip's toolbar docks beside an area (both are `widget::spot`'s).
+pub(crate) use crate::shared::widget::spot::{GAP, beside as dock};
 
 /// The bar (the design's search bar, solid): its gap to the work area's edges
 /// (above the taskbar), its top spot's distance from the top (clear of the
@@ -205,61 +206,10 @@ pub(crate) fn free(
     all.into_iter().find(|a| clear(*a)).unwrap_or(chosen)
 }
 
-/// Which of `screens` (work areas) Snip's toolbar docks on for the live area
-/// `area`: the one holding the larger part of it (design state 8), the first
-/// on a tie or when it is on none.
-pub(crate) fn dock_screen(area: Rectangle, screens: &[Rectangle]) -> usize {
-    let part = |s: &Rectangle| area.intersection(s).map_or(0.0, |r| r.width * r.height);
-    (screens.iter().enumerate())
-        .fold((0, 0.0), |(best, most), (i, s)| match part(s) {
-            p if p > most => (i, p),
-            _ => (best, most),
-        })
-        .0
-}
-
-/// Where Snip's editing toolbar (`bar`) docks for the live area `area`
-/// (logical px): centred under it, else above it, else inside its top edge,
-/// else inside its bottom edge; on the screen of `screens` (work areas) that
-/// holds the larger part of the area (`dock_screen`); never off that screen,
-/// and never over `avoid` (the handle being dragged) nor `keep_off` (the
-/// translate pill, which never moves) while another spot is free.
-pub(crate) fn dock(
-    area: Rectangle,
-    bar: Size,
-    screens: &[Rectangle],
-    avoid: Option<Point>,
-    keep_off: Option<Rectangle>,
-) -> Point {
-    let screen = (screens.get(dock_screen(area, screens)).copied()).unwrap_or(area);
-    let part = area.intersection(&screen).unwrap_or(area);
-    let (top, bottom) = (screen.y + GAP, screen.y + screen.height - GAP - bar.height);
-    let x = (part.center_x() - bar.width / 2.0)
-        .min(screen.x + screen.width - GAP - bar.width)
-        .max(screen.x + GAP);
-    let spots = [
-        part.y + part.height + GAP,
-        part.y - GAP - bar.height,
-        part.y + GAP,
-        part.y + part.height - GAP - bar.height,
-    ];
-    let fits = |y: f32| y >= top && y <= bottom;
-    // The handle's own reach around it stays clear.
-    let clear = |y: f32| {
-        let r = Rectangle::new(Point::new(x, y), bar).expand(GAP);
-        avoid.is_none_or(|p| !r.contains(p)) && keep_off.is_none_or(|k| !r.intersects(&k))
-    };
-    let y = (spots.iter().copied())
-        .find(|&y| fits(y) && clear(y))
-        .or_else(|| spots.iter().copied().find(|&y| fits(y)))
-        .unwrap_or(bottom);
-    // on whole px: a bar on half px drew sliver quads (crisp, too)
-    Point::new(x.round(), y.min(bottom).max(top).round())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::widget::screen::holding;
 
     const SCREEN: Size = Size::new(1920.0, 1080.0);
     const BAR: Size = Size::new(400.0, 56.0);
@@ -466,14 +416,14 @@ mod tests {
         let right = sel(1920.0, -600.0, 1280.0, 1800.0);
         // 420 px on the left, 380 on the right: the left one, above the area
         let a = sel(1500.0, 900.0, 800.0, 150.0);
-        assert_eq!(dock_screen(a, &[left, right]), 0);
+        assert_eq!(holding(&[left, right], a), Some(0));
         let p = dock(a, BAR, &[left, right], None, None);
         let r = Rectangle::new(p, BAR);
         assert!(r.x >= left.x + GAP && r.x + r.width <= left.x + left.width - GAP);
         assert_eq!(p.y, 900.0 - GAP - BAR.height, "above it: no room below");
         // mostly on the right: under the area there
         let b = sel(1800.0, 900.0, 800.0, 150.0);
-        assert_eq!(dock_screen(b, &[left, right]), 1);
+        assert_eq!(holding(&[left, right], b), Some(1));
         let p = dock(b, BAR, &[left, right], None, None);
         let r = Rectangle::new(p, BAR);
         assert!(r.x >= right.x + GAP && r.x + r.width <= right.x + right.width - GAP);
@@ -482,7 +432,10 @@ mod tests {
             900.0 + 150.0 + GAP,
             "under the area on the right screen"
         );
-        // on neither (a gap between offset screens): the first one
-        assert_eq!(dock_screen(sel(5000.0, 0.0, 10.0, 10.0), &[left, right]), 0);
+        // on neither (past the desktop's edge): the nearest one
+        assert_eq!(
+            holding(&[left, right], sel(5000.0, 0.0, 10.0, 10.0)),
+            Some(1)
+        );
     }
 }

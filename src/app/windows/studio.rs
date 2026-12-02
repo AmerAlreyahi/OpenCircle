@@ -488,14 +488,7 @@ impl Windows {
                     .into_iter()
                     .next()
                 {
-                    Some(place) => {
-                        let inset = crate::shared::platform::monitor::taskbar_inset(
-                            place.logical_origin(),
-                            place.size(),
-                            place.scale,
-                        );
-                        self.add_step_of(super::StepSource::Doc(doc), None, place, inset)
-                    }
+                    Some(place) => self.add_step_of(super::StepSource::Doc(doc), None, place),
                     None => Task::none(),
                 }
             }
@@ -505,14 +498,7 @@ impl Windows {
                     .into_iter()
                     .next();
                 match place {
-                    Some(place) => {
-                        let inset = crate::shared::platform::monitor::taskbar_inset(
-                            place.logical_origin(),
-                            place.size(),
-                            place.scale,
-                        );
-                        self.add_step(crop, None, place, inset)
-                    }
+                    Some(place) => self.add_step(crop, None, place),
                     None => Task::none(),
                 }
             }

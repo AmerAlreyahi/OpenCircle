@@ -202,7 +202,7 @@ fn floating_windows() -> (Windows, window::Id, window::Id) {
         scale: 1.0,
     };
     let strip = window::Id::unique();
-    windows.steps = Some((Some(strip), Strip::new(monitor, 0.0, false)));
+    windows.steps = Some((Some(strip), Strip::new(monitor, [0.0; 4], false)));
     let _ = windows.toast("Copied", true, None, 1000);
     let card = update_card::Card::preview("9.9.9", "notes", "https://example.invalid");
     let _ = windows.update_card(card);
@@ -274,14 +274,18 @@ fn the_update_pill_docks_above_the_tray() {
         px: (1920, 1080),
         scale: 1.0,
     };
-    let p = pill_place(monitor, 40.0, Size::new(400.0, 64.0));
+    let pill = |m, bar| {
+        let work = screen::work_of(m, [0.0, 0.0, 0.0, bar]);
+        Spot::Corner(Corner::BottomRight, 16.0, 12.0).place(work, Size::new(400.0, 64.0), false)
+    };
+    let p = pill(monitor, 40.0);
     assert_eq!(p.origin, (1920 - 16 - 400, 1080 - 40 - 12 - 64));
     let hidpi = platform::monitor::Place {
         scale: 2.0,
         px: (3840, 2160),
         ..monitor
     };
-    let p = pill_place(hidpi, 40.0, Size::new(400.0, 64.0));
+    let p = pill(hidpi, 40.0);
     assert_eq!(
         (p.origin, p.px),
         ((3840 - 32 - 800, 2160 - 104 - 128), (800, 128))
@@ -1255,7 +1259,7 @@ fn w108_the_strip_opens_where_the_user_left_it_on_that_screen() {
         px: (1920, 1080),
         scale: 1.0,
     };
-    let _ = w.add_step(picture(60, 40), None, place, 0.0);
+    let _ = w.add_step(picture(60, 40), None, place);
     assert_eq!(w.steps.as_ref().unwrap().1.place().origin, (640, 200));
 }
 
@@ -1327,7 +1331,7 @@ fn w108_the_strip_opens_at_its_saved_spot_on_that_screen_and_stays_on_screen() {
     let origin_of = |cfg: &crate::shared::config::Config, monitor| {
         crate::shared::config::with_test_config(cfg.clone(), || {
             let mut w = Windows::default();
-            let _ = w.add_step(picture(60, 40), None, monitor, 0.0);
+            let _ = w.add_step(picture(60, 40), None, monitor);
             w.steps.as_ref().unwrap().1.place().origin
         })
     };
@@ -1478,10 +1482,11 @@ fn u06_8_only_the_bar_and_outlines_stay_out_of_captures() {
     let secs = std::time::Duration::from_secs(5);
     let mut w = Windows::default();
     let _ = w.show_record_bar(Bar::new(false), screen, None);
-    let _ = w.show_zone_outlines(&[Rectangle::new(
-        Point::new(10.0, 10.0),
-        Size::new(100.0, 80.0),
-    )]);
+    let _ = w.show_zone_outlines(&[platform::monitor::Place {
+        origin: (10, 10),
+        px: (100, 80),
+        scale: 1.0,
+    }]);
     let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
     let _ = w.show_trim_player(TrimPlayer::new(false, secs), screen);
     let _ = w.toast(
@@ -1644,12 +1649,26 @@ fn u05_6_result_widget_default_position_ltr_rtl_and_drag_memory() {
     use crate::features::snip::screens::record_result::{CHIP, THUMB, Thumb};
     let work = iced::Rectangle::new(Point::new(100.0, 20.0), Size::new(1920.0, 1032.0));
     for sz in [THUMB, CHIP] {
-        let ltr = super::record::thumb_spot(sz, work, false);
-        assert_eq!(ltr.x, work.x + work.width - sz.width - 16.0);
-        assert_eq!(ltr.y, work.y + work.height - sz.height - 16.0);
-        let rtl = super::record::thumb_spot(sz, work, true);
-        assert_eq!(rtl.x, work.x + 16.0);
-        assert_eq!(rtl.y, work.y + work.height - sz.height - 16.0);
+        for (rtl, x) in [
+            (false, work.x + work.width - sz.width - 16.0),
+            (true, work.x + 16.0),
+        ] {
+            let _guard = crate::shared::kit::dir::scope(rtl);
+            platform::monitor::PLACED.with(|p| p.borrow_mut().clear());
+            let mut w = Windows::default();
+            let _ = w.show_record_thumb(
+                Thumb::new(sz == CHIP, std::time::Duration::from_secs(5)),
+                work,
+            );
+            let placed = platform::monitor::PLACED
+                .with(|p| p.borrow().last().copied())
+                .unwrap()
+                .1;
+            assert_eq!(
+                placed.logical_origin(),
+                Point::new(x, work.y + work.height - sz.height - 16.0)
+            );
+        }
     }
 
     // Dragging remembers the spot; closing resets grabbed so OS initial-move events don't clobber it.
@@ -1689,7 +1708,7 @@ mod p09_strip {
     pub(super) fn opened(overlay: Option<window::Id>) -> (Windows, window::Id) {
         let mut w = Windows {
             overlay,
-            steps: Some((None, Strip::new(screen(), 0.0, false))),
+            steps: Some((None, Strip::new(screen(), [0.0; 4], false))),
             ..Windows::default()
         };
         let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
@@ -1750,5 +1769,128 @@ mod p09_strip {
         assert!(w.steps.as_mut().unwrap().1.push(step));
         w.pins.clear();
         (w, strip)
+    }
+}
+
+/// W-01 K2 (G9, G3): every widget opens on the ACTIVE screen, in physical px at that screen's
+/// own scale. Two screens, 1.0 and 1.5; the pointer (the action) is on the second.
+mod k2_active_screen {
+    use super::*;
+    use crate::shared::platform::monitor::{PLACED, Place};
+    use crate::shared::widget::screen::test_screens;
+
+    const A: Place = Place {
+        origin: (0, 0),
+        px: (1920, 1080),
+        scale: 1.0,
+    };
+    const B: Place = Place {
+        origin: (1920, 0),
+        px: (2880, 1620),
+        scale: 1.5,
+    };
+
+    fn placed(id: window::Id) -> Vec<Place> {
+        PLACED.with(|p| {
+            (p.borrow().iter())
+                .filter(|(i, _)| *i == id)
+                .map(|(_, pl)| *pl)
+                .collect()
+        })
+    }
+
+    fn inside(p: Place, screen: Place) -> bool {
+        let (x, y) = p.origin;
+        x >= screen.origin.0
+            && y >= screen.origin.1
+            && x + p.px.0 as i32 <= screen.origin.0 + screen.px.0 as i32
+            && y + p.px.1 as i32 <= screen.origin.1 + screen.px.1 as i32
+    }
+
+    /// The What card, the update card, the failure card and a toast with no place go to the
+    /// pointer's screen (before: the primary one), centred, at that screen's scale.
+    #[test]
+    fn k2_a_card_opened_by_an_action_on_screen_2_lands_on_screen_2() {
+        for (pointer, screen) in [((2500, 300), B), ((100, 100), A)] {
+            test_screens(vec![A, B], Some(pointer));
+            PLACED.with(|p| p.borrow_mut().clear());
+            let mut w = Windows::default();
+            let _ = w.open_what_card();
+            let _ = w.update_card(update_card::Card::preview(
+                "0.6.2",
+                "Notes",
+                "https://example.invalid",
+            ));
+            let _ = w.failure(super::super::failure::Failure {
+                headline: "Title".into(),
+                hint: "Hint".into(),
+                detail: String::new(),
+                fix: None,
+            });
+            let _ = w.toast(
+                "Saved",
+                crate::shared::kit::toast::Tone::Neutral,
+                None,
+                2000,
+            );
+            let ids = [
+                w.what_card_id().unwrap(),
+                w.update_card.as_ref().unwrap().0,
+                w.failure.as_ref().unwrap().0,
+                w.toasts.last().unwrap().0,
+            ];
+            for id in ids {
+                let p = placed(id);
+                assert_eq!(p.len(), 1, "placed once: {p:?}");
+                assert_eq!(p[0].scale, screen.scale);
+                assert!(inside(p[0], screen), "{:?} on {screen:?}", p[0]);
+                // centred
+                let mid = p[0].origin.0 + p[0].px.0 as i32 / 2;
+                assert!((mid - (screen.origin.0 + screen.px.0 as i32 / 2)).abs() <= 1);
+            }
+        }
+    }
+
+    /// The recording widgets: physical px at the recording's scale (before: the logical px
+    /// of the monitor the window happened to open on).
+    #[test]
+    fn k2_the_recording_widgets_are_placed_in_physical_px_at_the_screens_scale() {
+        use crate::features::snip::screens::record_bar::Bar;
+        use crate::features::snip::screens::record_result::Thumb;
+        use crate::features::snip::screens::trim_player::TrimPlayer;
+        let screen = Rectangle::new(B.logical_origin(), B.size());
+        let secs = std::time::Duration::from_secs(5);
+        PLACED.with(|p| p.borrow_mut().clear());
+        let mut w = Windows {
+            record_place: B,
+            ..Windows::default()
+        };
+        let _ = w.show_record_bar(Bar::new(false), screen, None);
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let _ = w.show_trim_player(TrimPlayer::new(false, secs), screen);
+        let _ = w.show_zone_outlines(&[Place {
+            origin: (2000, 200),
+            px: (300, 200),
+            scale: 1.5,
+        }]);
+        let ids = [
+            w.record_bar_window().unwrap(),
+            w.record_thumb_window().unwrap(),
+            w.trim_player_window().unwrap(),
+            w.zone_outlines[0].0,
+        ];
+        for id in ids {
+            let p = placed(id);
+            assert_eq!(p.len(), 1, "{p:?}");
+            assert_eq!(p[0].scale, 1.5);
+            assert!(inside(p[0], B), "{:?} on screen 2", p[0]);
+        }
+        // the zone outline is exactly where the zone is
+        assert_eq!(placed(ids[3])[0].origin, (2000, 200));
+        // a move of the bar is physical too (a spot it was left at)
+        w.record_spot = Some(Point::new(1400.0, 80.0));
+        PLACED.with(|p| p.borrow_mut().clear());
+        let _ = w.show_record_bar(Bar::new(false), screen, None);
+        assert_eq!(placed(ids[0])[0].origin, (2100, 120));
     }
 }

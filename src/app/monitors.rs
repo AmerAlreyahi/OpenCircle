@@ -72,7 +72,7 @@ impl Screen {
             place,
             frame,
             view: view_of(start, place),
-            inset: crate::shared::platform::monitor::taskbar_inset(
+            inset: crate::shared::widget::screen::bottom_inset(
                 place.logical_origin(),
                 place.size(),
                 place.scale,
@@ -295,12 +295,12 @@ impl App {
 
     /// The screen holding the larger part of `area` (image px), the starting
     /// one on a tie: where a long capture of it runs and a pin of it floats
-    /// (the toolbar's own rule, `bar::dock_screen`). An area across screens is
+    /// (`widget::screen::holding`). An area across screens is
     /// taken on that one only (its part there), never across a bezel.
     pub(crate) fn on_area(&self, area: Rectangle) -> On {
         let all = self.screens_on();
         let rects: Vec<Rectangle> = all.iter().map(|on| self.monitor_of(on)).collect();
-        all[crate::features::circle::screens::bar::geometry::dock_screen(area, &rects)]
+        all[crate::shared::widget::screen::holding(&rects, area).unwrap_or(0)]
     }
 
     /// The monitor `on` in the starting screen's px.

@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use iced::widget::{column, mouse_area};
-use iced::{Element, Point, Size, mouse};
+use iced::{Element, Size, mouse};
 
 use crate::features::snip::record::clock;
 use crate::features::snip::record::state::Fault;
@@ -37,7 +37,8 @@ const PAD: f32 = 8.0;
 /// A group heading of the device list.
 const HEADING: f32 = 30.0;
 /// The distance from the screen's top edge (the design: 14 px).
-const TOP: f32 = 14.0;
+/// The bar's distance from the top of its screen (logical px).
+pub const TOP: f32 = 14.0;
 
 /// Which popover hangs under the recording bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -239,13 +240,6 @@ impl Bar {
             _ => self.bar_width(),
         };
         Size::new(width, parts::BAR_H + under)
-    }
-
-    /// Where the window goes by default: the top centre of `screen` (logical
-    /// origin and size), `TOP` px down.
-    pub fn default_spot(&self, screen: iced::Rectangle) -> Point {
-        let width = self.size().width;
-        Point::new(screen.x + (screen.width - width) / 2.0, screen.y + TOP)
     }
 
     pub fn view(&self, corners: f32) -> Element<'_, Msg> {
@@ -607,7 +601,7 @@ impl Bar {
 mod tests {
     use super::*;
     use crate::shared::kit::testing::{arabic, golden, shot};
-    use iced::Rectangle;
+    use iced::{Point, Rectangle};
 
     fn bar(phase: Phase, audio: bool) -> Bar {
         let mut b = Bar::new(audio);
@@ -723,13 +717,16 @@ mod tests {
     /// second screen's origin moves it with the screen.
     #[test]
     fn r02_3_the_bar_opens_at_the_top_centre_of_its_screen() {
+        use crate::app::windows::bar_spot;
         let b = bar(Phase::Recording, false);
         let screen = Rectangle::new(Point::new(0.0, 0.0), Size::new(1920.0, 1080.0));
-        let at = b.default_spot(screen);
+        let at = bar_spot(b.size(), screen, 1.0, None);
         assert_eq!(at.y, TOP);
-        assert!((at.x + b.size().width / 2.0 - 960.0).abs() < 0.01);
+        assert!((at.x + b.size().width / 2.0 - 960.0).abs() < 0.51);
         let second = Rectangle::new(Point::new(1920.0, 0.0), Size::new(1280.0, 720.0));
-        assert!((b.default_spot(second).x + b.size().width / 2.0 - 2560.0).abs() < 0.01);
+        assert!(
+            (bar_spot(b.size(), second, 1.0, None).x + b.size().width / 2.0 - 2560.0).abs() < 0.51
+        );
     }
 
     /// R02-4: a press on the bar's body starts the window drag.

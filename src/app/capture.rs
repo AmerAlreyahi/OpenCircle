@@ -24,8 +24,9 @@ use crate::features::circle::app::quick;
 use crate::features::circle::app::quick::{Quick, Start};
 use crate::features::snip::screens::pick::Snip;
 use crate::shared::kit::motion;
-use crate::shared::platform::monitor::{place_window, taskbar_inset};
+use crate::shared::platform::monitor::place_window;
 use crate::shared::platform::shape;
+use crate::shared::widget::screen::bottom_inset;
 use crate::{
     app::windows,
     features::{circle::screens::overlay, snip::screens::pick},
@@ -408,7 +409,7 @@ impl App {
         self.o.scale = scale;
         self.o.screen = size;
         self.o.origin = origin;
-        self.o.work_inset = taskbar_inset(origin, size, scale);
+        self.o.work_inset = bottom_inset(origin, size, scale);
     }
 
     /// The shown monitor in physical desktop px.

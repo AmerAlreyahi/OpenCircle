@@ -19,7 +19,8 @@ use crate::app::background::background;
 use crate::app::message::{Message, PickAct, PillPlace, Purpose};
 use crate::features::circle::app::quick::Quick;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::platform::monitor::{self, taskbar_inset};
+use crate::shared::platform::monitor;
+use crate::shared::widget::screen::bottom_inset;
 use crate::{
     app::windows,
     features::{
@@ -309,7 +310,7 @@ impl App {
         };
         let size = windows::toast_size(&text);
         let (origin, screen, scale, _) = place;
-        let inset = taskbar_inset(origin, screen, scale);
+        let inset = bottom_inset(origin, screen, scale);
         // Wayland can't cut a window to the pill (it would be a square box):
         // the overlay, still up, draws it at its place, then closes; Snip's
         // toolbar is still there too, so it goes beside both (beside the

@@ -260,7 +260,7 @@ impl Session {
     /// (full screen means the full screen; only live reads the window),
     /// but the OS taskbar (`taskbar` frame px under the monitor's work area)
     /// is the desktop's chrome: its clock was translated ("PM" -> "مساءً").
-    // ponytail: a bottom taskbar only (`taskbar_inset`); a side or top one,
+    // ponytail: a bottom taskbar only (`screen::bottom_inset`); a side or top one,
     // or GNOME's top bar (Wayland tells no work area), is still read.
     pub fn start(
         frame: image::Handle,

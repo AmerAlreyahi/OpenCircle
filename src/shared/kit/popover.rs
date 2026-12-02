@@ -182,18 +182,9 @@ pub fn place_in(button: Rectangle, size: Size, end: bool, free: Rectangle) -> Po
 /// recording bar's lists and cards, a card in a window): `room` tall, under the widget at
 /// `widget_y` (`widget_h` tall), it goes ABOVE it when there is no room below in the work
 /// area (`bottom` = the area's bottom edge). Where it goes is then kept inside that area
-/// (`inside`).
+/// (`widget::spot::inside`).
 pub fn opens_above(widget_y: f32, widget_h: f32, room: f32, bottom: f32) -> bool {
     widget_y + widget_h + room > bottom
-}
-
-/// `at` (a window's top-left) moved the least that puts a window of `size` inside `area`.
-pub fn inside(at: Point, size: Size, area: Rectangle) -> Point {
-    let fit = |v: f32, lo: f32, whole: f32, side: f32| v.min(lo + whole - side).max(lo);
-    Point::new(
-        fit(at.x, area.x, area.width, size.width),
-        fit(at.y, area.y, area.height, size.height),
-    )
 }
 
 /// `base` with `content` in a card hung from `button` (a `track`ed rectangle): the card

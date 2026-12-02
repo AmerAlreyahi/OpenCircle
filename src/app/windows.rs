@@ -26,6 +26,9 @@ use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::platform;
 use crate::shared::platform::sys::pointer;
 use crate::shared::theme;
+use crate::shared::widget::screen;
+use crate::shared::widget::spawn;
+use crate::shared::widget::spot::{Corner, Spot};
 use crate::{
     app::screens::{update_card, update_pill, what_card},
     features::settings,
@@ -248,6 +251,8 @@ pub struct Windows {
     thumb_spot: Option<Point>,
     /// The work area of the recording's screen (taskbar left out): where the bar and its lists stay.
     pub record_work: Rectangle,
+    /// The recording's screen: the scale its widgets' logical px are read at (placed in physical px).
+    pub record_place: platform::monitor::Place,
     thumb_grabbed: bool,
     /// The result widget's window is closed while the trim player is open (two widgets never
     /// show at once); its `Thumb` stays, and the window comes back with the player's close.
@@ -256,7 +261,7 @@ pub struct Windows {
     thumb_screen: Rectangle,
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area
     /// (logical px) each shows.
-    zone_outlines: Vec<(window::Id, Rectangle)>,
+    zone_outlines: Vec<(window::Id, platform::monitor::Place)>,
     /// A recording is on without a bar (the tray is its bar): the beat still runs.
     pub record_beat: bool,
 }
@@ -705,15 +710,14 @@ impl Windows {
 
     /// Adds `crop` (a snip, annotated and flattened) as the next step, or in
     /// place of the `update`th; packed on a thread. The first step opens the
-    /// strip on `monitor` (`inset`: its taskbar, logical px).
+    /// strip on `monitor`, inside its work area.
     pub fn add_step(
         &mut self,
         crop: Crop,
         update: Option<usize>,
         monitor: platform::monitor::Place,
-        inset: f32,
     ) -> Task<Msg> {
-        self.add_step_of(StepSource::Crop(crop), update, monitor, inset)
+        self.add_step_of(StepSource::Crop(crop), update, monitor)
     }
 
     /// `add_step` of the Studio's document: flattened on the thread too, and the Studio's sidebar
@@ -723,7 +727,6 @@ impl Windows {
         source: StepSource,
         update: Option<usize>,
         monitor: platform::monitor::Place,
-        inset: f32,
     ) -> Task<Msg> {
         let fresh = match &self.steps {
             None => true,
@@ -733,7 +736,7 @@ impl Windows {
             // a cleared strip's steps go now (its window shows the new strip)
             let id = self.steps.take().and_then(|(id, _)| id);
             let rtl = crate::shared::kit::dir::rtl(); // the strip docks on the side the text starts
-            let mut strip = Strip::new(monitor, inset, rtl);
+            let mut strip = Strip::new(monitor, screen::insets(monitor), rtl);
             let saved = config::current().snip.steps_spot;
             if let Some(at) = (self.strip_spots.get(&monitor.origin).copied())
                 .or_else(|| saved_spot(saved, monitor.origin))
@@ -931,11 +934,7 @@ impl Windows {
                 .chain(platform::windows::stay_topmost(id)),
             None => Task::none(),
         };
-        open.then(move |id| {
-            platform::monitor::place_window::<()>(id, place).chain(appear(id, POPUP))
-        })
-        .discard()
-        .chain(above)
+        spawn::placed(id, open, Some(place), POPUP).chain(above)
     }
 
     /// Windows: the strip above every overlay window again (the ones over the other
@@ -1118,9 +1117,7 @@ impl Windows {
             WidgetKind::Pin,
             window::Settings {
                 size: base * zoom,
-                position: place.map_or(Position::Centered, |p| {
-                    Position::Specific(p.logical_origin())
-                }),
+                position: spawn::position(place, Position::Centered),
                 // placed first, then faded in (below)
                 visible: place.is_none(),
                 resizable: false,
@@ -1132,14 +1129,7 @@ impl Windows {
         // At its exact place in physical px before it shows: iced places a new
         // window in logical px at the scale of the monitor it opens on, not the
         // one it goes to (#149; a pin of another screen at another scale).
-        let open = match place {
-            Some(place) => open
-                .then(move |id| {
-                    platform::monitor::place_window::<()>(id, place).chain(appear(id, POPUP))
-                })
-                .discard(),
-            None => open.discard(),
-        };
+        let open = spawn::placed(id, open, place, POPUP);
         crate::log!("[opencircle] pinned {}x{}", crop.width, crop.height);
         let handle = image::Handle::from_rgba(crop.width, crop.height, crop.rgba);
         self.pins.push(Pin {
@@ -1315,14 +1305,13 @@ impl Windows {
         action: Option<&'static str>,
         size: Size,
     ) -> (window::Id, Task<Msg>) {
+        // none asked: centred on the active screen (owner, 2026-11-29)
+        let at = at.or_else(|| Spot::Centre.place_active(None, size, false));
         let (id, open) = host::open(
             WidgetKind::Toast,
             window::Settings {
                 size,
-                position: match at {
-                    Some(place) => Position::Specific(place.logical_origin()),
-                    None => Position::Centered,
-                },
+                position: spawn::position(at, Position::Centered),
                 // placed first, then faded in (below)
                 visible: at.is_none(),
                 resizable: false,
@@ -1334,14 +1323,7 @@ impl Windows {
         // At its exact place in physical px before it fades in (its rise moves
         // from there): iced places a new window in logical px at the scale of
         // the monitor it opens on, not the one it goes to (#149).
-        let open = match at {
-            Some(place) => open
-                .then(move |id| {
-                    platform::monitor::place_window::<()>(id, place).chain(appear(id, TOAST))
-                })
-                .discard(),
-            None => open.discard(),
-        };
+        let open = spawn::placed(id, open, at, TOAST);
         self.toasts
             .push((id, text.to_string(), tone.into(), action));
         if action.is_some() {
@@ -1384,11 +1366,13 @@ impl Windows {
         }
         let card = what_card::Card::new(&config::current());
         let size = spoken(|| card.size());
+        let place = Spot::Centre.place_active(None, size, false);
         let (id, open) = host::open(
             WidgetKind::WhatCard,
             window::Settings {
                 size,
-                position: Position::Centered,
+                position: spawn::position(place, Position::Centered),
+                visible: place.is_none(),
                 resizable: false,
                 ..window::Settings::default()
             },
@@ -1396,7 +1380,7 @@ impl Windows {
             POPUP,
         );
         self.what_card = Some((id, card));
-        open.discard().chain(window::gain_focus(id))
+        spawn::placed(id, open, place, POPUP).chain(window::gain_focus(id))
     }
 
     /// The card's window (tests).
@@ -1421,11 +1405,13 @@ impl Windows {
             self.update_card = Some((id, card));
             return platform::monitor::resize(id, size);
         }
+        let place = Spot::Centre.place_active(None, size, false);
         let (id, open) = host::open(
             WidgetKind::UpdateCard,
             window::Settings {
                 size,
-                position: Position::Centered,
+                position: spawn::position(place, Position::Centered),
+                visible: place.is_none(),
                 resizable: false,
                 ..window::Settings::default()
             },
@@ -1433,9 +1419,10 @@ impl Windows {
             POPUP,
         );
         self.update_card = Some((id, card));
+        let open = spawn::placed(id, open, place, POPUP);
         match old {
-            Some(old) => Task::batch([open.discard(), close(old)]),
-            None => open.discard(),
+            Some(old) => Task::batch([open, close(old)]),
+            None => open,
         }
     }
 
@@ -1449,21 +1436,22 @@ impl Windows {
             return old.unwrap_or_else(Task::none);
         };
         let size = spoken(|| pill.size());
+        // the tray's corner: the main screen's bottom right, 16 px in and 12 px over the taskbar
         let place = platform::monitor::places()
             .into_iter()
             .min_by_key(|m| (m.origin.0 != 0 || m.origin.1 != 0, m.origin))
             .map(|m| {
-                let inset = platform::monitor::taskbar_inset(m.logical_origin(), m.size(), m.scale);
-                pill_place(m, inset, size)
+                Spot::Corner(Corner::BottomRight, 16.0, 12.0).place(
+                    screen::work_area(m),
+                    size,
+                    false,
+                )
             });
         let (id, open) = host::open(
             WidgetKind::UpdatePill,
             window::Settings {
                 size,
-                position: match place {
-                    Some(p) => Position::Specific(p.logical_origin()),
-                    None => Position::Default,
-                },
+                position: spawn::position(place, Position::Default),
                 visible: place.is_none(),
                 resizable: false,
                 ..window::Settings::default()
@@ -1471,14 +1459,7 @@ impl Windows {
             update_pill::RADIUS,
             TOAST,
         );
-        let open = match place {
-            Some(place) => open
-                .then(move |id| {
-                    platform::monitor::place_window::<()>(id, place).chain(appear(id, TOAST))
-                })
-                .discard(),
-            None => open.discard(),
-        };
+        let open = spawn::placed(id, open, place, TOAST);
         self.update_pill = Some((id, pill, Instant::now()));
         self.pill_turn = 0.0;
         Task::batch([old.unwrap_or_else(Task::none), open])
@@ -3071,33 +3052,6 @@ pub fn taken_notice(taken: &[String], told: &[String]) -> Option<String> {
     Some(crate::shared::app_language::fmt(key, &[&keys.join(", ")]))
 }
 
-/// The update pill's window on `monitor` (a taskbar `inset` logical px tall at
-/// its bottom) for a pill of `size` logical px: its bottom-right corner, 16 px
-/// from the edge and 12 px above the taskbar (the design's board "Update").
-fn pill_place(
-    monitor: platform::monitor::Place,
-    inset: f32,
-    size: Size,
-) -> platform::monitor::Place {
-    const RIGHT: f32 = 16.0;
-    const ABOVE: f32 = 12.0;
-    let s = monitor.scale;
-    let px = (
-        (size.width * s).round() as i32,
-        (size.height * s).round() as i32,
-    );
-    let (ox, oy) = monitor.origin;
-    let (w, h) = (monitor.px.0 as i32, monitor.px.1 as i32);
-    platform::monitor::Place {
-        origin: (
-            ox + w - (RIGHT * s).round() as i32 - px.0,
-            oy + h - ((inset + ABOVE) * s).round() as i32 - px.1,
-        ),
-        px: (px.0 as u32, px.1 as u32),
-        scale: s,
-    }
-}
-
 /// A toast's window size (logical px): the pill's (`screens::toast::size`).
 pub fn toast_size(text: &str) -> Size {
     spoken(|| toast::size(text))
@@ -3175,7 +3129,7 @@ pub mod host;
 pub use failure::capture_failed;
 mod record;
 #[cfg(test)]
-pub(crate) use record::bar_default_at;
+pub(crate) use record::bar_spot;
 pub use record::work_rect;
 mod studio;
 #[cfg(test)]

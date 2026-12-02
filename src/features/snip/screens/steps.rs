@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use iced::widget::tooltip::Position as Side;
 use iced::widget::{Space, column, container, image, mouse_area};
-use iced::{Center, Element, Fill, Point, Size};
+use iced::{Center, Element, Fill, Point, Rectangle, Size};
 
 use crate::shared::kit::button::{self, Kind};
 use crate::shared::kit::icon::Icon;
@@ -28,6 +28,7 @@ use crate::shared::kit::tooltip::tip;
 use crate::shared::kit::{grip, scroll, toast};
 use crate::shared::picture::{Crop, encode_png, fit_long_edge};
 use crate::shared::platform::monitor::{self, Place};
+use crate::shared::widget::{screen, spot};
 
 /// Steps at most (open point 3: 12).
 pub const MAX: usize = crate::features::snip::annotate::STEPS_MAX;
@@ -241,17 +242,18 @@ pub struct Strip {
     pub rtl: bool,
     /// Docked at the left edge.
     left: bool,
-    /// Where it was dragged to (logical px from the work area's corner); else docked
+    /// Where it was dragged to (logical px from the monitor's origin); else docked
     /// at its edge, centred.
     spot: Option<Point>,
-    /// Its monitor and the taskbar's share of its bottom (logical px).
+    /// Its monitor and what the taskbar and panels take of its edges
+    /// (`[left, top, right, bottom]`, logical px).
     monitor: Place,
-    inset: f32,
+    insets: [f32; 4],
 }
 
 impl Strip {
-    /// An empty strip on `monitor` (`inset`: the taskbar's logical px).
-    pub fn new(monitor: Place, inset: f32, rtl: bool) -> Strip {
+    /// An empty strip on `monitor` (`insets`: the taskbar's and panels', `screen::insets`).
+    pub fn new(monitor: Place, insets: [f32; 4], rtl: bool) -> Strip {
         Strip {
             steps: Vec::new(),
             undo: None,
@@ -267,7 +269,7 @@ impl Strip {
             left: rtl,
             spot: None,
             monitor,
-            inset,
+            insets,
         }
     }
 
@@ -492,9 +494,13 @@ impl Strip {
     }
 
     /// Its monitor's work area, logical px from the monitor's origin.
-    fn work(&self) -> Size {
+    fn work(&self) -> Rectangle {
         let s = self.monitor.size();
-        Size::new(s.width, s.height - self.inset)
+        let [l, t, r, b] = self.insets;
+        Rectangle::new(
+            Point::new(l, t),
+            Size::new(s.width - l - r, s.height - t - b),
+        )
     }
 
     /// Where the window goes: at its edge, 12 px in, centred (or where it was
@@ -512,10 +518,10 @@ impl Strip {
     /// (`at` is logical px at its window's `scale`): dragged to another
     /// screen it docks to that screen's edge (its work area, its DPI).
     pub fn dock_on(&mut self, at: Point, scale: f32, monitors: &[Place]) -> bool {
-        if let Some(m) = monitor::holding(monitors, at, self.size(), scale)
+        if let Some(m) = screen::holding_place(monitors, at, self.size(), scale)
             && m != self.monitor
         {
-            self.inset = monitor::taskbar_inset(m.logical_origin(), m.size(), m.scale);
+            self.insets = screen::insets(m);
             self.monitor = m;
         }
         let now = self.place().origin;
@@ -553,7 +559,8 @@ impl Strip {
         );
         let gap = (8.0 * k).round() as i32;
         let x = strip.origin.0 + strip.px.0 as i32 / 2 - w / 2;
-        let bottom = self.monitor.origin.1 + ((self.work().height) * k) as i32;
+        let work = self.work();
+        let bottom = self.monitor.origin.1 + ((work.y + work.height) * k) as i32;
         let below = strip.origin.1 + strip.px.1 as i32 + gap;
         let y = match below + h <= bottom {
             true => below,
@@ -762,26 +769,25 @@ struct Words {
     step: &'static str,
 }
 
-/// The strip's window on `monitor` (work area `work`, logical): `size`
-/// (logical) at the left or right edge, `MARGIN` in, or at `spot` (dragged), centred vertically,
-/// inside the work area. Physical px.
-fn place(monitor: Place, work: Size, left: bool, spot: Option<Point>, size: Size) -> Place {
-    let far = work.width - MARGIN - size.width;
-    let x = match (spot, left) {
-        (Some(at), _) => at.x.min(far).max(MARGIN.min(far)),
-        (None, true) => MARGIN,
-        (None, false) => far,
+/// The strip's window on `monitor` (work area `work`, logical px from its origin): `size`
+/// (logical) at the left or right edge, `MARGIN` in, or at `spot` (dragged), centred
+/// vertically, kept `MARGIN` inside the work area. Physical px.
+fn place(monitor: Place, work: Rectangle, left: bool, spot: Option<Point>, size: Size) -> Place {
+    let x = match left {
+        true => work.x + MARGIN,
+        false => work.x + work.width - MARGIN - size.width,
     };
-    let centred = (work.height - size.height) / 2.0;
-    let y = spot
-        .map_or(centred, |at| at.y)
-        .min(work.height - MARGIN - size.height)
-        .max(MARGIN.min(centred));
+    let centred = work.y + (work.height - size.height) / 2.0;
+    let kept = Rectangle::new(
+        Point::new(work.x + MARGIN, work.y + MARGIN),
+        Size::new(work.width - 2.0 * MARGIN, work.height - 2.0 * MARGIN),
+    );
+    let at = spot::inside(spot.unwrap_or(Point::new(x, centred)), size, kept);
     let k = monitor.scale;
     Place {
         origin: (
-            monitor.origin.0 + (x * k).round() as i32,
-            monitor.origin.1 + (y * k).round() as i32,
+            monitor.origin.0 + (at.x * k).round() as i32,
+            monitor.origin.1 + (at.y * k).round() as i32,
         ),
         px: (
             (size.width * k).round() as u32,
@@ -883,7 +889,10 @@ mod tests {
     use super::*;
     use crate::shared::kit::testing::golden;
 
-    /// A 1080p monitor at 100 %, 40 px taskbar.
+    /// A taskbar of 40 px at the bottom.
+    const BAR40: [f32; 4] = [0.0, 0.0, 0.0, 40.0];
+
+    /// A 1080p monitor at 100 %.
     const MONITOR: Place = Place {
         origin: (0, 0),
         px: (1920, 1080),
@@ -911,7 +920,7 @@ mod tests {
     }
 
     fn strip(n: usize) -> Strip {
-        let mut s = Strip::new(MONITOR, 40.0, false);
+        let mut s = Strip::new(MONITOR, BAR40, false);
         for i in 0..n {
             assert!(s.push(step(400 + 40 * i as u32, 250, (40 + 15 * i) as u8)));
         }
@@ -945,7 +954,7 @@ mod tests {
         let p = strip(1).place();
         assert_eq!(p.origin, (1920 - 12 - 112, (1040 - 202) / 2));
         // right to left: the left edge
-        let mut rtl = Strip::new(MONITOR, 40.0, true);
+        let mut rtl = Strip::new(MONITOR, BAR40, true);
         rtl.push(step(10, 10, 1));
         assert_eq!(rtl.place().origin.0, 12);
         // 12 steps on a 720 px screen: the strip fits, its thumbnails scroll
@@ -953,12 +962,36 @@ mod tests {
             px: (1280, 720),
             ..MONITOR
         };
-        let mut s = Strip::new(small, 40.0, false);
+        let mut s = Strip::new(small, BAR40, false);
         for _ in 0..MAX {
             s.push(step(8, 8, 1));
         }
         assert_eq!(s.size().height, 680.0 - 24.0);
         assert_eq!(s.place().origin.1, 12);
+    }
+
+    /// W-01 K2 (G12): a taskbar on the LEFT (and a bar on top) takes the strip's room too: before,
+    /// only the bottom edge counted, and the strip sat under a left taskbar.
+    #[test]
+    fn k2_the_strip_keeps_off_a_left_and_a_top_taskbar() {
+        let side = [48.0, 30.0, 0.0, 0.0];
+        let mut left = Strip::new(MONITOR, side, true);
+        left.push(step(10, 10, 1));
+        let p = left.place();
+        assert_eq!(
+            p.origin.0,
+            48 + 12,
+            "12 px in from the taskbar, not the screen's edge"
+        );
+        // centred in what is left under the top bar: (1080 - 30 - h) / 2 below it
+        let h = left.size().height as i32;
+        assert_eq!(p.origin.1, 30 + (1080 - 30 - h) / 2);
+        // dragged to the very corner: kept 12 px inside the work area
+        left.set_spot(Point::new(0.0, 0.0));
+        assert_eq!(left.place().origin, (48 + 12, 30 + 12));
+        let mut right = Strip::new(MONITOR, [0.0, 0.0, 64.0, 0.0], false);
+        right.push(step(10, 10, 1));
+        assert_eq!(right.place().origin.0, 1920 - 64 - 12 - 112);
     }
 
     /// Copy all sits inside the window at every scale and step count, and the
@@ -1132,7 +1165,7 @@ mod tests {
             "thumbnail fits 192 x 120"
         );
         let weak = Arc::downgrade(&s);
-        let mut strip = Strip::new(MONITOR, 40.0, false);
+        let mut strip = Strip::new(MONITOR, BAR40, false);
         strip.push(s);
         strip.update(Msg::Clear);
         assert!(weak.upgrade().is_some(), "kept for Undo");
@@ -1288,7 +1321,7 @@ mod tests {
                 px: (5120, 2880),
                 scale: 2.0,
             },
-            40.0,
+            BAR40,
             false,
         );
         assert!(s.push(step(400, 250, 40)));
@@ -1344,7 +1377,7 @@ mod tests {
                         px: (5120, 2880),
                         scale: 2.0,
                     },
-                    40.0,
+                    BAR40,
                     rtl,
                 );
                 big.push(step(400, 250, 40));

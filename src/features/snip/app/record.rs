@@ -26,6 +26,7 @@ use crate::features::snip::screens::record_result::{self as thumb, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::platform::audio::player::{Open, Player, VideoPlayer, WAVE_BARS};
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
+use crate::shared::widget::screen;
 use crate::t;
 
 /// The recording the App holds (`App::rec`): its state, clock and what shows it.
@@ -197,28 +198,28 @@ fn shows_outlines(phase: Option<Phase>, keeps_out: bool, can_place: bool) -> boo
         }
 }
 
-/// Where the zones are on screen: logical px, from the monitor holding the middle of each
-/// (`monitor::holding`, `Place::logical_origin`).
-fn zone_areas(zones: &[Zone], places: &[platform::monitor::Place]) -> Vec<Rectangle> {
+/// Where the zones are on screen: physical px, at the scale of the monitor holding each
+/// (`screen::holding_place`; scale 1 with no monitor known).
+fn zone_areas(
+    zones: &[Zone],
+    places: &[platform::monitor::Place],
+) -> Vec<platform::monitor::Place> {
     zones
         .iter()
         .map(|z| {
             let (x, y, w, h) = z.rect();
-            let phys = (
+            let scale = screen::holding_place(
+                places,
                 Point::new(x as f32, y as f32),
                 Size::new(w as f32, h as f32),
-            );
-            // (physical px: scale 1 reads them as they are)
-            let place = platform::monitor::holding(places, phys.0, phys.1, 1.0);
-            let (origin, scale) = place.map_or(((0, 0), 1.0), |p| (p.origin, p.scale));
-            let at = place.map_or(Point::ORIGIN, |p| p.logical_origin());
-            Rectangle::new(
-                Point::new(
-                    at.x + (x - origin.0) as f32 / scale,
-                    at.y + (y - origin.1) as f32 / scale,
-                ),
-                Size::new(w as f32 / scale, h as f32 / scale),
+                1.0, // (physical px: scale 1 reads them as they are)
             )
+            .map_or(1.0, |p| p.scale);
+            platform::monitor::Place {
+                origin: (x, y),
+                px: (w, h),
+                scale,
+            }
         })
         .collect()
 }
@@ -243,25 +244,6 @@ fn folder_short_label(dir: &Path) -> String {
         (None, Some(t)) => t.into_owned(),
         _ => dir.display().to_string(),
     }
-}
-
-/// The screen a recording with no pick opens its widgets on: `started` (the widget it came
-/// from), else the monitor holding the pointer (physical px), else the first one.
-pub(crate) fn place_for(
-    places: &[platform::monitor::Place],
-    started: Option<platform::monitor::Place>,
-    pointer: Option<(i32, i32)>,
-) -> platform::monitor::Place {
-    let under = pointer.and_then(|(x, y)| {
-        places.iter().copied().find(|m| {
-            let (ox, oy) = m.origin;
-            (ox..ox + m.px.0 as i32).contains(&x) && (oy..oy + m.px.1 as i32).contains(&y)
-        })
-    });
-    started
-        .or(under)
-        .or_else(|| places.first().copied())
-        .unwrap_or_default()
 }
 
 impl Recording {
@@ -292,11 +274,12 @@ impl App {
     /// started from (`start_on`), else the one under the pointer, else the first. Its widgets
     /// (bar, result, trim player) open on it whole: never across two screens.
     fn record_place(&mut self) -> platform::monitor::Place {
-        place_for(
+        screen::active_of(
             &platform::monitor::places(),
             self.rec.start_on.take(),
             platform::capture::pointer(),
         )
+        .unwrap_or_default()
     }
 
     /// Starts a recording of `target` (audio only: no pick): the machine's start event and the
@@ -788,6 +771,7 @@ impl App {
                 };
                 let bar = b.clone();
                 self.windows.record_work = crate::app::windows::work_rect(rec.place);
+                self.windows.record_place = rec.place;
                 tasks.push(self.windows.show_record_bar(bar, screen, rec.area));
             }
             (Some(phase), Surface::Tray) => {
@@ -840,6 +824,7 @@ impl App {
                     }
                 }
                 let work = crate::app::windows::work_rect(self.rec.place);
+                self.windows.record_place = self.rec.place;
                 tasks.push(self.windows.show_record_thumb(t, work));
             }
             _ => {
@@ -1742,6 +1727,7 @@ impl App {
             self.rec.trim_video = Some(VideoPlayer::open(&file));
         }
 
+        self.windows.record_place = self.rec.place;
         self.windows
             .show_trim_player(tp, self.rec.screen)
             .map(Message::Windows)
@@ -3395,14 +3381,12 @@ mod tests {
             Zone::app(1, (2000, 400, 800, 600)),
         ];
         let got = zone_areas(&zones, &places);
-        assert_eq!(
-            got[0],
-            Rectangle::new(Point::new(100.0, 50.0), Size::new(200.0, 100.0))
-        );
-        assert_eq!(
-            got[1],
-            Rectangle::new(Point::new(1000.0, 200.0), Size::new(400.0, 300.0))
-        );
+        let at = |origin, px, scale| Place { origin, px, scale };
+        assert_eq!(got[0], at((100, 50), (200, 100), 1.0));
+        // physical px at the second monitor's own scale (not the first's: G3)
+        assert_eq!(got[1], at((2000, 400), (800, 600), 2.0));
+        assert_eq!(got[1].logical_origin(), Point::new(1000.0, 200.0));
+        assert_eq!(got[1].size(), Size::new(400.0, 300.0));
     }
 
     /// R06-17: what a Hide pick adds: a dragged area is an area zone; a window pick is an app
@@ -4127,18 +4111,21 @@ mod tests {
         };
         let (a, b) = (at(0), at(1920));
         assert_eq!(
-            place_for(&[a, b], None, Some((2500, 300))),
+            screen::active_of(&[a, b], None, Some((2500, 300))).unwrap_or_default(),
             b,
             "under the pointer"
         );
-        assert_eq!(place_for(&[a, b], None, Some((100, 300))), a);
         assert_eq!(
-            place_for(&[a, b], Some(a), Some((2500, 300))),
+            screen::active_of(&[a, b], None, Some((100, 300))).unwrap_or_default(),
+            a
+        );
+        assert_eq!(
+            screen::active_of(&[a, b], Some(a), Some((2500, 300))).unwrap_or_default(),
             a,
             "where it started"
         );
         assert_eq!(
-            place_for(&[a, b], None, None),
+            screen::active_of(&[a, b], None, None).unwrap_or_default(),
             a,
             "unknown pointer: the first"
         );

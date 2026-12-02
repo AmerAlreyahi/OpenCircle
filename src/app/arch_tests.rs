@@ -986,3 +986,31 @@ fn the_host_names_kinds_only_in_the_widgets_table() {
     }
     assert!(table.contains("WidgetKind::RecordBar"));
 }
+
+/// W-01 K2: the screen and the spot of a widget have ONE rule each (`shared::widget::screen`,
+/// `spot`): the old copies do not come back.
+#[test]
+fn one_rule_for_the_screen_and_the_spot_of_a_widget() {
+    let gone = [
+        "fn taskbar_inset",
+        "fn dock_screen",
+        "fn thumb_spot",
+        "fn bar_default_at",
+        "fn held_in",
+        "monitor::holding(",
+        "popover::inside(",
+    ];
+    for (name, src) in sources("") {
+        if name == "app/arch_tests.rs" {
+            continue;
+        }
+        for l in code(&src) {
+            for g in gone {
+                assert!(
+                    !l.contains(g),
+                    "{name}: `{g}` is `widget::screen` / `widget::spot`'s now: {l}"
+                );
+            }
+        }
+    }
+}

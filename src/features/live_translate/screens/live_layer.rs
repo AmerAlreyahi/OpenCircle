@@ -54,6 +54,8 @@ use crate::shared::platform::capture::{self, frames::Frames, window_rect};
 use crate::shared::platform::layer_shell::{self, LayerShell};
 use crate::shared::platform::shape;
 use crate::shared::theme;
+use crate::shared::widget::screen;
+use crate::shared::widget::spot::{Corner, Spot};
 
 /// The longest wait for a new frame: a still screen is fed again this often
 /// (text that appeared and stays still settles), and the stop flag is read.
@@ -344,8 +346,8 @@ impl Live {
     }
 
     /// Fits the controller window to what it shows now (it was `old`
-    /// big); it grows and shrinks from its right and bottom edges (it starts
-    /// at the bottom right corner).
+    /// big); it grows and shrinks from its bottom edge and its end edge
+    /// (right; left in a right-to-left language): it starts at the bottom-end corner.
     fn fit_controller(&mut self, old: Size) -> Task<Msg> {
         let (Some(id), new) = (self.controller, self.ctl.size()) else {
             return Task::none();
@@ -353,7 +355,11 @@ impl Live {
         if old == new {
             return Task::none();
         }
-        self.ctl_at += Vector::new(old.width - new.width, old.height - new.height);
+        let dx = match crate::shared::kit::dir::rtl() {
+            true => 0.0,
+            false => old.width - new.width,
+        };
+        self.ctl_at += Vector::new(dx, old.height - new.height);
         self.update_mask();
         crate::shared::platform::monitor::resize(id, new).chain(window::move_to(id, self.ctl_at))
     }
@@ -384,24 +390,28 @@ impl Live {
         }
     }
 
-    /// Opens the mini-controller at the monitor's bottom-right corner, above
-    /// the taskbar.
+    /// Opens the mini-controller at the bottom-end corner of the monitor's work area (bottom
+    /// right, bottom left in a right-to-left language), in physical px.
     fn open_controller(&mut self, m: Monitor) -> Task<Msg> {
         self.ctl.set_notice(self.notice());
         let size = self.ctl.size();
-        let (x, y) = (m.x as f32 / m.scale, m.y as f32 / m.scale);
-        let screen = Size::new(m.width as f32 / m.scale, m.height as f32 / m.scale);
-        let taskbar =
-            crate::shared::platform::monitor::taskbar_inset(Point::new(x, y), screen, m.scale);
-        self.ctl_at = Point::new(
-            x + screen.width - size.width - CONTROLLER_MARGIN,
-            y + screen.height - size.height - CONTROLLER_MARGIN - taskbar,
+        let on = crate::shared::platform::monitor::Place {
+            origin: (m.x, m.y),
+            px: (m.width, m.height),
+            scale: m.scale,
+        };
+        let place = Spot::Corner(Corner::BottomEnd, CONTROLLER_MARGIN, CONTROLLER_MARGIN).place(
+            screen::work_area(on),
+            size,
+            crate::shared::kit::dir::rtl(),
         );
+        self.ctl_at = place.logical_origin();
         let (id, open) = windows::host::open(
             windows::host::WidgetKind::LiveController,
             window::Settings {
                 position: Position::Specific(self.ctl_at),
                 size,
+                visible: false,
                 resizable: false,
                 ..window::Settings::default()
             },
@@ -413,7 +423,13 @@ impl Live {
             Ok(handle) => live_translate::prepare_controller(handle.as_raw()),
             Err(e) => Err(LayerError::Os(e.to_string())),
         });
-        open.discard().chain(prepare).map(Msg::ControllerReady)
+        // at its exact place in physical px (iced reads the logical one at the opening monitor's scale)
+        let placed = crate::shared::platform::monitor::place_window(id, place);
+        open.discard()
+            .chain(placed)
+            .chain(crate::shared::platform::windows::appear(id, windows::POPUP))
+            .chain(prepare)
+            .map(Msg::ControllerReady)
     }
 
     /// Where the step thread blanks the controller out of captures (monitor
@@ -1891,6 +1907,58 @@ mod tests {
         assert!(close.units() > 0, "the window closes");
     }
 
+    /// W-01 K2 (G13, G3): the controller opens at the bottom END corner of its monitor's work
+    /// area (bottom left in Arabic), in physical px at that monitor's own scale.
+    #[test]
+    fn k2_the_controller_opens_at_the_end_corner_in_physical_px() {
+        use crate::shared::platform::monitor::PLACED;
+        let second = Monitor {
+            x: 1920,
+            y: 0,
+            width: 2880,
+            height: 1620,
+            scale: 1.5,
+        };
+        for rtl in [false, true] {
+            let _dir = crate::shared::kit::dir::scope(rtl);
+            PLACED.with(|p| p.borrow_mut().clear());
+            let mut l = live();
+            let _ = l.open_controller(second);
+            let id = l.controller().expect("the controller opens");
+            let placed =
+                PLACED.with(|p| p.borrow().iter().find(|(i, _)| *i == id).map(|(_, p)| *p));
+            let p = placed.expect("placed in physical px");
+            assert_eq!(p.scale, 1.5);
+            let margin = (CONTROLLER_MARGIN * 1.5) as i32;
+            let x = match rtl {
+                true => 1920 + margin,
+                false => 1920 + 2880 - margin - p.px.0 as i32,
+            };
+            assert_eq!(p.origin, (x, 1620 - margin - p.px.1 as i32), "rtl {rtl}");
+        }
+    }
+
+    /// The controller keeps its end edge as it grows and shrinks: right in LTR, left in RTL.
+    #[test]
+    fn k2_the_controller_keeps_its_end_edge_when_it_resizes() {
+        for rtl in [false, true] {
+            let _dir = crate::shared::kit::dir::scope(rtl);
+            let mut l = live();
+            let _ = l.update(Msg::Monitor(Ok(MONITOR)));
+            let _ = l.open_controller(MONITOR);
+            let (x, w) = (l.ctl_at.x, l.ctl.size().width);
+            let old = Size::new(w + 80.0, l.ctl.size().height);
+            let _ = l.fit_controller(old);
+            match rtl {
+                true => {
+                    assert_eq!(l.ctl_at.x, x, "left edge fixed");
+                    assert_eq!(x, CONTROLLER_MARGIN, "at the margin");
+                }
+                false => assert_eq!(l.ctl_at.x, x + 80.0, "right edge fixed"),
+            }
+        }
+    }
+
     #[test]
     fn the_controller_pauses_switches_hides_and_stops() {
         use live_controller::Msg as C;
@@ -1909,12 +1977,8 @@ mod tests {
         let _ = l.open_controller(MONITOR);
         let id = l.controller().expect("the controller opens");
         let bottom = l.ctl_at.y + l.ctl.size().height;
-        let taskbar = crate::shared::platform::monitor::taskbar_inset(
-            Point::ORIGIN,
-            Size::new(1920.0, 1080.0),
-            1.0,
-        );
-        assert_eq!(bottom, 1080.0 - CONTROLLER_MARGIN - taskbar, "bottom right");
+        assert_eq!(bottom, 1080.0 - CONTROLLER_MARGIN, "bottom right");
+        assert_eq!(l.ctl_at.x + l.ctl.size().width, 1920.0 - CONTROLLER_MARGIN);
         assert!(
             l.ctl.notice.is_some(),
             "the first-run note is in the controller"

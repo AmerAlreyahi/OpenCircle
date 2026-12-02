@@ -14,6 +14,7 @@ use crate::app::monitors as screens;
 use crate::features::circle::screens::bar::geometry as bar;
 use crate::features::snip::screens::snip_toolbar::SnipToolbar;
 use crate::shared::kit::panel_frame as card;
+use crate::shared::widget::{screen, spot};
 
 use crate::app::{ASK_INPUT, App};
 
@@ -85,12 +86,7 @@ impl App {
                 None => self.screen_area(self.o.bar_on),
             };
             let size = self.dock_size();
-            let fit =
-                |at: f32, lo: f32, whole: f32, side: f32| at.clamp(lo, lo.max(lo + whole - side));
-            return Point::new(
-                fit(at.x, area.x, area.width, size.width),
-                fit(at.y, area.y, area.height, size.height),
-            );
+            return spot::inside(at, size, area);
         }
         // the capture widget dropped where the user let go (it stays there while it is up)
         if let (true, Some(at)) = (self.pick_switch_on(), self.o.bar_left) {
@@ -153,7 +149,7 @@ impl App {
         let edit = self.o.edit.as_ref().filter(|e| e.annotator.movable)?;
         let works = self.work_areas();
         let rects: Vec<Rectangle> = works.iter().map(|(r, _)| *r).collect();
-        let i = bar::dock_screen(edit.canvas_rect(), &rects);
+        let i = screen::holding(&rects, edit.canvas_rect())?;
         let (work, k) = works[i];
         // its own logical width there, back in the starting screen's px
         let size = edit.dock_size() * (1.0 / k);
@@ -209,21 +205,7 @@ impl App {
     /// Off every screen (held past the desktop's edge): the nearest one.
     pub(crate) fn screen_holding(&self, r: Rectangle) -> Option<usize> {
         let rects: Vec<Rectangle> = self.work_areas().iter().map(|(w, _)| *w).collect();
-        let off = |w: &Rectangle| {
-            let c = r.center();
-            let d = Vector::new(
-                (w.x - c.x).max(c.x - w.x - w.width).max(0.0),
-                (w.y - c.y).max(c.y - w.y - w.height).max(0.0),
-            );
-            d.x * d.x + d.y * d.y
-        };
-        match rects.iter().any(|w| w.intersects(&r)) {
-            true => bar::dock_screen(r, &rects),
-            false => (0..rects.len())
-                .min_by(|a, b| off(&rects[*a]).total_cmp(&off(&rects[*b])))
-                .unwrap_or(0),
-        }
-        .checked_sub(1)
+        screen::holding(&rects, r).unwrap_or(0).checked_sub(1)
     }
 
     /// The screen `on` (`screen_holding`) whole, in the starting screen's px:

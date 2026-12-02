@@ -6,7 +6,7 @@ use iced::window;
 
 use crate::shared::platform::windows::Motion;
 use crate::shared::widget::{
-    Behaviours as B, Capture, Dismiss, Dock, Esc, Keys, Remember, Spot, spawn,
+    Behaviours as B, Capture, Dismiss, Dock, Esc, Keys, OpenAt, Remember, spawn,
 };
 
 /// Every floating widget window of ours. (Normal windows and the Linux long-capture
@@ -43,7 +43,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::RecordBar,
         B {
-            open_at: Spot::BesideArea,
+            open_at: OpenAt::BesideArea,
             drag: true,
             remember: Remember::Session,
             dock: Dock::BesideArea,
@@ -53,7 +53,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::ResultWidget,
         B {
-            open_at: Spot::Corner,
+            open_at: OpenAt::Corner,
             drag: true,
             remember: Remember::Session,
             capture: Capture::In,
@@ -64,7 +64,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::TrimPlayer,
         B {
-            open_at: Spot::Centre,
+            open_at: OpenAt::Centre,
             esc: Esc::Ask,
             capture: Capture::In,
             ..B::BASE
@@ -113,7 +113,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::Failure,
         B {
-            open_at: Spot::Centre,
+            open_at: OpenAt::Centre,
             esc: Esc::Close,
             ..B::BASE
         },
@@ -121,7 +121,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::WhatCard,
         B {
-            open_at: Spot::Centre,
+            open_at: OpenAt::Centre,
             esc: Esc::Close,
             capture: Capture::In,
             ..B::BASE
@@ -130,7 +130,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::UpdateCard,
         B {
-            open_at: Spot::Centre,
+            open_at: OpenAt::Centre,
             capture: Capture::In,
             ..B::BASE
         },
@@ -138,7 +138,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::UpdatePill,
         B {
-            open_at: Spot::Corner,
+            open_at: OpenAt::Corner,
             capture: Capture::In,
             ..B::BASE
         },
@@ -165,7 +165,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::LiveController,
         B {
-            open_at: Spot::Corner,
+            open_at: OpenAt::Corner,
             drag: true,
             ..B::BASE
         },

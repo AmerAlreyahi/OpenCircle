@@ -342,8 +342,7 @@ impl App {
     /// capture goes to the Steps strip (opened on this monitor by its first
     /// step) as its next step, or in place of the `update`th.
     pub(crate) fn add_step(&mut self, crop: Crop, update: Option<usize>) -> Task<Message> {
-        let (place, inset) = (self.place(), self.o.work_inset);
-        let added = self.windows.add_step(crop, update, place, inset);
+        let added = self.windows.add_step(crop, update, self.place());
         Task::batch([self.close(), added.map(Message::Windows)])
     }
 
