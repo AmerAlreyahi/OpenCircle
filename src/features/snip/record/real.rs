@@ -12,7 +12,7 @@ use super::zones::{Hook, Zones};
 use crate::shared::platform::audio::{self, Kind};
 use crate::shared::platform::capture::frames::Frames;
 use crate::shared::platform::capture::window_rect::Follow;
-use crate::shared::platform::encode::{self, FileSink, VideoFmt};
+use crate::shared::platform::encode::{self, FileSink, RecordQuality, VideoFmt};
 
 /// Free space a recording needs to begin (R-01: >= 2 GB).
 pub const START_FREE: u64 = 2 * 1024 * 1024 * 1024;
@@ -30,9 +30,27 @@ pub struct Request {
     /// The microphone starts muted.
     pub mic_muted: bool,
     pub fps: u32,
+    /// Encoder quality preset (scale, fps, level); `Default` = Original / 30 fps / Standard.
+    pub quality: RecordQuality,
     /// Areas and followed windows hidden in every frame (the list is shared: the bar edits it
     /// while the recording is paused).
     pub zones: Zones,
+}
+
+impl Request {
+    /// Effective frame rate: explicit `fps` if set, else `quality.fps`.
+    pub fn effective_fps(&self) -> u32 {
+        match self.fps {
+            0 => self.quality.fps.as_u32(),
+            fps => fps,
+        }
+    }
+
+    /// Output `VideoFmt` for a captured `w` x `h` area: scales down keeping aspect ratio per
+    /// `self.quality`, never crops.
+    pub fn video_fmt(&self, w: u32, h: u32) -> VideoFmt {
+        VideoFmt::with_quality(w, h, self.quality).with_fps(self.effective_fps())
+    }
 }
 
 /// Why a start failed: what the card says, and the words for the log and the Encoder card.
@@ -160,11 +178,13 @@ impl Real {
         let inputs = open_inputs(req, &|kind| {
             audio::Input::open(kind).map(|i| Box::new(Sound(i)) as Box<dyn AudioIn>)
         })?;
+        let fps = req.effective_fps();
         let (video, source) = match (req.audio_only, req.region) {
-            // (even sides: the picture the capture is asked for is what is pushed)
+            // (even sides: the picture the capture is asked for is what is pushed;
+            //  lower quality targets scale the whole area down in the encoder, never crop)
             (false, Some((x, y, w, h))) => {
                 let (w, h) = (w & !1, h & !1);
-                let fmt = VideoFmt::of(w, h, req.fps.max(1));
+                let fmt = req.video_fmt(w, h);
                 let open: OpenSource =
                     Box::new(move || Box::new(Screen(Frames::open((x, y, w, h)))));
                 (Some(fmt), Some(open))
@@ -175,7 +195,7 @@ impl Real {
         let sink = FileSink::open(&path, video, !inputs.is_empty()).map_err(refused)?;
         let probe = path.clone();
         let mut cfg = Config::new(
-            req.fps,
+            fps,
             Box::new(move || crate::shared::platform::sys::disk::free_bytes(&probe)),
         );
         cfg.frame_bytes = video.map(|v| v.frame_bytes());
@@ -451,6 +471,33 @@ mod tests {
             assert_eq!(path.exists(), kept, "{name}");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R-17: Request applies RecordQuality scaling (whole area kept in `from`) and fps.
+    #[test]
+    fn r17_request_applies_record_quality_without_cropping() {
+        let def = Request::default();
+        assert_eq!(def.quality, RecordQuality::default());
+        assert_eq!(def.effective_fps(), 30);
+        let vf_def = def.video_fmt(1920, 1080);
+        assert_eq!((vf_def.width, vf_def.height), (1920, 1080));
+        assert_eq!(vf_def.from, (1920, 1080));
+        assert_eq!(vf_def.fps, 30);
+
+        let scaled = Request {
+            quality: RecordQuality {
+                scale: encode::RecordScale::P720,
+                fps: encode::RecordFps::Fps15,
+                level: encode::QualityLevel::Small,
+            },
+            ..Request::default()
+        };
+        assert_eq!(scaled.effective_fps(), 15);
+        let vf = scaled.video_fmt(1920, 1080);
+        assert_eq!((vf.width, vf.height), (1280, 720));
+        assert_eq!(vf.from, (1920, 1080));
+        assert_eq!(vf.fps, 15);
+        assert_eq!(vf.level, encode::QualityLevel::Small);
     }
 
     /// v0.6.1 P-04: without GStreamer's PipeWire source a screen recording does not start (the

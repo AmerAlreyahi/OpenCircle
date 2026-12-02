@@ -3,7 +3,8 @@
 //! ScreenCast portal's frames (`capture::screencast`: pipewiresrc -> appsink) and the recorder's
 //! encoder (`encode::gst`: appsrc -> encoder -> muxer -> file).
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use crate::shared::platform::encode::NO_H264;
@@ -38,6 +39,14 @@ pub(crate) struct Gst {
     factory_can_sink: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
     caps_from_string: unsafe extern "C" fn(*const c_char) -> *mut c_void,
     feature_list_free: unsafe extern "C" fn(*mut glib::ffi::GList),
+    element_get_static_pad: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
+    pad_add_probe: unsafe extern "C" fn(
+        *mut c_void,
+        c_int,
+        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> c_int,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void),
+    ) -> libc::c_ulong,
 }
 
 /// GstMapInfo (ABI-stable since GStreamer 1.0).
@@ -59,6 +68,9 @@ const FORMAT_TIME: c_int = 3;
 const SEEK_FLAG_FLUSH: c_int = 1;
 const SEEK_FLAG_ACCURATE: c_int = 4;
 const STATE_CHANGE_FAILURE: c_int = 0;
+const STATE_CHANGE_ASYNC: c_int = 2;
+const PAD_PROBE_TYPE_BUFFER: c_int = 1 << 4;
+const PAD_PROBE_REMOVE: c_int = 2;
 const MAP_READ: c_int = 1;
 const MAP_WRITE: c_int = 2;
 const MESSAGE_EOS: c_int = 1;
@@ -142,6 +154,8 @@ impl Gst {
                 factory_can_sink: f!(c"gst_element_factory_can_sink_any_caps"),
                 caps_from_string: f!(c"gst_caps_from_string"),
                 feature_list_free: f!(c"gst_plugin_feature_list_free"),
+                element_get_static_pad: f!(c"gst_element_get_static_pad"),
+                pad_add_probe: f!(c"gst_pad_add_probe"),
             };
             if init(
                 std::ptr::null_mut(),
@@ -413,25 +427,54 @@ impl Drop for Decode {
     }
 }
 
+/// One-shot pad probe callback: records that the first buffer passed the watched pad, then removes
+/// itself. `user_data` is an `Arc<AtomicBool>` owned by GStreamer until `drop_arc_bool` runs.
+unsafe extern "C" fn on_first_buffer(
+    _pad: *mut c_void,
+    _info: *mut c_void,
+    user_data: *mut c_void,
+) -> c_int {
+    if !user_data.is_null() {
+        // SAFETY: `user_data` was produced by `Arc::into_raw` and stays valid until `drop_arc_bool`.
+        let seen = unsafe { &*(user_data as *const AtomicBool) };
+        seen.store(true, Ordering::Release);
+    }
+    PAD_PROBE_REMOVE
+}
+
+unsafe extern "C" fn drop_arc_bool(user_data: *mut c_void) {
+    if !user_data.is_null() {
+        // SAFETY: pairs `Arc::into_raw` in `Gst::feed`.
+        let _ = unsafe { Arc::from_raw(user_data as *const AtomicBool) };
+    }
+}
+
 /// A pipeline whose `appsrc`s we feed (the recorder's encoder); set to NULL and freed on drop.
 pub(crate) struct Feed {
     gst: &'static Gst,
     pipe: *mut c_void,
     /// The appsrc elements by name (an extra reference each).
     srcs: Vec<(&'static str, *mut c_void)>,
+    /// Set to `true` by the pad probe on `venc:src` once the first encoded video buffer reaches `mux`.
+    video_at_mux: Arc<AtomicBool>,
 }
 
 // SAFETY: as `Pipe`.
 unsafe impl Send for Feed {}
 
 impl Gst {
-    /// `line` parsed and playing, its appsrcs `names` looked up for `Feed::push`.
+    /// `line` parsed and started toward PLAYING, its appsrcs `names` looked up for `Feed::push`.
+    /// When the pipeline contains an element named `venc`, attaches a one-shot buffer probe on
+    /// `venc`'s `src` pad so callers can verify the first encoded video buffer actually reached
+    /// the muxer (not merely queued at `appsrc`).
     pub(crate) fn feed(&'static self, line: &str, names: &[&'static str]) -> Result<Feed, String> {
         let pipe = self.parse(line)?;
+        let video_at_mux = Arc::new(AtomicBool::new(false));
         let mut feed = Feed {
             gst: self,
             pipe,
             srcs: Vec::new(),
+            video_at_mux: Arc::clone(&video_at_mux),
         };
         for name in names {
             let c = CString::new(*name).expect("no NUL");
@@ -442,8 +485,36 @@ impl Gst {
             }
             feed.srcs.push((name, src));
         }
+        // Attach a one-shot buffer probe on `venc:src` if the pipeline has a `venc` element.
+        // SAFETY: every returned GStreamer object is unreffed; `Arc::into_raw` is paired with `drop_arc_bool`.
+        unsafe {
+            let venc = (self.bin_get_by_name)(pipe, c"venc".as_ptr());
+            if !venc.is_null() {
+                let pad = (self.element_get_static_pad)(venc, c"src".as_ptr());
+                if !pad.is_null() {
+                    let raw = Arc::into_raw(video_at_mux) as *mut c_void;
+                    (self.pad_add_probe)(
+                        pad,
+                        PAD_PROBE_TYPE_BUFFER,
+                        on_first_buffer,
+                        raw,
+                        drop_arc_bool,
+                    );
+                    (self.object_unref)(pad);
+                }
+                (self.object_unref)(venc);
+            }
+        }
         // SAFETY: as above.
-        unsafe { (self.set_state)(pipe, STATE_PLAYING) };
+        let state = unsafe { (self.set_state)(pipe, STATE_PLAYING) };
+        if state == STATE_CHANGE_FAILURE {
+            return Err(feed
+                .error()
+                .unwrap_or_else(|| "GStreamer: pipeline failed to start".into()));
+        }
+        if let Some(err) = feed.error() {
+            return Err(err);
+        }
         Ok(feed)
     }
 }
@@ -501,6 +572,100 @@ impl Feed {
     /// The pipeline's first error message, if it posted one (a push that failed asks).
     pub(crate) fn error(&self) -> Option<String> {
         self.gst.bus_error(self.pipe)
+    }
+
+    /// True once the `venc:src` pad probe has seen the first encoded video buffer enter the muxer.
+    pub(crate) fn video_reached_mux(&self) -> bool {
+        self.video_at_mux.load(Ordering::Acquire)
+    }
+
+    /// Pops an ERROR message from `bus` waiting up to `timeout_ns` nanoseconds.
+    ///
+    /// SAFETY: `bus` is a live `GstBus`.
+    unsafe fn pop_bus_error(&self, bus: *mut c_void, timeout_ns: u64) -> Option<String> {
+        unsafe {
+            let msg = (self.gst.bus_timed_pop_filtered)(bus, timeout_ns, MESSAGE_ERROR);
+            (!msg.is_null()).then(|| self.gst.error_words(msg))
+        }
+    }
+
+    /// Polls the bus (no fixed sleep) until either the first encoded video buffer reaches `mux`
+    /// (`Ok(true)`), the pipeline posts an error / fails state change (`Err`), or `timeout` elapses
+    /// without error (`Ok(false)`).
+    pub(crate) fn wait_for_video_at_mux(&self, timeout: Duration) -> Result<bool, String> {
+        let deadline = std::time::Instant::now() + timeout;
+        // SAFETY: `self.pipe` is live; bus ref is balanced.
+        unsafe {
+            let bus = (self.gst.element_get_bus)(self.pipe);
+            if bus.is_null() {
+                return Err("GStreamer: no bus".into());
+            }
+            let res = loop {
+                if let Some(err) = self.pop_bus_error(bus, 0) {
+                    break Err(err);
+                }
+                if self.video_reached_mux() {
+                    break Ok(true);
+                }
+                let mut cur: c_int = 0;
+                let mut pending: c_int = 0;
+                let ret = (self.gst.get_state)(self.pipe, &mut cur, &mut pending, 0);
+                if ret == STATE_CHANGE_FAILURE {
+                    break Err(self
+                        .pop_bus_error(bus, 50_000_000)
+                        .unwrap_or_else(|| "GStreamer: pipeline failed to start".into()));
+                }
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    break Ok(false);
+                }
+                let step = (deadline - now).min(Duration::from_millis(10));
+                if let Some(err) = self.pop_bus_error(bus, step.as_nanos() as u64) {
+                    break Err(err);
+                }
+            };
+            (self.gst.object_unref)(bus);
+            res
+        }
+    }
+
+    /// Polls the bus and `get_state` (no fixed sleep) until the pipeline reaches `STATE_PLAYING`
+    /// (`Ok(true)`), posts an error / fails (`Err`), or `timeout` elapses still `ASYNC` (`Ok(false)`).
+    pub(crate) fn wait_for_playing(&self, timeout: Duration) -> Result<bool, String> {
+        let deadline = std::time::Instant::now() + timeout;
+        // SAFETY: `self.pipe` is live; bus ref is balanced.
+        unsafe {
+            let bus = (self.gst.element_get_bus)(self.pipe);
+            if bus.is_null() {
+                return Err("GStreamer: no bus".into());
+            }
+            let res = loop {
+                if let Some(err) = self.pop_bus_error(bus, 0) {
+                    break Err(err);
+                }
+                let mut cur: c_int = 0;
+                let mut pending: c_int = 0;
+                let ret = (self.gst.get_state)(self.pipe, &mut cur, &mut pending, 0);
+                if ret == STATE_CHANGE_FAILURE {
+                    break Err(self
+                        .pop_bus_error(bus, 50_000_000)
+                        .unwrap_or_else(|| "GStreamer: pipeline failed to play".into()));
+                }
+                if cur == STATE_PLAYING && ret != STATE_CHANGE_ASYNC {
+                    break Ok(true);
+                }
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    break Ok(false);
+                }
+                let step = (deadline - now).min(Duration::from_millis(10));
+                if let Some(err) = self.pop_bus_error(bus, step.as_nanos() as u64) {
+                    break Err(err);
+                }
+            };
+            (self.gst.object_unref)(bus);
+            res
+        }
     }
 
     /// Ends every source and waits (at most `wait`) until the muxer wrote and closed the file.

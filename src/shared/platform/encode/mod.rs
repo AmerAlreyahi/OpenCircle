@@ -19,18 +19,87 @@ use gst as imp;
 #[cfg(windows)]
 use mf as imp;
 
+/// Resolution target for a screen recording (R-17).
+/// Lower targets scale the WHOLE recorded area down keeping the aspect ratio (even dimensions),
+/// never cropping, and never upscaling a smaller area.
+#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RecordScale {
+    /// Keep the captured area's full resolution (still capped at `MAX_SIDE` on the long edge).
+    #[default]
+    Original,
+    /// Fit inside 1920x1080 (or 1080x1920 for portrait), keeping aspect ratio.
+    P1080,
+    /// Fit inside 1280x720 (or 720x1280 for portrait), keeping aspect ratio.
+    P720,
+}
+
+/// Recording frame-rate presets (R-17).
+#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RecordFps {
+    Fps15,
+    #[default]
+    Fps30,
+    Fps60,
+}
+
+impl RecordFps {
+    pub const fn as_u32(self) -> u32 {
+        match self {
+            RecordFps::Fps15 => 15,
+            RecordFps::Fps30 => 30,
+            RecordFps::Fps60 => 60,
+        }
+    }
+}
+
+/// Visual quality / file-size trade-off for screen recordings (R-17).
+#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QualityLevel {
+    /// Balanced screen-content default (~1.5-2.5 Mbit/s at 1080p30 for slides, rising for motion).
+    #[default]
+    Standard,
+    /// Sharper text and smoother fast motion, larger files.
+    High,
+    /// Smaller files for long meetings and sharing.
+    Small,
+}
+
+/// Encoder quality settings for a screen recording (R-17).
+/// `Default` is the best-optimised choice (`Original` / `30 fps` / `Standard`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RecordQuality {
+    pub scale: RecordScale,
+    pub fps: RecordFps,
+    pub level: QualityLevel,
+}
+
+impl Default for RecordQuality {
+    fn default() -> Self {
+        Self {
+            scale: RecordScale::Original,
+            fps: RecordFps::Fps30,
+            level: QualityLevel::Standard,
+        }
+    }
+}
+
 /// The picture: every frame pushed is `from.0 * from.1 * 4` RGBA bytes, `fps` of them a second;
-/// it is written `width` x `height` (scaled, never cut, when `from` is over the encoders' limit).
+/// it is written `width` x `height` (scaled, never cut, when `from` exceeds `scale` or `MAX_SIDE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VideoFmt {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
     pub from: (u32, u32),
+    pub level: QualityLevel,
 }
 
 impl VideoFmt {
-    /// A picture of frames `w` x `h` (even sides: the caller rounds), written at `fit` of it.
+    /// A picture of frames `w` x `h` (even sides: the caller rounds), written at `fit` of it
+    /// with the default `Standard` quality level.
     pub fn of(w: u32, h: u32, fps: u32) -> VideoFmt {
         let (width, height) = fit(w, h);
         VideoFmt {
@@ -38,7 +107,27 @@ impl VideoFmt {
             height,
             fps,
             from: (w, h),
+            level: QualityLevel::Standard,
         }
+    }
+
+    /// A picture of frames `w` x `h` configured by `quality` (scales down keeping aspect ratio,
+    /// never crops, never upscales).
+    pub fn with_quality(w: u32, h: u32, quality: RecordQuality) -> VideoFmt {
+        let (width, height) = fit_scale(w, h, quality.scale);
+        VideoFmt {
+            width,
+            height,
+            fps: quality.fps.as_u32(),
+            from: (w, h),
+            level: quality.level,
+        }
+    }
+
+    /// Overrides the frame rate (used when an explicit session fps is supplied).
+    pub fn with_fps(mut self, fps: u32) -> VideoFmt {
+        self.fps = fps.max(1);
+        self
     }
 
     /// Bytes of one frame as pushed.
@@ -55,10 +144,57 @@ pub struct Plan {
     pub h264: bool,
 }
 
-/// Roughly 0.08 bit per pixel per frame (1080p30 about 5 Mbps), in bits per second.
+/// Keyframe interval in frames: one IDR every 2 seconds (`fps * 2`, at least 1).
+pub const fn keyframe_interval(fps: u32) -> u32 {
+    let gop = fps.saturating_mul(2);
+    if gop == 0 { 1 } else { gop }
+}
+
+/// Screen-content rate-control targets derived from `VideoFmt` (R-17).
+/// Used by both Media Foundation and GStreamer so both platforms share the same bitrate envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RatePlan {
+    /// Target / mean bitrate in bits per second (slides / normal desktop content).
+    pub mean_bps: u32,
+    /// Peak bitrate cap in bits per second (VBV maxrate / PeakConstrainedVBR cap for motion).
+    pub peak_bps: u32,
+    /// Windows Media Foundation `CODECAPI_AVEncCommonQuality` (0..=100, higher = sharper).
+    pub mf_quality: u32,
+    /// x264 CRF (`quantizer` with `pass=qual`, lower = sharper).
+    pub x264_crf: u32,
+    /// VP8 `cq-level` (lower = sharper).
+    pub vp8_cq: u32,
+}
+
+impl RatePlan {
+    pub fn for_video(v: VideoFmt) -> RatePlan {
+        // Milli-bits per pixel per frame:
+        // Standard = 0.032 bpp/f (~1.99 Mbps mean, ~4.98 Mbps peak at 1080p30)
+        // High     = 0.056 bpp/f (~3.48 Mbps mean, ~8.71 Mbps peak at 1080p30)
+        // Small    = 0.018 bpp/f (~1.12 Mbps mean, ~2.80 Mbps peak at 1080p30)
+        let (milli_bpp, mf_quality, x264_crf, vp8_cq) = match v.level {
+            QualityLevel::Standard => (32u64, 70, 24, 28),
+            QualityLevel::High => (56, 85, 20, 20),
+            QualityLevel::Small => (18, 55, 28, 36),
+        };
+        let px_per_sec = u64::from(v.width) * u64::from(v.height) * u64::from(v.fps);
+        let mean_bps = (px_per_sec * milli_bpp / 1000).clamp(300_000, 25_000_000) as u32;
+        let peak_bps = (u64::from(mean_bps) * 5 / 2).clamp(750_000, 40_000_000) as u32;
+        RatePlan {
+            mean_bps,
+            peak_bps,
+            mf_quality,
+            x264_crf,
+            vp8_cq,
+        }
+    }
+}
+
+/// Target / mean bitrate in bits per second for `v` (screen-content VBR target; ~2.0 Mbps at
+/// 1080p30 Standard, with a 2.5x peak cap in `RatePlan::for_video`).
+#[cfg(test)]
 pub fn bitrate(v: VideoFmt) -> u32 {
-    let bps = u64::from(v.width) * u64::from(v.height) * u64::from(v.fps) * 8 / 100;
-    bps.clamp(500_000, 40_000_000) as u32
+    RatePlan::for_video(v).mean_bps
 }
 
 /// The longest side written (hardware H.264 tops out near 4096).
@@ -67,6 +203,14 @@ pub const MAX_SIDE: u32 = 3840;
 /// Even sides (the encoders' 4:2:0 needs them), at most `MAX_SIDE` on the long edge, scaled with
 /// the same ratio: the size a recording of `w` x `h` is written at.
 pub fn fit(w: u32, h: u32) -> (u32, u32) {
+    fit_scale(w, h, RecordScale::Original)
+}
+
+/// Scales `w` x `h` down to fit `scale` (and `MAX_SIDE`) while keeping the aspect ratio and
+/// producing even dimensions >= 2. Never crops and never upscales a smaller area.
+pub fn fit_scale(w: u32, h: u32, scale: RecordScale) -> (u32, u32) {
+    let (w, h) = (w.max(2), h.max(2));
+    // First apply the encoder's hard MAX_SIDE cap (same behaviour as `fit`).
     let long = w.max(h);
     let (w, h) = match long > MAX_SIDE {
         true => (
@@ -75,7 +219,37 @@ pub fn fit(w: u32, h: u32) -> (u32, u32) {
         ),
         false => (w, h),
     };
-    (w.max(2) & !1, h.max(2) & !1)
+    let (max_long, max_short) = match scale {
+        RecordScale::Original => return (w.max(2) & !1, h.max(2) & !1),
+        RecordScale::P1080 => (1920u32, 1080u32),
+        RecordScale::P720 => (1280u32, 720u32),
+    };
+    // Orient the bounding box to match the source (landscape vs portrait).
+    let (box_w, box_h) = match w >= h {
+        true => (max_long, max_short),
+        false => (max_short, max_long),
+    };
+    if w <= box_w && h <= box_h {
+        return (w.max(2) & !1, h.max(2) & !1);
+    }
+    let round_even = |num: u64, den: u64, limit: u32| -> u32 {
+        let q = ((num + den / 2) / den) as u32;
+        // Nearest even integer, clamped to [2, limit].
+        let even = if q.is_multiple_of(2) {
+            q
+        } else {
+            q.saturating_add(1)
+        };
+        even.clamp(2, limit)
+    };
+    // Choose the tighter axis so the whole recorded area fits inside box_w x box_h.
+    if u64::from(w) * u64::from(box_h) >= u64::from(h) * u64::from(box_w) {
+        let new_h = round_even(u64::from(h) * u64::from(box_w), u64::from(w), box_h);
+        (box_w & !1, new_h)
+    } else {
+        let new_w = round_even(u64::from(w) * u64::from(box_h), u64::from(h), box_w);
+        (new_w, box_h & !1)
+    }
 }
 
 /// The words of a video that cannot be played or trimmed for want of an H.264 decoder (Linux);
@@ -300,12 +474,49 @@ mod tests {
     #[test]
     fn the_bitrate_follows_the_pixels_and_stays_in_range() {
         let hd = |fps| VideoFmt::of(1920, 1080, fps);
-        assert_eq!(bitrate(hd(30)), 4_976_640);
+        let plan30 = RatePlan::for_video(hd(30));
+        // R-17: 1080p30 Standard targets ~1.5-2.5 Mbit/s mean with a higher peak cap for motion.
+        assert!(
+            (1_500_000..=2_500_000).contains(&plan30.mean_bps),
+            "mean_bps={}",
+            plan30.mean_bps
+        );
+        assert!(plan30.peak_bps > plan30.mean_bps);
+        assert_eq!(bitrate(hd(30)), plan30.mean_bps);
         assert!(bitrate(hd(60)) > bitrate(hd(30)));
-        assert_eq!(bitrate(VideoFmt::of(64, 64, 30)), 500_000);
+        assert_eq!(bitrate(VideoFmt::of(64, 64, 30)), 300_000);
+        // Quality levels order: Small < Standard < High.
+        let small = RatePlan::for_video(VideoFmt::with_quality(
+            1920,
+            1080,
+            RecordQuality {
+                level: QualityLevel::Small,
+                ..Default::default()
+            },
+        ));
+        let high = RatePlan::for_video(VideoFmt::with_quality(
+            1920,
+            1080,
+            RecordQuality {
+                level: QualityLevel::High,
+                ..Default::default()
+            },
+        ));
+        assert!(small.mean_bps < plan30.mean_bps && plan30.mean_bps < high.mean_bps);
+        assert!(small.mf_quality < plan30.mf_quality && plan30.mf_quality < high.mf_quality);
+        assert!(high.x264_crf < plan30.x264_crf && plan30.x264_crf < small.x264_crf);
     }
 
-    /// R04-70: a size is made even; one over the limit is SCALED with its ratio (never cut).
+    #[test]
+    fn keyframe_interval_is_two_seconds() {
+        assert_eq!(keyframe_interval(15), 30);
+        assert_eq!(keyframe_interval(30), 60);
+        assert_eq!(keyframe_interval(60), 120);
+        assert_eq!(keyframe_interval(0), 1);
+    }
+
+    /// R04-70 + R-17: a size is made even; one over the limit or chosen scale is SCALED with its
+    /// aspect ratio (never cut, never upscaled).
     #[test]
     fn a_size_is_made_even_and_scaled_not_cut() {
         assert_eq!(fit(1921, 1081), (1920, 1080));
@@ -317,6 +528,54 @@ mod tests {
         assert_eq!(v.frame_bytes(), 7680 * 4320 * 4);
     }
 
+    /// R-17: RecordQuality defaults and aspect-preserving scaling across aspect ratios.
+    #[test]
+    fn r17_record_quality_scales_whole_area_keeping_aspect_ratio() {
+        let def = RecordQuality::default();
+        assert_eq!(def.scale, RecordScale::Original);
+        assert_eq!(def.fps, RecordFps::Fps30);
+        assert_eq!(def.level, QualityLevel::Standard);
+
+        // 16:9 downscaling
+        assert_eq!(fit_scale(3840, 2160, RecordScale::P1080), (1920, 1080));
+        assert_eq!(fit_scale(2560, 1440, RecordScale::P1080), (1920, 1080));
+        assert_eq!(fit_scale(1920, 1080, RecordScale::P720), (1280, 720));
+        // Never upscales smaller areas
+        assert_eq!(fit_scale(1280, 720, RecordScale::P1080), (1280, 720));
+        assert_eq!(fit_scale(800, 600, RecordScale::P720), (800, 600));
+        // Portrait 9:16
+        assert_eq!(fit_scale(1080, 1920, RecordScale::P720), (720, 1280));
+        assert_eq!(fit_scale(1080, 1920, RecordScale::P1080), (1080, 1920));
+        // Ultrawide 21:9 (3440x1440): scaled down keeping aspect ratio, even dimensions
+        let (uw, uh) = fit_scale(3440, 1440, RecordScale::P1080);
+        assert_eq!((uw, uh), (1920, 804));
+        assert_eq!(uw % 2, 0);
+        assert_eq!(uh % 2, 0);
+        let orig_ar = 3440.0 / 1440.0;
+        let scaled_ar = f64::from(uw) / f64::from(uh);
+        assert!(
+            (orig_ar - scaled_ar).abs() < 0.01,
+            "{orig_ar} vs {scaled_ar}"
+        );
+        // 16:10 (2560x1600) and 4:3 (1600x1200) and 1:1 (1000x1000)
+        assert_eq!(fit_scale(2560, 1600, RecordScale::P1080), (1728, 1080));
+        assert_eq!(fit_scale(2560, 1600, RecordScale::P720), (1152, 720));
+        assert_eq!(fit_scale(1600, 1200, RecordScale::P720), (960, 720));
+        assert_eq!(fit_scale(1000, 1000, RecordScale::P720), (720, 720));
+        // VideoFmt::with_quality preserves `from` (full captured area) while scaling output
+        let q = RecordQuality {
+            scale: RecordScale::P720,
+            fps: RecordFps::Fps15,
+            level: QualityLevel::Small,
+        };
+        let vf = VideoFmt::with_quality(1920, 1080, q);
+        assert_eq!((vf.width, vf.height), (1280, 720));
+        assert_eq!(vf.from, (1920, 1080));
+        assert_eq!(vf.fps, 15);
+        assert_eq!(vf.level, QualityLevel::Small);
+        assert_eq!(RecordFps::Fps60.as_u32(), 60);
+    }
+
     #[test]
     fn odd_pictures_and_empty_recordings_are_refused_before_any_encoder_starts() {
         let odd = VideoFmt {
@@ -324,6 +583,7 @@ mod tests {
             height: 100,
             fps: 30,
             from: (101, 100),
+            level: QualityLevel::Standard,
         };
         assert!(FileSink::open(Path::new("/x/a.mp4"), Some(odd), true).is_err());
         assert!(FileSink::open(Path::new("/x/a.mp4"), None, false).is_err());

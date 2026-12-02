@@ -2,23 +2,37 @@
 //! writer finds one (`MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS`; Microsoft's software encoder
 //! otherwise), AAC 128 kbps, fragmented MP4 (a crash leaves a playable file), audio only too
 //! (an `.m4a` that is a fragmented MP4: P-04). The writer adds the colour converter itself (RGB32 in).
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
-use windows::core::{GUID, HSTRING, Result as Hr};
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::{GUID, HSTRING, Interface, Result as Hr};
 
-use super::{Plan, VideoFmt, bitrate};
+use super::{Plan, RatePlan, VideoFmt, keyframe_interval};
 
 /// Media Foundation's time unit: 100 ns.
 const HNS: i64 = 10_000_000;
 
 pub(super) struct Imp {
+    /// Output file path, kept so a first-sample hardware failure can reopen in software.
+    path: PathBuf,
     /// Released BEFORE Media Foundation is shut down (`Drop`).
+    codec: Option<ICodecAPI>,
     writer: Option<IMFSinkWriter>,
     video: Option<(u32, VideoFmt)>,
     audio: Option<u32>,
+    /// True while using a hardware MFT; enables a one-shot software fallback on first WriteSample.
+    use_hardware: bool,
+    /// Only true when `GetValue(CODECAPI_AVEncMPVGOPSize)` did not confirm the 2 s GOP:
+    /// falls back to requesting `CODECAPI_AVEncVideoForceKeyFrame` every `gop` frames.
+    force_gop_fallback: bool,
+    /// Count of video frames written.
+    video_frames: u64,
+    /// Early audio buffered while a hardware video writer has not yet confirmed its first video
+    /// sample, so a first-sample restart onto software never loses audio written before video.
+    pending_audio: Vec<(Vec<f32>, Duration)>,
     /// `finish` ran: the writer is closed (else `Drop` still shuts Media Foundation down).
     finished: bool,
 }
@@ -28,7 +42,8 @@ impl Drop for Imp {
         if !self.finished {
             crate::log!("[opencircle] recording: the writer was dropped before it was finished");
         }
-        // the writer first (its COM object needs Media Foundation to release), then the shutdown
+        // COM objects first (they need Media Foundation alive to release), then the shutdown
+        drop(self.codec.take());
         drop(self.writer.take());
         // SAFETY: pairs the MFStartup of `open`, once.
         let _ = unsafe { MFShutdown() };
@@ -80,27 +95,246 @@ fn u32_(t: &IMFMediaType, key: &GUID, value: u32) -> Hr<()> {
     unsafe { t.SetUINT32(key, value) }
 }
 
-fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
+/// Builds the `IMFAttributes` encoding parameter store passed as the third argument of
+/// `IMFSinkWriter::SetInputMediaType` so rate-control, GOP, B-frame=0 and (for non-Baseline
+/// profiles) CABAC settings are applied before the encoder fixes its output type.
+///
+/// Note on types: `IMFAttributes` only supports `MF_ATTRIBUTE_TYPE` (`UINT32`, `UINT64`, `double`,
+/// `GUID`, `LPWSTR`, `Blob`, `IUnknown`); `IMFAttributes::SetItem` rejects `VT_BOOL` with
+/// `MF_E_INVALIDTYPE`. Boolean codec properties (`CODECAPI_AVEncMPVGOPOpen`,
+/// `CODECAPI_AVEncH264CABACEnable`) therefore go into `IMFAttributes` as `UINT32` (`0`/`1`), and
+/// `verify_h264_codec` follows up via `ICodecAPI::SetValue` using `VT_BOOL` (`VARIANT::from(bool)`).
+fn h264_encoding_parameters(
+    v: VideoFmt,
+    rate_mode: eAVEncCommonRateControlMode,
+    profile: eAVEncH264VProfile,
+) -> Hr<IMFAttributes> {
+    let rate = RatePlan::for_video(v);
+    let gop = keyframe_interval(v.fps);
+    // SAFETY: plain Media Foundation attribute store creation and population.
+    unsafe {
+        let mut params = None;
+        MFCreateAttributes(&mut params, 9)?;
+        let params = params.ok_or_else(windows::core::Error::empty)?;
+        params.SetUINT32(&CODECAPI_AVEncCommonRateControlMode, rate_mode.0 as u32)?;
+        params.SetUINT32(&CODECAPI_AVEncCommonQuality, rate.mf_quality)?;
+        params.SetUINT32(&CODECAPI_AVEncCommonMeanBitRate, rate.mean_bps)?;
+        params.SetUINT32(&CODECAPI_AVEncCommonMaxBitRate, rate.peak_bps)?;
+        params.SetUINT32(&CODECAPI_AVEncMPVGOPSize, gop)?;
+        params.SetUINT32(&CODECAPI_AVEncMPVGOPOpen, 0)?;
+        params.SetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount, 0)?;
+        params.SetUINT32(&CODECAPI_AVEncMPVGOPSInSeq, 1)?;
+        // H.264 Baseline profile forbids CABAC (CAVLC only); never request CABAC for Baseline.
+        if profile != eAVEncH264VProfile_Base {
+            params.SetUINT32(&CODECAPI_AVEncH264CABACEnable, 1)?;
+        }
+        Ok(params)
+    }
+}
+
+/// Calls `set_input` with `Some(&params)` for `Quality` mode first, then `PeakConstrainedVBR` if
+/// `Quality` is rejected. Never passes `None` for `pEncodingParameters`.
+fn negotiate_h264_input<F>(v: VideoFmt, profile: eAVEncH264VProfile, mut set_input: F) -> Hr<()>
+where
+    F: FnMut(Option<&IMFAttributes>) -> Hr<()>,
+{
+    let quality_params = h264_encoding_parameters(v, eAVEncCommonRateControlMode_Quality, profile)?;
+    if set_input(Some(&quality_params)).is_ok() {
+        return Ok(());
+    }
+    let vbr_params =
+        h264_encoding_parameters(v, eAVEncCommonRateControlMode_PeakConstrainedVBR, profile)?;
+    set_input(Some(&vbr_params))
+}
+
+fn rate_mode_name(mode: Option<u32>) -> String {
+    match mode {
+        Some(v) if v == eAVEncCommonRateControlMode_CBR.0 as u32 => "CBR".into(),
+        Some(v) if v == eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32 => {
+            "PeakConstrainedVBR".into()
+        }
+        Some(v) if v == eAVEncCommonRateControlMode_UnconstrainedVBR.0 as u32 => {
+            "UnconstrainedVBR".into()
+        }
+        Some(v) if v == eAVEncCommonRateControlMode_Quality.0 as u32 => "Quality".into(),
+        Some(v) => format!("unknown({v})"),
+        None => "unread".into(),
+    }
+}
+
+/// Read-back summary of what the H.264 encoder MFT actually accepted.
+struct CodecState {
+    api: Option<ICodecAPI>,
+    /// True when `GetValue(CODECAPI_AVEncMPVDefaultBPictureCount)` confirmed 0.
+    b_frames_zero: bool,
+    /// True when `GetValue(CODECAPI_AVEncMPVGOPSize)` confirmed `gop`.
+    gop_confirmed: bool,
+}
+
+fn codec_get_u32(api: &ICodecAPI, key: &GUID) -> Option<u32> {
+    // SAFETY: GetValue returns an owned VARIANT; TryFrom reads its scalar value.
+    let var = unsafe { api.GetValue(key) }.ok()?;
+    u32::try_from(&var)
+        .ok()
+        .or_else(|| i32::try_from(&var).ok().and_then(|n| u32::try_from(n).ok()))
+}
+
+fn codec_get_bool(api: &ICodecAPI, key: &GUID) -> Option<bool> {
+    // SAFETY: GetValue returns an owned VARIANT; TryFrom reads its boolean/integer value.
+    let var = unsafe { api.GetValue(key) }.ok()?;
+    bool::try_from(&var)
+        .ok()
+        .or_else(|| u32::try_from(&var).ok().map(|n| n != 0))
+}
+
+fn codec_set_u32(api: &ICodecAPI, key: &GUID, name: &str, val: u32) {
+    let var = VARIANT::from(val);
+    // SAFETY: SetValue takes a valid VARIANT reference.
+    if let Err(e) = unsafe { api.SetValue(key, &var) } {
+        crate::log!("[opencircle] recording: MF ICodecAPI SetValue({name}={val}) failed: {e}");
+    }
+}
+
+fn codec_set_bool(api: &ICodecAPI, key: &GUID, name: &str, val: bool) {
+    let var = VARIANT::from(val);
+    // SAFETY: SetValue takes a valid VARIANT reference.
+    if let Err(e) = unsafe { api.SetValue(key, &var) } {
+        crate::log!("[opencircle] recording: MF ICodecAPI SetValue({name}={val}) failed: {e}");
+    }
+}
+
+/// Verifies the encoder's `ICodecAPI` settings after `SetInputMediaType`, fills any boolean/scalar
+/// properties that `pEncodingParameters` did not apply (checking each `SetValue` result), reads
+/// every value back with `GetValue`, and logs only what was actually read back.
+unsafe fn verify_h264_codec(
+    writer: &IMFSinkWriter,
+    stream: u32,
+    v: VideoFmt,
+    profile: eAVEncH264VProfile,
+    use_hardware: bool,
+) -> CodecState {
+    let mut raw: *mut core::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: GetServiceForStream with GUID_NULL queries the stream's encoder MFT for ICodecAPI.
+    if unsafe { writer.GetServiceForStream(stream, &GUID::zeroed(), &ICodecAPI::IID, &mut raw) }
+        .is_err()
+        || raw.is_null()
+    {
+        crate::log!(
+            "[opencircle] recording: MF H.264 ICodecAPI unavailable (hw={use_hardware}, profile={})",
+            profile.0
+        );
+        return CodecState {
+            api: None,
+            b_frames_zero: false,
+            gop_confirmed: false,
+        };
+    }
+    let api = unsafe { ICodecAPI::from_raw(raw) };
+    let rate = RatePlan::for_video(v);
+    let gop = keyframe_interval(v.fps);
+
+    // Ensure properties that some MFTs only accept via VT_BOOL or direct ICodecAPI::SetValue.
+    if codec_get_u32(&api, &CODECAPI_AVEncMPVGOPSize) != Some(gop) {
+        codec_set_u32(&api, &CODECAPI_AVEncMPVGOPSize, "GOPSize", gop);
+    }
+    if codec_get_bool(&api, &CODECAPI_AVEncMPVGOPOpen) != Some(false) {
+        codec_set_bool(&api, &CODECAPI_AVEncMPVGOPOpen, "GOPOpen", false);
+    }
+    if codec_get_u32(&api, &CODECAPI_AVEncMPVDefaultBPictureCount) != Some(0) {
+        codec_set_u32(&api, &CODECAPI_AVEncMPVDefaultBPictureCount, "BFrames", 0);
+    }
+    if codec_get_u32(&api, &CODECAPI_AVEncMPVGOPSInSeq) != Some(1) {
+        codec_set_u32(&api, &CODECAPI_AVEncMPVGOPSInSeq, "GOPSInSeq", 1);
+    }
+    if profile != eAVEncH264VProfile_Base
+        && codec_get_bool(&api, &CODECAPI_AVEncH264CABACEnable) != Some(true)
+    {
+        codec_set_bool(&api, &CODECAPI_AVEncH264CABACEnable, "CABAC", true);
+    }
+
+    // Read back every value from the MFT; never log a setting that was not read back.
+    let actual_mode = codec_get_u32(&api, &CODECAPI_AVEncCommonRateControlMode);
+    let actual_q = codec_get_u32(&api, &CODECAPI_AVEncCommonQuality);
+    let actual_mean = codec_get_u32(&api, &CODECAPI_AVEncCommonMeanBitRate);
+    let actual_max = codec_get_u32(&api, &CODECAPI_AVEncCommonMaxBitRate);
+    let actual_gop = codec_get_u32(&api, &CODECAPI_AVEncMPVGOPSize);
+    let actual_b = codec_get_u32(&api, &CODECAPI_AVEncMPVDefaultBPictureCount);
+    let actual_cabac = codec_get_bool(&api, &CODECAPI_AVEncH264CABACEnable);
+
+    crate::log!(
+        "[opencircle] recording: MF H.264 readback (hw={use_hardware}, profile={}, mode={}, q={:?}, mean={:?}, max={:?}, gop={:?}/want={gop}, b={:?}, cabac={:?}, target_mean={}k, target_peak={}k)",
+        profile.0,
+        rate_mode_name(actual_mode),
+        actual_q,
+        actual_mean,
+        actual_max,
+        actual_gop,
+        actual_b,
+        actual_cabac,
+        rate.mean_bps / 1000,
+        rate.peak_bps / 1000,
+    );
+
+    CodecState {
+        api: Some(api),
+        b_frames_zero: actual_b == Some(0),
+        gop_confirmed: actual_gop == Some(gop),
+    }
+}
+
+/// Opened Sink Writer resources (without `MFShutdown` on drop, so retries and first-sample
+/// fallback can cleanly close and reopen the writer without touching MFStartup/MFShutdown).
+struct OpenedWriter {
+    codec: Option<ICodecAPI>,
+    writer: IMFSinkWriter,
+    video: Option<(u32, VideoFmt)>,
+    audio: Option<u32>,
+    b_frames_zero: bool,
+    gop_confirmed: bool,
+}
+
+fn open_writer_with_profile(
+    path: &Path,
+    video: Option<VideoFmt>,
+    audio: bool,
+    use_hardware: bool,
+    profile: eAVEncH264VProfile,
+) -> Hr<OpenedWriter> {
     // SAFETY: plain Media Foundation use; every object is released by its wrapper's drop.
     unsafe {
-        MFStartup(MF_VERSION, MFSTARTUP_FULL)?;
         let mut attrs = None;
-        MFCreateAttributes(&mut attrs, 3)?;
+        MFCreateAttributes(&mut attrs, 5)?;
         let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
-        attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
+        attrs.SetUINT32(
+            &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,
+            u32::from(use_hardware),
+        )?;
         // fragmented for audio only too: a crash leaves a playable file, not an unreadable mdat
         attrs.SetGUID(
             &MF_TRANSCODE_CONTAINERTYPE,
             &MFTranscodeContainerType_FMPEG4,
         )?;
+        // 2 s fragment duration aligns fragments with the 2 s IDR cadence; passthrough keeps
+        // SPS/PPS with each IDR so VLC never smears on slide changes or seeks.
+        let _ = attrs.SetUINT64(&MF_MPEG4SINK_MIN_FRAGMENT_DURATION, (2 * HNS) as u64);
+        let _ = attrs.SetUINT32(&MF_MPEG4SINK_SPSPPS_PASSTHROUGH, 1);
         let url = HSTRING::from(path.as_os_str());
         let writer = MFCreateSinkWriterFromURL(&url, None, &attrs)?;
 
+        let mut codec_state = CodecState {
+            api: None,
+            b_frames_zero: true,
+            gop_confirmed: true,
+        };
         let video = match video {
             Some(v) => {
+                let rate = RatePlan::for_video(v);
+                let gop = keyframe_interval(v.fps);
                 let out = media(true)?;
                 guid(&out, &MF_MT_SUBTYPE, &MFVideoFormat_H264)?;
-                u32_(&out, &MF_MT_AVG_BITRATE, bitrate(v))?;
+                u32_(&out, &MF_MT_AVG_BITRATE, rate.mean_bps)?;
+                u32_(&out, &MF_MT_MAX_KEYFRAME_SPACING, gop)?;
+                u32_(&out, &MF_MT_MPEG2_PROFILE, profile.0 as u32)?;
                 u32_(
                     &out,
                     &MF_MT_INTERLACE_MODE,
@@ -123,7 +357,12 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
                 input.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, pack(1, 1))?;
                 // a positive stride: the rows run top to bottom
                 u32_(&input, &MF_MT_DEFAULT_STRIDE, v.from.0 * 4)?;
-                writer.SetInputMediaType(index, &input, None)?;
+                // Pass encoder settings via SetInputMediaType's pEncodingParameters before the
+                // output type is fixed: try Quality mode first, then PeakConstrainedVBR.
+                negotiate_h264_input(v, profile, |params| {
+                    writer.SetInputMediaType(index, &input, params)
+                })?;
+                codec_state = verify_h264_codec(&writer, index, v, profile, use_hardware);
                 Some((index, v))
             }
             None => None,
@@ -151,13 +390,90 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
             false => None,
         };
         writer.BeginWriting()?;
-        Ok(Imp {
-            writer: Some(writer),
+        Ok(OpenedWriter {
+            codec: codec_state.api,
+            writer,
             video,
             audio,
-            finished: false,
+            b_frames_zero: codec_state.b_frames_zero,
+            gop_confirmed: codec_state.gop_confirmed,
         })
     }
+}
+
+/// Tries Main profile first; if video is present and B=0 is not confirmed, runs `cleanup` and
+/// reopens with Baseline profile (which forbids B-frames by specification).
+fn open_h264_guaranteeing_no_b_frames<W, Open, BZero, Cleanup>(
+    has_video: bool,
+    mut open_profile: Open,
+    b_frames_zero: BZero,
+    mut cleanup: Cleanup,
+) -> Hr<W>
+where
+    Open: FnMut(eAVEncH264VProfile) -> Hr<W>,
+    BZero: Fn(&W) -> bool,
+    Cleanup: FnMut(W),
+{
+    let opened = open_profile(eAVEncH264VProfile_Main)?;
+    if has_video && !b_frames_zero(&opened) {
+        cleanup(opened);
+        return open_profile(eAVEncH264VProfile_Base);
+    }
+    Ok(opened)
+}
+
+/// Opens the Sink Writer, guaranteeing no B-frames: tries Main profile with
+/// `CODECAPI_AVEncMPVDefaultBPictureCount=0`, and if `GetValue` cannot confirm B=0, reopens with
+/// Baseline profile (which forbids B-frames by specification).
+fn open_with_hardware(
+    path: &Path,
+    video: Option<VideoFmt>,
+    audio: bool,
+    use_hardware: bool,
+) -> Hr<OpenedWriter> {
+    open_h264_guaranteeing_no_b_frames(
+        video.is_some(),
+        |profile| open_writer_with_profile(path, video, audio, use_hardware, profile),
+        |opened| opened.b_frames_zero,
+        |opened| {
+            crate::log!(
+                "[opencircle] recording: MF H.264 Main profile could not confirm B=0 (hw={use_hardware}), switching to Baseline"
+            );
+            drop(opened);
+            let _ = std::fs::remove_file(path);
+        },
+    )
+}
+
+fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
+    // SAFETY: paired with MFShutdown in Imp::drop (or Imp::open's error path).
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL)? };
+    let (opened, use_hardware) = if video.is_some() {
+        match open_with_hardware(path, video, audio, true) {
+            Ok(w) => (w, true),
+            Err(e) => {
+                crate::log!(
+                    "[opencircle] recording: hardware H.264 open failed ({e}), falling back to software"
+                );
+                let _ = std::fs::remove_file(path);
+                (open_with_hardware(path, video, audio, false)?, false)
+            }
+        }
+    } else {
+        (open_with_hardware(path, video, audio, false)?, false)
+    };
+    Ok(Imp {
+        path: path.to_path_buf(),
+        codec: opened.codec,
+        writer: Some(opened.writer),
+        video: opened.video,
+        audio: opened.audio,
+        use_hardware,
+        force_gop_fallback: !opened.gop_confirmed,
+        video_frames: 0,
+        pending_audio: Vec::new(),
+        finished: false,
+    })
 }
 
 /// A sample of `bytes` at `at` lasting `len` (both in 100 ns).
@@ -203,21 +519,66 @@ impl Imp {
         for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
+        if self.force_gop_fallback {
+            let gop = u64::from(keyframe_interval(v.fps));
+            if self.video_frames > 0
+                && self.video_frames.is_multiple_of(gop)
+                && let Some(api) = &self.codec
+            {
+                let force = VARIANT::from(1u32);
+                // SAFETY: documented fallback when GetValue(CODECAPI_AVEncMPVGOPSize) did not
+                // confirm the 2 s GOP.
+                let _ = unsafe { api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &force) };
+            }
+        }
         let s = sample(&bgra, at, len).map_err(why)?;
         // SAFETY: a live writer and sample.
-        unsafe {
+        let write_res = unsafe {
             self.writer
                 .as_ref()
                 .ok_or("the writer is closed")?
                 .WriteSample(index, &s)
+        };
+        if let Err(err) = write_res {
+            // Async hardware MFTs often fail on the first WriteSample; restart once in software
+            // on the same path while nothing has been written yet.
+            if self.use_hardware && self.video_frames == 0 {
+                crate::log!(
+                    "[opencircle] recording: hardware H.264 failed on first WriteSample ({err}), falling back to software"
+                );
+                let has_audio = self.audio.is_some();
+                drop(self.codec.take());
+                drop(self.writer.take());
+                let _ = std::fs::remove_file(&self.path);
+                let opened =
+                    open_with_hardware(&self.path, Some(v), has_audio, false).map_err(why)?;
+                self.codec = opened.codec;
+                self.writer = Some(opened.writer);
+                self.video = opened.video;
+                self.audio = opened.audio;
+                self.use_hardware = false;
+                self.force_gop_fallback = !opened.gop_confirmed;
+                let new_index = self.video.map(|(i, _)| i).unwrap_or(index);
+                // SAFETY: fresh software writer and valid sample.
+                unsafe {
+                    self.writer
+                        .as_ref()
+                        .ok_or("the writer is closed")?
+                        .WriteSample(new_index, &s)
+                }
+                .map_err(why)?;
+            } else {
+                return Err(why(err));
+            }
         }
-        .map_err(why)
+        self.video_frames += 1;
+        if !self.pending_audio.is_empty() {
+            self.flush_pending_audio()?;
+        }
+        Ok(())
     }
 
-    pub(super) fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String> {
-        let Some(index) = self.audio else {
-            return Ok(());
-        };
+    fn write_audio_sample(&self, index: u32, pcm: &[f32], pts: Duration) -> Result<(), String> {
         let bytes: Vec<u8> = pcm
             .iter()
             .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
@@ -235,6 +596,31 @@ impl Imp {
         .map_err(why)
     }
 
+    fn flush_pending_audio(&mut self) -> Result<(), String> {
+        let Some(index) = self.audio else {
+            self.pending_audio.clear();
+            return Ok(());
+        };
+        let pending = std::mem::take(&mut self.pending_audio);
+        for (pcm, pts) in pending {
+            self.write_audio_sample(index, &pcm, pts)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String> {
+        let Some(index) = self.audio else {
+            return Ok(());
+        };
+        // Buffer audio arriving before the first video sample on a hardware writer so a
+        // first-sample software restart never loses early audio when the partial file is removed.
+        if self.video.is_some() && self.use_hardware && self.video_frames == 0 {
+            self.pending_audio.push((pcm.to_vec(), pts));
+            return Ok(());
+        }
+        self.write_audio_sample(index, pcm, pts)
+    }
+
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
     pub(super) fn pause(&mut self, _paused: bool) {}
 
@@ -244,10 +630,12 @@ impl Imp {
     }
 
     pub(super) fn finish(mut self) -> Result<(), String> {
+        let flush = self.flush_pending_audio();
         // SAFETY: a live writer; the shutdown is `Drop`'s (once, whatever way this ends).
-        let done = match self.writer.as_ref() {
-            Some(w) => unsafe { w.Finalize() }.map_err(why),
-            None => Err("the writer is closed".to_string()),
+        let done = match (flush, self.writer.as_ref()) {
+            (Err(e), _) => Err(e),
+            (Ok(()), Some(w)) => unsafe { w.Finalize() }.map_err(why),
+            (Ok(()), None) => Err("the writer is closed".to_string()),
         };
         self.finished = true;
         done
@@ -667,6 +1055,230 @@ mod tests {
         })();
         let _ = unsafe { MFShutdown() };
         seen.filter(|(frames, ..)| *frames > 0)
+    }
+
+    /// R-17: the MF encoding parameter store carries rate-control, 2 s GOP, B=0, closed GOP,
+    /// CABAC for Main profile, NO CABAC for Baseline profile (Baseline forbids CABAC), and no
+    /// camera hint.
+    #[test]
+    fn r17_h264_encoding_parameters_set_rate_mode_gop_and_zero_b_frames() {
+        thread_init();
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.expect("MFStartup");
+        let v30 = VideoFmt::of(1920, 1080, 30);
+        let rate = RatePlan::for_video(v30);
+        let main_params = h264_encoding_parameters(
+            v30,
+            eAVEncCommonRateControlMode_Quality,
+            eAVEncH264VProfile_Main,
+        )
+        .expect("main params");
+        unsafe {
+            assert_eq!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncCommonRateControlMode)
+                    .unwrap(),
+                eAVEncCommonRateControlMode_Quality.0 as u32
+            );
+            assert_eq!(
+                main_params.GetUINT32(&CODECAPI_AVEncCommonQuality).unwrap(),
+                rate.mf_quality
+            );
+            assert_eq!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncCommonMaxBitRate)
+                    .unwrap(),
+                rate.peak_bps
+            );
+            assert_eq!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncCommonMeanBitRate)
+                    .unwrap(),
+                rate.mean_bps
+            );
+            assert_eq!(
+                main_params.GetUINT32(&CODECAPI_AVEncMPVGOPSize).unwrap(),
+                60
+            );
+            assert_eq!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount)
+                    .unwrap(),
+                0
+            );
+            assert_eq!(main_params.GetUINT32(&CODECAPI_AVEncMPVGOPOpen).unwrap(), 0);
+            assert_eq!(
+                main_params.GetUINT32(&CODECAPI_AVEncMPVGOPSInSeq).unwrap(),
+                1
+            );
+            assert_eq!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncH264CABACEnable)
+                    .unwrap(),
+                1
+            );
+            assert!(
+                main_params
+                    .GetUINT32(&CODECAPI_AVEncVideoContentType)
+                    .is_err(),
+                "camera hint must not be set for screen recording"
+            );
+        }
+
+        // Baseline profile forbids CABAC: CABAC must not be set, B=0 still set.
+        let base_params = h264_encoding_parameters(
+            v30,
+            eAVEncCommonRateControlMode_Quality,
+            eAVEncH264VProfile_Base,
+        )
+        .expect("baseline params");
+        unsafe {
+            assert!(
+                base_params
+                    .GetUINT32(&CODECAPI_AVEncH264CABACEnable)
+                    .is_err(),
+                "Baseline profile must not set CABAC"
+            );
+            assert_eq!(
+                base_params
+                    .GetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount)
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                base_params.GetUINT32(&CODECAPI_AVEncMPVGOPSize).unwrap(),
+                60
+            );
+        }
+
+        let v60 = VideoFmt::of(1920, 1080, 60);
+        let vbr = h264_encoding_parameters(
+            v60,
+            eAVEncCommonRateControlMode_PeakConstrainedVBR,
+            eAVEncH264VProfile_Main,
+        )
+        .expect("vbr params");
+        unsafe {
+            assert_eq!(
+                vbr.GetUINT32(&CODECAPI_AVEncCommonRateControlMode).unwrap(),
+                eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32
+            );
+            assert_eq!(vbr.GetUINT32(&CODECAPI_AVEncMPVGOPSize).unwrap(), 120);
+            assert_eq!(
+                vbr.GetUINT32(&CODECAPI_AVEncMPVDefaultBPictureCount)
+                    .unwrap(),
+                0
+            );
+        }
+        let _ = unsafe { MFShutdown() };
+    }
+
+    /// R-17: SetInputMediaType negotiation must never pass `None` for `pEncodingParameters`, tries
+    /// Quality mode first, and falls back to PeakConstrainedVBR with the same profile rules.
+    #[test]
+    fn r17_set_input_media_type_passes_encoding_params_and_falls_back_quality_to_vbr() {
+        thread_init();
+        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.expect("MFStartup");
+        let v30 = VideoFmt::of(1920, 1080, 30);
+
+        // Quality accepted on first try: must receive Some(params) with Quality mode + CABAC.
+        let mut seen_modes = Vec::new();
+        negotiate_h264_input(v30, eAVEncH264VProfile_Main, |params| {
+            let p = params.expect("SetInputMediaType must receive Some(pEncodingParameters)");
+            let mode = unsafe { p.GetUINT32(&CODECAPI_AVEncCommonRateControlMode) }?;
+            let cabac = unsafe { p.GetUINT32(&CODECAPI_AVEncH264CABACEnable) }?;
+            assert_eq!(cabac, 1);
+            seen_modes.push(mode);
+            Ok(())
+        })
+        .expect("quality succeeds");
+        assert_eq!(
+            seen_modes,
+            vec![eAVEncCommonRateControlMode_Quality.0 as u32]
+        );
+
+        // Quality rejected on Baseline: falls back to PeakConstrainedVBR, still Some(params), no CABAC.
+        let mut fallback_modes = Vec::new();
+        negotiate_h264_input(v30, eAVEncH264VProfile_Base, |params| {
+            let p = params.expect("SetInputMediaType must receive Some(pEncodingParameters)");
+            let mode = unsafe { p.GetUINT32(&CODECAPI_AVEncCommonRateControlMode) }?;
+            assert!(
+                unsafe { p.GetUINT32(&CODECAPI_AVEncH264CABACEnable) }.is_err(),
+                "Baseline negotiation must not set CABAC"
+            );
+            fallback_modes.push(mode);
+            if mode == eAVEncCommonRateControlMode_Quality.0 as u32 {
+                Err(windows::core::Error::empty())
+            } else {
+                Ok(())
+            }
+        })
+        .expect("vbr fallback succeeds");
+        assert_eq!(
+            fallback_modes,
+            vec![
+                eAVEncCommonRateControlMode_Quality.0 as u32,
+                eAVEncCommonRateControlMode_PeakConstrainedVBR.0 as u32,
+            ]
+        );
+        let _ = unsafe { MFShutdown() };
+    }
+
+    /// R-17: when Main profile cannot confirm B=0, the opener cleans up and reopens with Baseline.
+    #[test]
+    fn r17_main_profile_falls_back_to_baseline_when_b_frames_unconfirmed() {
+        // B=0 confirmed on Main -> stays on Main, no cleanup.
+        let mut tried = Vec::new();
+        let mut cleaned = 0u32;
+        let chosen = open_h264_guaranteeing_no_b_frames(
+            true,
+            |profile| {
+                tried.push(profile);
+                Ok((profile, true))
+            },
+            |&(_, b_zero)| b_zero,
+            |_| cleaned += 1,
+        )
+        .expect("main confirmed");
+        assert_eq!(tried, vec![eAVEncH264VProfile_Main]);
+        assert_eq!(chosen.0, eAVEncH264VProfile_Main);
+        assert_eq!(cleaned, 0);
+
+        // B=0 NOT confirmed on Main -> cleans up and reopens with Baseline.
+        let mut tried = Vec::new();
+        let mut cleaned = 0u32;
+        let chosen = open_h264_guaranteeing_no_b_frames(
+            true,
+            |profile| {
+                tried.push(profile);
+                Ok((profile, profile == eAVEncH264VProfile_Base))
+            },
+            |&(_, b_zero)| b_zero,
+            |_| cleaned += 1,
+        )
+        .expect("baseline fallback");
+        assert_eq!(
+            tried,
+            vec![eAVEncH264VProfile_Main, eAVEncH264VProfile_Base]
+        );
+        assert_eq!(chosen.0, eAVEncH264VProfile_Base);
+        assert_eq!(cleaned, 1);
+
+        // Audio-only (has_video = false) -> never reopens with Baseline.
+        let mut tried = Vec::new();
+        let mut cleaned = 0u32;
+        let chosen = open_h264_guaranteeing_no_b_frames(
+            false,
+            |profile| {
+                tried.push(profile);
+                Ok((profile, false))
+            },
+            |&(_, b_zero)| b_zero,
+            |_| cleaned += 1,
+        )
+        .expect("audio only");
+        assert_eq!(tried, vec![eAVEncH264VProfile_Main]);
+        assert_eq!(chosen.0, eAVEncH264VProfile_Main);
+        assert_eq!(cleaned, 0);
     }
 
     /// A video trim that writes no picture at all (here a range past the end of the clip) is an

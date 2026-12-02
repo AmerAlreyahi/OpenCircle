@@ -612,6 +612,7 @@ impl App {
             sound: rec.bar.sound_on,
             mic_muted: rec.bar.muted,
             fps: rec.bar.fps,
+            quality: Default::default(),
             zones: rec.zones.clone(),
         };
         let real = rec.real.as_mut()?;

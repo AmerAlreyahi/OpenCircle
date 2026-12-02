@@ -3,25 +3,89 @@
 //! stands still, so a pause leaves no gap. L3 / L4 (docs/internal/reports-060): `x264enc` needs
 //! no `h264parse` for `mp4mux`; `mp4mux` fragments only with `first-moov-then-finalise` on
 //! 1.20 (a crash leaves a playable file); `vp8enc` wants an explicit bitrate and threads.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::{FileSink, Plan, VideoFmt, bitrate};
+use super::{FileSink, Plan, RatePlan, VideoFmt, keyframe_interval};
 use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, quote_location};
 
 /// How long closing the file may take.
 const CLOSE: Duration = Duration::from_secs(20);
+/// Deadline for the first encoded video buffer to reach `mux` (or post a caps/encoder error).
+const MUX_PROBE_WAIT: Duration = Duration::from_millis(500);
+/// Deadline for the pipeline to reach `STATE_PLAYING` once muxer inputs are fed.
+const PLAYING_WAIT: Duration = Duration::from_secs(2);
+/// Upper bound on early video frames retained while waiting for the first buffer to reach `mux`.
+const MAX_PENDING_VIDEO: usize = 16;
 
 pub(super) struct Imp {
-    feed: Feed,
-    video: bool,
+    path: PathBuf,
+    feed: Option<Feed>,
+    video: Option<VideoFmt>,
     audio: bool,
+    /// Remaining `(label, pipeline_line)` candidates kept until the first video buffer reaches
+    /// `mux` and the pipeline reaches `STATE_PLAYING` with no bus error.
+    fallbacks: Vec<(String, String)>,
+    /// Early video frames kept while `!confirmed && !fallbacks.is_empty()` so a fallback pipeline
+    /// can replay them without dropping frames.
+    pending_video: Vec<(Vec<u8>, Duration)>,
+    /// Early audio buffers (raw F32LE bytes + pts) kept while `!confirmed && !fallbacks.is_empty()`
+    /// so a fallback restart never loses audio written before video is confirmed.
+    pending_audio: Vec<(Vec<u8>, Duration)>,
+    /// True once `pending_audio` has been pushed to the active `feed`'s `asrc`.
+    audio_pushed_to_current: bool,
+    /// True once the first video buffer reached `mux` and the pipeline reached `STATE_PLAYING`.
+    confirmed: bool,
+}
+
+/// H.264 encoders in preference order: hardware first, `x264enc` software fallback (R-17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum H264Enc {
+    Nv,
+    Va,
+    Vaapi,
+    Qsv,
+    X264,
+}
+
+impl H264Enc {
+    fn element(self) -> &'static str {
+        match self {
+            H264Enc::Nv => "nvh264enc",
+            H264Enc::Va => "vah264enc",
+            H264Enc::Vaapi => "vaapih264enc",
+            H264Enc::Qsv => "qsvh264enc",
+            H264Enc::X264 => "x264enc",
+        }
+    }
+
+    fn is_hardware(self) -> bool {
+        !matches!(self, H264Enc::X264)
+    }
+}
+
+/// Available H.264 encoders in preference order (hardware first when `h264parse` is also present,
+/// followed by software `x264enc`).
+fn h264_candidates(has: impl Fn(&str) -> bool) -> Vec<H264Enc> {
+    let mut out = Vec::new();
+    if has("h264parse") {
+        for enc in [H264Enc::Nv, H264Enc::Va, H264Enc::Vaapi, H264Enc::Qsv] {
+            if has(enc.element()) {
+                out.push(enc);
+            }
+        }
+    }
+    if has("x264enc") {
+        out.push(H264Enc::X264);
+    }
+    out
 }
 
 /// What the installed plugins can write, or which are missing (named: the words are shown).
 fn plan_with(has: impl Fn(&str) -> bool, video: bool) -> Result<Plan, String> {
     let all = |names: &[&str]| names.iter().all(|n| has(n));
+    let has_h264 = !h264_candidates(&has).is_empty();
     match video {
         false if all(&["opusenc", "oggmux"]) => {
             return Ok(Plan {
@@ -29,7 +93,7 @@ fn plan_with(has: impl Fn(&str) -> bool, video: bool) -> Result<Plan, String> {
                 h264: false,
             });
         }
-        true if all(&["x264enc", "mp4mux", "opusenc"]) => {
+        true if has_h264 && all(&["mp4mux", "opusenc"]) => {
             return Ok(Plan {
                 ext: "mp4",
                 h264: true,
@@ -44,7 +108,7 @@ fn plan_with(has: impl Fn(&str) -> bool, video: bool) -> Result<Plan, String> {
         _ => {}
     }
     // which ones: the picture's encoder and container (the one nearest to working), the sound's
-    let wanted: &[&str] = match (video, has("x264enc") || !has("vp8enc")) {
+    let wanted: &[&str] = match (video, has_h264 || !has("vp8enc")) {
         (false, _) => &["opusenc", "oggmux"],
         (true, true) => &["x264enc", "mp4mux", "opusenc"],
         (true, false) => &["vp8enc", "webmmux", "opusenc"],
@@ -245,22 +309,33 @@ pub(super) fn trim_file(
     Ok(())
 }
 
-/// The pipeline for `path` (its extension picks the muxer).
-fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> String {
+/// The pipeline for `path` using `h264_enc` when writing MP4 (its extension picks the muxer).
+fn pipeline_with(
+    path: &Path,
+    video: Option<VideoFmt>,
+    audio: bool,
+    threads: u32,
+    h264_enc: H264Enc,
+) -> String {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let file = path
         .to_string_lossy()
         .replace('\\', "\\\\")
         .replace('"', "\\\"");
+    // 2 s fragment duration aligns with the 2 s keyframe interval so every fragment starts on IDR.
     let mux = match ext {
-        "mp4" => "mp4mux name=mux fragment-duration=1000 fragment-mode=first-moov-then-finalise",
+        "mp4" => "mp4mux name=mux fragment-duration=2000 fragment-mode=first-moov-then-finalise",
         "webm" => "webmmux name=mux",
         _ => "oggmux name=mux",
     };
     let mut line = format!("{mux} ! filesink location=\"{file}\"");
     if let Some(v) = video {
-        let kbps = bitrate(v) / 1000;
-        // over the encoders' limit: scaled (not cut) to what is written
+        let rate = RatePlan::for_video(v);
+        let gop = keyframe_interval(v.fps);
+        let mean_kbps = (rate.mean_bps / 1000).max(100);
+        let peak_kbps = (rate.peak_bps / 1000).max(mean_kbps);
+        let buf_kbps = peak_kbps.saturating_mul(2);
+        // over the encoders' limit or chosen scale: scaled (not cut) to what is written
         let scale = match v.from == (v.width, v.height) {
             true => String::new(),
             false => format!(
@@ -269,14 +344,27 @@ fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> 
             ),
         };
         let enc = match ext {
-            "mp4" => format!(
-                "x264enc speed-preset=ultrafast tune=zerolatency bitrate={kbps} key-int-max={}",
-                v.fps * 2
-            ),
+            "mp4" => match h264_enc {
+                H264Enc::X264 => format!(
+                    "x264enc name=venc speed-preset=superfast tune=zerolatency pass=qual quantizer={} bitrate={peak_kbps} bframes=0 key-int-max={gop} option-string=\"vbv-maxrate={peak_kbps}:vbv-bufsize={buf_kbps}:scenecut=40\"",
+                    rate.x264_crf
+                ),
+                H264Enc::Nv => format!(
+                    "nvh264enc rc-mode=vbr bitrate={mean_kbps} max-bitrate={peak_kbps} gop-size={gop} bframes=0 zerolatency=true ! h264parse name=venc"
+                ),
+                H264Enc::Va => format!(
+                    "vah264enc rate-control=vbr bitrate={peak_kbps} target-percentage=40 key-int-max={gop} b-frames=0 ! h264parse name=venc"
+                ),
+                H264Enc::Vaapi => format!(
+                    "vaapih264enc rate-control=vbr bitrate={mean_kbps} keyframe-period={gop} max-bframes=0 ! h264parse name=venc"
+                ),
+                H264Enc::Qsv => format!(
+                    "qsvh264enc rate-control=vbr bitrate={mean_kbps} max-bitrate={peak_kbps} gop-size={gop} b-frames=0 ! h264parse name=venc"
+                ),
+            },
             _ => format!(
-                "vp8enc deadline=1 cpu-used=8 threads={threads} target-bitrate={} keyframe-max-dist={}",
-                bitrate(v),
-                v.fps * 2
+                "vp8enc name=venc deadline=1 cpu-used=8 threads={threads} end-usage=vbr target-bitrate={} cq-level={} keyframe-max-dist={gop}",
+                rate.mean_bps, rate.vp8_cq
             ),
         };
         line += &format!(
@@ -294,29 +382,217 @@ fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> 
     line
 }
 
+#[cfg(test)]
+fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> String {
+    pipeline_with(path, video, audio, threads, H264Enc::X264)
+}
+
+fn source_names(video: bool, audio: bool) -> &'static [&'static str] {
+    match (video, audio) {
+        (true, true) => &["vsrc", "asrc"],
+        (true, false) => &["vsrc"],
+        _ => &["asrc"],
+    }
+}
+
 impl Imp {
     pub(super) fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Result<Imp, String> {
         let gst = Gst::get().ok_or("Recording needs GStreamer (your system's video plugins)")?;
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as u32;
-        let line = pipeline(path, video, audio, threads);
-        let names: &[&'static str] = match (video.is_some(), audio) {
-            (true, true) => &["vsrc", "asrc"],
-            (true, false) => &["vsrc"],
-            _ => &["asrc"],
+        let is_mp4 = video.is_some() && path.extension().and_then(|e| e.to_str()) == Some("mp4");
+        let candidates = match is_mp4 {
+            true => {
+                let mut c = h264_candidates(|e| gst.has(e));
+                if c.is_empty() {
+                    c.push(H264Enc::X264);
+                }
+                c
+            }
+            false => vec![H264Enc::X264],
         };
-        let feed = gst.feed(&line, names)?;
-        Ok(Imp {
-            feed,
-            video: video.is_some(),
-            audio,
-        })
+        let pipelines: Vec<(String, String)> = candidates
+            .into_iter()
+            .map(|enc| {
+                let label = format!("{} (hardware={})", enc.element(), enc.is_hardware());
+                let line = pipeline_with(path, video, audio, threads, enc);
+                (label, line)
+            })
+            .collect();
+        Self::open_pipelines(gst, path, video, audio, pipelines)
+    }
+
+    fn open_pipelines(
+        gst: &'static Gst,
+        path: &Path,
+        video: Option<VideoFmt>,
+        audio: bool,
+        pipelines: Vec<(String, String)>,
+    ) -> Result<Imp, String> {
+        let names = source_names(video.is_some(), audio);
+        let mut last_err = String::new();
+        let mut iter = pipelines.into_iter();
+        while let Some((label, line)) = iter.next() {
+            match gst.feed(&line, names) {
+                Ok(feed) => {
+                    if video.is_some() {
+                        crate::log!("[opencircle] recording: GStreamer encoder = {label}");
+                    }
+                    let fallbacks: Vec<(String, String)> = iter.collect();
+                    let confirmed = video.is_none() || fallbacks.is_empty();
+                    return Ok(Imp {
+                        path: path.to_path_buf(),
+                        feed: Some(feed),
+                        video,
+                        audio,
+                        fallbacks,
+                        pending_video: Vec::new(),
+                        pending_audio: Vec::new(),
+                        audio_pushed_to_current: false,
+                        confirmed,
+                    });
+                }
+                Err(why) => {
+                    crate::log!(
+                        "[opencircle] recording: GStreamer encoder {label} unavailable ({why}), falling back"
+                    );
+                    let _ = std::fs::remove_file(path);
+                    last_err = why;
+                }
+            }
+        }
+        Err(last_err)
+    }
+
+    fn mark_confirmed(&mut self) {
+        self.confirmed = true;
+        self.fallbacks.clear();
+        self.pending_video.clear();
+        self.pending_audio.clear();
+    }
+
+    /// Checks whether the first encoded video buffer has reached `mux`, flushes any buffered early
+    /// audio once video is at `mux`, and waits for `STATE_PLAYING` before marking the encoder good.
+    /// Returns `Err` if the pipeline posts a bus error (such as `not-negotiated`) or fails.
+    fn check_and_confirm_current(&mut self) -> Result<(), String> {
+        let video_at_mux = {
+            let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+            if feed.video_reached_mux() {
+                true
+            } else {
+                feed.wait_for_video_at_mux(MUX_PROBE_WAIT)?
+            }
+        };
+        if !video_at_mux {
+            return Ok(());
+        }
+        if self.audio {
+            if !self.audio_pushed_to_current && !self.pending_audio.is_empty() {
+                let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+                for (bytes, pts) in &self.pending_audio {
+                    feed.push("asrc", bytes, *pts)?;
+                }
+                self.audio_pushed_to_current = true;
+            }
+            if self.audio_pushed_to_current {
+                let playing = self
+                    .feed
+                    .as_ref()
+                    .ok_or("the writer is closed")?
+                    .wait_for_playing(PLAYING_WAIT)?;
+                if playing {
+                    self.mark_confirmed();
+                }
+            }
+        } else {
+            let playing = self
+                .feed
+                .as_ref()
+                .ok_or("the writer is closed")?
+                .wait_for_playing(PLAYING_WAIT)?;
+            if playing {
+                self.mark_confirmed();
+            }
+        }
+        Ok(())
+    }
+
+    /// Switches to the next fallback pipeline, replaying all buffered early video frames (and early
+    /// audio once video reaches `mux`) until one pipeline confirms or all fallbacks fail.
+    fn try_fallbacks(&mut self, mut last_err: String) -> Result<(), String> {
+        let gst = Gst::get().ok_or("Recording needs GStreamer (your system's video plugins)")?;
+        let names = source_names(self.video.is_some(), self.audio);
+        while !self.fallbacks.is_empty() {
+            let (label, line) = self.fallbacks.remove(0);
+            crate::log!(
+                "[opencircle] recording: GStreamer encoder failed before confirmation ({last_err}), trying {label}"
+            );
+            drop(self.feed.take());
+            let _ = std::fs::remove_file(&self.path);
+            self.audio_pushed_to_current = false;
+            match gst.feed(&line, names) {
+                Ok(feed) => {
+                    self.feed = Some(feed);
+                    let mut push_err = None;
+                    for (frame, pts) in &self.pending_video {
+                        if let Err(why) = self
+                            .feed
+                            .as_ref()
+                            .ok_or("the writer is closed")?
+                            .push("vsrc", frame, *pts)
+                        {
+                            push_err = Some(why);
+                            break;
+                        }
+                    }
+                    if let Some(why) = push_err {
+                        last_err = why;
+                        continue;
+                    }
+                    match self.check_and_confirm_current() {
+                        Ok(()) => {
+                            crate::log!(
+                                "[opencircle] recording: GStreamer fallback encoder = {label}"
+                            );
+                            return Ok(());
+                        }
+                        Err(why) => {
+                            last_err = why;
+                        }
+                    }
+                }
+                Err(why) => {
+                    last_err = why;
+                }
+            }
+        }
+        Err(last_err)
     }
 
     pub(super) fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
-        match self.video {
-            true => self.feed.push("vsrc", rgba, pts),
-            false => Ok(()),
+        if self.video.is_none() {
+            return Ok(());
         }
+        if self.confirmed || self.fallbacks.is_empty() {
+            let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+            feed.push("vsrc", rgba, pts)?;
+            if let Some(err) = feed.error() {
+                return Err(err);
+            }
+            return Ok(());
+        }
+        if self.pending_video.len() < MAX_PENDING_VIDEO {
+            self.pending_video.push((rgba.to_vec(), pts));
+        }
+        let step = self
+            .feed
+            .as_ref()
+            .ok_or("the writer is closed")?
+            .push("vsrc", rgba, pts)
+            .and_then(|()| self.check_and_confirm_current());
+        if let Err(err) = step {
+            return self.try_fallbacks(err);
+        }
+        Ok(())
     }
 
     pub(super) fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String> {
@@ -327,7 +603,44 @@ impl Imp {
         let bytes = unsafe {
             std::slice::from_raw_parts(pcm.as_ptr() as *const u8, std::mem::size_of_val(pcm))
         };
-        self.feed.push("asrc", bytes, pts)
+        if self.video.is_some() && !self.confirmed && !self.fallbacks.is_empty() {
+            self.pending_audio.push((bytes.to_vec(), pts));
+            let video_at_mux = self
+                .feed
+                .as_ref()
+                .ok_or("the writer is closed")?
+                .video_reached_mux();
+            if !video_at_mux {
+                // Keep early audio buffered until video reaches `mux` so a fallback restart never
+                // loses audio written before the first video frame.
+                return Ok(());
+            }
+            let step = (|| -> Result<(), String> {
+                let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+                if !self.audio_pushed_to_current {
+                    for (buf, t) in &self.pending_audio {
+                        feed.push("asrc", buf, *t)?;
+                    }
+                    self.audio_pushed_to_current = true;
+                } else {
+                    feed.push("asrc", bytes, pts)?;
+                }
+                if feed.wait_for_playing(PLAYING_WAIT)? {
+                    self.mark_confirmed();
+                }
+                Ok(())
+            })();
+            if let Err(err) = step {
+                return self.try_fallbacks(err);
+            }
+            return Ok(());
+        }
+        let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+        feed.push("asrc", bytes, pts)?;
+        if let Some(err) = feed.error() {
+            return Err(err);
+        }
+        Ok(())
     }
 
     /// Timestamps come from the session (pauses already left out): nothing to stop here.
@@ -336,8 +649,19 @@ impl Imp {
     /// Nothing to tell: dropping the feed stops the pipeline.
     pub(super) fn abandon(self) {}
 
-    pub(super) fn finish(self) -> Result<(), String> {
-        self.feed.finish(CLOSE)
+    pub(super) fn finish(mut self) -> Result<(), String> {
+        if self.audio && !self.audio_pushed_to_current && !self.pending_audio.is_empty() {
+            let pending = std::mem::take(&mut self.pending_audio);
+            if let Some(feed) = self.feed.as_ref() {
+                for (bytes, pts) in pending {
+                    feed.push("asrc", &bytes, pts)?;
+                }
+            }
+        }
+        match self.feed.take() {
+            Some(feed) => feed.finish(CLOSE),
+            None => Err("the writer is closed".into()),
+        }
     }
 }
 
@@ -359,16 +683,21 @@ mod tests {
                 h264: true
             })
         );
-        let no_x264 = |e: &str| e != "x264enc";
+        let no_h264 = |e: &str| {
+            !matches!(
+                e,
+                "x264enc" | "nvh264enc" | "vah264enc" | "vaapih264enc" | "qsvh264enc"
+            )
+        };
         assert_eq!(
-            plan_with(no_x264, true),
+            plan_with(no_h264, true),
             Ok(Plan {
                 ext: "webm",
                 h264: false
             })
         );
         assert_eq!(
-            plan_with(no_x264, false),
+            plan_with(no_h264, false),
             Ok(Plan {
                 ext: "ogg",
                 h264: false
@@ -426,9 +755,93 @@ mod tests {
     #[test]
     fn the_webm_pipeline_has_an_explicit_bitrate_and_threads() {
         let p = pipeline(Path::new("/t/rec.webm"), Some(hd()), true, 3);
+        let rate = RatePlan::for_video(hd());
         assert!(p.contains("webmmux") && p.contains("threads=3"), "{p}");
+        assert!(p.contains("end-usage=vbr"), "{p}");
         assert!(
-            p.contains(&format!("target-bitrate={}", bitrate(hd()))),
+            p.contains(&format!("target-bitrate={}", rate.mean_bps)),
+            "{p}"
+        );
+        assert!(p.contains(&format!("cq-level={}", rate.vp8_cq)), "{p}");
+        assert!(p.contains("keyframe-max-dist=60"), "{p}");
+    }
+
+    /// R-17: x264 uses CRF (`pass=qual quantizer=`) with a VBV peak cap and 2 s GOP.
+    #[test]
+    fn r17_x264_uses_crf_with_vbv_cap_and_two_second_gop() {
+        let f30 = VideoFmt::of(1920, 1080, 30);
+        let r30 = RatePlan::for_video(f30);
+        let p = pipeline(Path::new("/t/rec.mp4"), Some(f30), true, 4);
+        assert!(p.contains("fragment-duration=2000"), "{p}");
+        assert!(p.contains("pass=qual"), "{p}");
+        assert!(p.contains(&format!("quantizer={}", r30.x264_crf)), "{p}");
+        assert!(p.contains("key-int-max=60"), "{p}");
+        assert!(
+            p.contains(&format!("vbv-maxrate={}", r30.peak_bps / 1000)),
+            "{p}"
+        );
+        // 60 fps -> 120-frame (2 s) GOP
+        let f60 = VideoFmt::of(1920, 1080, 60);
+        let p60 = pipeline(Path::new("/t/rec.mp4"), Some(f60), false, 4);
+        assert!(p60.contains("key-int-max=120"), "{p60}");
+    }
+
+    /// R-17: hardware H.264 encoders are preferred in order with x264 software fallback.
+    #[test]
+    fn r17_hardware_h264_encoders_are_preferred_with_x264_fallback() {
+        let all = |_: &str| true;
+        assert_eq!(
+            h264_candidates(all),
+            vec![
+                H264Enc::Nv,
+                H264Enc::Va,
+                H264Enc::Vaapi,
+                H264Enc::Qsv,
+                H264Enc::X264
+            ]
+        );
+        // Without h264parse, hardware encoders are skipped and x264enc is used.
+        let no_parse = |e: &str| e != "h264parse";
+        assert_eq!(h264_candidates(no_parse), vec![H264Enc::X264]);
+        // Only vah264enc + h264parse + mp4mux + opusenc still plans MP4.
+        let va_only = |e: &str| matches!(e, "vah264enc" | "h264parse" | "mp4mux" | "opusenc");
+        assert_eq!(
+            plan_with(va_only, true),
+            Ok(Plan {
+                ext: "mp4",
+                h264: true
+            })
+        );
+        let p_nv = pipeline_with(Path::new("/t/r.mp4"), Some(hd()), false, 4, H264Enc::Nv);
+        assert!(
+            p_nv.contains("nvh264enc") && p_nv.contains("gop-size=60"),
+            "{p_nv}"
+        );
+        let p_va = pipeline_with(Path::new("/t/r.mp4"), Some(hd()), false, 4, H264Enc::Va);
+        assert!(
+            p_va.contains("vah264enc") && p_va.contains("key-int-max=60"),
+            "{p_va}"
+        );
+        let p_qsv = pipeline_with(Path::new("/t/r.mp4"), Some(hd()), false, 4, H264Enc::Qsv);
+        assert!(
+            p_qsv.contains("qsvh264enc") && p_qsv.contains("gop-size=60"),
+            "{p_qsv}"
+        );
+    }
+
+    /// R-17: a lower RecordScale inserts videoscale keeping full captured input (never crops).
+    #[test]
+    fn r17_lower_record_scale_inserts_videoscale_for_whole_area() {
+        let q = super::super::RecordQuality {
+            scale: super::super::RecordScale::P720,
+            fps: super::super::RecordFps::Fps30,
+            level: super::super::QualityLevel::Standard,
+        };
+        let vf = VideoFmt::with_quality(1920, 1080, q);
+        let p = pipeline(Path::new("/t/r.mp4"), Some(vf), false, 4);
+        assert!(p.contains("width=1920,height=1080"), "{p}");
+        assert!(
+            p.contains("videoscale ! video/x-raw,width=1280,height=720"),
             "{p}"
         );
     }
@@ -582,5 +995,193 @@ mod tests {
                 false => eprintln!("{ext}: plugins missing, the real trim was not run"),
             }
         }
+    }
+
+    /// R-17 fix round: x264enc pass=qual sets bitrate={peak_kbps} explicitly (not default 2048),
+    /// every H.264 encoder disables B-frames, and launch strings contain no double-space runs.
+    #[test]
+    fn r17_gst_launch_string_sets_peak_bitrate_zero_bframes_and_clean_spacing() {
+        let fhd = VideoFmt::of(1920, 1080, 30);
+        let rate = RatePlan::for_video(fhd);
+        let peak_kbps = rate.peak_bps / 1000;
+        assert!(
+            peak_kbps > 2048,
+            "1080p30 peak must exceed x264enc's 2048 default"
+        );
+
+        let p_x264 = pipeline_with(Path::new("/t/r.mp4"), Some(fhd), true, 4, H264Enc::X264);
+        assert!(p_x264.contains(&format!("bitrate={peak_kbps}")), "{p_x264}");
+        assert!(p_x264.contains("bframes=0"), "{p_x264}");
+        assert!(!p_x264.contains("  "), "no double spaces: {p_x264}");
+
+        let p_nv = pipeline_with(Path::new("/t/r.mp4"), Some(fhd), false, 4, H264Enc::Nv);
+        assert!(p_nv.contains("bframes=0"), "{p_nv}");
+        assert!(!p_nv.contains("  "), "no double spaces: {p_nv}");
+
+        let p_va = pipeline_with(Path::new("/t/r.mp4"), Some(fhd), false, 4, H264Enc::Va);
+        assert!(p_va.contains("b-frames=0"), "{p_va}");
+        assert!(!p_va.contains("  "), "no double spaces: {p_va}");
+
+        let p_vaapi = pipeline_with(Path::new("/t/r.mp4"), Some(fhd), false, 4, H264Enc::Vaapi);
+        assert!(p_vaapi.contains("max-bframes=0"), "{p_vaapi}");
+        assert!(!p_vaapi.contains("  "), "no double spaces: {p_vaapi}");
+
+        let p_qsv = pipeline_with(Path::new("/t/r.mp4"), Some(fhd), false, 4, H264Enc::Qsv);
+        assert!(p_qsv.contains("b-frames=0"), "{p_qsv}");
+        assert!(!p_qsv.contains("  "), "no double spaces: {p_qsv}");
+
+        let p_webm = pipeline_with(Path::new("/t/r.webm"), Some(fhd), false, 4, H264Enc::X264);
+        assert!(!p_webm.contains("  "), "no double spaces: {p_webm}");
+    }
+
+    /// R-17 fix round 2 (coreelements only): verifies `Feed`'s `venc:src` pad probe,
+    /// `wait_for_video_at_mux`, `wait_for_playing`, and async `not-negotiated` bus error detection
+    /// against real GStreamer without requiring external encoder plugins.
+    #[test]
+    fn r17_gst_core_probe_and_async_not_negotiated_bus_polling() {
+        let Some(gst) = Gst::get().filter(|g| {
+            g.has("fakesrc")
+                && g.has("queue")
+                && g.has("capsfilter")
+                && g.has("identity")
+                && g.has("fakesink")
+        }) else {
+            return eprintln!("GStreamer coreelements missing, not run");
+        };
+
+        // 1. Working pipeline: first buffer hits `venc:src` pad probe and pipeline reaches PLAYING.
+        let ok_feed = gst
+            .feed("fakesrc num-buffers=5 ! identity name=venc ! fakesink", &[])
+            .expect("open working core pipeline");
+        assert_eq!(
+            ok_feed.wait_for_video_at_mux(Duration::from_secs(2)),
+            Ok(true),
+            "venc:src pad probe must observe the first buffer"
+        );
+        assert!(ok_feed.video_reached_mux());
+        assert_eq!(
+            ok_feed.wait_for_playing(Duration::from_secs(2)),
+            Ok(true),
+            "working pipeline must reach STATE_PLAYING"
+        );
+        drop(ok_feed);
+
+        // 2. Broken caps pipeline: incompatible caps across a queue cause async not-negotiated
+        // on the bus, which `wait_for_video_at_mux` / `wait_for_playing` must catch as `Err`.
+        let bad_line = "fakesrc num-buffers=5 ! capsfilter caps=video/x-raw,format=RGBA ! queue ! capsfilter caps=video/x-raw,format=I420 ! identity name=venc ! fakesink";
+        match gst.feed(bad_line, &[]) {
+            Err(_) => {
+                // Caught immediately during start.
+            }
+            Ok(bad_feed) => {
+                let res = bad_feed.wait_for_video_at_mux(Duration::from_secs(2));
+                assert!(
+                    res.is_err(),
+                    "async caps mismatch must surface as Err on bus polling, got {res:?}"
+                );
+                assert!(
+                    !bad_feed.video_reached_mux(),
+                    "broken pipeline must not fire venc:src probe"
+                );
+            }
+        }
+    }
+
+    /// R-17 fix round 2: an async caps-negotiation failure (`not-negotiated` posted on the bus
+    /// after `appsrc push` returned OK) triggers fallback to the next candidate; fallbacks stay
+    /// alive until the first buffer reaches `mux` and the pipeline reaches `PLAYING`; and early
+    /// audio pushed before the first video frame is preserved across the restart.
+    #[test]
+    fn r17_gst_caps_negotiation_fallback_preserves_early_audio_and_reaches_playing() {
+        let Some(gst) =
+            Gst::get().filter(|g| g.has("x264enc") && g.has("mp4mux") && g.has("opusenc"))
+        else {
+            return eprintln!("GStreamer x264enc/mp4mux/opusenc missing, not run");
+        };
+        let dir = std::env::temp_dir().join(format!("oc-r17-gst-fb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("rec.mp4");
+        let fmt = VideoFmt::of(64, 64, 30);
+        let good = pipeline_with(&out, Some(fmt), true, 2, H264Enc::X264);
+        // Deliberately broken caps between queue and x264enc: parse_launch succeeds,
+        // set_state(PLAYING) returns ASYNC, appsrc push returns OK while queued, and then
+        // `not-negotiated` arrives asynchronously on the bus.
+        let bad = good.replace(
+            "video/x-raw,format=I420 ! queue ! x264enc",
+            "video/x-raw,format=GRAY16_LE ! queue ! x264enc",
+        );
+        assert_ne!(bad, good);
+
+        let mut imp = Imp::open_pipelines(
+            gst,
+            &out,
+            Some(fmt),
+            true,
+            vec![("broken".into(), bad), ("x264enc".into(), good)],
+        )
+        .expect("open broken pipeline (async)");
+        assert!(
+            !imp.confirmed,
+            "must not be confirmed before first buffer reaches mux + PLAYING"
+        );
+        assert_eq!(
+            imp.fallbacks.len(),
+            1,
+            "fallback must remain queued before confirmation"
+        );
+
+        // Push early audio BEFORE any video frame arrives: must be buffered, not lost on restart.
+        let pcm = vec![0.1f32; 960 * 2];
+        imp.audio(&pcm, Duration::ZERO).expect("buffer early audio");
+        assert!(!imp.confirmed);
+        assert_eq!(imp.pending_audio.len(), 1);
+        assert_eq!(imp.fallbacks.len(), 1);
+
+        // Push first video frame: triggers async not-negotiated on broken pipeline, falls back to
+        // x264enc, replays video + early audio, confirms mux probe + PLAYING, and clears fallbacks.
+        let mut frame = vec![0u8; 64 * 64 * 4];
+        for px in frame.as_chunks_mut::<4>().0 {
+            px.copy_from_slice(&[200, 40, 40, 255]);
+        }
+        imp.video(&frame, Duration::ZERO)
+            .expect("fallback to x264enc succeeds");
+        assert!(
+            imp.confirmed,
+            "confirmed once first buffer reached mux and pipeline is PLAYING"
+        );
+        assert!(
+            imp.fallbacks.is_empty(),
+            "fallbacks cleared only after confirmation"
+        );
+        assert!(imp.pending_video.is_empty());
+        assert!(imp.pending_audio.is_empty());
+
+        // Write a few more frames + audio and finish cleanly.
+        for i in 1..5u64 {
+            let pts = Duration::from_millis(i * 33);
+            imp.video(&frame, pts).expect("video frame");
+            imp.audio(&pcm, pts).expect("audio chunk");
+        }
+        imp.finish().expect("finish mp4");
+
+        let meta = std::fs::metadata(&out).expect("output mp4 exists");
+        assert!(meta.len() > 0, "output mp4 must be non-empty");
+        if gst.has("decodebin") {
+            let line = decode_line(&quote_location(&out), false, true);
+            let dec = gst.decode(&line).expect("decode output mp4");
+            let mut got_audio = false;
+            let mut got_video = false;
+            while (!got_audio || !got_video) && (!dec.ended(true) || !dec.ended(false)) {
+                if !got_audio && dec.pull(true, Duration::from_millis(200)).is_some() {
+                    got_audio = true;
+                }
+                if !got_video && dec.pull(false, Duration::from_millis(200)).is_some() {
+                    got_video = true;
+                }
+            }
+            assert!(got_video, "fallback MP4 must contain video");
+            assert!(got_audio, "fallback MP4 must preserve early audio");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
