@@ -1436,6 +1436,8 @@ impl App {
         if self.rec.kept.is_none() {
             crate::log!("[opencircle] offered recording: length unreadable, shown as 0:00");
         }
+        // Play, Save and the save folder read the bar's mode: an audio leftover is audio
+        self.rec.bar.audio_only = audio_only;
         self.rec.file = Some(newest);
         self.rec.offered = true;
         self.rec.in_use = false;
@@ -1899,6 +1901,9 @@ impl App {
                     if let Some((w, h, rgba)) = v.poll_frame()
                         && let Some(tp) = self.windows.trim_player_mut()
                     {
+                        // the stream's real size, not the screen it was recorded on (a
+                        // leftover has no region, and the pointer's screen is a guess)
+                        tp.resolution = Some((w, h));
                         tp.frame = Some(iced::widget::image::Handle::from_rgba(w, h, rgba));
                     }
                     if v.is_playing() {
@@ -2790,6 +2795,20 @@ mod tests {
         let mut bad = App::idle(iced::window::Id::unique());
         let _ = bad.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(bad.rec.recorded(Duration::ZERO), Duration::ZERO);
+    }
+
+    /// P-04: an offered audio leftover is audio for Play and Save too (it opened the VIDEO trim
+    /// player: "no pictures", 1922x848), not only for its card.
+    #[test]
+    fn p04_an_offered_audio_leftover_is_audio_only_everywhere() {
+        let temp = crate::shared::paths::test_dir("rec-offer-audio");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("rec-1.m4a"), b"x").unwrap();
+        let mut app = App::idle(iced::window::Id::unique());
+        let _ = app.record_offer_leftovers_in(&temp, None, false);
+        assert!(app.rec.bar.audio_only);
+        let _ = std::fs::remove_dir_all(&temp);
     }
 
     /// R04-63: `offered` never outlives its card: a new recording and a good Save clear it (it
@@ -3848,6 +3867,21 @@ mod tests {
                 pair[1].as_ref().map(|h| h.id())
             );
         }
+    }
+    /// P-04/3: the trim player's size line is the decoded stream's frame size, not the
+    /// screen's (a recovered leftover opens with no region: it showed 1922x848 for 600x350).
+    #[test]
+    fn p04_3_the_trim_players_size_is_the_streams_frame_size() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/p04-3.mp4"));
+        app.rec.place.px = (1922, 848);
+        let _ = app.on_record_result(thumb::Msg::Play);
+        app.rec.trim_video = Some(VideoPlayer::scripted(vec![(6, 3, vec![0; 72])]));
+        let _ = app.on_trim_player(trim_player::Msg::TogglePlay);
+        let _ = app.on_record_tick(app.rec.last_beat + Duration::from_millis(16));
+        assert_eq!(app.windows.trim_player().unwrap().resolution, Some((6, 3)));
     }
     /// U-06 item 6: through the real key message, Esc on a changed trim asks and keeps the
     /// player open (the trim is not lost); Discard closes it.

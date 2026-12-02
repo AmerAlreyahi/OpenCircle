@@ -1,7 +1,7 @@
 //! The Windows encoder: Media Foundation's Sink Writer. H.264 on the GPU's encoder where the
 //! writer finds one (`MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS`; Microsoft's software encoder
-//! otherwise), AAC 128 kbps, fragmented MP4 (a crash leaves a playable file); audio only is a
-//! plain MPEG-4 `.m4a`. The writer adds the colour converter itself (RGB32 in).
+//! otherwise), AAC 128 kbps, fragmented MP4 (a crash leaves a playable file), audio only too
+//! (an `.m4a` that is a fragmented MP4: P-04). The writer adds the colour converter itself (RGB32 in).
 use std::path::Path;
 use std::time::Duration;
 
@@ -88,11 +88,11 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
         MFCreateAttributes(&mut attrs, 3)?;
         let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
         attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
-        let container = match video.is_some() {
-            true => MFTranscodeContainerType_FMPEG4,
-            false => MFTranscodeContainerType_MPEG4,
-        };
-        attrs.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &container)?;
+        // fragmented for audio only too: a crash leaves a playable file, not an unreadable mdat
+        attrs.SetGUID(
+            &MF_TRANSCODE_CONTAINERTYPE,
+            &MFTranscodeContainerType_FMPEG4,
+        )?;
         let url = HSTRING::from(path.as_os_str());
         let writer = MFCreateSinkWriterFromURL(&url, None, &attrs)?;
 
@@ -419,39 +419,29 @@ pub(super) fn trim_file(
             if ts < start_hns {
                 continue;
             }
-            let buf = unsafe { samp.ConvertToContiguousBuffer() }.map_err(why)?;
-            let mut ptr: *mut u8 = std::ptr::null_mut();
-            let mut cur_len: u32 = 0;
-            unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.map_err(why)?;
             let (pw, ph, stride) = video_px;
-            let rgba = match ptr.is_null() {
-                true => None,
-                // SAFETY: the locked buffer holds `cur_len` bytes until `Unlock`.
-                false => crate::shared::platform::audio::player::rgba_rows(
-                    unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) },
-                    stride,
-                    pw,
-                    ph,
-                ),
+            // a frame that cannot be read fails the trim: never a file with frames missing
+            let Some(whole) =
+                crate::shared::platform::audio::player::sample_rgba(&samp, pw, ph, stride)
+            else {
+                sink.abandon();
+                return Err("a picture of the recording could not be read".into());
             };
-            let _ = unsafe { buf.Unlock() };
-            if let Some(whole) = rgba {
-                // (an odd size is cut to the even one the file is written at)
-                let rgba = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
-                    (true, true) => whole,
-                    _ => (0..vf.from.1 as usize)
-                        .flat_map(|y| {
-                            whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
-                                .iter()
-                                .copied()
-                        })
-                        .collect(),
-                };
-                if rgba.len() == expected_bytes {
-                    let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
-                    sink.video(&rgba, pts)?;
-                    written += 1;
-                }
+            // (an odd size is cut to the even one the file is written at)
+            let rgba = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
+                (true, true) => whole,
+                _ => (0..vf.from.1 as usize)
+                    .flat_map(|y| {
+                        whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
+                            .iter()
+                            .copied()
+                    })
+                    .collect(),
+            };
+            if rgba.len() == expected_bytes {
+                let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+                sink.video(&rgba, pts)?;
+                written += 1;
             }
             let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
             progress(p);
@@ -638,22 +628,15 @@ mod tests {
                     break;
                 }
                 let Some(samp) = samp else { continue };
-                let buf = unsafe { samp.ConvertToContiguousBuffer() }.ok()?;
-                let (mut ptr, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
-                unsafe { buf.Lock(&mut ptr, None, Some(&mut len)) }.ok()?;
-                if !ptr.is_null() {
-                    let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
-                    if let Some(rgba) =
-                        crate::shared::platform::audio::player::rgba_rows(bytes, stride, w, h)
-                    {
-                        frames += 1;
-                        varied |= rgba.chunks(4).any(|p| p[..3] != rgba[..3]);
-                        if frames == 1 {
-                            upright = super::super::tests::red_over_blue(&rgba, w, h);
-                        }
+                if let Some(rgba) =
+                    crate::shared::platform::audio::player::sample_rgba(&samp, w, h, stride)
+                {
+                    frames += 1;
+                    varied |= rgba.chunks(4).any(|p| p[..3] != rgba[..3]);
+                    if frames == 1 {
+                        upright = super::super::tests::red_over_blue(&rgba, w, h);
                     }
                 }
-                let _ = unsafe { buf.Unlock() };
             }
             Some((frames, varied, upright))
         })();

@@ -4,7 +4,7 @@
 //! Anything else or unreadable: `None` (logged once by the caller). `.webm` (Linux video
 //! without x264) is out of scope: it stays `None`.
 //! Every read is bounded: the top-level boxes are walked by seeking, only `moov` and the last
-//! `moof` are read (capped), only the file's tail is read for Ogg.
+//! `moof` are read (capped; a file without `tfdt` sums every `moof`, capped), only the file's tail is read for Ogg.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -16,6 +16,8 @@ const TAIL: u64 = 70_000;
 /// The biggest `moov` / `moof` read into memory.
 const MOOV_MAX: u64 = 16 << 20;
 const MOOF_MAX: u64 = 1 << 20;
+/// The most fragments summed (within `MOOV_MAX` bytes of them) when they carry no `tfdt`.
+const MOOFS_MAX: usize = 200_000;
 
 pub fn of_file(path: &Path) -> Option<Duration> {
     let mut f = File::open(path).ok()?;
@@ -79,6 +81,9 @@ fn read_at(f: &mut (impl Read + Seek), at: u64, len: u64) -> Option<Vec<u8>> {
 fn mp4(f: &mut (impl Read + Seek)) -> Option<Duration> {
     let end = f.seek(SeekFrom::End(0)).ok()?;
     let (mut at, mut moov, mut moof) = (0u64, None, None);
+    let mut moofs: Vec<(u64, u64)> = Vec::new();
+    // every moof is in `moofs` and they fit the read budget: else a sum of them would be short
+    let mut complete = true;
     while at < end {
         let avail = end - at;
         f.seek(SeekFrom::Start(at)).ok()?;
@@ -89,7 +94,13 @@ fn mp4(f: &mut (impl Read + Seek)) -> Option<Duration> {
         };
         match &kind {
             b"moov" => moov = Some((at + head, size - head)),
-            b"moof" => moof = Some((at + head, size - head)),
+            b"moof" => {
+                moof = Some((at + head, size - head));
+                match moofs.len() < MOOFS_MAX && size - head <= MOOF_MAX {
+                    true => moofs.push((at + head, size - head)),
+                    false => complete = false,
+                }
+            }
             _ => {}
         }
         at += size;
@@ -99,14 +110,25 @@ fn mp4(f: &mut (impl Read + Seek)) -> Option<Duration> {
         return None;
     }
     let moov = read_at(f, at, len)?;
-    if let Some(d) = mvhd_length(&moov) {
-        return Some(d);
-    }
-    let (at, len) = moof?;
-    if len > MOOF_MAX {
-        return None;
-    }
-    last_fragment_end(&moov, &read_at(f, at, len)?)
+    // a muxer that wrote `moov` first (GStreamer, Media Foundation) states only the first
+    // fragment's length, or none: with fragments, the longer of that and their end is the length
+    let head = mvhd_length(&moov);
+    let Some((at, len)) = moof else {
+        return head;
+    };
+    let tail = Some(len)
+        .filter(|&l| l <= MOOF_MAX)
+        .and_then(|l| last_fragment_end(&moov, &read_at(f, at, l)?));
+    let complete = complete && moofs.iter().map(|m| m.1).sum::<u64>() <= MOOV_MAX;
+    // no `tfdt` to read the end from, and not every fragment to sum: unknown beats too short.
+    // A known mvhd is dropped on purpose here: with fragments it may be stale (GStreamer writes
+    // the first fragment's length), so it cannot stand in for the fragments it could not read.
+    let frags = match (tail, complete) {
+        (Some(d), _) => Some(d),
+        (None, true) => summed_end(f, &moov, &moofs),
+        (None, false) => return None,
+    };
+    head.max(frags)
 }
 
 /// (timescale, duration) of a `mvhd` / `mdhd`-like box: version 0 or 1.
@@ -162,26 +184,22 @@ fn tracks(moov: &[u8]) -> Vec<(u64, bool, u64)> {
         .collect()
 }
 
-/// The end of the last fragment: `tfdt` base time + the durations of its `trun`s, in the
-/// timescale of the track whose `traf` it is (the video one when that fragment has it).
-fn last_fragment_end(moov: &[u8], moof: &[u8]) -> Option<Duration> {
-    let all = tracks(moov);
-    // a fragment may hold one track only (one moof per track): any traf of a known track,
-    // the video one when the fragment has it
-    let (traf, (id, _, scale)) = boxes(moof)
-        .filter(|(k, _)| k == b"traf")
-        .filter_map(|(_, p)| {
-            let id = child(p, b"tfhd").and_then(|t| t.get(4..8)).map(be)?;
-            Some((p, *all.iter().find(|t| t.0 == id)?))
-        })
-        .max_by_key(|(_, t)| t.1)?;
+/// One `traf` of a known track: (track id, timescale, is video, `tfdt` base time if it has
+/// one, the sum of its `trun` sample durations).
+fn traf_times(
+    all: &[(u64, bool, u64)],
+    moov: &[u8],
+    traf: &[u8],
+) -> Option<(u64, u64, bool, Option<u64>, u64)> {
+    let tfhd = child(traf, b"tfhd")?;
+    let id = be(tfhd.get(4..8)?);
+    let &(_, video, scale) = all.iter().find(|t| t.0 == id)?;
     let trex_default = child(moov, b"mvex")
         .into_iter()
         .flat_map(boxes)
         .filter(|(k, _)| k == b"trex")
         .find(|(_, p)| p.get(4..8).map(be) == Some(id))
         .and_then(|(_, p)| p.get(12..16).map(be));
-    let tfhd = child(traf, b"tfhd")?;
     let flags = be(tfhd.get(1..4)?);
     // optional fields in order: base data offset (8), sample description (4), default duration (4)
     let mut off = 8;
@@ -195,11 +213,11 @@ fn last_fragment_end(moov: &[u8], moof: &[u8]) -> Option<Duration> {
         .then(|| tfhd.get(off..off + 4).map(be))
         .flatten()
         .or(trex_default);
-    let tfdt = child(traf, b"tfdt")?;
-    let mut end = match *tfdt.first()? {
-        0 => be(tfdt.get(4..8)?),
-        _ => be(tfdt.get(4..12)?),
-    };
+    let base = child(traf, b"tfdt").and_then(|t| match *t.first()? {
+        0 => t.get(4..8).map(be),
+        _ => t.get(4..12).map(be),
+    });
+    let mut dur = 0u64;
     for (_, trun) in boxes(traf).filter(|(k, _)| k == b"trun") {
         let flags = be(trun.get(1..4)?);
         let count = be(trun.get(4..8)?);
@@ -211,7 +229,7 @@ fn last_fragment_end(moov: &[u8], moof: &[u8]) -> Option<Duration> {
             at += 4;
         }
         if flags & 0x100 == 0 {
-            end = end.checked_add(default?.checked_mul(count)?)?;
+            dur = dur.checked_add(default?.checked_mul(count)?)?;
             continue;
         }
         let stride = 4 * [0x100, 0x200, 0x400, 0x800]
@@ -224,10 +242,46 @@ fn last_fragment_end(moov: &[u8], moof: &[u8]) -> Option<Duration> {
             let Some(d) = s.checked_add(4).and_then(|e| trun.get(s..e)) else {
                 break;
             };
-            end = end.checked_add(be(d))?;
+            dur = dur.checked_add(be(d))?;
         }
     }
-    secs(end, scale)
+    Some((id, scale, video, base, dur))
+}
+
+/// The end of the last fragment: `tfdt` base time + the durations of its `trun`s, in the
+/// timescale of the track whose `traf` it is (the video one when that fragment has it).
+/// `None` when the fragment has no `tfdt` (see `summed_end`).
+fn last_fragment_end(moov: &[u8], moof: &[u8]) -> Option<Duration> {
+    let all = tracks(moov);
+    // a fragment may hold one track only (one moof per track): any traf of a known track,
+    // the video one when the fragment has it
+    let (_, scale, _, base, dur) = boxes(moof)
+        .filter(|(k, _)| k == b"traf")
+        .filter_map(|(_, p)| traf_times(&all, moov, p))
+        .max_by_key(|t| t.2)?;
+    secs(base?.checked_add(dur)?, scale)
+}
+
+/// Media Foundation's fragments carry no `tfdt`: a track's end is the sum of its sample
+/// durations over ALL fragments; the longest track is the recording's length.
+fn summed_end(f: &mut (impl Read + Seek), moov: &[u8], moofs: &[(u64, u64)]) -> Option<Duration> {
+    let all = tracks(moov);
+    let mut sums: Vec<(u64, u64, u64)> = Vec::new(); // (id, timescale, units)
+    for &(at, len) in moofs {
+        let moof = read_at(f, at, len)?;
+        for (_, traf) in boxes(&moof).filter(|(k, _)| k == b"traf") {
+            let Some((id, scale, _, _, dur)) = traf_times(&all, moov, traf) else {
+                continue;
+            };
+            match sums.iter_mut().find(|s| s.0 == id) {
+                Some(s) => s.2 = s.2.checked_add(dur)?,
+                None => sums.push((id, scale, dur)),
+            }
+        }
+    }
+    sums.iter()
+        .filter_map(|&(_, scale, u)| secs(u, scale))
+        .max()
 }
 
 /// The rate (and the Opus pre-skip, in 48 kHz samples) from the first page's header packet,
@@ -486,6 +540,88 @@ pub(crate) mod tests {
         ]
         .concat();
         assert_eq!(mp4(&mut Cursor::new(f)), Some(Duration::from_secs(3)));
+    }
+
+    /// AC P-04/1: Media Foundation's layout: no `tfdt`, no `mehd`, per-sample durations
+    /// (trun v1, flags 0x000f01), several moofs, two tracks. Video 30000/s with 1000-unit
+    /// samples, audio 48000/s with 1024.
+    #[test]
+    fn a_fragmented_leftover_without_tfdt_is_summed_over_all_fragments() {
+        fn mf_moof(id: u32, durs: &[u32]) -> Vec<u8> {
+            let tfhd = full(b"tfhd", 0x20000, &id.to_be_bytes());
+            let mut body = (durs.len() as u32).to_be_bytes().to_vec();
+            body.extend(0u32.to_be_bytes()); // data offset
+            for d in durs {
+                body.extend([*d, 100, 0, 0].map(u32::to_be_bytes).concat());
+            }
+            let trun = full(b"trun", 0x0100_0f01, &body);
+            bx(b"moof", &bx(b"traf", &[tfhd, trun].concat()))
+        }
+        let trex = || full(b"trex", 0, &[0u8; 20]);
+        let moov = bx(
+            b"moov",
+            &[
+                mvhd0(1000, 0),
+                trak(1, b"vide", 30_000),
+                trak(2, b"soun", 48_000),
+                bx(b"mvex", &[trex(), trex()].concat()),
+            ]
+            .concat(),
+        );
+        let mut f = vec![bx(b"ftyp", b"isom"), moov];
+        for _ in 0..3 {
+            f.push(mf_moof(1, &[1000; 30])); // 1 s of video per moof
+            f.push(bx(b"mdat", &[0; 8]));
+            f.push(mf_moof(2, &[1024; 46])); // 0.98 s of audio per moof
+            f.push(bx(b"mdat", &[0; 8]));
+        }
+        assert_eq!(
+            mp4(&mut Cursor::new(f.concat())),
+            Some(Duration::from_secs(3))
+        );
+    }
+
+    /// AC P-04/4: GStreamer's mp4mux writes a NON-zero `mvhd` (and `mehd`) that covers only the
+    /// first fragment (1 s here); the fragments run to 6 s. The longer one is the length.
+    #[test]
+    fn a_stale_nonzero_mvhd_loses_to_the_fragments() {
+        let moov = bx(
+            b"moov",
+            &[mvhd0(1000, 1000), trak(2, b"vide", 90_000)].concat(),
+        );
+        let mut f = vec![bx(b"ftyp", b"isom"), moov];
+        for n in 0..6 {
+            f.push(moof(2, n * 90_000, 30_000)); // 1 s each: base n s, 3 x 1/3 s
+            f.push(bx(b"mdat", &[0; 8]));
+        }
+        assert_eq!(
+            mp4(&mut Cursor::new(f.concat())),
+            Some(Duration::from_secs(6))
+        );
+    }
+
+    /// AC P-04/4: more fragments than the walk keeps, and none with a `tfdt`: the sum would be
+    /// too short, so the length is unknown (not a wrong, shorter one).
+    #[test]
+    fn too_many_fragments_without_tfdt_is_unknown_not_short() {
+        let moov = bx(
+            b"moov",
+            &[mvhd0(1000, 0), trak(2, b"vide", 90_000)].concat(),
+        );
+        let one = {
+            let tfhd = full(b"tfhd", 0x20000, &2u32.to_be_bytes());
+            let trun = full(
+                b"trun",
+                0x0100_0100,
+                &[&1u32.to_be_bytes()[..], &[0, 0, 3, 232]].concat(),
+            );
+            bx(b"moof", &bx(b"traf", &[tfhd, trun].concat()))
+        };
+        let mut f = [bx(b"ftyp", b"isom"), moov].concat();
+        for _ in 0..MOOFS_MAX + 1 {
+            f.extend(&one);
+        }
+        assert_eq!(mp4(&mut Cursor::new(f)), None);
     }
 
     /// No fragment and no length: unknown (the caller logs it).

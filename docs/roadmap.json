@@ -379,7 +379,7 @@
         {
           "id": "P-03",
           "title": "Small v0.6.0 leftovers: misplaced doc comments (windows.rs FLOATING, player.rs U05B-5); offered leftover chip shows 0:00; VM test 2026-12-01: still 0:00/0:01 on real Windows (MF fMP4, no tfdt) and Linux (mp4mux mvhd = first fragment) leftovers; Windows audio-only crash leaves no moov (plain MPEG4); trim view length wrong",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "P-04",

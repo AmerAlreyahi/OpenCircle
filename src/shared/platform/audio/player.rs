@@ -21,6 +21,98 @@ pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
     }
 }
 
+/// The pitch of a contiguous sample whose buffer has no 2-D view (Media Foundation's H.264 decoder
+/// hands out plain memory, and its media types carry no padded size: measured on Windows 10, the
+/// current and native types both say 322x360 for a 336x368 surface, no aperture, stride 1288 or 0).
+/// The decoder pads the picture to whole 16-px macroblocks, so a sample of exactly
+/// `align16(h)` rows of `align16(w)` px has that pitch, whatever the width (deterministic, tested
+/// over every size). Else a sample that is whole rows of the media type's `stride`. Else, for
+/// other codecs, the best guess: the first pitch (that stride, or the width rounded to 16 / 32 /
+/// 64 px) that cuts the sample into whole rows at most 64 above `h`, one of exactly `align16(h)`
+/// rows first. Sign kept; `stride` when nothing fits.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn resolve_stride(stride: i32, len: usize, w: usize, h: usize) -> i32 {
+    let sign = if stride < 0 { -1 } else { 1 };
+    let macroblocks = w.next_multiple_of(16) * 4;
+    if len == macroblocks * h.next_multiple_of(16) {
+        return macroblocks as i32 * sign;
+    }
+    let bare = stride.unsigned_abs() as usize;
+    if bare > 0 && len == bare * h {
+        return stride;
+    }
+    let fits = |pitch: usize| {
+        pitch >= w * 4 && len.is_multiple_of(pitch) && (h..=h + 64).contains(&(len / pitch))
+    };
+    let guesses: Vec<usize> = std::iter::once(bare)
+        .chain([16, 32, 64].map(|a| w.next_multiple_of(a) * 4))
+        .filter(|&p| p > 0 && fits(p))
+        .collect();
+    guesses
+        .iter()
+        .find(|&&p| len / p == h.next_multiple_of(16))
+        .or(guesses.first())
+        .map_or(stride, |&p| p as i32 * sign)
+}
+
+/// Where the rows of a `Lock2D` view lie, for `rgba_rows`: (offset of the first byte from the
+/// pointer `Lock2D` gave, byte length). That pointer is the TOP row; a negative `pitch` (bottom-up
+/// memory) puts the other rows BEFORE it. `None`: no pitch, or a size that overflows.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn span_2d(pitch: i32, h: usize) -> Option<(isize, usize)> {
+    let row = pitch.unsigned_abs() as usize;
+    let len = row.checked_mul(h).filter(|l| row > 0 && *l > 0)?;
+    let back = isize::try_from(row.checked_mul(h - 1)?).ok()?;
+    Some((if pitch < 0 { -back } else { 0 }, len))
+}
+
+/// One decoded RGB32 sample of `w` x `h` px as top-down RGBA: through the buffer's own 2-D view
+/// when it has one (its real pitch), else from the contiguous bytes (`resolve_stride`).
+#[cfg(windows)]
+pub(crate) fn sample_rgba(
+    samp: &windows::Win32::Media::MediaFoundation::IMFSample,
+    w: usize,
+    h: usize,
+    stride: i32,
+) -> Option<Vec<u8>> {
+    use windows::Win32::Media::MediaFoundation::IMF2DBuffer;
+    use windows::core::Interface;
+    let buf = unsafe { samp.ConvertToContiguousBuffer() }.ok()?;
+    if let Ok(b2) = buf.cast::<IMF2DBuffer>() {
+        let (mut p, mut pitch) = (std::ptr::null_mut::<u8>(), 0i32);
+        if unsafe { b2.Lock2D(&mut p, &mut pitch) }.is_ok() {
+            let total = unsafe { b2.GetContiguousLength() }.unwrap_or(0) as usize;
+            let rgba = span_2d(pitch, h)
+                .filter(|(_, len)| !p.is_null() && *len <= total)
+                .and_then(|(off, len)| {
+                    // SAFETY: Lock2D holds `total` bytes around `p` until Unlock2D, and
+                    // `off..off + len` lies inside them (checked against `total`).
+                    let rows = unsafe { std::slice::from_raw_parts(p.offset(off), len) };
+                    rgba_rows(rows, pitch, w, h)
+                });
+            let _ = unsafe { b2.Unlock2D() };
+            if rgba.is_some() {
+                return rgba;
+            }
+        }
+    }
+    let (mut ptr, mut len) = (std::ptr::null_mut::<u8>(), 0u32);
+    unsafe { buf.Lock(&mut ptr, None, Some(&mut len)) }.ok()?;
+    let rgba = (!ptr.is_null())
+        .then(|| {
+            // SAFETY: the locked buffer holds `len` bytes until `Unlock`.
+            rgba_rows(
+                unsafe { std::slice::from_raw_parts(ptr, len as usize) },
+                resolve_stride(stride, len as usize, w, h),
+                w,
+                h,
+            )
+        })
+        .flatten();
+    let _ = unsafe { buf.Unlock() };
+    rgba
+}
+
 /// One RGB32 sample as top-down RGBA rows of `w` x `h` px, opaque, cut from the reader's
 /// `stride`-wide rows (a negative `stride` = a bottom-up picture, as the video processor gives
 /// by default; 0 = tightly packed). `None`: the sample is too short.
@@ -743,25 +835,8 @@ mod win {
                 {
                     continue;
                 }
-                let Ok(buf) = (unsafe { samp.ConvertToContiguousBuffer() }) else {
-                    continue;
-                };
-                let mut ptr: *mut u8 = std::ptr::null_mut();
-                let mut cur_len: u32 = 0;
-                if unsafe { buf.Lock(&mut ptr, None, Some(&mut cur_len)) }.is_err() {
-                    continue;
-                }
-                let rgba = match ptr.is_null() {
-                    true => None,
-                    false => super::rgba_rows(
-                        unsafe { std::slice::from_raw_parts(ptr, cur_len as usize) },
-                        stride,
-                        w as usize,
-                        h as usize,
-                    ),
-                }
-                .unwrap_or_default();
-                let _ = unsafe { buf.Unlock() };
+                let rgba =
+                    super::sample_rgba(&samp, w as usize, h as usize, stride).unwrap_or_default();
                 if rgba.len() == need {
                     return Some((ts, rgba));
                 }
@@ -1048,6 +1123,52 @@ mod tests {
 
     /// U-06 item 5: a decoded RGB32 frame becomes an opaque RGBA picture (a 0 in the unused byte
     /// drew the video see-through).
+    #[test]
+    fn a_padded_sample_gets_a_pitch_that_cuts_it_into_whole_rows() {
+        let sz = 608 * 352 * 4;
+        // 600x348 in 608x352: the media type says 2400, the sample is 2432-wide rows
+        assert_eq!(resolve_stride(2400, sz, 600, 348), 2432);
+        assert_eq!(resolve_stride(-2400, sz, 600, 348), -2432);
+        assert_eq!(resolve_stride(0, sz, 600, 348), 2432);
+        assert_eq!(resolve_stride(2400, sz, 600, 352), 2432);
+        // measured on the VM: 322x360 in 336x368 (the bare stride cuts it into 384 rows too)
+        assert_eq!(resolve_stride(1288, 336 * 368 * 4, 322, 360), 1344);
+        // exact rows of the media type's stride, or nothing that fits: untouched
+        assert_eq!(resolve_stride(2400, 2400 * 348, 600, 348), 2400);
+        assert_eq!(resolve_stride(2400, 1000, 600, 348), 2400);
+        assert_eq!(resolve_stride(0, 1000, 600, 348), 0);
+        // another codec's 32-px width, 16-px height padding: the guess still finds it
+        assert_eq!(resolve_stride(2360, 608 * 352 * 4, 590, 348), 2432);
+    }
+
+    /// Every even size a recording can have, in the decoder's 16 x 16 macroblock surface: the
+    /// pitch is always the surface's, never a bare stride that happens to divide the sample.
+    #[test]
+    fn a_macroblock_surface_always_gets_its_own_pitch() {
+        for w in (16..=1920usize).step_by(2) {
+            for h in (16..=1080usize).step_by(2) {
+                let pitch = w.next_multiple_of(16) * 4;
+                let len = pitch * h.next_multiple_of(16);
+                assert_eq!(
+                    resolve_stride(w as i32 * 4, len, w, h),
+                    pitch as i32,
+                    "{w}x{h}"
+                );
+                assert_eq!(resolve_stride(-(w as i32) * 4, len, w, h), -(pitch as i32));
+            }
+        }
+    }
+
+    #[test]
+    fn the_2d_span_covers_the_rows_either_way_up() {
+        assert_eq!(span_2d(2432, 348), Some((0, 2432 * 348)));
+        // bottom-up: the pointer is the top row, the others lie before it
+        assert_eq!(span_2d(-2432, 348), Some((-2432 * 347, 2432 * 348)));
+        assert_eq!(span_2d(0, 348), None);
+        assert_eq!(span_2d(8, 0), None);
+        assert_eq!(span_2d(i32::MAX, usize::MAX), None);
+    }
+
     #[test]
     fn u06_5_decoded_frames_are_opaque_rgba() {
         let mut px = [10u8, 20, 30, 0, 1, 2, 3, 0];

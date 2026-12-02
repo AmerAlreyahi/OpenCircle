@@ -1,6 +1,6 @@
 //! Writing a recording to a file (R-04): one interface, the OS encoder behind it.
 //! - Windows (`mf`): Media Foundation's Sink Writer, H.264 on the GPU's encoder (Microsoft's
-//!   software one without), AAC, fragmented MP4; audio only is `.m4a`.
+//!   software one without), AAC, fragmented MP4; audio only is `.m4a` (also fragmented).
 //! - Linux (`gst`): GStreamer through the dlopen loader (`platform::gst`): x264 + MP4 where
 //!   installed, else VP8 + WebM (explicit bitrate), Opus; audio only is `.ogg`.
 //!
