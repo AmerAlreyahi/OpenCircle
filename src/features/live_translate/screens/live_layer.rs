@@ -397,7 +397,8 @@ impl Live {
             x + screen.width - size.width - CONTROLLER_MARGIN,
             y + screen.height - size.height - CONTROLLER_MARGIN - taskbar,
         );
-        let (id, open) = windows::floating(
+        let (id, open) = windows::host::open(
+            windows::host::WidgetKind::LiveController,
             window::Settings {
                 position: Position::Specific(self.ctl_at),
                 size,

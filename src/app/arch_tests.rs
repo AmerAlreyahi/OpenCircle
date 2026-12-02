@@ -18,6 +18,7 @@ const UI: &[&str] = &[
     "shared/platform/shape.rs",
     "shared/platform/tray.rs",
     "shared/platform/windows.rs",
+    "shared/widget",
 ];
 
 /// The UI's modules (`UI` as paths): what the backend and the OS layer never name.
@@ -33,6 +34,7 @@ const UI_MODULES: &[&str] = &[
     "crate::shared::platform::shape",
     "crate::shared::platform::tray",
     "crate::shared::platform::windows",
+    "crate::shared::widget",
 ];
 
 /// `line` names a module of the UI.
@@ -918,4 +920,69 @@ fn the_path_scan_finds_paths() {
     assert!(!paths.iter().any(|x| x.contains("song")), "{paths:?}");
     assert!(names_module("crate::app::App", "crate::app"));
     assert!(!names_module("crate::app_language::S", "crate::app"));
+}
+
+/// `line` of `name` opens a widget window other than through the host.
+fn bypasses_the_host(name: &str, line: &str) -> bool {
+    let helper = [
+        "floating_as(",
+        "floating_unpicked(",
+        "floating_in_captures(",
+        "windows::floating(",
+    ]
+    .iter()
+    .any(|w| line.contains(w));
+    helper || (line.contains("spawn::open(") && name != "app/windows/host.rs")
+}
+
+/// Every floating widget window opens through `app::windows::host::open` (K1): the host
+/// reads the kind's `Behaviours` (capture rule and the rest); nothing else calls the
+/// window helper's opener, nor the kit's `spawn::open` (which takes any `Behaviours`).
+#[test]
+fn only_the_host_opens_widgets() {
+    for (name, src) in sources("") {
+        if [
+            "shared/platform/windows.rs",
+            "shared/widget/spawn.rs",
+            "app/arch_tests.rs",
+        ]
+        .contains(&name.as_str())
+            || name.ends_with("tests.rs")
+        {
+            continue;
+        }
+        for l in code(&src) {
+            assert!(
+                !bypasses_the_host(&name, l),
+                "{name}: open a widget with host::open: {l}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_host_scan_catches_a_bypass() {
+    let l = "let (id, o) = spawn::open(s, 1.0, POPUP, &B::BASE);";
+    assert!(bypasses_the_host("features/snip/app/x.rs", l));
+    assert!(bypasses_the_host("app/windows/record.rs", l));
+    assert!(!bypasses_the_host("app/windows/host.rs", l));
+}
+
+/// The host names a `WidgetKind` only in `WIDGETS` (one line per widget): no `if` or
+/// `match` per widget in its code, it reads the behaviour values.
+#[test]
+fn the_host_names_kinds_only_in_the_widgets_table() {
+    let src = std::fs::read_to_string("src/app/windows/host.rs").unwrap();
+    let prod = src.split("#[cfg(test)]").next().unwrap();
+    let table = prod.split("pub const WIDGETS").nth(1).unwrap();
+    let table = table.split("\n];").next().unwrap();
+    let outside = prod.replace(table, "");
+    // (the enum's own variants are bare names; a use of one is `WidgetKind::X`)
+    for l in code(&outside) {
+        assert!(
+            !l.contains("WidgetKind::"),
+            "host.rs names a kind outside WIDGETS: {l}"
+        );
+    }
+    assert!(table.contains("WidgetKind::RecordBar"));
 }

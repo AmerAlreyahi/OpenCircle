@@ -411,7 +411,8 @@ impl App {
             )
         });
         let home = (origin, screen, inset);
-        let (id, open) = windows::floating(
+        let (id, open) = windows::host::open(
+            windows::host::WidgetKind::AiChat,
             window::Settings {
                 size,
                 position: match given {

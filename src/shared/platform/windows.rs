@@ -50,7 +50,7 @@ pub fn setup_window(size: Size, radius: f32) -> (window::Id, Task<window::Id>) {
     (id, open)
 }
 
-/// A small popup (toast, pin, live controller, any future one): THE way to open one.
+/// A small popup (toast, pin, live controller, any future one), opened by `widget::spawn`.
 /// Undecorated, always on top, no taskbar entry (Windows), transparent with a
 /// fully clear background (`clear_theme`), and cut to its content's rounded
 /// rectangle of at most `radius` logical px (`shape`): where the window has no
@@ -60,38 +60,9 @@ pub fn setup_window(size: Size, radius: f32) -> (window::Id, Task<window::Id>) {
 /// After a `window::resize` nothing is needed: the resize event reshapes it.
 /// It comes and goes by `how` (`Motion`): faded in once its shape is cut,
 /// faded out by `close`.
-pub fn floating(
-    settings: window::Settings,
-    radius: f32,
-    how: Motion,
-) -> (window::Id, Task<window::Id>) {
-    floating_as(settings, radius, how, false, false)
-}
-
-/// `floating`, and never a Snip target nor lifted into Snip's grab (`no_pick`): the Steps
-/// strip, which stays out of every picture and clickable above Snip's overlay (P-09,
-/// owner 2026-12-02; this retires "pick the strip like any window", 2026-11-10).
-pub fn floating_unpicked(
-    settings: window::Settings,
-    radius: f32,
-    how: Motion,
-) -> (window::Id, Task<window::Id>) {
-    floating_as(settings, radius, how, false, true)
-}
-
-/// `floating`, but it shows in screen captures, the user's screenshots and
-/// recordings (the update pills and What's new: owner, 2026-11-10, the one
-/// exception to "own floating windows out of captures"), so a Snip target in
-/// every capture.
-pub fn floating_in_captures(
-    settings: window::Settings,
-    radius: f32,
-    how: Motion,
-) -> (window::Id, Task<window::Id>) {
-    floating_as(settings, radius, how, true, false)
-}
-
-fn floating_as(
+/// `seen`: it shows in captures; `unpicked`: never a Snip target nor lifted into its grab (`no_pick`).
+/// (Windows: the strip stays out of every picture and clickable above Snip's overlay, P-09, owner 2026-12-02.)
+pub fn floating_as(
     settings: window::Settings,
     radius: f32,
     how: Motion,

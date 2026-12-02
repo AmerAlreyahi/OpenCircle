@@ -6,7 +6,8 @@ use iced::widget::container;
 use iced::window::{self, Position};
 use iced::{Element, Fill, Size, Task};
 
-use super::{Msg, Windows, appear, close, floating, spoken};
+use super::host::{self, WidgetKind};
+use super::{Msg, Windows, appear, close, spoken};
 use crate::shared::kit::error_card::{ErrorCard, error_card};
 use crate::shared::kit::text;
 use crate::shared::kit::themes::c;
@@ -156,7 +157,8 @@ impl Windows {
     fn show_failure(&mut self, failure: Failure, open: bool) -> Task<Msg> {
         let old = self.failure.take().map(|(id, ..)| close(id));
         let size = spoken(|| failure.size(open));
-        let (id, shown) = floating(
+        let (id, shown) = host::open(
+            WidgetKind::Failure,
             window::Settings {
                 size,
                 position: Position::Centered,

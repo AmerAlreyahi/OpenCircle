@@ -5,7 +5,8 @@
 use iced::window::{self, Position};
 use iced::{Point, Rectangle, Size, Task};
 
-use super::{Msg, POPUP, Windows, appear, close, floating, floating_in_captures, platform, shape};
+use super::host::{self, WidgetKind};
+use super::{Msg, POPUP, Windows, appear, close, platform, shape};
 use crate::features::circle::screens::bar::geometry::dock;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
@@ -141,7 +142,8 @@ impl Windows {
                 {
                     self.record_opened_at = Some(at);
                 }
-                let (id, open) = floating(
+                let (id, open) = host::open(
+                    WidgetKind::RecordBar,
                     window::Settings {
                         size,
                         position: Position::Specific(at),
@@ -218,7 +220,8 @@ impl Windows {
             .unwrap_or_else(|| thumb_spot(size, screen, crate::shared::kit::dir::rtl()));
         let radius = thumb.radius();
         let gone = self.close_record_thumb();
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::ResultWidget,
             window::Settings {
                 size,
                 position: Position::Specific(at),
@@ -263,7 +266,8 @@ impl Windows {
             .map(|(id, _)| close(id))
             .collect();
         for &area in areas {
-            let (id, open) = floating(
+            let (id, open) = host::open(
+                WidgetKind::ZoneOutline,
                 window::Settings {
                     size: area.size(),
                     position: Position::Specific(area.position()),
@@ -276,9 +280,7 @@ impl Windows {
             );
             self.zone_outlines.push((id, area));
             tasks.push(open.then(move |id| {
-                appear::<Msg>(id, POPUP)
-                    .chain(window::enable_mouse_passthrough(id))
-                    .chain(platform::windows::no_pick::<Msg>(id))
+                appear::<Msg>(id, POPUP).chain(window::enable_mouse_passthrough(id))
             }));
         }
         Task::batch(tasks)
@@ -393,7 +395,8 @@ impl Windows {
             _ => Task::none(),
         };
         let gone = Task::batch([gone, aside]);
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::TrimPlayer,
             window::Settings {
                 size,
                 position: Position::Specific(at),

@@ -768,12 +768,38 @@ fn two_quick_presses_on_the_header_are_a_double_click() {
 
 #[test]
 fn floating_windows_are_known_until_they_close() {
-    let (id, _open) = floating(window::Settings::default(), 20.0, POPUP);
+    let (id, _open) = host::open(WidgetKind::Pin, window::Settings::default(), 20.0, POPUP);
     assert!(is_floating(id));
     assert!(!is_floating(window::Id::unique()));
     let mut windows = Windows::default();
     let _ = windows.update(Msg::Closed(id));
     assert!(!is_floating(id));
+}
+
+/// K1-4: the real openers keep today's capture rules, written out here as literals (not read
+/// from `WIDGETS`): a toast shows in captures, a pin never does, and the strip is out of
+/// them and never picked (`no_pick` asked).
+#[test]
+fn k1_4_real_openers_keep_todays_capture_flags() {
+    let mut w = Windows::default();
+    let _ = w.toast("Copied", true, None, 1000);
+    let toast = w.toasts[0].0;
+    let _ = w.pin(picture(200, 100), None, 1.0);
+    let pin = w.pins[0].id;
+    // (seen, unpicked)
+    assert_eq!(flags(toast), (true, false), "toast");
+    assert_eq!(flags(pin), (false, false), "pin");
+    let (_, strip) = p09_strip::opened(None);
+    assert_eq!(flags(strip), (false, true), "strip");
+    assert!(platform::windows::NO_PICKED.with(|s| s.borrow().contains(&strip)));
+    assert!(!platform::windows::NO_PICKED.with(|s| s.borrow().contains(&pin)));
+}
+
+fn flags(id: window::Id) -> (bool, bool) {
+    (
+        platform::windows::in_captures(id),
+        platform::windows::unpicked(id),
+    )
 }
 
 #[test]
@@ -1660,7 +1686,7 @@ mod p09_strip {
     }
 
     /// Windows with a strip whose first step has just been packed (so `open_steps` runs).
-    fn opened(overlay: Option<window::Id>) -> (Windows, window::Id) {
+    pub(super) fn opened(overlay: Option<window::Id>) -> (Windows, window::Id) {
         let mut w = Windows {
             overlay,
             steps: Some((None, Strip::new(screen(), 0.0, false))),

@@ -12,6 +12,7 @@ use iced::{
     ContentFit, Element, Fill, Point, Rectangle, Size, Subscription, Task, keyboard, mouse,
 };
 
+use self::host::WidgetKind;
 use super::screens::toast::{self, Tone};
 use super::screens::tray_menu;
 use crate::features::onboarding;
@@ -40,10 +41,9 @@ use crate::shared::picture::Crop;
 #[cfg(test)]
 pub use crate::shared::platform::windows::{ALPHA_NOW, CLEARED};
 pub use crate::shared::platform::windows::{
-    POPUP, TOAST, activate_next, appear, clear_now, clear_theme, close, cut, fade, floating,
-    floating_in_captures, floating_unpicked, foreground, forget, hide_from_capture, hole,
-    is_floating, keep_above, no_backdrop, opacity, opacity_now, panel_cut, reshape, screen,
-    setup_window, show, uncut,
+    POPUP, TOAST, activate_next, appear, clear_now, clear_theme, close, cut, fade, foreground,
+    forget, hide_from_capture, hole, is_floating, keep_above, no_backdrop, opacity, opacity_now,
+    panel_cut, reshape, screen, setup_window, show, uncut,
 };
 use crate::t;
 
@@ -908,7 +908,8 @@ impl Windows {
     /// captures), faded in once there.
     fn open_steps(&mut self, place: platform::monitor::Place) -> Task<Msg> {
         // never a Snip target nor in its grab, and above its overlay (P-09)
-        let (id, open) = floating_unpicked(
+        let (id, open) = host::open(
+            WidgetKind::StepsStrip,
             window::Settings {
                 size: place.size(),
                 position: Position::Specific(place.logical_origin()),
@@ -1113,7 +1114,8 @@ impl Windows {
             px: (px(base.width * zoom), px(base.height * zoom)),
             scale,
         });
-        let (id, open) = floating(
+        let (id, open) = host::open(
+            WidgetKind::Pin,
             window::Settings {
                 size: base * zoom,
                 position: place.map_or(Position::Centered, |p| {
@@ -1313,7 +1315,8 @@ impl Windows {
         action: Option<&'static str>,
         size: Size,
     ) -> (window::Id, Task<Msg>) {
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::Toast,
             window::Settings {
                 size,
                 position: match at {
@@ -1381,7 +1384,8 @@ impl Windows {
         }
         let card = what_card::Card::new(&config::current());
         let size = spoken(|| card.size());
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::WhatCard,
             window::Settings {
                 size,
                 position: Position::Centered,
@@ -1417,7 +1421,8 @@ impl Windows {
             self.update_card = Some((id, card));
             return platform::monitor::resize(id, size);
         }
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::UpdateCard,
             window::Settings {
                 size,
                 position: Position::Centered,
@@ -1451,7 +1456,8 @@ impl Windows {
                 let inset = platform::monitor::taskbar_inset(m.logical_origin(), m.size(), m.scale);
                 pill_place(m, inset, size)
             });
-        let (id, open) = floating_in_captures(
+        let (id, open) = host::open(
+            WidgetKind::UpdatePill,
             window::Settings {
                 size,
                 position: match place {
@@ -1528,7 +1534,8 @@ impl Windows {
             Some((id, _)) => window::close(id),
             None => Task::none(),
         };
-        let (id, open) = floating(
+        let (id, open) = host::open(
+            WidgetKind::TrayMenu,
             window::Settings {
                 size,
                 position: Position::Specific(place.logical_origin()),
@@ -1595,8 +1602,16 @@ impl Windows {
             out.capture = capture; // still out: this grab's now
             return None;
         }
-        let toasts: Vec<_> = self.toasts.drain(..).map(|(id, ..)| id).collect();
-        let menu = self.tray_menu.take().map(|(id, _)| id);
+        // what leaves the grab is the host's list (`Behaviours::leaves_grab`)
+        let leaves = |kind| host::behaviours(kind).leaves_grab;
+        let toasts: Vec<_> = match leaves(WidgetKind::Toast) {
+            true => self.toasts.drain(..).map(|(id, ..)| id).collect(),
+            false => Vec::new(),
+        };
+        let menu = match leaves(WidgetKind::TrayMenu) {
+            true => self.tray_menu.take().map(|(id, _)| id),
+            false => None,
+        };
         let mut gone: Vec<window::Id> = toasts.into_iter().chain(menu).collect();
         let mut out = Out {
             capture,
@@ -1604,15 +1619,24 @@ impl Windows {
             pins: Vec::new(),
             steps: false,
         };
-        let steps = self.steps.as_mut().and_then(|(id, _)| match can_hide {
-            true => *id,
-            false => id.take(), // its strip stays
-        });
+        let steps = self
+            .steps
+            .as_mut()
+            .filter(|_| leaves(WidgetKind::StepsStrip))
+            .and_then(|(id, _)| match can_hide {
+                true => *id,
+                false => id.take(), // its strip stays
+            });
+        let pins = leaves(WidgetKind::Pin);
         if can_hide {
-            out.hidden = (self.pins.iter().map(|p| p.id)).chain(steps).collect();
+            out.hidden = (self.pins.iter().filter(|_| pins).map(|p| p.id))
+                .chain(steps)
+                .collect();
         } else {
             out.steps = steps.is_some();
-            out.pins = std::mem::take(&mut self.pins);
+            if pins {
+                out.pins = std::mem::take(&mut self.pins);
+            }
             gone.extend(out.pins.iter().map(|p| p.id).chain(steps));
         }
         if gone.is_empty() && out.hidden.is_empty() {
@@ -1657,7 +1681,8 @@ impl Windows {
             .collect();
         for mut pin in out.pins {
             // ponytail: a live pin's frames stay keyed by its first window (Wayland has no live pins).
-            let (id, open) = floating(
+            let (id, open) = host::open(
+                WidgetKind::Pin,
                 window::Settings {
                     size: pin.base * pin.zoom,
                     resizable: false,
@@ -3146,6 +3171,7 @@ fn save_test_shot(step: usize, name: &str, shot: &window::Screenshot) {
 
 mod click;
 mod failure;
+pub mod host;
 pub use failure::capture_failed;
 mod record;
 #[cfg(test)]
