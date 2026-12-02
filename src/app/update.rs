@@ -40,6 +40,9 @@ impl App {
     /// Every message, then the chat's own window brought in line with it
     /// (`sync_chat_window`).
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::Lapse(at) = message {
+            return self.lapse(at);
+        }
         if matches!(message, Message::Tip(_) | Message::TipFade(_)) {
             return self.on_tip(message);
         }
@@ -77,7 +80,7 @@ impl App {
                 self.windows.open_studio_file(file).map(Message::Windows)
             }
             // (answered in `update`, before this)
-            Message::Tip(_) | Message::TipFade(_) => Task::none(),
+            Message::Tip(_) | Message::TipFade(_) | Message::Lapse(_) => Task::none(),
             Message::Trigger(Trigger::OpenWhatCard) => {
                 self.windows.open_what_card().map(Message::Windows)
             }

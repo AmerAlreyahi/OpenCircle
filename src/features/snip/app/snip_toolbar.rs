@@ -645,6 +645,15 @@ mod tests {
         draw_rect(&mut app);
         let _task = app.on_snip_toolbar(E::Close);
         let n = app.snip_undo.as_ref().unwrap().0;
+        // its time runs out on the beat (a fake clock): 8 s, no thread
+        let t0 = app.snip_undo_count.as_ref().unwrap().1.started();
+        let _ = app.lapse(t0 + std::time::Duration::from_millis(7900));
+        assert!(app.snip_undo_count.is_some(), "still counting at 7.9 s");
+        let _ = app.lapse(t0 + std::time::Duration::from_millis(8000));
+        assert!(
+            app.snip_undo_count.is_none(),
+            "its end went out at 8 s (K6-9)"
+        );
         let _ = app.update(crate::app::message::Message::SnipUndoGone(n + 1));
         assert!(app.snip_undo.is_some());
         let _ = app.update(crate::app::message::Message::SnipUndoGone(n));

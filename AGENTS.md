@@ -2227,7 +2227,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   4. R-18: GIF 10 fps, max 800 px wide, warning above 15 s, not offered above 60 s; "Without sound" is its own export choice
      (not a toggle); frame-exact cut is its own choice "Exact cut (slower)".
   5. Release: the lead stops at the verified signed draft; the owner publishes (0.6.1's "publish after tests" does not carry over).
-  6. Result widget after an automatic save stays 10 s and stays while hovered; trim view: Save disabled until a handle moves,
+  6. Result widget after an automatic save stays 20 s (today 10 s for every save; lead 2026-12-03), held while hovered/dragged/playing; trim view: Save disabled until a handle moves,
      Save as copy with nothing trimmed = plain file copy.
   7. W-01 audit questions (docs/internal/reports-062/w01-audit.md 3.4): Steps strip keys on Windows go to the overlay's
      dispatcher while the overlay is up and the strip takes them on click otherwise; no grip on the trim player for now

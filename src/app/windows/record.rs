@@ -12,7 +12,7 @@ use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::kit::{popover, recording as parts};
 use crate::shared::widget::spot::{self, Corner, Spot};
-use crate::shared::widget::{drag, memory, screen, spawn};
+use crate::shared::widget::{click_through, drag, memory, screen, spawn};
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -384,10 +384,9 @@ impl Windows {
                 POPUP,
             );
             self.zone_outlines.push((id, area));
-            tasks.push(
-                spawn::placed::<Msg>(id, open, Some(area), POPUP)
-                    .chain(window::enable_mouse_passthrough(id)),
-            );
+            tasks.push(spawn::placed::<Msg>(id, open, Some(area), POPUP).chain(
+                click_through::on_open(host::behaviours(WidgetKind::ZoneOutline), id),
+            ));
         }
         Task::batch(tasks)
     }

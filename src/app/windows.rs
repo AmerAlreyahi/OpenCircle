@@ -26,8 +26,9 @@ use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::platform;
 use crate::shared::platform::sys::pointer;
 use crate::shared::theme;
-use crate::shared::widget::spawn;
+use crate::shared::widget::dismiss::{Countdown, Hold};
 use crate::shared::widget::spot::{Corner, Spot};
+use crate::shared::widget::{Dismiss, click_through, spawn};
 use crate::shared::widget::{drag, memory, screen};
 use crate::{
     app::screens::{update_card, update_pill, what_card},
@@ -205,8 +206,11 @@ pub struct Windows {
     toasts: Vec<(window::Id, String, Tone, Option<&'static str>)>,
     /// The failure card window (`failure`), and whether its details are open.
     failure: Option<(window::Id, failure::Failure, bool)>,
-    /// Action toasts' timer lines (F5): window, since when, how long (ms).
-    toast_clock: Vec<(window::Id, Instant, u64)>,
+    /// Every toast's count (it goes when it runs out, on the app's beat); an action toast
+    /// also draws it as a timer line (F5).
+    toast_clock: Vec<(window::Id, Countdown)>,
+    /// The Steps strip's Undo after Clear all: which clear, and its count.
+    strip_undo: Option<(u32, Countdown)>,
     /// The "Exported" card (a toast window with two actions): its window and what it made.
     exported: Option<(window::Id, std::path::PathBuf)>,
     /// The "What can I do?" card, at most one.
@@ -866,12 +870,10 @@ impl Windows {
                 let clears = strip.clears;
                 let place = strip.place();
                 let place = self.place_steps(id, place);
-                let expire = crate::app::background::background(move |tx| {
-                    std::thread::sleep(Duration::from_millis(steps::UNDO_MS));
-                    let _ = tx.unbounded_send(());
-                })
-                .map(move |()| Msg::Steps(steps::Msg::Expire(clears)));
-                Task::batch([place, expire])
+                // (`expire` closes it on the beat)
+                let rule = Dismiss::once(steps::UNDO_MS);
+                self.strip_undo = Some((clears, Countdown::new(rule, Instant::now())));
+                place
             }
             (steps::Do::Wait(moves), _) => {
                 crate::app::background::settle(moves, |n| Msg::Steps(steps::Msg::Settle(n)))
@@ -1171,7 +1173,7 @@ impl Windows {
         let auto = pointer::can_probe();
         let open = match auto {
             true => open
-                .chain(window::enable_mouse_passthrough(id))
+                .chain(click_through::set(id, true))
                 .chain(platform::windows::hwnd(id).map(move |raw| Msg::Pin(id, PinMsg::Hwnd(raw)))),
             false => open,
         };
@@ -1206,7 +1208,7 @@ impl Windows {
             let was = std::mem::replace(&mut live.through, false);
             (live.auto, live.hint) = (false, false);
             self.watch.active(p.id, false);
-            was.then(|| window::disable_mouse_passthrough(p.id))
+            was.then(|| click_through::set(p.id, false))
         });
         Task::batch(through.collect::<Vec<_>>())
     }
@@ -1323,16 +1325,42 @@ impl Windows {
         let open = spawn::placed(id, open, at, TOAST);
         self.toasts
             .push((id, text.to_string(), tone.into(), action));
-        if action.is_some() {
-            self.toast_clock.push((id, Instant::now(), ms));
+        // gone after `ms` (on the beat, `expire`): fades out
+        self.toast_clock
+            .push((id, Countdown::new(Dismiss::once(ms), Instant::now())));
+        (id, open)
+    }
+
+    /// An action toast's timer line is on screen (it needs the frame clock).
+    fn timer_lines(&self) -> bool {
+        (self.toasts.iter()).any(|(.., action)| action.is_some())
+    }
+
+    /// Something here counts down on the beat (`expire`).
+    pub(crate) fn counting(&self) -> bool {
+        !self.toast_clock.is_empty() || self.strip_undo.is_some()
+    }
+
+    /// The beat came at `now`: the toasts whose time is up fade out, and a cleared strip's
+    /// Undo runs out. One clock, no thread per toast.
+    pub fn expire(&mut self, now: Instant) -> Task<Msg> {
+        let hold = Hold::default();
+        let mut gone = Vec::new();
+        for (id, count) in &mut self.toast_clock {
+            if count.tick(now, hold) {
+                gone.push(*id);
+            }
         }
-        // gone after `ms` (a thread sleeps, the UI never waits): fades out
-        let (done, wait) = iced::futures::channel::oneshot::channel();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(ms));
-            let _ = done.send(());
-        });
-        (id, open.chain(Task::future(wait).then(move |_| close(id))))
+        self.toast_clock.retain(|(id, _)| !gone.contains(id));
+        let mut tasks: Vec<_> = gone.into_iter().map(close).collect();
+        if let Some((n, count)) = &mut self.strip_undo
+            && count.tick(now, hold)
+        {
+            let n = *n;
+            self.strip_undo = None;
+            tasks.push(Task::done(Msg::Steps(steps::Msg::Expire(n))));
+        }
+        Task::batch(tasks)
     }
 
     /// Closes the toasts that carry an action word (the "Snip closed . Undo" pill): one
@@ -1343,7 +1371,7 @@ impl Windows {
             .map(|(id, ..)| *id)
             .collect();
         self.toasts.retain(|(.., action)| action.is_none());
-        self.toast_clock.clear();
+        self.toast_clock.retain(|(id, _)| !gone.contains(id));
         Task::batch(gone.into_iter().map(close))
     }
 
@@ -2227,7 +2255,7 @@ impl Windows {
                 }
                 self.zone_outlines.retain(|(w, _)| *w != id);
                 self.toasts.retain(|(t, ..)| *t != id);
-                self.toast_clock.retain(|(t, ..)| *t != id);
+                self.toast_clock.retain(|(t, _)| *t != id);
                 if self.failure.as_ref().is_some_and(|(f, ..)| *f == id) {
                     self.failure = None;
                 }
@@ -2438,7 +2466,7 @@ impl Windows {
                     self.watch.active(id, true);
                 }
                 pin.hover = false; // it gets no pointer from now on
-                window::enable_mouse_passthrough(id)
+                click_through::set(id, true)
             }
             PinMsg::Hwnd(raw) => {
                 let (true, Some(raw)) = (pin.live.as_ref().is_some_and(|l| l.auto), raw) else {
@@ -2459,13 +2487,10 @@ impl Windows {
                     return Task::none();
                 }
                 live.through = v.through;
-                match v.through {
-                    true => {
-                        pin.hover = false;
-                        window::enable_mouse_passthrough(id)
-                    }
-                    false => window::disable_mouse_passthrough(id),
+                if v.through {
+                    pin.hover = false;
                 }
+                click_through::set(id, v.through)
             }
         }
     }
@@ -2530,13 +2555,8 @@ impl Windows {
                         Msg::ToastAction,
                     );
                     // the thin timer line along the pill's foot, running out
-                    let left = (self.toast_clock.iter().find(|(t, ..)| *t == window)).map_or(
-                        1.0,
-                        |(_, since, ms)| {
-                            (1.0 - since.elapsed().as_secs_f32() * 1000.0 / *ms as f32)
-                                .clamp(0.0, 1.0)
-                        },
-                    );
+                    let left = (self.toast_clock.iter().find(|(t, _)| *t == window))
+                        .map_or(1.0, |(_, c)| c.left_at(Instant::now()));
                     let full =
                         crate::shared::kit::toast::size_with_action(text, a).width - 2.0 * radius;
                     let line = container(iced::widget::Space::new())
@@ -2697,11 +2717,9 @@ impl Windows {
                 Some(_) => tray_menu_events(),
                 None => Subscription::none(),
             },
-            match self.toast_clock.is_empty() {
-                false if !crate::shared::kit::motion::reduced() => {
-                    crate::shared::kit::motion::frames().map(|_| Msg::ToastFrame)
-                }
-                _ => Subscription::none(),
+            match self.timer_lines() && !crate::shared::kit::motion::reduced() {
+                true => crate::shared::kit::motion::frames().map(|_| Msg::ToastFrame),
+                false => Subscription::none(),
             },
             match self.failure {
                 Some(_) => iced::event::listen_with(|event, _, _| match event {

@@ -92,6 +92,9 @@ pub(crate) enum Message {
     Tip(crate::app::screens::tip::Msg),
     /// A tip stayed `tips::FADE_MS`: it counts as seen.
     TipFade(crate::shared::tips::Tip),
+    /// The one dismiss beat while anything counts down (toasts, the strip's and the pills'
+    /// Undo, a tip's fade): `App::lapse`.
+    Lapse(std::time::Instant),
     /// From the Snip annotation editor.
     Annotate(annotate::Message),
     /// Snip's Ctrl+V: the clipboard's picture (if any) was read off the UI thread.

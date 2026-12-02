@@ -176,6 +176,8 @@ pub(crate) struct App {
     /// pill's number (`Message::SnipUndoGone`).
     pub(crate) snip_undo: Option<(u32, Box<crate::features::snip::annotate::Annotator>)>,
     pub(crate) snip_undos: u32,
+    /// That pill's count: its number and the time left (`App::lapse`).
+    pub(crate) snip_undo_count: Option<(u32, crate::shared::widget::dismiss::Countdown)>,
     /// The recording (R-02): its state, clock and the fake recorder (`snip::app::record`).
     pub(crate) rec: crate::features::snip::app::record::Recording,
     /// `can_hide_windows()`, read once at boot.
@@ -320,6 +322,7 @@ impl App {
             overlay_open: true,
             overlay_gone: None,
             snip_undo: None,
+            snip_undo_count: None,
             snip_undos: 0,
             rec: Default::default(),
             can_hide: true,
@@ -527,6 +530,15 @@ impl App {
             self.windows.subscription().map(Message::Windows),
             moved,
             chat,
+            // the ONE dismiss beat: toasts, the strip's and the pills' Undo, a tip's fade
+            match self.tips.active.is_some()
+                || self.windows.counting()
+                || self.snip_undo_count.is_some()
+                || self.rec_discard_counting()
+            {
+                true => motion::beats().map(Message::Lapse),
+                false => Subscription::none(),
+            },
         ]);
         // Also when a widget took the key: a text field only lets go of the
         // focus on Esc, and the overlay stays (`EscapeTaken`).

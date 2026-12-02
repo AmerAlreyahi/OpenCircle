@@ -2,7 +2,7 @@
 //! (`shared::tips`) says yes or no; a yes draws the hint against its widget (the main bar,
 //! the Snip toolbar, the translate pill) until Got it, the x, "Don't show tips" or the
 //! fade (`FADE_MS`, counts as seen). Nothing here styles: `screens::tip` is the view.
-use std::time::Duration;
+use std::time::Instant;
 
 use iced::widget::pin;
 use iced::{Element, Point, Rectangle, Size, Task};
@@ -13,6 +13,8 @@ use super::screens::tip;
 use crate::features::translate::screens::pill::view::pill_rect;
 use crate::shared::config;
 use crate::shared::tips::{self, Session, Tip};
+use crate::shared::widget::Dismiss;
+use crate::shared::widget::dismiss::{Countdown, Hold};
 
 /// Between a widget and its tip.
 const GAP: f32 = 6.0;
@@ -25,6 +27,8 @@ pub(crate) struct Tips {
     session: Session,
     /// The tip on screen now.
     pub(crate) active: Option<Tip>,
+    /// Its fade, counted on the beat (`tip_beat`).
+    fade: Option<Countdown>,
     /// A tip an event asked for (a drag began on a shape).
     ask: Option<Tip>,
     /// Tips the engine said no to (seen, off): not asked again this run.
@@ -101,13 +105,40 @@ impl App {
             return Task::none();
         }
         self.tips.active = Some(tip);
-        // the fade: a thread sleeps, the UI never waits
-        let (done, wait) = iced::futures::channel::oneshot::channel();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(tips::FADE_MS));
-            let _ = done.send(());
-        });
-        Task::future(wait).map(move |_| Message::TipFade(tip))
+        // the fade: counted on the beat (`tip_beat`), no thread
+        let rule = Dismiss::once(tips::FADE_MS);
+        self.tips.fade = Some(Countdown::new(rule, Instant::now()));
+        Task::none()
+    }
+
+    /// THE dismiss beat, while anything counts down: toasts, the strip's Undo, the open tip's
+    /// fade and the two Undo pills' time. One clock, no thread.
+    pub(crate) fn lapse(&mut self, at: Instant) -> Task<Message> {
+        let tip = self.tip_beat(at);
+        let windows = self.windows.expire(at).map(Message::Windows);
+        let done = match self.snip_undo_count.as_mut() {
+            Some((n, count)) => count.tick(at, Hold::default()).then_some(*n),
+            None => None,
+        };
+        let undo = match done {
+            Some(n) => {
+                self.snip_undo_count = None;
+                Task::done(Message::SnipUndoGone(n))
+            }
+            None => Task::none(),
+        };
+        Task::batch([tip, undo, windows, self.rec_discard_lapse(at)])
+    }
+
+    /// The beat came: the open tip's fade runs; out of time it counts as seen.
+    fn tip_beat(&mut self, at: Instant) -> Task<Message> {
+        let (Some(tip), Some(fade)) = (self.tips.active, self.tips.fade.as_mut()) else {
+            return Task::none();
+        };
+        match fade.tick(at, Hold::default()) {
+            true => self.on_tip(Message::TipFade(tip)),
+            false => Task::none(),
+        }
     }
 
     /// A tip's button, or its fade (a tip that is not the open one is a late answer).
@@ -123,6 +154,7 @@ impl App {
             _ => return Task::none(),
         };
         self.tips.active = None;
+        self.tips.fade = None;
         config::update_in_background(move |c| {
             if seen {
                 tips::mark_seen(&mut c.tips, tip);
@@ -191,7 +223,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use crate::Trigger;
     use crate::app::tests::{open_app, settle_bar};
@@ -275,6 +307,22 @@ mod tests {
             let _ = app.update(Message::TipFade(Tip::Original));
             assert_eq!(app.tips.active, Some(Tip::Bar));
             let _ = app.update(Message::TipFade(Tip::Bar));
+            assert_eq!(app.tips.active, None);
+            assert!(tips::seen(&config::current().tips, Tip::Bar));
+        });
+    }
+
+    /// K6-8: the open tip fades on the beat: at 7 s it is there, past 8 s it goes and counts
+    /// as seen (no thread, no sleeping).
+    #[test]
+    fn k6_8_a_tip_fades_on_the_beat() {
+        crate::shared::config::with_test_config(Config::default(), || {
+            let mut app = session();
+            assert_eq!(app.tips.active, Some(Tip::Bar));
+            let t0 = Instant::now();
+            let _ = app.tip_beat(t0 + Duration::from_secs(7));
+            assert_eq!(app.tips.active, Some(Tip::Bar), "still there at 7 s");
+            let _ = app.tip_beat(t0 + Duration::from_secs(9));
             assert_eq!(app.tips.active, None);
             assert!(tips::seen(&config::current().tips, Tip::Bar));
         });

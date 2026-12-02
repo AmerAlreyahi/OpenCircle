@@ -6,7 +6,7 @@ use iced::window;
 
 use crate::shared::platform::windows::Motion;
 use crate::shared::widget::{
-    Behaviours as B, Capture, Dismiss, Dock, Esc, Keys, OpenAt, Remember, memory, spawn,
+    Behaviours as B, Capture, Dock, Esc, Keys, OpenAt, Remember, dismiss, memory, spawn,
 };
 
 /// Every floating widget window of ours. (Normal windows and the Linux long-capture
@@ -31,13 +31,6 @@ pub enum WidgetKind {
     LiveController,
 }
 
-/// The result widget goes after 10 s (hover, drag and play pause it: `Thumb::tick`).
-const RESULT_DISMISS: Dismiss = Dismiss {
-    ms: 10_000,
-    pause_on_hover: true,
-    pause_on_drag: true,
-};
-
 /// The registry: kind -> behaviours, one line each (values are today's, per the W-01 audit).
 pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
@@ -57,7 +50,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             drag: true,
             remember: Remember::Session,
             capture: Capture::In,
-            dismiss: Some(RESULT_DISMISS),
+            dismiss: Some(dismiss::RESULT),
             ..B::BASE
         },
     ),
@@ -101,7 +94,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             ..B::BASE
         },
     ),
-    // (a toast's time is per call: `dismiss` stays `None` until K6)
+    // (a toast's time is per call: its own `Dismiss::once(ms)`, counted by `toast_clock`)
     (
         WidgetKind::Toast,
         B {

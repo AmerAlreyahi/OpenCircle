@@ -14,6 +14,7 @@ use crate::features::snip::record::session::{POSTER_H, POSTER_W};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::tooltip::tip;
 use crate::shared::kit::{dir, grip, icon_button, recording as parts};
+use crate::shared::widget::dismiss::{self, Hold};
 use crate::t;
 
 /// The video result widget and the audio result chip.
@@ -24,8 +25,9 @@ pub const CHIP_RADIUS: f32 = 18.0;
 /// lucide copy and folder-open glyphs (bundled in lucide-subset.ttf).
 const COPY: char = '\u{e0a2}';
 const FOLDER: char = '\u{e246}';
-/// How long an unpinned result widget stays before sliding away.
-pub const SLIDE: Duration = Duration::from_secs(10);
+/// How long an unpinned result widget stays before sliding away: `dismiss::RESULT`.
+#[cfg(test)]
+pub const SLIDE: Duration = dismiss::RESULT.after;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Msg {
@@ -102,6 +104,14 @@ impl Thumb {
         }
     }
 
+    /// How long it stays: longer after an automatic save.
+    pub fn rule(&self) -> dismiss::Dismiss {
+        match self.saved_label {
+            Some(_) => dismiss::RESULT_SAVED,
+            None => dismiss::RESULT,
+        }
+    }
+
     /// dt passed: auto-dismiss pauses while hovered, dragged (pinned), or playing;
     /// while playing audio inline, advances play_pos cleanly.
     pub fn tick(&mut self, dt: Duration) -> bool {
@@ -112,15 +122,17 @@ impl Thumb {
                 self.playing = false;
             }
         }
-        if !self.hover && !self.pinned && !self.playing {
-            self.shown += dt;
-        }
-        self.shown >= SLIDE
+        let hold = Hold {
+            hover: self.hover,
+            drag: self.pinned,
+            play: self.playing,
+        };
+        self.rule().advance(&mut self.shown, dt, hold)
     }
 
     /// What is left of the timer line, 0..1.
     pub fn left(&self) -> f32 {
-        (1.0 - self.shown.as_secs_f32() / SLIDE.as_secs_f32()).clamp(0.0, 1.0)
+        self.rule().left(self.shown)
     }
 
     pub fn update(&mut self, msg: Msg) {
@@ -351,10 +363,43 @@ mod tests {
         });
     }
 
+    /// K6-5: after an automatic save the result widget is still there at 19 s and gone at 20 s
+    /// (no sleeping: the beat's `dt`); hover, drag and play each hold it.
+    #[test]
+    fn k6_5_the_auto_saved_result_stays_twenty_seconds_and_waits_for_the_user() {
+        let saved = || {
+            let mut t = video();
+            t.shown = Duration::ZERO;
+            t.saved_label = Some("Videos/OpenCircle".into());
+            t
+        };
+        let mut t = saved();
+        assert!(!t.tick(Duration::from_secs(19)), "still there at 19 s");
+        assert!(
+            t.tick(Duration::from_secs(1)),
+            "gone at 20 s (and fades out)"
+        );
+        // saved by hand or not at all: as before, 10 s
+        let mut m = video();
+        m.shown = Duration::ZERO;
+        m.saved_label = None;
+        assert!(!m.tick(Duration::from_secs(9)), "still there at 9 s");
+        assert!(m.tick(Duration::from_secs(1)), "gone at 10 s");
+        for hold in [Msg::Hover(true), Msg::Grab, Msg::Play] {
+            let mut t = saved();
+            t.audio_only = true;
+            t.duration = Duration::from_secs(60);
+            t.update(hold);
+            assert!(!t.tick(Duration::from_secs(30)), "{hold:?} holds it");
+            assert_eq!(t.shown, Duration::ZERO, "{hold:?}");
+        }
+    }
+
     #[test]
     fn r02_8_it_slides_away_unless_hovered() {
         let mut t = video();
         t.shown = Duration::ZERO;
+        t.saved_label = None; // (saved by hand: 10 s)
         t.update(Msg::Hover(true));
         assert!(!t.tick(SLIDE * 3), "hovered: stays");
         assert_eq!(t.left(), 1.0);

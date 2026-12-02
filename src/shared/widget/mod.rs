@@ -7,6 +7,8 @@
 //! by its slice (K2 `open_at`, K3 `drag`/`remember`, K4 `dock`, K5 `esc`/`keys`/`over_snip`/
 //! `after_hand_off`, K6 `dismiss`/`click_through`, K8 `sized`). No trait, no builder.
 pub(crate) mod capture;
+pub(crate) mod click_through;
+pub mod dismiss;
 pub mod drag;
 pub mod memory;
 pub(crate) mod screen;
@@ -14,6 +16,7 @@ pub(crate) mod spawn;
 pub mod spot;
 
 pub use capture::Capture;
+pub use dismiss::Dismiss;
 
 /// Where a widget opens (the kind of `spot::Spot` it asks for; applied from slice K2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,14 +61,6 @@ pub enum Esc {
 pub enum Keys {
     Never,
     OnClick,
-}
-
-/// Goes away by itself after `ms` (applied from slice K6).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Dismiss {
-    pub ms: u64,
-    pub pause_on_hover: bool,
-    pub pause_on_drag: bool,
 }
 
 /// What a widget opts into. Values are today's behaviour, kind by kind.

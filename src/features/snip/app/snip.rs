@@ -28,6 +28,7 @@ use crate::{
 
 use crate::app::{ASK_MARGIN, App, work_area};
 use crate::shared::picture::{self, Crop};
+use crate::shared::widget::dismiss::Countdown;
 
 impl App {
     pub(crate) fn on_snip(&mut self, msg: pick::Msg) -> Task<Message> {
@@ -1007,12 +1008,10 @@ impl App {
                 Some(crate::t!(sn_undo)),
             )
             .map(Message::Windows);
-        let over = background(move |tx| {
-            std::thread::sleep(Duration::from_millis(UNDO_MS));
-            let _ = tx.unbounded_send(());
-        })
-        .map(move |()| Message::SnipUndoGone(n));
-        Task::batch([finished, older, pill, over])
+        // (its time runs out on the beat: `App::lapse`)
+        let rule = crate::shared::widget::Dismiss::once(UNDO_MS);
+        self.snip_undo_count = Some((n, Countdown::new(rule, Instant::now())));
+        Task::batch([finished, older, pill])
     }
 
     /// Another OpenCircle window that has its own Ctrl+Z (the Studio, Settings, the AI

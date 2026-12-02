@@ -1100,12 +1100,49 @@ fn f12_a_failed_step_stays_as_a_placeholder_with_the_error_card() {
 fn f5_an_action_toast_has_a_timer_line_that_goes_with_it() {
     let mut windows = Windows::default();
     let _ = windows.toast("Copied", true, None, 1000);
-    assert!(windows.toast_clock.is_empty());
+    assert!(!windows.timer_lines(), "a plain toast draws no line");
     let _ = windows.toast_with("Snip closed", true, None, 8000, Some("Undo"));
-    assert_eq!(windows.toast_clock.len(), 1);
-    let id = windows.toast_clock[0].0;
+    assert!(windows.timer_lines());
+    let id = windows.toast_clock[1].0;
     let _ = windows.update(Msg::Closed(id));
-    assert!(windows.toast_clock.is_empty());
+    assert!(!windows.timer_lines(), "the line goes with its window");
+    assert_eq!(windows.toast_clock.len(), 1, "the plain toast still counts");
+}
+
+/// K6-6: toasts go on the beat, by the instants it gives (a fake clock, no sleeping): a toast
+/// of 1 s is there at 0.9 s and gone at 1 s, and an action toast of 8 s outlives it.
+#[test]
+fn k6_6_toasts_go_when_the_beat_says_their_time_is_up() {
+    let mut windows = Windows::default();
+    let _ = windows.toast("Copied", true, None, 1000);
+    let _ = windows.toast_with("Snip closed", true, None, 8000, Some("Undo"));
+    assert!(windows.counting(), "the beat must run");
+    let t0 = windows.toast_clock[0].1.started();
+    let _ = windows.expire(t0 + std::time::Duration::from_millis(900));
+    assert_eq!(windows.toast_clock.len(), 2, "still there at 0.9 s");
+    let _ = windows.expire(t0 + std::time::Duration::from_millis(1000));
+    assert_eq!(windows.toast_clock.len(), 1, "the 1 s toast is gone");
+    let _ = windows.expire(t0 + std::time::Duration::from_secs(9));
+    assert!(!windows.counting(), "all gone: the beat can stop");
+}
+
+/// K6-7: the strip's Undo after Clear all runs out on the same beat (5 s), not on a thread.
+#[test]
+fn k6_7_the_strips_undo_runs_out_on_the_beat() {
+    let mut windows = Windows::default();
+    let t0 = Instant::now();
+    windows.strip_undo = Some((
+        3,
+        Countdown::new(
+            Dismiss::once(crate::features::snip::screens::steps::UNDO_MS),
+            t0,
+        ),
+    ));
+    assert!(windows.counting());
+    let _ = windows.expire(t0 + std::time::Duration::from_millis(4900));
+    assert!(windows.strip_undo.is_some(), "still there at 4.9 s");
+    let _ = windows.expire(t0 + std::time::Duration::from_secs(5));
+    assert!(windows.strip_undo.is_none(), "gone at 5 s");
 }
 
 /// F6-5: the Try it step holds the global shortcuts off (so a press ticks its row and

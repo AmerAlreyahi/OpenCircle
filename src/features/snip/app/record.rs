@@ -26,7 +26,8 @@ use crate::features::snip::screens::record_result::{self as thumb, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::platform::audio::player::{Open, Player, VideoPlayer, WAVE_BARS};
 use crate::shared::platform::{self, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE};
-use crate::shared::widget::screen;
+use crate::shared::widget::dismiss::{Countdown, Hold};
+use crate::shared::widget::{Dismiss, screen};
 use crate::t;
 
 /// The recording the App holds (`App::rec`): its state, clock and what shows it.
@@ -69,6 +70,8 @@ pub(crate) struct Recording {
     /// "Recording discarded . Undo" pill `.0` is over (`Message::RecDiscardGone`).
     discard: Option<(u32, PathBuf, bool)>, // (pill number, file, audio only)
     discards: u32,
+    /// That pill's count: its number and the time left (`App::lapse`).
+    discard_count: Option<(u32, Countdown)>,
     /// What is hidden in the recording (R-06), shared with the recorder.
     pub(crate) zones: Zones,
     /// The user dismissed the silent-microphone notice for the current mic/recording.
@@ -143,6 +146,7 @@ impl Default for Recording {
             offered: false,
             discard: None,
             discards: 0,
+            discard_count: None,
             zones: Zones::default(),
             mic_silent_dismissed: false,
             saved_label: None,
@@ -1299,12 +1303,30 @@ impl App {
                 Some(t!(sn_undo)),
             )
             .map(Message::Windows);
-        let over = crate::app::background::background(move |tx| {
-            std::thread::sleep(Duration::from_millis(DISCARD_MS));
-            let _ = tx.unbounded_send(());
-        })
-        .map(move |()| Message::RecDiscardGone(n));
-        Task::batch([finished, older, pill, over])
+        // (its time runs out on the beat: `App::lapse`)
+        let rule = Dismiss::once(DISCARD_MS);
+        self.rec.discard_count = Some((n, Countdown::new(rule, Instant::now())));
+        Task::batch([finished, older, pill])
+    }
+
+    /// A discard pill's count is running (the beat must).
+    pub(crate) fn rec_discard_counting(&self) -> bool {
+        self.rec.discard_count.is_some()
+    }
+
+    /// The beat came at `at`: the discard pill's time runs out (the file then goes for good).
+    pub(crate) fn rec_discard_lapse(&mut self, at: Instant) -> Task<Message> {
+        let done = match self.rec.discard_count.as_mut() {
+            Some((n, count)) => count.tick(at, Hold::default()).then_some(*n),
+            None => None,
+        };
+        match done {
+            Some(n) => {
+                self.rec.discard_count = None;
+                Task::done(Message::RecDiscardGone(n))
+            }
+            None => Task::none(),
+        }
     }
 
     /// A "Recording discarded" pill is up (its Undo is the pill's word).
@@ -1603,6 +1625,7 @@ impl App {
         };
         Task::batch([resumed, trim_task, main])
     }
+
     /// A recording is on (or being picked / counted down): the beat must run, bar or no bar.
     pub(crate) fn record_beating(&self) -> bool {
         !matches!(self.rec.state, State::Idle)
@@ -3242,7 +3265,8 @@ mod tests {
         let g = f.with_file_name("rec-2.mp4");
         std::fs::write(&g, b"x").unwrap();
         let again = app.record_discard_later(g, false);
-        assert!(again.units() >= 4, "{} units", again.units());
+        // (the old pill's close and the new pill's open; no wait future per pill)
+        assert!(again.units() >= 2, "{} units", again.units());
         assert_eq!(app.windows.toasts().len(), 1, "one pill");
     }
 
@@ -3289,6 +3313,75 @@ mod tests {
         ));
         let _ = app.record_discard_later(f, false);
         assert!(app.snip_undo.is_none());
+    }
+
+    /// K6-10: the discard pill's time runs out on the beat (a fake clock, no thread): the file
+    /// is still there at 5.9 s and gone at 6 s; the same beat serves the "Snip closed" Undo.
+    #[test]
+    fn k6_10_the_discard_pill_runs_out_on_the_beat() {
+        let f = crate::shared::paths::test_dir("rec-k6-10").join("rec-1.mp4");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, b"x").unwrap();
+        let mut app = app();
+        let _ = app.record_discard_later(f.clone(), false);
+        assert!(app.rec_discard_counting());
+        let t0 = app.rec.discard_count.as_ref().unwrap().1.started();
+        let ms = std::time::Duration::from_millis;
+        let early = app.lapse(t0 + ms(5900));
+        crate::app::tests::run_task(&mut app, early);
+        assert!(
+            app.rec.discard.is_some() && f.exists(),
+            "still there at 5.9 s"
+        );
+        let task = app.lapse(t0 + ms(6000));
+        crate::app::tests::run_task(&mut app, task);
+        assert!(app.rec.discard.is_none() && !f.exists(), "gone at 6 s");
+        assert!(!app.rec_discard_counting());
+    }
+
+    /// K6-11: after an automatic save the result widget is still there at 19 s and gone (its
+    /// window closed) at 20 s; saved by hand it goes at 10 s.
+    #[test]
+    fn k6_11_the_result_widget_after_an_automatic_save_stays_twenty_seconds() {
+        let dir = std::env::temp_dir().join(format!("oc-k6-11-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (auto, stays, goes) in [(true, 19, 20), (false, 9, 10)] {
+            let tmp = dir.join(format!("rec-{auto}.mp4"));
+            std::fs::write(&tmp, b"fake-mp4").unwrap();
+            let mut cfg = crate::shared::config::Config::default();
+            cfg.snip.recording.save_on_stop = auto;
+            cfg.snip.recording.video_folder = dir.join("saved").to_string_lossy().into_owned();
+            crate::shared::config::with_test_config(cfg, || {
+                let mut app = app();
+                recording(&mut app);
+                let _ = app.on_record_bar(B::Stop);
+                let t0 = Instant::now();
+                let _ = app.record_flushed(
+                    Flushed {
+                        file: Some(tmp.clone()),
+                        poster: None,
+                        wave: Vec::new(),
+                        error: None,
+                        nothing: false,
+                    },
+                    t0,
+                );
+                assert_eq!(app.rec.saved_label.is_some(), auto);
+                assert!(app.windows.record_thumb_shown());
+                app.rec.last_beat = t0;
+                let _ = app.on_record_tick(t0 + Duration::from_secs(stays));
+                assert!(
+                    app.windows.record_thumb_shown(),
+                    "auto={auto}: there at {stays} s"
+                );
+                let _ = app.on_record_tick(t0 + Duration::from_secs(goes));
+                assert!(
+                    !app.windows.record_thumb_shown(),
+                    "auto={auto}: gone at {goes} s"
+                );
+            });
+        }
     }
 
     /// R04B-2: a saved recording is named like the pictures (`OpenCircle-<date>_<time>.<ext>`).

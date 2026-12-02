@@ -1029,3 +1029,56 @@ fn one_rule_for_the_screen_and_the_spot_of_a_widget() {
         }
     }
 }
+
+/// K6-3: passing the pointer through a window is `widget::click_through`'s call alone (the live
+/// pin's Ctrl rule and the zone outlines both go through it).
+#[test]
+fn k6_3_only_click_through_toggles_passthrough() {
+    for (name, src) in sources("") {
+        if name == "app/arch_tests.rs" || name == "shared/widget/click_through.rs" {
+            continue;
+        }
+        for l in code(&src) {
+            assert!(
+                !l.contains("mouse_passthrough("),
+                "{name}: use widget::click_through: {l}"
+            );
+        }
+    }
+}
+
+/// K6-4: nothing that goes away by itself sleeps a thread of its own: toasts, the strip's
+/// Undo and the tips count on the app's beat (`widget::dismiss`).
+#[test]
+fn k6_4_no_sleeping_thread_per_dismiss() {
+    let windows = std::fs::read_to_string("src/app/windows.rs").unwrap();
+    let toast = windows.split("fn toast_window").nth(1).unwrap();
+    let toast = toast.split("\n    }\n").next().unwrap();
+    let undo = windows
+        .split("steps::Do::Cleared, Some(id)")
+        .nth(1)
+        .unwrap();
+    let undo = undo.split("steps::Do::Wait").next().unwrap();
+    let snip = std::fs::read_to_string("src/features/snip/app/snip.rs").unwrap();
+    let snip = snip.split("fn snip_undo_offer").nth(1).unwrap();
+    let snip = snip.split("\n    }\n").next().unwrap();
+    let rec = std::fs::read_to_string("src/features/snip/app/record.rs").unwrap();
+    let rec = rec.split("fn record_discard_later").nth(1).unwrap();
+    let rec = rec.split("\n    }\n").next().unwrap();
+    let tips = std::fs::read_to_string("src/app/tips.rs").unwrap();
+    let tips = tips.split("#[cfg(test)]").next().unwrap();
+    for (what, src) in [
+        ("toast", toast),
+        ("strip undo", undo),
+        ("tips", tips),
+        ("snip undo pill", snip),
+        ("discard pill", rec),
+    ] {
+        for l in code(src) {
+            assert!(
+                !l.contains("thread::") && !l.contains("background("),
+                "{what}: a thread per dismiss: {l}"
+            );
+        }
+    }
+}
