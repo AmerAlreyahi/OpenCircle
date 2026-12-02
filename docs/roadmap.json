@@ -405,6 +405,11 @@
           "id": "P-08",
           "title": "GNOME Wayland, new profile: the first recording after the Share Screen dialog writes nothing and the bar freezes (Stop does nothing); a fresh 0-byte leftover is offered as a 0:00 chip; NOT a regression (6b885ffd behaves the same, in 0.6.0); owner 2026-12-02: fix it in 0.6.1",
           "status": "done"
+        },
+        {
+          "id": "P-09",
+          "title": "Owner 2026-12-02: the Steps strip is hidden whenever Snip is not active (although steps exist) and can't be clicked during Snip (the overlay takes the clicks), so steps open only via the Studio. Fix: shown whenever steps exist, usable outside and during Snip, never captured, closes when the Studio holds the steps; plus a UX study (docs/internal/reports-061/steps-strip-ux.md)",
+          "status": "done"
         }
       ]
     },

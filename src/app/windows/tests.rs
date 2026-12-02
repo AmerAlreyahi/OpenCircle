@@ -1643,3 +1643,86 @@ fn u05_6_result_widget_default_position_ltr_rtl_and_drag_memory() {
     assert!(!windows.thumb_grabbed);
     assert_eq!(windows.thumb_spot, Some(dragged));
 }
+
+/// P-09 (owner 2026-12-02): the Steps strip is always there while steps exist and Snip
+/// neither captures it nor covers it.
+mod p09_strip {
+    use super::*;
+    use crate::features::snip::screens::steps::{Msg as S, Step};
+    use std::sync::Arc;
+
+    fn screen() -> platform::monitor::Place {
+        platform::monitor::Place {
+            origin: (0, 0),
+            px: (1920, 1080),
+            scale: 1.0,
+        }
+    }
+
+    /// Windows with a strip whose first step has just been packed (so `open_steps` runs).
+    fn opened(overlay: Option<window::Id>) -> (Windows, window::Id) {
+        let mut w = Windows {
+            overlay,
+            steps: Some((None, Strip::new(screen(), 0.0, false))),
+            ..Windows::default()
+        };
+        let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+        let _ = w.update(Msg::Steps(S::Ready(step, None)));
+        let id = w.steps_window().expect("the strip's window opens");
+        (w, id)
+    }
+
+    /// P09-1: the strip is never a Snip target and never lifted into Snip's grab
+    /// (`widgets_in_grab` lifted it: the frozen picture held the strip, and a snip over it
+    /// captured it); `no_pick` is really asked of its window.
+    #[test]
+    fn p09_1_the_strip_is_never_in_snips_grab_nor_a_target() {
+        let (_, id) = opened(None);
+        assert!(platform::windows::unpicked(id));
+        assert!(!platform::windows::in_captures(id));
+        assert!(platform::windows::NO_PICKED.with(|s| s.borrow().contains(&id)));
+    }
+
+    /// P09-2 (Windows): while the overlay is up the strip stacks above it (owned by it) and a
+    /// click never activates it, so its buttons get their own clicks and the keys stay with
+    /// the overlay. Without an overlay (Linux, tests) nothing is stacked.
+    #[test]
+    fn p09_2_the_strip_stacks_above_the_overlay_and_never_takes_the_keys() {
+        let overlay = window::Id::unique();
+        let (_, id) = opened(Some(overlay));
+        let stacked = platform::windows::STACKED.with(|s| s.borrow().clone());
+        assert!(stacked.contains(&(id, overlay)), "{stacked:?}");
+        assert!(platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&id)));
+        assert!(platform::windows::STAY_TOP.with(|s| s.borrow().contains(&id)));
+        let (w, other) = opened(None);
+        let stacked = platform::windows::STACKED.with(|s| s.borrow().clone());
+        assert!(!stacked.iter().any(|(s, _)| *s == other));
+        assert!(!platform::windows::NO_ACTIVATED.with(|s| s.borrow().contains(&other)));
+        // a screen's overlay window opening later re-raises it
+        let _ = w.raise_strip();
+        assert!(platform::windows::RAISED.with(|s| s.borrow().contains(&other)));
+    }
+
+    /// P09-3: the strip outside Snip: still there after a grab out and back (Linux); the
+    /// Studio holding the steps is the one thing that closes it (its steps stay).
+    #[test]
+    fn p09_3_steps_keep_their_strip_until_closed_or_the_studio_holds_them() {
+        let (mut w, strip) = floating_windows_with_strip();
+        let _ = w.leave_frame_as(1, true);
+        let _ = w.back_in_frame(Some(1));
+        assert_eq!(w.steps_window(), Some(strip));
+        assert_eq!(w.steps(), Some(1));
+        let _ = w.open_studio(None);
+        let _ = w.update(Msg::Closed(strip));
+        assert_eq!(w.steps_window(), None, "the Studio holds them: no strip");
+        assert!(w.steps.is_some());
+    }
+
+    fn floating_windows_with_strip() -> (Windows, window::Id) {
+        let (mut w, _, strip) = floating_windows();
+        let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+        assert!(w.steps.as_mut().unwrap().1.push(step));
+        w.pins.clear();
+        (w, strip)
+    }
+}

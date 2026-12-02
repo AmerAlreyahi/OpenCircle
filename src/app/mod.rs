@@ -296,6 +296,8 @@ impl App {
             overlay_open: can_hide,
             ..App::idle(overlay)
         };
+        // Windows: the overlay lives for good, the Steps strip is owned by it (P-09)
+        app.windows.overlay = (can_hide && cfg!(windows)).then_some(overlay);
         let start = app.windows.start().map(Message::Windows);
         // Started by an update: it is confirmed (the old program goes), then
         // What's new (after Restart now) or its small pill (after a quiet install).

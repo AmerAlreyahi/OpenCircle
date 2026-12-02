@@ -65,7 +65,18 @@ pub fn floating(
     radius: f32,
     how: Motion,
 ) -> (window::Id, Task<window::Id>) {
-    floating_as(settings, radius, how, false)
+    floating_as(settings, radius, how, false, false)
+}
+
+/// `floating`, and never a Snip target nor lifted into Snip's grab (`no_pick`): the Steps
+/// strip, which stays out of every picture and clickable above Snip's overlay (P-09,
+/// owner 2026-12-02; this retires "pick the strip like any window", 2026-11-10).
+pub fn floating_unpicked(
+    settings: window::Settings,
+    radius: f32,
+    how: Motion,
+) -> (window::Id, Task<window::Id>) {
+    floating_as(settings, radius, how, false, true)
 }
 
 /// `floating`, but it shows in screen captures, the user's screenshots and
@@ -77,7 +88,7 @@ pub fn floating_in_captures(
     radius: f32,
     how: Motion,
 ) -> (window::Id, Task<window::Id>) {
-    floating_as(settings, radius, how, true)
+    floating_as(settings, radius, how, true, false)
 }
 
 fn floating_as(
@@ -85,6 +96,7 @@ fn floating_as(
     radius: f32,
     how: Motion,
     seen: bool,
+    unpicked: bool,
 ) -> (window::Id, Task<window::Id>) {
     let fades = settings.visible && super::shape::can_fade();
     let settings = window::Settings {
@@ -115,6 +127,14 @@ fn floating_as(
     if seen {
         SEEN.lock().unwrap().push(id);
     }
+    if unpicked {
+        UNPICKED.lock().unwrap().push(id);
+    }
+    // (built here, where the id is known: the tests see the call)
+    let mut unpick = match unpicked {
+        true => Some(no_pick::<window::Id>(id)),
+        false => None,
+    };
     let open = open.then(move |id| {
         let shown = match fades {
             true => appear(id, how),
@@ -123,6 +143,7 @@ fn floating_as(
         reshape::<()>(id)
             .discard()
             .chain(keep_out(id, seen))
+            .chain(unpick.take().unwrap_or_else(Task::none))
             .chain(shown)
             .chain(Task::done(id))
     });
@@ -332,6 +353,7 @@ pub fn screen(settings: window::Settings) -> (window::Id, Task<window::Id>) {
 /// in the grab, `keep_out`).
 pub fn no_pick<T: Send + 'static>(id: window::Id) -> Task<T> {
     use iced::window::raw_window_handle::RawWindowHandle;
+    record(Rec::NoPick, id, None);
     window::run(id, |w| {
         let handle = match w.window_handle().map(|h| h.as_raw()) {
             #[cfg(windows)]
@@ -405,6 +427,51 @@ pub fn opacity_now(id: window::Id, alpha: f32) {
     }
 }
 
+/// The window calls the tests look for (`record`).
+#[derive(Clone, Copy)]
+enum Rec {
+    NoPick,
+    Stacked,
+    Raised,
+    NoActivate,
+    StayTop,
+}
+
+/// Tests: the call `what` was made for `id` (and above `owner`) on this thread; nothing outside tests.
+#[cfg(test)]
+fn record(what: Rec, id: window::Id, owner: Option<window::Id>) {
+    match (what, owner) {
+        (Rec::NoPick, _) => NO_PICKED.with(|s| s.borrow_mut().push(id)),
+        (Rec::Stacked, Some(owner)) => STACKED.with(|s| s.borrow_mut().push((id, owner))),
+        (Rec::Raised, _) => RAISED.with(|s| s.borrow_mut().push(id)),
+        (Rec::NoActivate, _) => NO_ACTIVATED.with(|s| s.borrow_mut().push(id)),
+        (Rec::StayTop, _) => STAY_TOP.with(|s| s.borrow_mut().push(id)),
+        (Rec::Stacked, None) => {}
+    }
+}
+#[cfg(not(test))]
+fn record(_: Rec, _: window::Id, _: Option<window::Id>) {}
+
+#[cfg(test)]
+thread_local! {
+    /// `raise`'s and `no_activate`'s calls (this test's thread).
+    pub static RAISED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static NO_ACTIVATED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static STAY_TOP: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `no_pick`'s calls (this test's thread).
+    pub static NO_PICKED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// `keep_above`'s calls (a window, the one it stays above), this test's thread.
+    pub static STACKED: std::cell::RefCell<Vec<(window::Id, window::Id)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 #[cfg(test)]
 thread_local! {
     /// The windows `clear_now` was called on (this test's thread).
@@ -422,6 +489,15 @@ pub fn in_captures(id: window::Id) -> bool {
     SEEN.lock().unwrap().contains(&id)
 }
 
+/// The floating windows Snip never lifts into its grab nor picks (`floating_unpicked`).
+pub(crate) static UNPICKED: Mutex<Vec<window::Id>> = Mutex::new(Vec::new());
+
+/// Tests: the window `id` is one that stays out of Snip's grab.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn unpicked(id: window::Id) -> bool {
+    UNPICKED.lock().unwrap().contains(&id)
+}
+
 /// Floating windows and their corner radius (see `floating`).
 pub(crate) static FLOATING: Mutex<Vec<(window::Id, f32, Motion)>> = Mutex::new(Vec::new());
 
@@ -431,6 +507,7 @@ pub fn is_floating(id: window::Id) -> bool {
 
 fn forget_floating(id: window::Id) {
     SEEN.lock().unwrap().retain(|f| *f != id);
+    UNPICKED.lock().unwrap().retain(|f| *f != id);
     FLOATING.lock().unwrap().retain(|(f, ..)| *f != id);
 }
 
@@ -505,6 +582,7 @@ pub fn hwnd(id: window::Id) -> Task<Option<isize>> {
 /// the overlay, #170), whichever of them comes to the front, while `owner`
 /// still gets every click outside it (`super::shape::keep_above`).
 pub fn keep_above<T: Send + 'static>(id: window::Id, owner: window::Id) -> Task<T> {
+    record(Rec::Stacked, id, Some(owner));
     window::run(owner, |w| {
         w.window_handle()
             .ok()
@@ -518,6 +596,65 @@ pub fn keep_above<T: Send + 'static>(id: window::Id, owner: window::Id) -> Task<
                 crate::log!("[opencircle] window stacking: {e}");
             }
         })
+    })
+    .discard()
+}
+
+/// Windows: the window `id` topmost again, without activating it (`sys::open::raise_topmost`).
+pub fn raise<T: Send + 'static>(id: window::Id) -> Task<T> {
+    record(Rec::Raised, id, None);
+    window::run(id, |w| {
+        #[cfg(windows)]
+        if let Ok(handle) = w.window_handle()
+            && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            crate::shared::platform::sys::open::raise_topmost(h.hwnd.get());
+        }
+        #[cfg(not(windows))]
+        let _ = w;
+    })
+    .discard()
+}
+
+/// Windows: the window `id` goes back to the topmost band after a hand-off to the browser drops
+/// the overlay and what it owns out of it (`sys::open::mark_stay_topmost`). Elsewhere nothing.
+pub fn stay_topmost<T: Send + 'static>(id: window::Id) -> Task<T> {
+    record(Rec::StayTop, id, None);
+    window::run(id, |w| {
+        #[cfg(windows)]
+        if let Ok(handle) = w.window_handle()
+            && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            crate::shared::platform::sys::open::mark_stay_topmost(h.hwnd.get());
+        }
+        #[cfg(not(windows))]
+        let _ = w;
+    })
+    .discard()
+}
+
+/// Windows: a click on the window `id` never activates it (no keys taken from the overlay or
+/// the user's app); it still gets the mouse. Elsewhere nothing.
+pub fn no_activate<T: Send + 'static>(id: window::Id) -> Task<T> {
+    record(Rec::NoActivate, id, None);
+    window::run(id, |w| {
+        #[cfg(windows)]
+        if let Ok(handle) = w.window_handle()
+            && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_NOACTIVATE,
+            };
+            let hwnd = HWND(h.hwnd.get() as *mut _);
+            // SAFETY: this window's live handle (an iced window of ours); one style bit.
+            unsafe {
+                let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOACTIVATE.0 as isize);
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = w;
     })
     .discard()
 }

@@ -41,8 +41,9 @@ use crate::shared::picture::Crop;
 pub use crate::shared::platform::windows::{ALPHA_NOW, CLEARED};
 pub use crate::shared::platform::windows::{
     POPUP, TOAST, activate_next, appear, clear_now, clear_theme, close, cut, fade, floating,
-    floating_in_captures, foreground, forget, hide_from_capture, hole, is_floating, keep_above,
-    no_backdrop, opacity, opacity_now, panel_cut, reshape, screen, setup_window, show, uncut,
+    floating_in_captures, floating_unpicked, foreground, forget, hide_from_capture, hole,
+    is_floating, keep_above, no_backdrop, opacity, opacity_now, panel_cut, reshape, screen,
+    setup_window, show, uncut,
 };
 use crate::t;
 
@@ -218,6 +219,10 @@ pub struct Windows {
     strip_spots: HashMap<(i32, i32), Point>,
     /// Our floating windows taken out of a grab (Linux, `leave_frame`).
     out: Option<Out>,
+    /// Windows: the capture overlay's window (it lives for the whole run): the strip is
+    /// owned by it, so it stays above it and gets its own clicks during Snip. Linux: none
+    /// (the strip leaves every Snip grab and the overlay's time with the other widgets).
+    pub overlay: Option<window::Id>,
     /// OpenCircle Studio, at most one.
     studio: Option<(window::Id, crate::features::snip::screens::studio::Studio)>,
     /// The walkthrough encoder that runs: set to stop it.
@@ -902,7 +907,8 @@ impl Windows {
     /// The strip's window at `place` (physical px): floating (so out of
     /// captures), faded in once there.
     fn open_steps(&mut self, place: platform::monitor::Place) -> Task<Msg> {
-        let (id, open) = floating(
+        // never a Snip target nor in its grab, and above its overlay (P-09)
+        let (id, open) = floating_unpicked(
             window::Settings {
                 size: place.size(),
                 position: Position::Specific(place.logical_origin()),
@@ -916,10 +922,28 @@ impl Windows {
         if let Some((window, _)) = &mut self.steps {
             *window = Some(id);
         }
+        // Windows: owned by the overlay (always above it, its clicks its own) and never
+        // activated (the keys stay with the overlay or the user's app): P-09
+        let above = match self.overlay {
+            Some(overlay) => keep_above(id, overlay)
+                .chain(platform::windows::no_activate(id))
+                .chain(platform::windows::stay_topmost(id)),
+            None => Task::none(),
+        };
         open.then(move |id| {
             platform::monitor::place_window::<()>(id, place).chain(appear(id, POPUP))
         })
         .discard()
+        .chain(above)
+    }
+
+    /// Windows: the strip above every overlay window again (the ones over the other
+    /// screens open after the first): topmost, never activated.
+    pub fn raise_strip(&self) -> Task<Msg> {
+        match self.steps_window() {
+            Some(id) => platform::windows::raise(id),
+            None => Task::none(),
+        }
     }
 
     /// "Copied" (or why not) under the strip.

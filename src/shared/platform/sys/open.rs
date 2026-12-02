@@ -326,6 +326,73 @@ fn portal_open(uri: &str, ask: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// The property that marks a window of ours as one that stays above the browser a hand-off starts.
+#[cfg(windows)]
+const STAY_TOPMOST: windows::core::PCWSTR = windows::core::w!("OpenCircle.stay_topmost");
+
+/// Windows: the window `hwnd` (ours: the Steps strip) is put back in the topmost band after a
+/// hand-off to the browser drops the overlay and what it owns out of it.
+#[cfg(windows)]
+pub fn mark_stay_topmost(hwnd: isize) {
+    // SAFETY: a property of ours on a live window of ours.
+    unsafe {
+        use windows::Win32::Foundation::{HANDLE, HWND};
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetPropW(
+            HWND(hwnd as *mut _),
+            STAY_TOPMOST,
+            Some(HANDLE(std::ptr::dangling_mut())),
+        );
+    }
+}
+
+/// After a hand-off: does the window go back to topmost? Only a marked window of ours that is shown
+/// and dropped out of the band (never an unpinned chat or a file dialog the overlay owns).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn raise_after_hand_off(ours: bool, visible: bool, topmost: bool, marked: bool) -> bool {
+    ours && visible && !topmost && marked
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_marked_strip_goes_back_to_topmost_after_a_hand_off() {
+    assert!(raise_after_hand_off(true, true, false, true));
+    assert!(
+        !raise_after_hand_off(true, true, false, false),
+        "an unpinned chat"
+    );
+    assert!(
+        !raise_after_hand_off(true, true, true, true),
+        "still topmost"
+    );
+    assert!(!raise_after_hand_off(true, false, false, true), "hidden");
+    assert!(
+        !raise_after_hand_off(false, true, false, true),
+        "another app's"
+    );
+}
+
+/// Windows: `hwnd` at the top of the topmost band, not activated. Also used after a hand-off to
+/// the browser dropped the overlay (and the windows it owns) out of that band.
+#[cfg(windows)]
+pub fn raise_topmost(hwnd: isize) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
+    // SAFETY: a live window of this process; the flags change only its z-order.
+    let _ = unsafe {
+        SetWindowPos(
+            HWND(hwnd as *mut _),
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+}
+
 /// Windows keeps a new window behind the always-on-top overlay, and only lets a
 /// process take the foreground if the foreground process allows it. Before the
 /// browser starts: allow any process to take the foreground, and drop our own
@@ -372,10 +439,33 @@ fn hand_off_foreground() {
         BOOL(1)
     }
 
-    // SAFETY: plain Win32 calls; `each` keeps no state.
+    // The Steps strip (P-09), owned by the overlay, left the topmost band with it: back in it,
+    // so it stays above the browser. Only windows marked `mark_stay_topmost` (an unpinned AI
+    // chat, owned too, is deliberately a normal window).
+    unsafe extern "system" fn again(hwnd: HWND, _: LPARAM) -> BOOL {
+        use windows::Win32::UI::WindowsAndMessaging::GetPropW;
+        // SAFETY: plain queries on a window handle EnumWindows just gave us.
+        unsafe {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&raw mut pid));
+            let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            if raise_after_hand_off(
+                pid == std::process::id(),
+                IsWindowVisible(hwnd).as_bool(),
+                ex & WS_EX_TOPMOST.0 != 0,
+                !GetPropW(hwnd, STAY_TOPMOST).is_invalid(),
+            ) {
+                raise_topmost(hwnd.0 as isize);
+            }
+        }
+        BOOL(1)
+    }
+
+    // SAFETY: plain Win32 calls; `each` and `again` keep no state.
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
         let _ = EnumWindows(Some(each), LPARAM(0));
+        let _ = EnumWindows(Some(again), LPARAM(0));
     }
 }
 

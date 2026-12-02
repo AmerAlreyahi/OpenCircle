@@ -835,6 +835,13 @@ production systems.
 - Snip can capture OpenCircle's own widgets (owner, 2026-11-10, next release): in Snip, a deliberate hover + click on an
   OpenCircle floating widget (pill, Steps strip, pin, chat, update widgets) picks it like any window; the widgets still never
   appear uninvited in other captures (the 2026-11-03 "LATER" note, now scheduled).
+- Steps strip is the exception (owner, 2026-12-02, "Good", P-09): on WINDOWS the strip is CLICKABLE during Snip: owned by the
+  overlay (always above it, also above the browser after a hand-off), never activated by a click (the keys stay with the
+  overlay), `no_pick`, never lifted into the frozen grab and never in any capture. On LINUX it is hidden during Snip as before (it
+  leaves the frame with the other widgets for the whole Snip and returns when the overlay closes) and, as on Windows, it is no
+  longer a Snip pick target (`no_pick`; before, it was listed in the first grab). The 2026-11-10 "pick
+  like any window" rule is retired for the Steps strip ONLY; every other widget keeps it. Study:
+  docs/internal/reports-061/steps-strip-ux.md.
 - Edge glow follows the last input (owner, 2026-11-10, nice to have, not mandatory): the screen that gets the Active Look edge
   is the one of the last pointer input, mouse OR touch/pen (today: the mouse's screen only).
 - Next releases (owner, 2026-11-10): v0.1.5 = Linux fixes + the update experience + language in onboarding (+ Snip captures our

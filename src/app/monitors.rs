@@ -694,6 +694,7 @@ impl App {
             .chain(place_window(id, place))
             .chain(windows::show(id, Mode::Fullscreen))
             .chain(window::gain_focus(self.overlay))
+            .chain(self.windows.raise_strip().map(Message::Windows))
             .chain(read)
     }
 

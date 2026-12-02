@@ -469,6 +469,63 @@ pub fn activate(window: Option<isize>) {
     let _ = window;
 }
 
+/// What the focus watch does with the foreground window it sees (`refocus_from_strip`).
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Refocus {
+    /// The never-activated Steps strip has the focus: back to the user's app.
+    Give,
+    /// A window of ours that is no strip (the overlay going away): look again.
+    Wait,
+    /// Another app has it (the user clicked or alt-tabbed, a browser came): hands off.
+    Stop,
+}
+
+/// The one decision of the focus watch: `ours` = the foreground window is of this process,
+/// `no_activate` = it is a never-activated window (the strip, `windows::no_activate`).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn refocus_step(ours: bool, no_activate: bool) -> Refocus {
+    match (ours, no_activate) {
+        (true, true) => Refocus::Give,
+        (true, false) => Refocus::Wait,
+        (false, _) => Refocus::Stop,
+    }
+}
+
+/// Windows: the overlay just closed and Windows gave the focus to the Steps strip (a never-activated
+/// window of ours, P-09): it goes back to the user's app `prior` (the foreground when the capture
+/// started), so typing goes on there. Only the strip is ever taken from: any other window of ours
+/// (a countdown, a dialog) keeps its keys, and the first foreign foreground ends the watch.
+pub fn refocus_from_strip(prior: Option<isize>) {
+    #[cfg(windows)]
+    // SAFETY: plain queries on handles; a stale one just fails.
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId,
+            WS_EX_NOACTIVATE,
+        };
+        // the hand-over may come a moment after the overlay hides: watch for 1.5 s
+        for _ in 0..15 {
+            let now = GetForegroundWindow();
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(now, Some(&raw mut pid));
+            match refocus_step(
+                pid == std::process::id(),
+                GetWindowLongW(now, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 != 0,
+            ) {
+                Refocus::Give => {
+                    activate(prior);
+                    break;
+                }
+                Refocus::Stop => break,
+                Refocus::Wait => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = prior;
+}
+
 /// Where one window is, asked again at every frame of a recording that hides an app (R-06).
 /// Windows: `GetWindowRect` (the outer rectangle, the invisible resize border too: it hides a
 /// little more, never less). X11: the geometry in root coordinates with the window manager's

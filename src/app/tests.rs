@@ -141,6 +141,73 @@ fn our_floating_windows_are_out_of_every_grab_but_snips() {
     assert!(!app.windows.out_of_frame());
 }
 
+/// P-09 through the real trigger: the Steps strip through a Snip. Linux: it leaves with the
+/// other widgets once Snip's grab is over and stays out for the WHOLE overlay (a second
+/// capture while it is open, "+" on the strip, a long capture's grabs: none has it), back when
+/// the overlay closes. Windows: it is never taken out (out of every capture by its affinity,
+/// never lifted into Snip's grab: `no_pick`), it stays above the overlay instead.
+#[test]
+fn p09_the_strip_through_a_snip() {
+    use crate::features::snip::screens::steps::{Msg as S, Step};
+    let linux = !cfg!(windows);
+    let crop = Crop {
+        width: 40,
+        height: 30,
+        rgba: vec![9; 40 * 30 * 4],
+    };
+    let place = crate::shared::platform::monitor::Place {
+        origin: (0, 0),
+        px: (1920, 1080),
+        scale: 1.0,
+    };
+    let mut app = App::idle(window::Id::unique());
+    let step = std::sync::Arc::new(Step::new(&crop).unwrap());
+    let _ = app.windows.add_step(crop, None, place, 0.0);
+    let _ = app
+        .windows
+        .update(crate::app::windows::Msg::Steps(S::Ready(step, None)));
+    assert_eq!(app.windows.steps(), Some(1));
+    let snip = Some(pick::Kind::Region);
+    let shot = |n| {
+        let shot = a_shot().map(|shot| Shot {
+            snip: snip.map(|k| (k, Vec::new(), None, Vec::new())),
+            ..shot
+        });
+        Message::Captured(n, Instant::now(), shot)
+    };
+    let _ = app.capture(Instant::now(), snip);
+    let n = app.capturing.unwrap();
+    assert!(
+        !app.windows.out_of_frame(),
+        "Snip's grab has it in (Linux, pickable widgets)"
+    );
+    let _ = app.update(shot(n));
+    let _ = app.update(Message::Grabbed(n));
+    assert_eq!(app.windows.out_of_frame(), linux, "out under the overlay");
+    // another capture while the overlay is open (the strip's "+", Alt+A again): still out
+    let _ = app.capture(Instant::now(), snip);
+    assert_eq!(
+        app.windows.out_of_frame(),
+        linux,
+        "a later grab does not have it"
+    );
+    let _ = app.close();
+    app.hiding = Hiding::No;
+    assert!(!app.windows.out_of_frame(), "back once the overlay closed");
+    assert_eq!(app.windows.steps(), Some(1), "its steps stay");
+}
+
+/// P-09: the overlay's window is wired into `Windows` at boot where the strip is owned by it
+/// (Windows), and nowhere else (Linux keeps main's behaviour).
+#[test]
+fn p09_boot_wires_the_overlay_only_where_the_strip_is_owned_by_it() {
+    let (app, _) = App::boot();
+    assert_eq!(
+        app.windows.overlay,
+        (cfg!(windows) && app.can_hide).then_some(app.overlay)
+    );
+}
+
 /// The overlay a capture closed is never in the next one's grab (Linux: the
 /// desktop fades the closed window out, so Esc then the shortcut at once froze
 /// it, its "Select text" chip and all): the grab waits until it's gone.
@@ -7023,4 +7090,21 @@ fn w116_ac14_no_dim_while_the_original_shows() {
     assert!(!app.dims(), "no dim over the original");
     let _ = app.update(Message::Translate(1, pill::Msg::Original));
     assert!(app.dims(), "the dim returns with the translation");
+}
+
+/// P-09: the focus hand-back after Snip is armed for a Snip with steps on Windows only, and the
+/// watch takes the focus only from the never-activated strip (never from our other windows, a
+/// countdown, a dialog; a foreign foreground ends it).
+#[test]
+fn p09_the_focus_hand_back_is_armed_and_decides_narrowly() {
+    use crate::app::capture::refocus_armed;
+    use crate::shared::platform::capture::window_rect::{Refocus, refocus_step};
+    assert!(refocus_armed(true, true, true));
+    assert!(!refocus_armed(false, true, true), "not a Snip");
+    assert!(!refocus_armed(true, false, true), "no steps");
+    assert!(!refocus_armed(true, true, false), "not Windows");
+    assert_eq!(refocus_step(true, true), Refocus::Give, "the strip");
+    assert_eq!(refocus_step(true, false), Refocus::Wait, "our other window");
+    assert_eq!(refocus_step(false, false), Refocus::Stop, "another app");
+    assert_eq!(refocus_step(false, true), Refocus::Stop);
 }

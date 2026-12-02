@@ -577,10 +577,28 @@ impl App {
         }
         // the other monitors' windows go with it, at once; what left the frame is back
         let back = self.windows.back_in_frame(None).map(Message::Windows);
+        // Windows: the focus Windows gave the (never activated) Steps strip goes back to the
+        // user's app, once the overlay is hidden (P-09)
+        let snip_foreground = match &opening.purpose {
+            Purpose::Snip(snip) => Some(snip.foreground),
+            _ => None,
+        };
+        let refocus = match snip_foreground {
+            Some(prior) if refocus_armed(true, self.windows.steps().is_some(), cfg!(windows)) => {
+                background(move |tx| {
+                    std::thread::sleep(Duration::from_millis(250));
+                    capture::window_rect::refocus_from_strip(prior);
+                    let _ = tx.unbounded_send(());
+                })
+                .discard()
+            }
+            _ => Task::none(),
+        };
         let chat = Task::batch([
             chat,
             crate::app::monitors::close_all(&opening.screens),
             back,
+            refocus,
         ]);
         drop(opening); // the panel, translate, song, helper and frame stop or free themselves
         // hidden or closed alike: the editor's glyphs go with the opening
@@ -616,6 +634,12 @@ impl App {
 /// whole `LEAVE_FRAME` when some just left it (`left`), else what is left of it
 /// since the last opening's windows went (`gone`, Linux: an Esc then the shortcut
 /// at once froze the closing overlay, its chips and all, into the next frame).
+/// Closing the overlay arms the focus hand-back (`window_rect::refocus_from_strip`) for a Snip
+/// with steps on Windows only: the strip is the one window that can be left holding the focus.
+pub(crate) fn refocus_armed(snip: bool, steps: bool, windows: bool) -> bool {
+    snip && steps && windows
+}
+
 pub(crate) fn grab_wait(left: bool, gone: Option<Instant>, now: Instant) -> Duration {
     match (left, gone) {
         (true, _) => LEAVE_FRAME,
