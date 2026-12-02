@@ -118,6 +118,16 @@ struct Shared {
     wave_chunks: Mutex<Vec<f32>>,
     /// Why the source failed before its first frame (`Fault::NoFrames`), for the error card.
     why: Mutex<String>,
+    /// The recording runs: the source gave its first frame (always true without a video
+    /// source). Before it the clock stands at 0 and no sound is written: a desktop's dialog can
+    /// hold the source for minutes, and a sound written ahead of the first picture fills the
+    /// muxer's audio pad, which waits for the picture, until the writer blocks in its push and
+    /// never reaches the first frame (a 0-byte file).
+    live: AtomicBool,
+    /// The capture thread returned on its own (the stream ended, a fault): no more pictures
+    /// come, so no sound is pushed any more (the muxer would wait for a picture and block the
+    /// writer, which then never reads Stop).
+    ended: AtomicBool,
 }
 
 enum Msg {
@@ -139,6 +149,8 @@ pub struct Session {
     mic_stop: Mutex<Arc<AtomicBool>>,
     mic_thread: Mutex<Option<JoinHandle<()>>>,
     threads: Vec<JoinHandle<()>>,
+    /// The capture thread: may sit in the source's open (a desktop's dialog, up to minutes).
+    capture: Option<JoinHandle<()>>,
     sink: JoinHandle<Result<(), String>>,
 }
 
@@ -154,18 +166,27 @@ impl Session {
         shared.mic_muted.store(cfg.mic_muted, Ordering::SeqCst);
         shared.sound_muted.store(cfg.sound_muted, Ordering::SeqCst);
         let origin = Instant::now();
-        let clock = Arc::new(Mutex::new(Clock::start(Duration::ZERO)));
+        // (a video recording's clock starts with its first frame: `capture`)
+        let clock = Arc::new(Mutex::new(match video.is_some() {
+            true => Clock::default(),
+            false => Clock::start(Duration::ZERO),
+        }));
+        shared.live.store(video.is_none(), Ordering::SeqCst);
         let (control, control_rx) = mpsc::channel();
         let (fault_tx, faults) = mpsc::channel();
         let (frames_tx, frames_rx) = mpsc::sync_channel::<Frame>(cfg.queue.max(1));
         let mut threads = Vec::new();
+        let mut capture_thread = None;
         if let Some(open) = video {
             let (sh, cl, ft) = (shared.clone(), clock.clone(), fault_tx.clone());
             let (fps, bytes) = (cfg.fps, cfg.frame_bytes);
             let hook = cfg.zones.take();
             // (opened on its own thread: a desktop's permission dialog must not stall the UI)
-            threads.push(thread::spawn(move || {
-                capture(open(), (fps, bytes), hook, origin, &sh, &cl, frames_tx, &ft)
+            capture_thread = Some(thread::spawn(move || {
+                capture(open(), (fps, bytes), hook, origin, &sh, &cl, frames_tx, &ft);
+                // (ended on its own: Stop ending it is the normal end, the sound goes on to the last)
+                let on_its_own = !sh.stop.load(Ordering::SeqCst);
+                sh.ended.store(on_its_own, Ordering::SeqCst);
             }));
         }
         let (has_mic, has_sound) = (
@@ -211,19 +232,25 @@ impl Session {
             mic_stop: Mutex::new(mic_stop),
             mic_thread: Mutex::new(mic_thread),
             threads,
+            capture: capture_thread,
             sink,
         }
     }
 
     pub fn pause(&self) {
-        self.clock.lock().unwrap().pause(self.origin.elapsed());
+        // (under the clock's lock: `go` reads the flag under it)
+        let mut clock = self.clock.lock().unwrap();
+        clock.pause(self.origin.elapsed());
         self.shared.paused.store(true, Ordering::SeqCst);
+        drop(clock);
         let _ = self.control.send(Msg::Pause(true));
     }
 
     pub fn resume(&self) {
-        self.clock.lock().unwrap().resume(self.origin.elapsed());
+        let mut clock = self.clock.lock().unwrap();
+        clock.resume(self.origin.elapsed());
         self.shared.paused.store(false, Ordering::SeqCst);
+        drop(clock);
         let _ = self.control.send(Msg::Pause(false));
     }
 
@@ -307,6 +334,11 @@ impl Session {
         let _ = self.fault_tx.send(fault);
     }
 
+    /// Whether the recording runs (the source gave its first frame; always for sound alone).
+    pub fn is_live(&self) -> bool {
+        self.shared.live.load(Ordering::SeqCst)
+    }
+
     /// Why the source failed before its first frame (after `Fault::NoFrames`).
     pub fn why(&self) -> String {
         self.shared.why.lock().unwrap().clone()
@@ -326,6 +358,13 @@ impl Session {
             let _ = t.join();
         }
         for t in self.threads {
+            let _ = t.join();
+        }
+        // a source still in its open (the desktop's dialog is up) is not waited for: the thread
+        // ends by itself when the answer comes (the cast is closed unused); nothing was recorded
+        if let Some(t) = self.capture
+            && (self.shared.live.load(Ordering::SeqCst) || t.is_finished())
+        {
             let _ = t.join();
         }
         let _ = self.control.send(Msg::Stop);
@@ -357,6 +396,18 @@ fn ended(shared: &Shared, faults: &Sender<Fault>, answered: bool, why: String) {
         }
     };
     let _ = faults.send(fault);
+}
+
+/// The first frame came: the clock starts (at 0, whatever the source took to answer) and the
+/// writer may write sound.
+fn go(shared: &Shared, clock: &Mutex<Clock>, origin: Instant) {
+    let now = origin.elapsed();
+    let mut c = clock.lock().unwrap();
+    c.start_if_idle(now);
+    if shared.paused.load(Ordering::SeqCst) {
+        c.pause(now);
+    }
+    shared.live.store(true, Ordering::SeqCst);
 }
 
 /// The capture thread: a frame every 1/fps, the newest one again while nothing new came. With
@@ -406,7 +457,12 @@ fn capture(
                 );
                 return;
             }
-            Ok(Some(f)) => (last, answered) = (Some(Arc::new(f)), true),
+            Ok(Some(f)) => {
+                if last.is_none() {
+                    go(shared, clock, origin);
+                }
+                (last, answered) = (Some(Arc::new(f)), true)
+            }
             Ok(None) => answered = true,
             Err(e) => {
                 crate::log!("[opencircle] recording: the screen frames ended ({e})");
@@ -553,6 +609,8 @@ fn write(
         sink.audio(mixed, Duration::from_secs_f64(at as f64 / 48_000.0))
     };
     let mut stopping = false;
+    // the sound starts with the recording (`Shared::live`), from a mixer started then
+    let mut live = false;
     let mut has_mic_now = has_mic;
     let mut mic_silent_frames: u64 = 0;
     let mut mic_pkts: u64 = 0;
@@ -570,6 +628,13 @@ fn write(
     };
     while !stopping {
         let mut idle = true;
+        if !live && shared.live.load(Ordering::SeqCst) {
+            live = true;
+            // (the microphone as it is now: it may have been switched on while the source waited)
+            mixer = Mixer::stereo_48k(has_mic_now, has_sound);
+            mixer.start(Instant::now());
+            sync(&mut mixer);
+        }
         // one frame, then the sound: neither starves the other
         if let Ok(Frame(rgba, pts)) = frames.try_recv() {
             idle = false;
@@ -588,6 +653,8 @@ fn write(
         while let Ok(msg) = control.try_recv() {
             idle = false;
             match msg {
+                // (before the first frame no sound is kept)
+                Msg::Audio(..) if !live || shared.ended.load(Ordering::SeqCst) => {}
                 Msg::Audio(Chan::Mic, s, at) => {
                     mic_pkts += 1;
                     let pkt_peak = s
@@ -651,7 +718,9 @@ fn write(
                 Msg::Stop => stopping = true,
             }
         }
-        if !shared.paused.load(Ordering::SeqCst)
+        if live
+            && !shared.ended.load(Ordering::SeqCst)
+            && !shared.paused.load(Ordering::SeqCst)
             && let Err(e) = audio(&mut sink, &mut mixed, &mut mixer, failed.is_some())
         {
             fail(&mut failed, e);
@@ -677,7 +746,7 @@ fn write(
     }
     let _ = origin;
     mixed.clear();
-    if mixer.flush(&mut mixed) > 0 && failed.is_none() {
+    if live && mixer.flush(&mut mixed) > 0 && failed.is_none() {
         let at = shared
             .audio_frames
             .fetch_add((mixed.len() / 2) as u64, Ordering::SeqCst);
@@ -690,7 +759,15 @@ fn write(
             "[opencircle] recording audio: mic {mic_pkts} pkts (peak {mic_peak:.4}), sound {sound_pkts} pkts (peak {sound_peak:.4})"
         );
     }
-    let closed = sink.finish();
+    // nothing was ever recorded (Stop while the source still waited at a desktop's dialog): the
+    // file is given up, not closed (an empty muxer would wait for its end for long)
+    let closed = match live {
+        true => sink.finish(),
+        false => {
+            sink.abandon();
+            Ok(())
+        }
+    };
     match (failed, closed) {
         (_, Err(e)) => Err(e),
         (Some(e), _) => Err(e),
@@ -956,6 +1033,117 @@ mod tests {
         let (s, _) = run(cfg(u64::MAX), late, Duration::ZERO, vec![]);
         thread::sleep(Duration::from_millis(150));
         assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        s.stop().unwrap();
+    }
+
+    /// P-08: a source that answers late (a desktop's screen-share dialog held it): until its
+    /// first frame the clock stands at 0 and no sound is written (it would fill the muxer's
+    /// audio pad, which waits for the picture, and block the writer before the first frame);
+    /// then the first picture is at 0 and the sound follows.
+    #[test]
+    fn p08_a_late_source_starts_the_clock_and_the_sound_with_its_first_frame() {
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        let late: OpenSource = Box::new(|| {
+            thread::sleep(Duration::from_millis(500));
+            Box::new(fake(1))
+        });
+        let inputs: Vec<(Chan, Box<dyn AudioIn>)> = vec![(Chan::Mic, Box::new(Tone))];
+        let s = Session::start(cfg(u64::MAX), Some(late), inputs, sink);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(
+            s.elapsed(),
+            Duration::ZERO,
+            "the timer waits for the source"
+        );
+        assert_eq!(log.audio_frames.load(Ordering::SeqCst), 0, "no sound yet");
+        thread::sleep(Duration::from_millis(600));
+        assert!(s.elapsed() > Duration::ZERO && s.elapsed() < Duration::from_millis(500));
+        s.stop().unwrap();
+        let first = log.frames.lock().unwrap()[0].1;
+        assert!(
+            first < Duration::from_millis(100),
+            "first picture at {first:?}"
+        );
+        assert!(
+            log.audio_frames.load(Ordering::SeqCst) > 0,
+            "the sound followed"
+        );
+    }
+
+    /// P-08: a microphone switched on while the source still waits is in the recording (the
+    /// writer's mixer at its start takes the mic as it is then, not as the session began).
+    #[test]
+    fn p08_a_mic_switched_on_while_the_source_waits_is_recorded() {
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        let late: OpenSource = Box::new(|| {
+            thread::sleep(Duration::from_millis(500));
+            Box::new(fake(1))
+        });
+        let s = Session::start(cfg(u64::MAX), Some(late), vec![], sink);
+        thread::sleep(Duration::from_millis(100));
+        s.replace_mic(Box::new(Tone));
+        thread::sleep(Duration::from_millis(900));
+        s.stop().unwrap();
+        assert!(
+            log.audio_frames.load(Ordering::SeqCst) > 0,
+            "the mic is heard"
+        );
+    }
+
+    /// P-08: Stop while the source still waits (the desktop's dialog is up) ends at once, with
+    /// nothing recorded and the file given up; the late answer only closes the unused source.
+    #[test]
+    fn p08_stop_before_the_source_answers_does_not_wait_for_it() {
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        let late: OpenSource = Box::new(|| {
+            thread::sleep(Duration::from_secs(3));
+            Box::new(fake(1))
+        });
+        let s = Session::start(cfg(u64::MAX), Some(late), vec![], sink);
+        thread::sleep(Duration::from_millis(100));
+        assert!(!s.is_live());
+        let began = Instant::now();
+        s.stop().unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            began.elapsed()
+        );
+        assert!(log.frames.lock().unwrap().is_empty());
+        assert!(!log.finished.load(Ordering::SeqCst), "given up, not closed");
+    }
+
+    /// P-08: once the pictures ended on their own (stream ended) no more sound is pushed: the
+    /// muxer would wait for a picture, block the writer and Stop would never be read.
+    #[test]
+    fn p08_no_sound_is_pushed_after_the_pictures_ended() {
+        let src = Fake {
+            fail_after: Some(10),
+            ..fake(1)
+        };
+        let inputs: Vec<(Chan, Box<dyn AudioIn>)> = vec![(Chan::Mic, Box::new(Tone))];
+        let (s, log) = run(cfg(u64::MAX), src, Duration::ZERO, inputs);
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        let then = log.audio_frames.load(Ordering::SeqCst);
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(
+            log.audio_frames.load(Ordering::SeqCst),
+            then,
+            "still pushing"
+        );
         s.stop().unwrap();
     }
 

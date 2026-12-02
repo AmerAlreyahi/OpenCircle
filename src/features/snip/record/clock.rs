@@ -19,6 +19,13 @@ impl Clock {
         }
     }
 
+    /// Starts the clock at `now` unless it already runs (a source that answers late).
+    pub fn start_if_idle(&mut self, now: Duration) {
+        if self.started.is_none() {
+            self.started = Some(now);
+        }
+    }
+
     pub fn pause(&mut self, now: Duration) {
         if self.started.is_some() && self.paused_at.is_none() {
             self.paused_at = Some(now);

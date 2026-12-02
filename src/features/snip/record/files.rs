@@ -219,7 +219,11 @@ pub fn sweep_empty(dir: &Path) {
 /// With Recent off nothing moves out of the temp folder: it keeps at most `keep` leftovers, the
 /// newest; the oldest beyond that are deleted (logged).
 pub fn cap_leftovers(dir: &Path, keep: usize) {
-    let all = leftovers(dir);
+    // (a file with nothing in it is not one of them: the sweep owns it, and it may be a
+    // recording still waiting at a desktop's dialog)
+    let all: Vec<PathBuf> = (leftovers(dir).into_iter())
+        .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() > 0))
+        .collect();
     for old in &all[..all.len().saturating_sub(keep)] {
         crate::log!(
             "[opencircle] too many recordings left over: deleting {}",
@@ -283,6 +287,28 @@ mod tests {
             dir.join("rec-2.mp4").exists(),
             "empty but just made: a recording may wait"
         );
+    }
+
+    /// P-08: a file with nothing in it is not a leftover for the cap: it neither counts toward
+    /// the ones kept nor pushes a real one out.
+    #[test]
+    fn p08_the_cap_ignores_empty_files() {
+        let d = crate::shared::paths::test_dir("rec-cap-empty");
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, body) in [
+            ("rec-1.mp4", "a"),
+            ("rec-2.mp4", "b"),
+            ("rec-3.mp4", ""),
+            ("rec-4.mp4", ""),
+        ] {
+            std::fs::write(d.join(n), body).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        super::cap_leftovers(&d, 2);
+        assert!(d.join("rec-1.mp4").exists() && d.join("rec-2.mp4").exists());
+        assert!(d.join("rec-3.mp4").exists() && d.join("rec-4.mp4").exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     use super::*;

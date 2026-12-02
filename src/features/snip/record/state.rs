@@ -203,6 +203,9 @@ impl State {
             // stopping: a second Stop is nothing; the flush ends in the thumbnail
             (S::Stopping { audio_only }, E::Flushed) => (S::Result { audio_only }, None),
             (S::Stopping { .. }, E::FlushFailed(f)) => (S::Error(f), None),
+            // stopped before the source ever answered (the desktop's dialog was still up): a
+            // quiet end like a cancel, nothing to show (the file is already gone)
+            (S::Stopping { .. }, E::Fault(Fault::Cancelled)) => (S::Idle, Some(Effect::DeleteTemp)),
             // leftovers of an earlier run, offered once (nothing is recorded)
             (S::Idle, E::Offer { audio_only }) => (S::Result { audio_only }, None),
             (S::Result { .. }, E::Dismiss | E::Esc) => (S::Idle, None),
@@ -310,6 +313,13 @@ mod tests {
             (REC, E::Fault(Fault::DiskLow), STOPPING, Some(F::Flush)),
             (PAU, E::Fault(Fault::StreamEnded), STOPPING, Some(F::Flush)),
             (REC, E::Fault(Fault::Mic), STOPPING, Some(F::Flush)),
+            // P-08: a stop before the source answered ends quietly
+            (
+                STOPPING,
+                E::Fault(Fault::Cancelled),
+                S::Idle,
+                Some(F::DeleteTemp),
+            ),
             // P-06: no frame ever came: a start failure (file deleted), a cancel ends quietly
             (
                 REC,

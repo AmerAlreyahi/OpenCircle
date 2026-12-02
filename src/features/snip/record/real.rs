@@ -49,6 +49,9 @@ pub struct Flushed {
     pub poster: Option<(u32, u32, Vec<u8>)>,
     pub wave: Vec<f32>,
     pub error: Option<String>,
+    /// Stopped before the source ever answered (a desktop's dialog was still up): nothing was
+    /// recorded and no file stays; the end is quiet.
+    pub nothing: bool,
 }
 
 /// A frame source over the platform's screen frames.
@@ -347,6 +350,7 @@ fn open_inputs(
 fn finish(live: Live) -> Flushed {
     let poster = live.session.poster();
     let wave = live.session.wave(audio::player::WAVE_BARS);
+    let ran = live.session.is_live();
     let error = match live.session.stop() {
         Ok(stats) => {
             crate::log!(
@@ -362,12 +366,17 @@ fn finish(live: Live) -> Flushed {
             Some(e)
         }
     };
-    let kept = std::fs::metadata(&live.path).is_ok_and(|m| m.len() > 0);
+    // stopped before the source ever answered: nothing was recorded, no file stays
+    if !ran {
+        delete(&live.path);
+    }
+    let kept = ran && std::fs::metadata(&live.path).is_ok_and(|m| m.len() > 0);
     Flushed {
         file: kept.then_some(live.path),
         poster,
         wave,
         error,
+        nothing: !ran,
     }
 }
 

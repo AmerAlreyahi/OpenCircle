@@ -673,6 +673,12 @@ impl App {
     /// The worker closed the file: the thumbnail, or the card that says what went wrong (what
     /// is valid stays where it is: offered at the next start).
     fn record_flushed(&mut self, done: Flushed, at: Instant) -> Task<Message> {
+        // nothing to keep and nothing wrong: stopped before the source ever answered (P-08)
+        if done.nothing && !self.rec.write_failed {
+            self.rec.file = None;
+            self.rec.player = None;
+            return self.record_event(Event::Fault(Fault::Cancelled), at);
+        }
         self.rec.file = done.file;
         self.rec.poster = done.poster;
         self.rec.wave = done.wave;
@@ -1430,6 +1436,11 @@ impl App {
         }
         let mut fresh = Vec::new();
         for f in files::leftovers(dir) {
+            // a file with nothing in it (younger than the sweep's grace: a recording may still
+            // wait at the desktop's dialog) is kept but never offered
+            if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) {
+                continue;
+            }
             if files::was_offered(&f) {
                 // seen already (offered once, or played / copied / opened): never shown again.
                 // Recent on: into it; off or unable: it stays in temp, quietly (capped above)
@@ -1578,6 +1589,7 @@ impl App {
                             wave: Vec::new(),
                             file: None,
                             error: Some(TryRecvError::Disconnected.to_string()),
+                            nothing: false,
                         },
                         at,
                     )
@@ -2801,6 +2813,7 @@ mod tests {
             wave: Vec::new(),
             file: Some(PathBuf::from("/nowhere/rec-1.mp4")),
             error: Some("disk".into()),
+            nothing: false,
         };
         let _ = app.record_flushed(done, Instant::now());
         assert_eq!(app.rec.state, State::Error(Fault::WriteFailed));
@@ -2818,6 +2831,7 @@ mod tests {
                 wave: Vec::new(),
                 file: None,
                 error: None,
+                nothing: false,
             },
             Instant::now(),
         );
@@ -2916,6 +2930,40 @@ mod tests {
         let mut bad = App::idle(iced::window::Id::unique());
         let _ = bad.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(bad.rec.recorded(Duration::ZERO), Duration::ZERO);
+    }
+
+    /// P-08 C: a 0-byte leftover younger than the grace stays on disk (a recording may still be
+    /// waiting at the screen-share dialog) but is never offered as a "0:00" chip.
+    #[test]
+    fn p08_c_a_young_empty_leftover_is_kept_and_not_offered() {
+        let temp = crate::shared::paths::test_dir("rec-offer-young-empty");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        std::fs::write(temp.join("rec-1.mp4"), b"").unwrap();
+        let mut app = App::idle(iced::window::Id::unique());
+        let _ = app.record_offer_leftovers_in(&temp, None, false);
+        assert!(app.rec.file.is_none(), "nothing offered");
+        assert!(!app.rec.offered);
+        assert!(temp.join("rec-1.mp4").exists(), "kept");
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    /// P-08: a stop that ends with no file and no error (before the source ever answered) is a
+    /// quiet end: no result, no card.
+    #[test]
+    fn p08_a_stop_with_nothing_recorded_ends_quietly() {
+        let mut app = App::idle(iced::window::Id::unique());
+        app.rec.state = State::Stopping { audio_only: false };
+        let done = Flushed {
+            file: None,
+            poster: None,
+            wave: Vec::new(),
+            error: None,
+            nothing: true,
+        };
+        let _ = app.record_flushed(done, Instant::now());
+        assert_eq!(app.rec.state, State::Idle);
+        assert!(app.rec.file.is_none());
     }
 
     /// P-04: an offered audio leftover is audio for Play and Save too (it opened the VIDEO trim
@@ -3490,6 +3538,7 @@ mod tests {
                     poster: None,
                     wave: Vec::new(),
                     error: None,
+                    nothing: false,
                 },
                 Instant::now(),
             );
@@ -3514,6 +3563,7 @@ mod tests {
                     poster: None,
                     wave: Vec::new(),
                     error: None,
+                    nothing: false,
                 },
                 Instant::now(),
             );
@@ -3540,6 +3590,7 @@ mod tests {
                 poster: None,
                 wave: real_wave.clone(),
                 error: None,
+                nothing: false,
             },
             Instant::now(),
         );
@@ -3579,6 +3630,7 @@ mod tests {
                 poster: None,
                 wave: vec![0.5; 30],
                 error: None,
+                nothing: false,
             },
             Instant::now(),
         );
@@ -3660,6 +3712,7 @@ mod tests {
                     poster: None,
                     wave: Vec::new(),
                     error: None,
+                    nothing: false,
                 },
                 Instant::now(),
             );
@@ -3756,6 +3809,7 @@ mod tests {
                 poster: None,
                 wave: vec![0.4; 30],
                 error: None,
+                nothing: false,
             },
             Instant::now(),
         );

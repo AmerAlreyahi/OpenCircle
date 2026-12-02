@@ -400,6 +400,11 @@
           "id": "P-07",
           "title": "Linux silent failures (final Ubuntu recheck 2026-12-02): no H.264 decoder -> video play/trim stuck at 0:00 with no message; P-05 card missing for whole-screen (tray-bar) recordings; a 0-byte leftover offered as a 0:00 chip",
           "status": "done"
+        },
+        {
+          "id": "P-08",
+          "title": "GNOME Wayland, new profile: the first recording after the Share Screen dialog writes nothing and the bar freezes (Stop does nothing); a fresh 0-byte leftover is offered as a 0:00 chip; NOT a regression (6b885ffd behaves the same, in 0.6.0); owner 2026-12-02: fix it in 0.6.1",
+          "status": "done"
         }
       ]
     },
