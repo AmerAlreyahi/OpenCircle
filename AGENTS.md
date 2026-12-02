@@ -2200,3 +2200,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   padding, radius, text) and a General setting "Widget size: S / M / L / XL". Also: "Save the sound alone" from a
   recorded video's preview. All three in v0.6.2 (owner, 2026-12-02: no big visual change or new
   features, so a patch version, not 0.7.0), W-01 first.
+
+- Recording resolution scales, never crops (owner, 2026-12-02, v0.6.2 R-17): choosing 720p (or any lower quality) for a
+  1080p screen records the WHOLE screen (or the whole picked area/window) scaled down to that size, aspect ratio kept;
+  nothing on screen is ever cut off. Defaults = the best-optimised settings, so nobody has to touch them.

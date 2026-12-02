@@ -1815,6 +1815,16 @@ impl App {
                 Task::none()
             }
             trim_player::Action::SaveCopy => self.start_trim_save(false, range, audio_only),
+            // nothing trimmed: the file is already what the user asked for, no processing
+            trim_player::Action::SaveTrimmed if range.is_full() => {
+                self.stop_trim_session();
+                Task::batch([
+                    self.windows.close_trim_player().map(Message::Windows),
+                    self.windows
+                        .toast(t!(trim_nothing), Tone::Neutral, None, 2200)
+                        .map(Message::Windows),
+                ])
+            }
             trim_player::Action::SaveTrimmed => self.start_trim_save(true, range, audio_only),
         }
     }
@@ -4081,6 +4091,29 @@ mod tests {
         assert!(app.windows.trim_player().is_some_and(|t| t.asking));
         let _ = app.on_trim_player(trim_player::Msg::Discard);
         assert!(app.windows.trim_player().is_none());
+    }
+    /// P-10: Save trimmed with nothing trimmed does no processing: the player closes, no save job
+    /// starts, the file is not touched; with a handle moved it does start one.
+    #[test]
+    fn p10_save_trimmed_with_nothing_trimmed_starts_no_save() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/p10.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let range = &mut app.windows.trim_player_mut().unwrap().range;
+        (range.duration, range.end) = (Duration::from_secs(3471), Duration::from_secs(3471));
+        let _ = app.on_trim_player(trim_player::Msg::SaveTrimmed);
+        assert!(app.rec.trim_job.is_none(), "no save job for a full range");
+        assert!(app.windows.trim_player().is_none(), "the player closed");
+        assert_eq!(app.rec.file, Some(PathBuf::from("/nowhere/p10.mp4")));
+
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let range = &mut app.windows.trim_player_mut().unwrap().range;
+        (range.duration, range.end) = (Duration::from_secs(60), Duration::from_secs(60));
+        range.set_end(Duration::from_secs(30));
+        let _ = app.on_trim_player(trim_player::Msg::SaveTrimmed);
+        assert!(app.rec.trim_job.is_some(), "a trimmed range is saved");
     }
     /// U-06 item 12: with two monitors, a recording with no pick (audio) opens its widgets on one
     /// screen whole: where the capture widget was, else the one under the pointer.

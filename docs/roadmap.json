@@ -410,6 +410,11 @@
           "id": "P-09",
           "title": "Owner 2026-12-02: the Steps strip is hidden whenever Snip is not active (although steps exist) and can't be clicked during Snip (the overlay takes the clicks), so steps open only via the Studio. Fix: shown whenever steps exist, usable outside and during Snip, never captured, closes when the Studio holds the steps; plus a UX study (docs/internal/reports-061/steps-strip-ux.md)",
           "status": "done"
+        },
+        {
+          "id": "P-10",
+          "title": "Owner 2026-12-02 (newer test build, Windows): Save trimmed on a 57:51 1080p recording with nothing trimmed froze the whole trim view at 0%: possible 0.6.1 regression; the view must never freeze, an untrimmed save does no processing - RELEASE BLOCKER",
+          "status": "done"
         }
       ]
     },
@@ -440,6 +445,16 @@
           "depends": [
             "W-01"
           ]
+        },
+        {
+          "id": "R-16",
+          "title": "Trim save (owner 2026-12-02, shots of a 57:51 1920x1080 recording): (1) nothing trimmed -> no processing: keep the file / say 'Already saved' (or Save disabled until a handle moves); (2) trimming copies the streams without re-encoding (cut at the nearest keyframe, seconds even for an hour, no quality loss, like LosslessCut / Photos / QuickTime); frame-exact re-encode only as an explicit choice; (3) SEVERE: on the owner's PC the whole trim view FROZE during that save (no video, no controls, stuck at 0%): the save must run off the UI thread, progress must move, Stop must always work, never a frozen window - top priority of 0.6.2 (or 0.6.1 if it is a 0.6.1 regression); P-10 follow-ups: Save as copy with nothing trimmed still re-encodes; trim decodes from 0 (seek to start); a stream ending long before the other can still stall (SendStreamTick); sound-vs-picture length test on Windows",
+          "status": "todo"
+        },
+        {
+          "id": "R-17",
+          "title": "Windows recordings (owner 2026-12-02, 57:51 1080p30 meeting, 2.06 GB at ~5.1 Mbit/s): (1) VLC shows grey/colour block smearing at slide changes and after seeking, the Windows player plays it clean; suspected rare keyframes (long GOP) from the Media Foundation encoder + fragmented MP4: set a short keyframe interval (1-2 s) and check the stream in VLC/ffprobe; (2) smaller files: screen-content-friendly rate control (VBR/quality-based, ~1.5-2 Mbit/s at 1080p30 for slides) - size vs quality checked on real content; (3) owner 2026-12-02: research the best-optimised recording (better quality, smaller files, less CPU/GPU: hardware encoder, screen-content rate control, keyframes) + recording settings: quality/resolution (e.g. 1080p / 720p / original), frame rate (e.g. 15/30/60), defaults = the best-optimised choice so nobody has to touch them; RULE (owner 2026-12-02): the resolution choice SCALES the whole recorded area down (e.g. a full-HD screen recorded at 720p = the entire screen, smaller), never crops; aspect ratio kept; for an area or window the same: all of it, scaled",
+          "status": "todo"
         }
       ]
     },
@@ -663,6 +678,10 @@
       "id": "X-03",
       "title": "Extension idea: Screen to data (table -> CSV/Excel, formula -> LaTeX, code -> clean text)",
       "status": "idea"
+    },
+    {
+      "id": "L-13",
+      "title": "Blur zones in a live screen share (owner idea 2026-12-02, parked): Discord/Teams capture the screen themselves, so OpenCircle can't change it; best route a 'share view' window (a live copy of the screen with the blur zones) the user shares instead of the screen; a virtual camera is the heavier alternative (driver needed). Research + prototype first"
     }
   ]
 }

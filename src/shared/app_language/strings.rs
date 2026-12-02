@@ -3203,6 +3203,8 @@ strings! {
         | "إيقاف";
     trim_saved: "Saved"
         | "تم الحفظ";
+    trim_nothing: "Nothing was trimmed. The recording is kept as it is."
+        | "لم يُقصّ شيء. بقي التسجيل كما هو.";
     rec_err_h264: "Playing or trimming videos needs an H.264 decoder for GStreamer, e.g. gstreamer1.0-libav; install it, then restart OpenCircle."
         | "تشغيل الفيديو أو قصّه يحتاج إلى مفكّك H.264 لـ GStreamer، مثل gstreamer1.0-libav؛ ثبّته ثم أعد تشغيل OpenCircle.";
     trim_failed: "The trimmed recording could not be saved. The original is kept."

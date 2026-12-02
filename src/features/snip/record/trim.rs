@@ -76,6 +76,11 @@ impl TrimRange {
         self.end.saturating_sub(self.start)
     }
 
+    /// Nothing trimmed: both handles still at the ends of the recording.
+    pub fn is_full(&self) -> bool {
+        self.start.is_zero() && self.end >= self.duration
+    }
+
     /// Sets the start handle, clamped to `[0, end - min_len]`, and keeps the playhead inside.
     pub fn set_start(&mut self, to: Duration) {
         let max_start = self.end.saturating_sub(self.min_len());
@@ -291,6 +296,20 @@ mod tests {
         r.set_playhead(Duration::from_secs(70));
         r.set_end(Duration::from_secs(65));
         assert_eq!(r.playhead, Duration::from_secs(65));
+    }
+
+    /// P-10: only a range with both handles at the ends is "nothing trimmed".
+    #[test]
+    fn p10_a_range_is_full_only_while_both_handles_sit_at_the_ends() {
+        let mut r = TrimRange::full(Duration::from_secs(3471));
+        assert!(r.is_full());
+        r.set_start(Duration::from_secs(1));
+        assert!(!r.is_full());
+        r.set_start(Duration::ZERO);
+        r.set_end(Duration::from_secs(3470));
+        assert!(!r.is_full());
+        r.set_end(Duration::from_secs(3471));
+        assert!(r.is_full());
     }
 
     #[test]
