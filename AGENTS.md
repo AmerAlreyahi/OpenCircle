@@ -2214,3 +2214,18 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
 - Recording resolution scales, never crops (owner, 2026-12-02, v0.6.2 R-17): choosing 720p (or any lower quality) for a
   1080p screen records the WHOLE screen (or the whole picked area/window) scaled down to that size, aspect ratio kept;
   nothing on screen is ever cut off. Defaults = the best-optimised settings, so nobody has to touch them.
+
+- v0.6.2 lead defaults (lead default 2026-12-02, owner may reverse; asked the owner the same night, no answer yet):
+  1. R-19 border: thin solid 2 px line in the app accent (the Hide-zone outline look), drawn just OUTSIDE the recorded area
+     (never in the recording), click-through, Windows + Linux. Prototype for the owner's OK before any merge.
+  2. W-02 "Widget size S / M / L / XL" covers every floating widget (recording bar, capture widget, result widgets, pills,
+     Steps strip, trim player controls, chat, pin buttons; pin pictures keep their own size). Default M = today's size; it
+     multiplies the per-monitor scaling. Setting look = prototype for the owner's OK.
+  3. R-17: new Settings > Recording: Resolution Original (default) / 1080p / 720p (scales the whole area, never crops),
+     Frame rate 30 (default) / 15 / 60, Quality Standard (default, quality-based screen-content rate control, ~1.5-2.5 Mbit/s
+     at 1080p30) / High / Small. Keyframe every 2 s; hardware encoder when present.
+  4. R-18: GIF 10 fps, max 800 px wide, warning above 15 s, not offered above 60 s; "Without sound" is its own export choice
+     (not a toggle); frame-exact cut is its own choice "Exact cut (slower)".
+  5. Release: the lead stops at the verified signed draft; the owner publishes (0.6.1's "publish after tests" does not carry over).
+  6. Result widget after an automatic save stays 10 s and stays while hovered; trim view: Save disabled until a handle moves,
+     Save as copy with nothing trimmed = plain file copy.
