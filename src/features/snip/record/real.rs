@@ -366,17 +366,19 @@ fn finish(live: Live) -> Flushed {
             Some(e)
         }
     };
-    // stopped before the source ever answered: nothing was recorded, no file stays
-    if !ran {
+    // a file with anything in it is a recording and is never deleted here, whatever `ran` said
+    // (P-11); only an empty one, stopped before the source ever answered, is given up
+    let kept = std::fs::metadata(&live.path).is_ok_and(|m| m.len() > 0);
+    let nothing = !ran && !kept;
+    if nothing {
         delete(&live.path);
     }
-    let kept = ran && std::fs::metadata(&live.path).is_ok_and(|m| m.len() > 0);
     Flushed {
         file: kept.then_some(live.path),
         poster,
         wave,
         error,
-        nothing: !ran,
+        nothing,
     }
 }
 
@@ -398,6 +400,57 @@ mod tests {
         fn read(&mut self, _: Duration) -> Result<Option<(Vec<f32>, std::time::Instant)>, String> {
             Ok(None)
         }
+    }
+
+    /// P-11 (criterion: a real recording is never deleted): a session that never reported its
+    /// first frame (`is_live` false) but whose file has something in it is kept and offered, not
+    /// given up as "nothing"; an empty file in that state still ends quietly.
+    #[test]
+    fn p11_a_file_with_content_is_never_deleted_by_the_quiet_end() {
+        struct Never;
+        impl FrameSource for Never {
+            fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+                Ok(None)
+            }
+            fn fast(&self) -> bool {
+                false
+            }
+        }
+        struct Null;
+        impl encode::Sink for Null {
+            fn video(&mut self, _: &[u8], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn audio(&mut self, _: &[f32], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let dir = crate::shared::paths::test_dir("p11-quiet-end");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, body, kept) in [("full.mp4", &b"moov"[..], true), ("empty.mp4", b"", false)] {
+            let path = dir.join(name);
+            std::fs::write(&path, body).unwrap();
+            let open: OpenSource = Box::new(|| Box::new(Never));
+            let session = Session::start(
+                Config::new(30, Box::new(|| None)),
+                Some(open),
+                Vec::new(),
+                Box::new(Null),
+            );
+            assert!(!session.is_live(), "no frame ever came");
+            let done = finish(Live {
+                session,
+                path: path.clone(),
+            });
+            assert_eq!(done.file.is_some(), kept, "{name}");
+            assert_eq!(done.nothing, !kept, "{name}");
+            assert_eq!(path.exists(), kept, "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// v0.6.1 P-04: without GStreamer's PipeWire source a screen recording does not start (the

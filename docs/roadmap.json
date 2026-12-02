@@ -415,6 +415,11 @@
           "id": "P-10",
           "title": "Owner 2026-12-02 (newer test build, Windows): Save trimmed on a 57:51 1080p recording with nothing trimmed froze the whole trim view at 0%: possible 0.6.1 regression; the view must never freeze, an untrimmed save does no processing - RELEASE BLOCKER",
           "status": "done"
+        },
+        {
+          "id": "P-11",
+          "title": "Owner 2026-12-02 (Windows, test build): no border around the recorded area during an area recording, and the after-recording result widget disappeared after Stop (flashed or never showed); suspect P-08's quiet end; a real recording must never be deleted - RELEASE BLOCKER; outcome: not reproduced on the Windows VM (v0.6.0 and main both keep the widget); the border never existed (-> 0.6.2 R-19); safety fix: a recording with content is never deleted by the quiet end (closes a real ran-vs-first-frame race)",
+          "status": "done"
         }
       ]
     },
@@ -454,6 +459,19 @@
         {
           "id": "R-17",
           "title": "Windows recordings (owner 2026-12-02, 57:51 1080p30 meeting, 2.06 GB at ~5.1 Mbit/s): (1) VLC shows grey/colour block smearing at slide changes and after seeking, the Windows player plays it clean; suspected rare keyframes (long GOP) from the Media Foundation encoder + fragmented MP4: set a short keyframe interval (1-2 s) and check the stream in VLC/ffprobe; (2) smaller files: screen-content-friendly rate control (VBR/quality-based, ~1.5-2 Mbit/s at 1080p30 for slides) - size vs quality checked on real content; (3) owner 2026-12-02: research the best-optimised recording (better quality, smaller files, less CPU/GPU: hardware encoder, screen-content rate control, keyframes) + recording settings: quality/resolution (e.g. 1080p / 720p / original), frame rate (e.g. 15/30/60), defaults = the best-optimised choice so nobody has to touch them; RULE (owner 2026-12-02): the resolution choice SCALES the whole recorded area down (e.g. a full-HD screen recorded at 720p = the entire screen, smaller), never crops; aspect ratio kept; for an area or window the same: all of it, scaled",
+          "status": "todo"
+        },
+        {
+          "id": "R-18",
+          "title": "Save options after a recording / trim (owner 2026-12-02): export choices next to Save: MP4 (default), without sound, GIF (best for short trimmed clips: size/fps sensible defaults, warn on long clips), and 'sound only' (R-15); one export menu in the trim view and the result widget",
+          "status": "todo",
+          "depends": [
+            "R-16"
+          ]
+        },
+        {
+          "id": "R-19",
+          "title": "Recording area border (owner 2026-12-02): during an AREA recording show a thin outline around the recorded area (click-through, never in the recording); none exists today (v0.6.0 has none either). Design round + owner OK first; reuse the Hide-zone outline window",
           "status": "todo"
         }
       ]
