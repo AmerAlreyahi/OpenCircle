@@ -10,7 +10,7 @@
     "ref": "owner answers in chat 2026-11-24 (AGENTS.md 37f6ae38)",
     "by": "Owner"
   },
-  "updated": "2026-12-01",
+  "updated": "2026-12-02",
   "links": [
     {
       "label": "Board",
@@ -362,7 +362,7 @@
     {
       "version": "0.6.1",
       "name": "Bug fixes (patch)",
-      "status": "in-progress",
+      "status": "shipped",
       "why": "Owner 2026-12-01: v0.6.1 is bug fixes and a simple patch only; W-01 opens 0.7.0.",
       "outcome": "The v0.6.0 bugs and loose ends are fixed; no new features.",
       "items": [
@@ -421,7 +421,8 @@
           "title": "Owner 2026-12-02 (Windows, test build): no border around the recorded area during an area recording, and the after-recording result widget disappeared after Stop (flashed or never showed); suspect P-08's quiet end; a real recording must never be deleted - RELEASE BLOCKER; outcome: not reproduced on the Windows VM (v0.6.0 and main both keep the widget); the border never existed (-> 0.6.2 R-19); safety fix: a recording with content is never deleted by the quiet end (closes a real ran-vs-first-frame race)",
           "status": "done"
         }
-      ]
+      ],
+      "shipped": "2026-12-02"
     },
     {
       "version": "0.6.2",

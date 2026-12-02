@@ -118,6 +118,16 @@ where they differ.
   About, overlay, Snip copy, Translate, one Apps & features entry, Setup /quiet, uninstall, winget managed + plain-over-managed
   after fixing the gate's fake release to 99.0.0); Esc + preview player VM-checked. Published assets re-downloaded:
   byte-identical to the gated draft, SHA256SUMS OK, minisig OK, latest = v0.6.0. NOT run: the Ubuntu VM AppImage check, Windows 11.
+  v0.6.1 "Bug fixes" (patch) published 2026-12-02 16:41 UTC on tag v0.6.1 (7ee8afa6) by the lead on the owner's OK ("after
+  the tests you can directly publish the release, I will fix any issues in the next patch"). P-01..P-11 (recording offered
+  once, crash-leftover lengths + playable Windows audio, trim picture + trim never stalls, PipeWire/H.264 messages, early
+  share failures, GNOME first recording, Steps strip clickable during Snip on Windows, content never deleted). Gates: CI
+  green; dry run + both VMs (Setup over 0.6.0, portable, uninstall, area recording, 2-min trim, Stop right after Start,
+  AppImage/.deb private start); draft SHA256SUMS + minisig OK ("OpenCircle v0.6.1"); Windows update gate PASS (31 pass, 0
+  fail: setup + portable 0.6.0 -> 0.6.1, About, Snip copy, Translate, Setup /quiet, uninstall, winget managed). Published
+  assets byte-identical to the gated draft; latest = v0.6.1. Release fix on the way: release.yml caches cargo-packager's
+  AppRun as 0755 with a pinned SHA-256 (the 2026-11 appimagetool refuses a 0744 AppRun). The update gate's uninstall removes
+  the Windows VM's HKCU Run\OpenCircle: restore it after every gate.
 - Frozen contracts (since v0.1.0): the CLI (`opencircle capture …`, `run …`,
   `quit`) and the config file format: migrate, never break. The update channel
   (GitHub release assets, SHA256SUMS.txt + .minisig, trusted comment
