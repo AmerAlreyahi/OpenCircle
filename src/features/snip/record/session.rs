@@ -898,6 +898,19 @@ mod tests {
         }
     }
 
+    /// The session's next fault, waited for (up to 3 s) instead of a fixed sleep: a busy CI
+    /// runner (Windows) can be slow to get there.
+    fn wait_fault(s: &Session) -> Option<Fault> {
+        let since = std::time::Instant::now();
+        loop {
+            let f = s.fault();
+            if f.is_some() || since.elapsed() > Duration::from_secs(3) {
+                return f;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     fn cfg(free: u64) -> Config {
         let mut c = Config::new(50, Box::new(move || Some(free)));
         c.disk_every = Duration::from_millis(20);
@@ -971,8 +984,7 @@ mod tests {
     #[test]
     fn r04_22_a_low_disk_raises_one_fault_and_the_file_is_still_closed() {
         let (s, log) = run(cfg(1024), fake(1), Duration::ZERO, vec![]);
-        thread::sleep(Duration::from_millis(150));
-        assert_eq!(s.fault(), Some(Fault::DiskLow));
+        assert_eq!(wait_fault(&s), Some(Fault::DiskLow));
         thread::sleep(Duration::from_millis(100));
         assert_eq!(s.fault(), None, "once");
         s.stop().unwrap();
@@ -987,14 +999,7 @@ mod tests {
             ..fake(1)
         };
         let (s, log) = run(cfg(u64::MAX), src, Duration::ZERO, vec![]);
-        // wait for the fault rather than a fixed sleep: a busy CI runner can be slow to pull 10 frames
-        let since = std::time::Instant::now();
-        let mut fault = s.fault();
-        while fault.is_none() && since.elapsed() < Duration::from_secs(3) {
-            thread::sleep(Duration::from_millis(20));
-            fault = s.fault();
-        }
-        assert_eq!(fault, Some(Fault::StreamEnded));
+        assert_eq!(wait_fault(&s), Some(Fault::StreamEnded));
         s.stop().unwrap();
         assert!(log.finished.load(Ordering::SeqCst));
     }
@@ -1010,8 +1015,7 @@ mod tests {
                 ..fake(1)
             };
             let (s, _) = run(cfg(u64::MAX), dead, Duration::ZERO, vec![]);
-            thread::sleep(Duration::from_millis(150));
-            let f = s.fault();
+            let f = wait_fault(&s);
             let w = s.why();
             s.stop().ok();
             (f, w)
@@ -1029,16 +1033,14 @@ mod tests {
             ..fake(1000)
         };
         let (s, _) = run(cfg(u64::MAX), still, Duration::ZERO, vec![]);
-        thread::sleep(Duration::from_millis(150));
-        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        assert_eq!(wait_fault(&s), Some(Fault::StreamEnded));
         s.stop().unwrap();
         let late = Fake {
             fail_after: Some(10),
             ..fake(1)
         };
         let (s, _) = run(cfg(u64::MAX), late, Duration::ZERO, vec![]);
-        thread::sleep(Duration::from_millis(150));
-        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        assert_eq!(wait_fault(&s), Some(Fault::StreamEnded));
         s.stop().unwrap();
     }
 
@@ -1141,8 +1143,7 @@ mod tests {
         };
         let inputs: Vec<(Chan, Box<dyn AudioIn>)> = vec![(Chan::Mic, Box::new(Tone))];
         let (s, log) = run(cfg(u64::MAX), src, Duration::ZERO, inputs);
-        thread::sleep(Duration::from_millis(400));
-        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        assert_eq!(wait_fault(&s), Some(Fault::StreamEnded));
         let then = log.audio_frames.load(Ordering::SeqCst);
         thread::sleep(Duration::from_millis(400));
         assert_eq!(
@@ -1392,8 +1393,7 @@ mod tests {
             vec![],
             sink,
         );
-        thread::sleep(Duration::from_millis(250));
-        assert_eq!(s.fault(), Some(Fault::WriteFailed));
+        assert_eq!(wait_fault(&s), Some(Fault::WriteFailed));
         thread::sleep(Duration::from_millis(100));
         assert_eq!(s.fault(), None, "said once");
         assert_eq!(
@@ -1419,9 +1419,8 @@ mod tests {
             slow: Duration::ZERO,
         });
         let s = Session::start(c, Some(Box::new(move || Box::new(fake(1)))), vec![], sink);
-        thread::sleep(Duration::from_millis(150));
         assert_eq!(
-            s.fault(),
+            wait_fault(&s),
             Some(Fault::NoFrames),
             "the first frame is wrong: no start"
         );
