@@ -2221,7 +2221,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   2. W-02 "Widget size S / M / L / XL" covers every floating widget (recording bar, capture widget, result widgets, pills,
      Steps strip, trim player controls, chat, pin buttons; pin pictures keep their own size). Default M = today's size; it
      multiplies the per-monitor scaling. Setting look = prototype for the owner's OK.
-  3. R-17: new Settings > Recording: Resolution Original (default) / 1080p / 720p (scales the whole area, never crops),
+  3. R-17: Settings > Capture > Video tab (the existing recording settings page; lead 2026-12-03): Resolution Original (default) / 1080p / 720p (scales the whole area, never crops),
      Frame rate 30 (default) / 15 / 60, Quality Standard (default, quality-based screen-content rate control, ~1.5-2.5 Mbit/s
      at 1080p30) / High / Small. Keyframe every 2 s; hardware encoder when present.
   4. R-18: GIF 10 fps, max 800 px wide, warning above 15 s, not offered above 60 s; "Without sound" is its own export choice
