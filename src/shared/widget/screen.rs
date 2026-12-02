@@ -33,8 +33,15 @@ pub fn holding(rects: &[Rectangle], r: Rectangle) -> Option<usize> {
 /// The monitor of `places` holding a window at `at` (`size`, logical px at the window's own
 /// `scale`: it changes as the window crosses to another DPI, so ask after it stopped).
 pub fn holding_place(places: &[Place], at: Point, size: Size, scale: f32) -> Option<Place> {
+    let px = (at.x * scale).round() as i32;
+    let py = (at.y * scale).round() as i32;
+    holding_px(places, (px, py), size, scale)
+}
+
+/// The same for a window at `at` in physical px (`size` logical px at `scale`).
+pub fn holding_px(places: &[Place], at: (i32, i32), size: Size, scale: f32) -> Option<Place> {
     let r = Rectangle::new(
-        Point::new(at.x * scale, at.y * scale),
+        Point::new(at.0 as f32, at.1 as f32),
         Size::new(size.width * scale, size.height * scale),
     );
     let rects: Vec<Rectangle> = places.iter().map(Place::rect).collect();
@@ -92,6 +99,19 @@ pub fn active(from: Option<Place>) -> Option<Place> {
         }
         active_of(&monitor::places(), from, capture::pointer())
     }
+}
+
+/// Every screen (physical px); in tests the ones `test_screens` says (none by default).
+pub fn all() -> Vec<Place> {
+    #[cfg(test)]
+    return SCREENS.with(|s| {
+        s.borrow()
+            .as_ref()
+            .map(|(p, _)| p.clone())
+            .unwrap_or_default()
+    });
+    #[cfg(not(test))]
+    monitor::places()
 }
 
 /// What the taskbar and panels take from `place`: `[left, top, right, bottom]` logical px.

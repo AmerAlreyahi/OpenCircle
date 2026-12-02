@@ -7,6 +7,8 @@
 //! by its slice (K2 `open_at`, K3 `drag`/`remember`, K4 `dock`, K5 `esc`/`keys`/`over_snip`/
 //! `after_hand_off`, K6 `dismiss`/`click_through`, K8 `sized`). No trait, no builder.
 pub(crate) mod capture;
+pub mod drag;
+pub mod memory;
 pub(crate) mod screen;
 pub(crate) mod spawn;
 pub mod spot;
@@ -22,12 +24,13 @@ pub enum OpenAt {
     Centre,
 }
 
-/// Whether a dragged spot is kept (applied from slice K3).
+/// Whether a dragged spot is kept, per screen (`memory`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remember {
     No,
     Session,
-    Saved,
+    /// Also in the next run, under this key (`memory`).
+    Saved(&'static str),
 }
 
 /// How it docks (applied from slice K4). `Anchors` is the overlay's main bar, not in the host yet.

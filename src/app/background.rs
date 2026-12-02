@@ -37,6 +37,15 @@ pub(crate) fn background<T: Send + 'static>(
     Task::stream(rx)
 }
 
+/// THE settle timer of a dragged widget: after `drag::SETTLE`, `then(n)` arrives (the move `n`
+/// that started it: only the last move's counts).
+pub(crate) fn settle<T: Send + 'static>(n: u32, then: fn(u32) -> T) -> Task<T> {
+    background(move |tx| {
+        std::thread::sleep(crate::shared::widget::drag::SETTLE);
+        let _ = tx.unbounded_send(then(n));
+    })
+}
+
 pub(crate) fn triggers() -> impl Stream<Item = Trigger> {
     stream::iter(TRIGGERS.lock().unwrap().take()).flatten()
 }

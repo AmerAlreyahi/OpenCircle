@@ -6,7 +6,7 @@ use iced::window;
 
 use crate::shared::platform::windows::Motion;
 use crate::shared::widget::{
-    Behaviours as B, Capture, Dismiss, Dock, Esc, Keys, OpenAt, Remember, spawn,
+    Behaviours as B, Capture, Dismiss, Dock, Esc, Keys, OpenAt, Remember, memory, spawn,
 };
 
 /// Every floating widget window of ours. (Normal windows and the Linux long-capture
@@ -82,7 +82,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::StepsStrip,
         B {
             drag: true,
-            remember: Remember::Saved,
+            remember: Remember::Saved(memory::STEPS),
             dock: Dock::Sides,
             capture: Capture::OutUnpicked,
             leaves_grab: true,

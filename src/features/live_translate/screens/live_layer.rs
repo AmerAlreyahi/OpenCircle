@@ -462,7 +462,7 @@ impl Live {
         let before = self.ctl.clone();
         let download = match self.ctl.update(msg) {
             Some(Out::Stop) => return self.leave(),
-            Some(Out::Drag) => return Outcome::Task(window::drag(id)),
+            Some(Out::Drag) => return Outcome::Task(crate::shared::widget::drag::start(id)),
             Some(Out::Download) => self.start_download(),
             None => Task::none(),
         };

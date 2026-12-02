@@ -12,7 +12,7 @@ use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::kit::{popover, recording as parts};
 use crate::shared::widget::spot::{self, Corner, Spot};
-use crate::shared::widget::{screen, spawn};
+use crate::shared::widget::{drag, memory, screen, spawn};
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -34,6 +34,11 @@ fn physical(r: Rectangle, scale: f32) -> platform::monitor::Place {
         px: (px(r.width) as u32, px(r.height) as u32),
         scale,
     }
+}
+
+/// The screen holding the window at `at` (physical px) of `size` (logical px at `scale`).
+fn screen_of(at: (i32, i32), size: Size, scale: f32) -> Option<platform::monitor::Place> {
+    screen::holding_px(&screen::all(), at, size, scale)
 }
 
 /// Where the recording bar opens on `screen` (logical px at `scale`): next to the recorded
@@ -99,16 +104,31 @@ impl Windows {
     ) -> Task<Msg> {
         let mut bar = bar;
         let size = bar.size();
-        let scale = self.record_place.scale;
-        let default_at = |sz: Size| bar_spot(sz, screen, scale, area);
-        let spot = self.record_spot;
-        // the bar's own place is where it sits with nothing under it; its list or card goes on
-        // the side with room, and the window stays inside the work area (`kit::popover`)
-        let work = match self.record_work.area() > 0.0 {
-            true => self.record_work,
-            false => screen,
-        };
         let closed = Size::new(size.width, parts::BAR_H);
+        if self.record_bar.is_none() && self.record_spot.is_none() {
+            // a new bar opens where one was left on this screen
+            let how = host::behaviours(WidgetKind::RecordBar).remember;
+            self.record_spot = self
+                .memory
+                .get(memory::RECORD_BAR, how, self.record_place.origin);
+        }
+        // The bar stays where the user put it, on whichever screen that is (G1): it is the
+        // screen holding the spot whose scale and work area apply, not the recording's.
+        let there = self
+            .record_spot
+            .and_then(|at| screen_of(at, closed, self.record_place.scale));
+        let scale = there.map_or(self.record_place.scale, |p| p.scale);
+        self.bar_scale = scale;
+        let default_at = |sz: Size| bar_spot(sz, screen, scale, area);
+        let spot = (self.record_spot).map(|(x, y)| Point::new(x as f32 / scale, y as f32 / scale));
+        // the bar's own place is where it sits with nothing under it; its list or card goes on
+        // the side with room, and the window stays inside the work area of ITS screen
+        // (`kit::popover`)
+        let work = match (there, self.record_work.area() > 0.0) {
+            (Some(p), _) => work_rect(p),
+            (None, true) => self.record_work,
+            (None, false) => screen,
+        };
         let under = size.height - closed.height;
         let base = spot.unwrap_or_else(|| default_at(closed));
         bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
@@ -122,7 +142,8 @@ impl Windows {
                 let at = held;
                 // it moves when its size changed or its docked spot is not where it is
                 // (a dragged bar's spot is where it already is)
-                let moved = self.record_placed != Some(at);
+                // (not while it is being dragged: the window is the user's)
+                let moved = self.record_placed != Some(at) && !self.bar_drag.moving();
                 self.record_placed = Some(at);
                 // in physical px: a logical move is read at the scale of the monitor the window is on
                 match resized || moved {
@@ -161,70 +182,147 @@ impl Windows {
 
     pub fn close_record_bar(&mut self) -> Task<Msg> {
         match self.record_bar.take() {
-            Some((id, _)) => close(id),
+            Some((id, _)) => {
+                self.bar_drag.release();
+                self.record_spot = None;
+                close(id)
+            }
             None => Task::none(),
         }
     }
 
     /// The bar's window is dragged by its body.
     pub fn grab_record_bar(&mut self) -> Task<Msg> {
-        self.record_grabbed = true;
+        self.bar_drag.grab();
         match self.record_bar_window() {
-            Some(id) => window::drag(id),
+            Some(id) => drag::start(id),
             None => Task::none(),
         }
     }
 
-    /// The window moved: after a drag of the bar began, its spot is kept for the session (the
-    /// moves of opening and resizing are ours).
-    pub(super) fn bar_moved(&mut self, at: Point) {
-        // (the spot is the bar's own top: with a list or card open ABOVE it the window's top is
-        // that much higher)
-        let lift = self
-            .record_bar
-            .as_ref()
-            .map_or(0.0, |(_, b)| match b.above {
-                true => b.size().height - parts::BAR_H,
-                false => 0.0,
-            });
-        if self.record_grabbed {
-            self.record_spot = Some(Point::new(at.x, at.y + lift));
-            self.record_placed = Some(at); // where it is: no move back under the drag
+    /// The window moved: after a drag of the bar began, its spot is kept (the moves of opening
+    /// and resizing are ours), here at the scale it was on until the drag settles.
+    pub(super) fn bar_moved(&mut self, at: Point) -> Task<Msg> {
+        let Some(n) = self.bar_drag.moved(at) else {
+            return Task::none();
+        };
+        self.record_placed = Some(at); // where it is: no move back under the drag
+        let scale = match self.bar_scale > 0.0 {
+            true => self.bar_scale,
+            false => self.record_place.scale,
+        };
+        // (live only: what a drag passes over is no spot; `bar_settled` keeps it)
+        self.put_bar(at, scale);
+        crate::app::background::settle(n, Msg::BarSettle)
+    }
+
+    /// The bar's spot is the bar's own top: with a list or card open ABOVE it the window's top
+    /// is that much higher.
+    fn bar_lift(&self) -> f32 {
+        (self.record_bar.as_ref()).map_or(0.0, |(_, b)| match b.above {
+            true => b.size().height - parts::BAR_H,
+            false => 0.0,
+        })
+    }
+
+    /// The bar's window is at `at` (logical px at `scale`): that is its spot now.
+    fn put_bar(&mut self, at: Point, scale: f32) -> (i32, i32) {
+        let spot = drag::physical(Point::new(at.x, at.y + self.bar_lift()), scale);
+        self.record_spot = Some(spot);
+        self.bar_scale = scale;
+        spot
+    }
+
+    /// It has not moved for a while: its window's scale says which screen it is on.
+    pub(super) fn bar_settle(&mut self, n: u32) -> Task<Msg> {
+        match (self.bar_drag.settle(n), self.record_bar_window()) {
+            (true, Some(id)) => {
+                let at = self.bar_drag.at;
+                window::scale_factor(id)
+                    .map(move |k| Msg::BarSettled(drag::Settled::new(id, at, k)))
+            }
+            _ => Task::none(),
+        }
+    }
+
+    pub(super) fn bar_settled(&mut self, s: drag::Settled) {
+        if self.record_bar_window() == Some(s.id) {
+            let at = Point::new(
+                s.at_physical.0 as f32 / s.scale,
+                s.at_physical.1 as f32 / s.scale,
+            );
+            // it stopped: on the screen holding it, what the next bar there opens at
+            let spot = self.put_bar(at, s.scale);
+            let size = Size::new(parts::BAR_H, parts::BAR_H);
+            let origin =
+                screen_of(spot, size, s.scale).map_or(self.record_place.origin, |p| p.origin);
+            let how = host::behaviours(WidgetKind::RecordBar).remember;
+            self.memory.set(memory::RECORD_BAR, how, origin, spot);
         }
     }
 
     /// Shows the thumbnail in the bottom-end corner of `screen`.
     pub fn grab_record_thumb(&mut self) -> Task<Msg> {
-        self.thumb_grabbed = true;
+        self.thumb_drag.grab();
         if let Some((_, t)) = &mut self.record_thumb {
             t.pinned = true;
         }
         match self.record_thumb_window() {
-            Some(id) => window::drag(id),
+            Some(id) => drag::start(id),
             None => Task::none(),
         }
     }
 
-    pub(super) fn thumb_moved(&mut self, at: Point) {
-        if self.thumb_grabbed {
-            self.thumb_spot = Some(at);
+    pub(super) fn thumb_moved(&mut self, at: Point) -> Task<Msg> {
+        match self.thumb_drag.moved(at) {
+            Some(n) => crate::app::background::settle(n, Msg::ThumbSettle),
+            None => Task::none(),
         }
+    }
+
+    pub(super) fn thumb_settle(&mut self, n: u32) -> Task<Msg> {
+        match (self.thumb_drag.settle(n), self.record_thumb_window()) {
+            (true, Some(id)) => {
+                let at = self.thumb_drag.at;
+                window::scale_factor(id)
+                    .map(move |k| Msg::ThumbSettled(drag::Settled::new(id, at, k)))
+            }
+            _ => Task::none(),
+        }
+    }
+
+    /// Where the result widget was left: kept under the screen holding it (physical px).
+    pub(super) fn thumb_settled(&mut self, s: drag::Settled) {
+        if self.record_thumb_window() != Some(s.id) {
+            return;
+        }
+        let size = self.record_thumb().map_or(Size::ZERO, Thumb::size);
+        let origin =
+            screen_of(s.at_physical, size, s.scale).map_or(self.record_place.origin, |p| p.origin);
+        let how = host::behaviours(WidgetKind::ResultWidget).remember;
+        self.memory.set(memory::RESULT, how, origin, s.at_physical);
     }
 
     pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
         self.thumb_screen = screen;
         let size = thumb.size();
         let scale = self.record_place.scale;
-        // where it was dragged to, else the bottom-end corner of the work area
-        let spot = match self.thumb_spot {
-            Some(at) => Spot::At(physical(Rectangle::new(at, size), scale).origin),
+        // where it was left on this screen (physical px, kept on it), else the bottom-end corner
+        let how = host::behaviours(WidgetKind::ResultWidget).remember;
+        let left = self
+            .memory
+            .get(memory::RESULT, how, self.record_place.origin);
+        let work = physical(screen, scale);
+        let spot = match left {
+            Some(at) => {
+                let at = Point::new(at.0 as f32, at.1 as f32);
+                let to = Size::new(size.width * scale, size.height * scale);
+                let kept = spot::inside(at, to, work.rect());
+                Spot::At((kept.x.round() as i32, kept.y.round() as i32))
+            }
             None => Spot::Corner(Corner::BottomEnd, CORNER, CORNER),
         };
-        let place = spot.place(
-            physical(screen, scale),
-            size,
-            crate::shared::kit::dir::rtl(),
-        );
+        let place = spot.place(work, size, crate::shared::kit::dir::rtl());
         let radius = thumb.radius();
         let gone = self.close_record_thumb();
         let (id, open) = host::open(
@@ -244,7 +342,7 @@ impl Windows {
     }
 
     pub fn close_record_thumb(&mut self) -> Task<Msg> {
-        self.thumb_grabbed = false;
+        self.thumb_drag.release();
         let away = std::mem::take(&mut self.thumb_away);
         match self.record_thumb.take() {
             Some((id, _)) if !away => close(id),

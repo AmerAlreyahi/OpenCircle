@@ -10,7 +10,7 @@ use iced::{Point, Rectangle, Size, Task};
 use crate::features::circle::actions::{self, search_in_browser};
 use crate::shared::config::{self, Provider};
 
-use crate::app::background::background;
+use crate::app::background::{self, background};
 use crate::app::keys;
 use crate::app::message::{Message, Purpose};
 use crate::app::windows;
@@ -189,10 +189,6 @@ pub(crate) fn desk_pointer(placed: Place, p: Point) -> Point {
         |(x, y)| Point::new(x as f32, y as f32),
     )
 }
-
-/// A dragged chat window docks this long after its last move (the OS drags
-/// it: no release is reported).
-const SETTLE: Duration = Duration::from_millis(250);
 
 /// How long the chat's new window paints before it takes over from the overlay.
 const HANDOVER_BEAT: Duration = Duration::from_millis(60);
@@ -652,10 +648,7 @@ impl App {
         chat.at = at;
         chat.moves = chat.moves.wrapping_add(1);
         let moves = chat.moves;
-        background(move |tx| {
-            std::thread::sleep(SETTLE);
-            let _ = tx.unbounded_send(Message::ChatSettle(moves));
-        })
+        background::settle(moves, Message::ChatSettle)
     }
 
     /// The overlay closed, the pinned chat's inner edge dragged (`p` in its
@@ -851,7 +844,7 @@ impl App {
         };
         match msg {
             ai_chat::Msg::Card(card::Event::Grab(card::Drag::Move)) if floating.is_some() => {
-                return floating.map_or_else(Task::none, window::drag);
+                return floating.map_or_else(Task::none, crate::shared::widget::drag::start);
             }
             ai_chat::Msg::Card(card::Event::Grab(how)) if open => {
                 panel.held = how == card::Drag::Move; // picked up (design 3.4)

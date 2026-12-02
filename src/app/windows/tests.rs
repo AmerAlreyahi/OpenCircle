@@ -1253,7 +1253,8 @@ mod studio_steps {
 #[test]
 fn w108_the_strip_opens_where_the_user_left_it_on_that_screen() {
     let mut w = Windows::default();
-    w.strip_spots.insert((0, 0), Point::new(640.0, 200.0));
+    let how = host::behaviours(WidgetKind::StepsStrip).remember;
+    w.memory.set(memory::STEPS, how, (0, 0), (640, 200));
     let place = platform::monitor::Place {
         origin: (0, 0),
         px: (1920, 1080),
@@ -1546,7 +1547,7 @@ fn u06_18_the_bars_lists_open_where_there_is_room_inside_the_work_area() {
     let open = |spot: Point| {
         let mut w = Windows {
             record_work: work,
-            record_spot: Some(spot),
+            record_spot: Some((spot.x as i32, spot.y as i32)),
             ..Windows::default()
         };
         let mut bar = Bar::new(false);
@@ -1602,7 +1603,7 @@ fn a_bar_dragged_with_a_list_open_stays_where_it_was_dropped() {
     let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
     let mut w = Windows {
         record_work: Rectangle::new(Point::ORIGIN, Size::new(1280.0, 680.0)),
-        record_spot: Some(Point::new(400.0, 600.0)),
+        record_spot: Some((400, 600)),
         ..Windows::default()
     };
     let mut bar = Bar::new(false);
@@ -1613,7 +1614,7 @@ fn a_bar_dragged_with_a_list_open_stays_where_it_was_dropped() {
     // dropped: the window's top (the list is above the bar) is 200 above the bar's
     let under = w.record_bar().unwrap().size().height - crate::shared::kit::recording::BAR_H;
     let drop = Point::new(500.0, 450.0 - under);
-    w.bar_moved(drop);
+    let _ = w.bar_moved(drop);
     let _ = w.show_record_bar(Bar::new(false), screen, None); // the list closed
     assert_eq!(w.record_bar_at(), Some(Point::new(500.0, 450.0)));
 }
@@ -1635,7 +1636,10 @@ fn c01_19_a_dragged_recording_bar_keeps_its_spot_and_an_undragged_one_docks() {
     assert_ne!(first, second, "docked beside the new area");
     // dragged: the spot stays for the session
     let _ = w.grab_record_bar();
-    w.bar_moved(Point::new(33.0, 44.0));
+    let at = Point::new(33.0, 44.0);
+    let _ = w.bar_moved(at);
+    let id = w.record_bar_window().unwrap();
+    let _ = w.update(Msg::BarSettled(drag::Settled::new(id, at, 1.0)));
     let _ = w.close_record_bar();
     let _ = w.show_record_bar(Bar::new(false), screen, Some(area(400.0)));
     assert_eq!(w.record_bar_at(), Some(Point::new(33.0, 44.0)));
@@ -1671,22 +1675,24 @@ fn u05_6_result_widget_default_position_ltr_rtl_and_drag_memory() {
         }
     }
 
-    // Dragging remembers the spot; closing resets grabbed so OS initial-move events don't clobber it.
+    // Dragging remembers the spot (once it settles); an un-grabbed move (the OS's own, at
+    // opening) is no drag.
     let mut windows = Windows::default();
     let _ = windows.show_record_thumb(Thumb::new(false, std::time::Duration::from_secs(5)), work);
     let id = windows.record_thumb_window().expect("result window open");
-    // Un-grabbed move does not overwrite default spot.
     let _ = windows.update(Msg::Moved(id, Point::new(10.0, 10.0)));
-    assert_eq!(windows.thumb_spot, None);
-    // Grab + move remembers the dragged spot.
+    assert_eq!(windows.thumb_drag.moved(Point::ORIGIN), None);
     let _ = windows.grab_record_thumb();
     let dragged = Point::new(420.0, 310.0);
     let _ = windows.update(Msg::Moved(id, dragged));
-    assert_eq!(windows.thumb_spot, Some(dragged));
-    // Closing resets thumb_grabbed but preserves remembered thumb_spot.
+    let _ = windows.update(Msg::ThumbSettled(drag::Settled::new(id, dragged, 1.0)));
     let _ = windows.close_record_thumb();
-    assert!(!windows.thumb_grabbed);
-    assert_eq!(windows.thumb_spot, Some(dragged));
+    let _ = windows.show_record_thumb(Thumb::new(false, std::time::Duration::from_secs(5)), work);
+    let p = platform::monitor::PLACED
+        .with(|p| p.borrow().last().copied())
+        .unwrap()
+        .1;
+    assert_eq!(p.origin, (420, 310));
 }
 
 /// P-09 (owner 2026-12-02): the Steps strip is always there while steps exist and Snip
@@ -1888,9 +1894,137 @@ mod k2_active_screen {
         // the zone outline is exactly where the zone is
         assert_eq!(placed(ids[3])[0].origin, (2000, 200));
         // a move of the bar is physical too (a spot it was left at)
-        w.record_spot = Some(Point::new(1400.0, 80.0));
+        w.record_spot = Some((2100, 120));
         PLACED.with(|p| p.borrow_mut().clear());
         let _ = w.show_record_bar(Bar::new(false), screen, None);
         assert_eq!(placed(ids[0])[0].origin, (2100, 120));
+    }
+}
+
+/// W-01 K3 (G1, G2, G5): a dragged widget stays where it was dropped, on any screen, and is
+/// remembered per screen in physical px. Two screens, 1.0 and 1.5.
+mod k3_drag_and_memory {
+    use super::*;
+    use crate::features::snip::screens::record_bar::Bar;
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::shared::platform::monitor::{PLACED, Place};
+    use crate::shared::widget::screen::test_screens;
+
+    const A: Place = Place {
+        origin: (0, 0),
+        px: (1920, 1080),
+        scale: 1.0,
+    };
+    const B: Place = Place {
+        origin: (1920, 0),
+        px: (2880, 1620),
+        scale: 1.5,
+    };
+
+    fn last(id: window::Id) -> Place {
+        PLACED.with(|p| {
+            (p.borrow().iter().rev())
+                .find(|(i, _)| *i == id)
+                .map(|(_, pl)| *pl)
+                .unwrap()
+        })
+    }
+
+    /// A recording on `rec`, the bar open there.
+    fn recording(rec: Place) -> (Windows, Rectangle) {
+        test_screens(vec![A, B], None);
+        let screen = Rectangle::new(rec.logical_origin(), rec.size());
+        let mut w = Windows {
+            record_place: rec,
+            record_work: crate::app::windows::work_rect(rec),
+            ..Windows::default()
+        };
+        let _ = w.show_record_bar(Bar::new(false), screen, None);
+        (w, screen)
+    }
+
+    /// Drags the open bar to `at` (logical px at screen 2's 1.5) and lets it settle there.
+    fn drag_bar(w: &mut Windows, at: Point, scale: f32) {
+        let id = w.record_bar_window().unwrap();
+        let _ = w.grab_record_bar();
+        let _ = w.update(Msg::Moved(id, at));
+        let _ = w.update(Msg::BarSettle(1));
+        let _ = w.update(Msg::BarSettled(drag::Settled::new(id, at, scale)));
+    }
+
+    /// K3-1 (G1): the bar dragged to screen 2 while recording on screen 1 stays on screen 2
+    /// through ten beats (before: every beat clamped it back into the recording's screen).
+    #[test]
+    fn k3_1_a_bar_dragged_to_screen_2_stays_there_while_recording_on_screen_1() {
+        let (mut w, screen) = recording(A);
+        let id = w.record_bar_window().unwrap();
+        drag_bar(&mut w, Point::new(1500.0, 100.0), 1.5);
+        let before = PLACED.with(|p| p.borrow().len());
+        for beat in 0..10 {
+            let _ = w.show_record_bar(Bar::new(false), screen, None);
+            assert_eq!(
+                w.record_bar_at(),
+                Some(Point::new(1500.0, 100.0)),
+                "beat {beat}"
+            );
+        }
+        // the window is the user's: no beat put it back (nor anywhere)
+        assert_eq!(PLACED.with(|p| p.borrow().len()), before);
+        assert_eq!(w.record_spot, Some((2250, 150)));
+        let _ = id;
+    }
+
+    /// K3-2 (G5): a result widget dropped on the 1.5x screen reopens at the same physical spot.
+    #[test]
+    fn k3_2_a_result_widget_dropped_on_a_1_5x_screen_reopens_at_the_same_physical_spot() {
+        test_screens(vec![A, B], None);
+        let screen = Rectangle::new(B.logical_origin(), B.size());
+        let secs = std::time::Duration::from_secs(5);
+        let mut w = Windows {
+            record_place: B,
+            ..Windows::default()
+        };
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let id = w.record_thumb_window().unwrap();
+        let at = Point::new(1400.0, 300.0);
+        let _ = w.grab_record_thumb();
+        let _ = w.update(Msg::Moved(id, at));
+        let _ = w.update(Msg::ThumbSettled(drag::Settled::new(id, at, 1.5)));
+        let _ = w.close_record_thumb();
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let p = last(w.record_thumb_window().unwrap());
+        assert_eq!((p.origin, p.scale), ((2100, 450), 1.5), "{p:?}");
+    }
+
+    /// K3-3 (G2): what was left on screen 2 is not used on screen 1, and is used on screen 2.
+    #[test]
+    fn k3_3_a_spot_left_on_screen_2_is_not_used_on_screen_1() {
+        let (mut w, screen_a) = recording(A);
+        let docked = last(w.record_bar_window().unwrap());
+        drag_bar(&mut w, Point::new(1500.0, 100.0), 1.5);
+        let _ = w.close_record_bar();
+        // the next recording, on screen 1: the docked default again (nothing of the drag's path)
+        let _ = w.show_record_bar(Bar::new(false), screen_a, None);
+        let on_1 = last(w.record_bar_window().unwrap());
+        assert_eq!(on_1.origin, docked.origin, "{on_1:?}");
+        let _ = w.close_record_bar();
+        // on screen 2: where it was left
+        w.record_place = B;
+        w.record_work = crate::app::windows::work_rect(B);
+        let screen_b = Rectangle::new(B.logical_origin(), B.size());
+        let _ = w.show_record_bar(Bar::new(false), screen_b, None);
+        let on_2 = last(w.record_bar_window().unwrap());
+        assert_eq!((on_2.origin, on_2.scale), ((2250, 150), 1.5), "{on_2:?}");
+    }
+
+    /// K3-4: a bar left past every screen's edge comes back onto SOME screen, not the recording's.
+    #[test]
+    fn k3_4_a_spot_past_every_edge_is_kept_on_some_screen() {
+        let (mut w, screen) = recording(A);
+        w.record_spot = Some((9000, 9000));
+        let _ = w.show_record_bar(Bar::new(false), screen, None);
+        let p = last(w.record_bar_window().unwrap());
+        assert!(p.origin.0 + (p.px.0 as i32) <= 1920 + 2880, "{p:?}");
+        assert!(p.origin.1 + (p.px.1 as i32) <= 1620, "{p:?}");
     }
 }

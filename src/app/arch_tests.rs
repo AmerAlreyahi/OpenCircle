@@ -987,6 +987,21 @@ fn the_host_names_kinds_only_in_the_widgets_table() {
     assert!(table.contains("WidgetKind::RecordBar"));
 }
 
+/// W-01 K3: ONE drag start (`widget::drag::start`); no window drags itself.
+#[test]
+fn one_drag_start_for_every_widget() {
+    for (name, src) in sources("") {
+        if name == "app/arch_tests.rs" || name == "shared/widget/drag.rs" {
+            continue;
+        }
+        for l in code(&src) {
+            let l = l.replace("drag_resize", "");
+            let imported = l.contains("window::{") && l.contains("drag");
+            assert!(!l.contains("window::drag") && !imported, "{name}: {l}");
+        }
+    }
+}
+
 /// W-01 K2: the screen and the spot of a widget have ONE rule each (`shared::widget::screen`,
 /// `spot`): the old copies do not come back.
 #[test]

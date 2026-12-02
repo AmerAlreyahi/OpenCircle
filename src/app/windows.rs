@@ -26,9 +26,9 @@ use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::platform;
 use crate::shared::platform::sys::pointer;
 use crate::shared::theme;
-use crate::shared::widget::screen;
 use crate::shared::widget::spawn;
 use crate::shared::widget::spot::{Corner, Spot};
+use crate::shared::widget::{drag, memory, screen};
 use crate::{
     app::screens::{update_card, update_pill, what_card},
     features::settings,
@@ -122,6 +122,12 @@ pub enum Msg {
     CopyKey(window::Id),
     /// A window moved (the Steps strip docks once it stops).
     Moved(window::Id, Point),
+    /// A dragged recording bar / result widget has not moved for `drag::SETTLE` (the move's
+    /// number), then where it is (`drag::Settled`).
+    BarSettle(u32),
+    BarSettled(drag::Settled),
+    ThumbSettle(u32),
+    ThumbSettled(drag::Settled),
     /// Edit the strip's `i`th step in Snip: `app::App` opens it ("Update step N").
     EditStep(usize),
     /// From OpenCircle Studio's window; its own keys and file drops (any window: only
@@ -218,8 +224,8 @@ pub struct Windows {
     chrome: HashMap<window::Id, Chrome>,
     /// The Steps strip and its window (none until its first step is packed).
     steps: Option<(Option<window::Id>, Strip)>,
-    /// Where the strip was dragged to, per screen (by its origin): a new strip opens there.
-    strip_spots: HashMap<(i32, i32), Point>,
+    /// Where the strip, the recording bar and the result widget were left, per screen.
+    memory: memory::Memory,
     /// Our floating windows taken out of a grab (Linux, `leave_frame`).
     out: Option<Out>,
     /// Windows: the capture overlay's window (it lives for the whole run): the strip is
@@ -241,19 +247,22 @@ pub struct Windows {
         window::Id,
         crate::features::snip::screens::trim_player::TrimPlayer,
     )>,
-    record_spot: Option<Point>,
-    record_grabbed: bool,
+    /// Where the bar is now (physical px): a bar dragged to another screen stays there while the
+    /// recording goes on. Gone with the bar; the next one starts from `memory`.
+    record_spot: Option<(i32, i32)>,
+    bar_drag: drag::Drag,
+    /// The scale of the screen the bar was last put on (0: not yet).
+    bar_scale: f32,
     /// Where the recording bar's window was last put (opened or moved by us).
     record_placed: Option<Point>,
     /// (tests) where the recording bar's window opened.
     #[cfg(test)]
     record_opened_at: Option<Point>,
-    thumb_spot: Option<Point>,
     /// The work area of the recording's screen (taskbar left out): where the bar and its lists stay.
     pub record_work: Rectangle,
     /// The recording's screen: the scale its widgets' logical px are read at (placed in physical px).
     pub record_place: platform::monitor::Place,
-    thumb_grabbed: bool,
+    thumb_drag: drag::Drag,
     /// The result widget's window is closed while the trim player is open (two widgets never
     /// show at once); its `Thumb` stays, and the window comes back with the player's close.
     thumb_away: bool,
@@ -678,9 +687,6 @@ fn trim_events() -> Subscription<Msg> {
     })
 }
 
-/// A drag of the strip has stopped once it has not moved for this long.
-const STEPS_SETTLE: Duration = Duration::from_millis(250);
-
 impl Windows {
     /// The Steps strip's window, once open.
     fn steps_window(&self) -> Option<window::Id> {
@@ -737,11 +743,12 @@ impl Windows {
             let id = self.steps.take().and_then(|(id, _)| id);
             let rtl = crate::shared::kit::dir::rtl(); // the strip docks on the side the text starts
             let mut strip = Strip::new(monitor, screen::insets(monitor), rtl);
-            let saved = config::current().snip.steps_spot;
-            if let Some(at) = (self.strip_spots.get(&monitor.origin).copied())
-                .or_else(|| saved_spot(saved, monitor.origin))
-            {
-                strip.set_spot(at);
+            if let Some((x, y)) = self.memory.get(
+                memory::STEPS,
+                host::behaviours(WidgetKind::StepsStrip).remember,
+                monitor.origin,
+            ) {
+                strip.set_spot(Point::new(x as f32, y as f32));
             }
             self.steps = Some((id, strip));
         }
@@ -836,12 +843,10 @@ impl Windows {
             msg => {
                 let todo = strip.update(msg);
                 // where the user left it on this screen: the next strip opens there
-                if let Some((screen, at)) = strip.spot()
-                    && self.strip_spots.insert(screen, at) != Some(at)
-                {
-                    // ... and in the next run too (the config's additive `snip.steps_spot`)
-                    let spot = [screen.0, screen.1, at.x.round() as i32, at.y.round() as i32];
-                    config::update_in_background(move |c| c.snip.steps_spot = Some(spot));
+                if let Some((screen, at)) = strip.spot() {
+                    let how = host::behaviours(WidgetKind::StepsStrip).remember;
+                    let at = (at.x.round() as i32, at.y.round() as i32);
+                    self.memory.set(memory::STEPS, how, screen, at); // (and the next run's)
                 }
                 todo
             }
@@ -852,7 +857,7 @@ impl Windows {
         match (todo, window) {
             // (no window yet: its first step is still being packed)
             (steps::Do::Drag | steps::Do::Resize | steps::Do::Cleared, None) => Task::none(),
-            (steps::Do::Drag, Some(id)) => window::drag(id),
+            (steps::Do::Drag, Some(id)) => drag::start(id),
             (steps::Do::Resize, Some(id)) => {
                 let place = strip.place();
                 self.place_steps(id, place)
@@ -868,11 +873,9 @@ impl Windows {
                 .map(move |()| Msg::Steps(steps::Msg::Expire(clears)));
                 Task::batch([place, expire])
             }
-            (steps::Do::Wait(moves), _) => crate::app::background::background(move |tx| {
-                std::thread::sleep(STEPS_SETTLE);
-                let _ = tx.unbounded_send(());
-            })
-            .map(move |()| Msg::Steps(steps::Msg::Settle(moves))),
+            (steps::Do::Wait(moves), _) => {
+                crate::app::background::settle(moves, |n| Msg::Steps(steps::Msg::Settle(n)))
+            }
             (steps::Do::OpenStudio, _) => self.open_studio(None),
             // the same Snip as the shortcut: its toolbar then offers "Add step N"
             (steps::Do::AddStep, _) => Task::done(start_snip()),
@@ -973,12 +976,6 @@ fn start_snip() -> Msg {
             live: false,
         },
     ))
-}
-
-/// The strip's saved spot (`snip.steps_spot`) when it was left on the screen at `origin`.
-fn saved_spot(saved: Option<[i32; 4]>, origin: (i32, i32)) -> Option<Point> {
-    let [sx, sy, x, y] = saved?;
-    ((sx, sy) == origin).then(|| Point::new(x as f32, y as f32))
 }
 
 /// `crop` on the clipboard through THE copy path (Win+V history too).
@@ -1976,8 +1973,16 @@ impl Windows {
             Msg::StepKey(id, key) if self.steps_window() == Some(id) => {
                 return self.on_steps(steps::Msg::Key(key));
             }
-            Msg::Moved(id, at) if self.record_bar_window() == Some(id) => self.bar_moved(at),
-            Msg::Moved(id, at) if self.record_thumb_window() == Some(id) => self.thumb_moved(at),
+            Msg::Moved(id, at) if self.record_bar_window() == Some(id) => {
+                return self.bar_moved(at);
+            }
+            Msg::Moved(id, at) if self.record_thumb_window() == Some(id) => {
+                return self.thumb_moved(at);
+            }
+            Msg::BarSettle(n) => return self.bar_settle(n),
+            Msg::BarSettled(at) => self.bar_settled(at),
+            Msg::ThumbSettle(n) => return self.thumb_settle(n),
+            Msg::ThumbSettled(at) => self.thumb_settled(at),
             Msg::Moved(id, at) if self.steps_window() == Some(id) => {
                 return self.on_steps(steps::Msg::Moved(at));
             }
@@ -2064,7 +2069,7 @@ impl Windows {
                 };
                 let id = *id;
                 match msg {
-                    update_card::Msg::Drag => return window::drag(id),
+                    update_card::Msg::Drag => return drag::start(id),
                     update_card::Msg::Close => return close(id),
                     update_card::Msg::Link(url) => open_url(&url),
                     update_card::Msg::Page => open_url(&card.url),
@@ -2087,7 +2092,7 @@ impl Windows {
                 };
                 match msg {
                     what_card::Msg::Close => return close(*id),
-                    what_card::Msg::Drag => return window::drag(*id),
+                    what_card::Msg::Drag => return drag::start(*id),
                     what_card::Msg::DontShow => {
                         crate::shared::config::update_in_background(|c| {
                             crate::shared::tips::hide_all(&mut c.tips)
@@ -2325,7 +2330,7 @@ impl Windows {
                     window::toggle_maximize(id)
                 } else {
                     c.last_press = Some(now);
-                    window::drag(id)
+                    drag::start(id)
                 }
             }
             chrome::Event::Caption(Caption::Minimise) => window::minimize(id, true),
@@ -2351,7 +2356,7 @@ impl Windows {
         };
         let pin = &mut self.pins[at];
         match msg {
-            PinMsg::Drag => window::drag(id),
+            PinMsg::Drag => drag::start(id),
             PinMsg::Hover(on) => {
                 pin.hover = on;
                 Task::none()

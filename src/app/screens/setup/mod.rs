@@ -451,7 +451,9 @@ impl State {
                 set_light(mode == iced::theme::Mode::Light);
                 Task::none()
             }
-            Message::Drag => self.window.map_or(Task::none(), window::drag),
+            Message::Drag => self
+                .window
+                .map_or(Task::none(), crate::shared::widget::drag::start),
             Message::Customize => {
                 self.open = !self.open;
                 self.resize()
