@@ -414,17 +414,42 @@
       ]
     },
     {
+      "version": "0.6.2",
+      "name": "Shared widget behaviours + widget sizes",
+      "status": "planned",
+      "why": "Owner 2026-12-02: no big visual change or new feature set, so a patch version (0.6.2), not 0.7.0.",
+      "outcome": "Every floating widget gets its behaviours from shared building blocks it opts into; one widget size system with S/M/L/XL; a video's sound can be saved alone.",
+      "items": [
+        {
+          "id": "W-01",
+          "title": "FIRST PRIORITY (owner 2026-11-30, refined 2026-12-02): shared widget behaviours, not one copied Snip logic. Each behaviour (anywhere on any screen, drag across monitors, remembered spot, docking, Esc/Back, scaling, never in captures, pickable in Snip, clickable above the Snip overlay, never takes the keyboard, stays on top after a hand-off ...) is ONE shared kit part; each widget opts into the set it needs (most: the Snip set; the Steps strip: its own set); no per-widget exceptions; a future widget imports an existing behaviour directly. Starts with an audit of every widget (recording bar, capture widget, result widgets, pills, Steps strip, pins, chat, trim player) against the behaviours",
+          "status": "todo"
+        },
+        {
+          "id": "W-02",
+          "title": "One widget size system (owner 2026-12-02): icon size, bar height, padding, radius, text size ... come from shared size tokens for every widget; a new General setting 'Widget size: S / M / L / XL' scales all widgets together",
+          "status": "todo",
+          "depends": [
+            "W-01"
+          ]
+        },
+        {
+          "id": "R-15",
+          "title": "Save the sound alone (owner 2026-12-02): in a recorded video's preview, an option to save only its sound as an audio file",
+          "status": "todo",
+          "depends": [
+            "W-01"
+          ]
+        }
+      ]
+    },
+    {
       "version": "0.7.0",
       "name": "Later plans (order kept from the master roadmap)",
       "status": "planned",
       "why": "Planned features, kept and not dropped.",
       "outcome": "Taken in the board's order after 0.6.0.",
       "items": [
-        {
-          "id": "W-01",
-          "title": "FIRST PRIORITY (owner 2026-11-30): one shared widget behaviour for EVERY floating widget, generalised from the Snip widget (place anywhere on any screen, drag across monitors, remembered position, docking, Esc/Back, scaling, capture rules ...). Audit every widget (recording bar, capture widget, result widgets, pills, Steps strip, pins, chat, trim player) against the Snip widget, list each missing behaviour, then move them all onto one kit part; new widgets get it by default",
-          "status": "todo"
-        },
         {
           "id": "L-10",
           "title": "Extensions page: install optional tools on demand (Core / Extensions / Labs) (#228)",

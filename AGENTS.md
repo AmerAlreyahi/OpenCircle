@@ -2191,3 +2191,12 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   widget (place it anywhere on any screen, move across monitors, remembered spot, docking, Esc/Back, scaling, capture rules,
   ...) from ONE shared kit part, never per-widget copies. Start with an audit table: each widget x each Snip-widget behaviour,
   every gap listed; then one build. Every new widget uses that part from the start. Not in v0.6.0 (owner: publish after U-07).
+
+- Widget behaviours are shared building blocks (owner, 2026-12-02, refines the 2026-11-30 W-01 line): not one Snip logic copied
+  onto every widget. Each behaviour (placement, cross-monitor drag, remembered spot, docking, Esc/Back, scaling, never in
+  captures, pickable in Snip, clickable above the Snip overlay, never takes the keyboard, stays on top after a hand-off, ...)
+  is written ONCE as a shared kit part; each widget opts into the set it needs; no per-widget exceptions; a future widget
+  imports an existing behaviour directly. With it: one widget size system (shared size tokens for icon size, bar height,
+  padding, radius, text) and a General setting "Widget size: S / M / L / XL". Also: "Save the sound alone" from a
+  recorded video's preview. All three in v0.6.2 (owner, 2026-12-02: no big visual change or new
+  features, so a patch version, not 0.7.0), W-01 first.

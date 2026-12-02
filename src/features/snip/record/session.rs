@@ -987,8 +987,14 @@ mod tests {
             ..fake(1)
         };
         let (s, log) = run(cfg(u64::MAX), src, Duration::ZERO, vec![]);
-        thread::sleep(Duration::from_millis(150));
-        assert_eq!(s.fault(), Some(Fault::StreamEnded));
+        // wait for the fault rather than a fixed sleep: a busy CI runner can be slow to pull 10 frames
+        let since = std::time::Instant::now();
+        let mut fault = s.fault();
+        while fault.is_none() && since.elapsed() < Duration::from_secs(3) {
+            thread::sleep(Duration::from_millis(20));
+            fault = s.fault();
+        }
+        assert_eq!(fault, Some(Fault::StreamEnded));
         s.stop().unwrap();
         assert!(log.finished.load(Ordering::SeqCst));
     }
