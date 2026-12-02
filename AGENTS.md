@@ -2229,3 +2229,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   5. Release: the lead stops at the verified signed draft; the owner publishes (0.6.1's "publish after tests" does not carry over).
   6. Result widget after an automatic save stays 10 s and stays while hovered; trim view: Save disabled until a handle moves,
      Save as copy with nothing trimmed = plain file copy.
+  7. W-01 audit questions (docs/internal/reports-062/w01-audit.md 3.4): Steps strip keys on Windows go to the overlay's
+     dispatcher while the overlay is up and the strip takes them on click otherwise; no grip on the trim player for now
+     (needs a design round); remembered spots: Saved for the Steps strip (as today), Session for the recording bar and the
+     result widget, per screen.
