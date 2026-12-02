@@ -383,8 +383,8 @@
         },
         {
           "id": "P-04",
-          "title": "Checks missed in 0.6.0: Ubuntu AppImage, real microphone on the owner's PC, GNOME Wayland pipewire — VM pass 2026-12-01: AppImage PASS, pipewire claim correct, P-01 PASS on both VMs",
-          "status": "todo"
+          "title": "Checks missed in 0.6.0: Ubuntu AppImage, real microphone on the owner's PC, GNOME Wayland pipewire — VM pass 2026-12-01: AppImage PASS, pipewire claim correct, P-01 PASS on both VMs; final recheck 2026-12-02 on 57e1cf46: Windows 6/6 PASS, Linux lengths/audio/P-01/P-06 cancel PASS",
+          "status": "done"
         },
         {
           "id": "P-05",
@@ -394,6 +394,11 @@
         {
           "id": "P-06",
           "title": "A video source failing before the first frame (portal dialog cancelled, portal error, area off the shared screens) gives a silent empty 0:00 result: make it a start failure (cancel = quiet end), delete the empty file",
+          "status": "done"
+        },
+        {
+          "id": "P-07",
+          "title": "Linux silent failures (final Ubuntu recheck 2026-12-02): no H.264 decoder -> video play/trim stuck at 0:00 with no message; P-05 card missing for whole-screen (tray-bar) recordings; a 0-byte leftover offered as a 0:00 chip",
           "status": "done"
         }
       ]

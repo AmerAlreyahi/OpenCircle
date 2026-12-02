@@ -78,6 +78,10 @@ pub fn fit(w: u32, h: u32) -> (u32, u32) {
     (w.max(2) & !1, h.max(2) & !1)
 }
 
+/// The words of a video that cannot be played or trimmed for want of an H.264 decoder (Linux);
+/// the app shows `rec_err_h264` for it.
+pub const NO_H264: &str = "no H.264 decoder";
+
 /// Per-thread setup the encoder's OS needs on the thread that writes (Windows: COM).
 pub fn thread_init() {
     imp::thread_init();

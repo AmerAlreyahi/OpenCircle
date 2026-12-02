@@ -189,6 +189,33 @@ fn move_with(
     }
 }
 
+/// How old an empty file must be before the start-up sweep takes it: a recording waiting at the
+/// screen-share dialog is 0 bytes too (and another process may share the folder).
+const EMPTY_GRACE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// At start: a leftover of 0 bytes (a recording that never got a frame, a cancelled screen-share
+/// dialog) that is older than `EMPTY_GRACE` holds nothing: deleted (logged) instead of offered
+/// as a "0:00" chip. Anything with content, however small, is kept.
+pub fn sweep_empty(dir: &Path) {
+    for f in leftovers(dir) {
+        let old_empty = |m: std::fs::Metadata| {
+            m.len() == 0
+                && m.modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age >= EMPTY_GRACE)
+        };
+        if std::fs::metadata(&f).is_ok_and(old_empty) {
+            crate::log!(
+                "[opencircle] empty recording left over: deleting {}",
+                f.display()
+            );
+            let _ = std::fs::remove_file(&f);
+            unmark_offered(&f);
+        }
+    }
+}
+
 /// With Recent off nothing moves out of the temp folder: it keeps at most `keep` leftovers, the
 /// newest; the oldest beyond that are deleted (logged).
 pub fn cap_leftovers(dir: &Path, keep: usize) {
@@ -232,6 +259,32 @@ pub fn save_folder(
 
 #[cfg(test)]
 mod tests {
+    /// P-07 C: an empty leftover is deleted at start, one with any content stays.
+    #[test]
+    fn p07_c_empty_leftovers_are_deleted_not_offered() {
+        let dir = crate::shared::paths::test_dir("rec-empty-sweep");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rec-0.mp4"), b"").unwrap();
+        std::fs::write(dir.join("rec-1.mp4"), b"x").unwrap();
+        std::fs::write(dir.join("rec-2.mp4"), b"").unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for n in ["rec-0.mp4", "rec-1.mp4"] {
+            let f = std::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.join(n))
+                .unwrap();
+            f.set_modified(old).unwrap();
+        }
+        super::sweep_empty(&dir);
+        assert!(!dir.join("rec-0.mp4").exists(), "old and empty");
+        assert!(dir.join("rec-1.mp4").exists(), "has content");
+        assert!(
+            dir.join("rec-2.mp4").exists(),
+            "empty but just made: a recording may wait"
+        );
+    }
+
     use super::*;
 
     fn dir(tag: &str) -> PathBuf {

@@ -1021,6 +1021,18 @@ impl VideoPlayer {
         }
     }
 
+    /// Tests: a player whose opening has failed with `why`.
+    #[cfg(test)]
+    pub fn failed_for_test(why: &str) -> Self {
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err(why.to_string())).unwrap();
+        Self {
+            imp: None,
+            opening: Some(rx),
+            script: None,
+        }
+    }
+
     /// Tests: an open player of `frames` (the next one on each poll while it plays).
     #[cfg(test)]
     pub fn scripted(frames: Vec<Frame>) -> Self {

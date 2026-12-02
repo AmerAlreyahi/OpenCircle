@@ -54,6 +54,8 @@ pub(crate) struct Recording {
     in_use: bool,
     /// The tray's last label (the tray is told only when it changes).
     tray: Option<String>,
+    /// The last screen was an error card (a toast for it comes once, on entering it).
+    err_seen: bool,
     /// The ids of the microphones the bar lists (same order as `bar.mics`).
     mic_ids: Vec<String>,
     /// The recorder's worker is closing the file: its answer comes here.
@@ -133,6 +135,7 @@ impl Default for Recording {
             file: None,
             in_use: false,
             tray: None,
+            err_seen: false,
             mic_ids: Vec::new(),
             flushing: None,
             write_failed: false,
@@ -729,6 +732,8 @@ impl App {
             State::Error(f) => Some(Phase::Error(f)),
             State::Idle | State::Result { .. } => None,
         };
+        let entering_error = matches!(phase, Some(Phase::Error(_))) && !rec.err_seen;
+        rec.err_seen = matches!(phase, Some(Phase::Error(_)));
         let screen = rec.screen;
         let mut tasks = Vec::new();
         let mut wave = Task::none();
@@ -779,7 +784,18 @@ impl App {
                 self.windows.record_work = crate::app::windows::work_rect(rec.place);
                 tasks.push(self.windows.show_record_bar(bar, screen, rec.area));
             }
-            (Some(phase), Surface::Tray) => self.record_tray(phase, elapsed),
+            (Some(phase), Surface::Tray) => {
+                // the tray is the whole bar here: a start failure must reach the user as a
+                // window too (P-07 B), once, on entering the error
+                self.record_tray(phase, elapsed);
+                if entering_error
+                    && phase == Phase::Error(Fault::Encoder)
+                    && !self.rec.bar.note.is_empty()
+                {
+                    let words = self.rec.bar.note.clone();
+                    tasks.push(self.windows.toast(&words, Tone::Error, None, 12000));
+                }
+            }
             (None, _) => {
                 tasks.push(self.windows.close_record_bar());
                 self.record_tray_off();
@@ -851,7 +867,11 @@ impl App {
     /// The tray as the recording's bar: the dot and time while it runs, the rows by the state.
     fn record_tray(&mut self, phase: Phase, elapsed: Duration) {
         let muted = self.rec.bar.muted;
-        let label = format!("● {}", clock::format(elapsed));
+        let label = match phase {
+            // a failed start is no running timer: the tray names what failed, not "● 00:00"
+            Phase::Error(_) => String::new(),
+            _ => format!("● {}", clock::format(elapsed)),
+        };
         let rows = placement::tray_rows(self.rec.state);
         let key = format!(
             "{label}{rows:?}{muted}{}",
@@ -879,7 +899,11 @@ impl App {
                 .and_then(|i| bar.mics.get(i).cloned())
                 .unwrap_or_default(),
         };
-        let rows = (rows.into_iter().map(|r| (r, r.label(&ctx)))).collect();
+        let rows: Vec<_> = (rows.into_iter().map(|r| (r, r.label(&ctx)))).collect();
+        let label = match rows.first() {
+            Some((_, first)) if label.is_empty() => first.clone(),
+            _ => label,
+        };
         platform::tray::recording((phase != Phase::Saving).then_some((label, rows)));
     }
 
@@ -1400,6 +1424,7 @@ impl App {
         recent_on: bool,
     ) -> Task<Message> {
         files::sweep_discarded(dir);
+        files::sweep_empty(dir);
         if !recent_on {
             files::cap_leftovers(dir, LEFTOVERS_KEPT);
         }
@@ -1924,6 +1949,12 @@ impl App {
                 Open::Failed(e) => {
                     crate::log!("[opencircle] trim video open failed: {e}");
                     self.rec.trim_video = None;
+                    if e == platform::encode::NO_H264 {
+                        return self
+                            .windows
+                            .toast(trim_failure_words(&e), Tone::Error, None, 8000)
+                            .map(Message::Windows);
+                    }
                 }
             }
         }
@@ -1996,7 +2027,7 @@ impl App {
                         crate::log!("[opencircle] trim save failed: {why}");
                         return self
                             .windows
-                            .toast(t!(trim_failed), Tone::Error, None, 3600)
+                            .toast(trim_failure_words(&why), Tone::Error, None, 6000)
                             .map(Message::Windows);
                     }
                 }
@@ -2058,6 +2089,15 @@ impl App {
         self.rec.trim_video = None;
         self.rec.trim_audio = None;
         self.rec.trim_wave = None;
+    }
+}
+
+/// What a failed trim says: the decoder hint when no H.264 decoder is installed, else the plain
+/// failure.
+fn trim_failure_words(why: &str) -> &'static str {
+    match why == platform::encode::NO_H264 {
+        true => t!(rec_err_h264),
+        false => t!(trim_failed),
     }
 }
 
@@ -2195,6 +2235,87 @@ mod tests {
         assert!(app.windows.record_bar().unwrap().muted);
         let _ = app.on_record_bar(B::Mic(Some(0)));
         assert!(!app.windows.record_bar().unwrap().muted);
+    }
+
+    /// P-07 A: a video that cannot be opened for want of a decoder says so in a toast; a save
+    /// that fails for it says the same, any other failure says the plain one.
+    #[test]
+    fn p07_a_the_decoder_hint_reaches_the_user_on_play_and_save() {
+        let hint = t!(rec_err_h264);
+        assert_eq!(trim_failure_words(platform::encode::NO_H264), hint);
+        assert_eq!(
+            trim_failure_words("the recording gave no picture"),
+            t!(trim_failed)
+        );
+        let shown = |a: &App, words: &str| a.windows.toasts().iter().any(|(w, _)| w == words);
+        // Play: the player's open fails with the decoder words
+        let mut a = app();
+        recording(&mut a);
+        let _ = a.on_record_bar(B::Stop);
+        a.rec.file = Some(PathBuf::from("/nowhere/p07a.mp4"));
+        let _ = a.on_record_result(thumb::Msg::Play);
+        a.rec.trim_video = Some(VideoPlayer::failed_for_test(platform::encode::NO_H264));
+        let _ = a.on_record_tick(a.rec.last_beat + Duration::from_millis(250));
+        assert!(shown(&a, hint), "{:?}", a.windows.toasts());
+        assert!(a.rec.trim_video.is_none());
+        // Save trimmed: the job ends with the decoder words, then with another failure
+        for (why, want) in [
+            (platform::encode::NO_H264, hint),
+            ("the recording gave no picture", t!(trim_failed)),
+        ] {
+            let mut a = app();
+            recording(&mut a);
+            let _ = a.on_record_bar(B::Stop);
+            a.rec.file = Some(PathBuf::from("/nowhere/p07a.mp4"));
+            let _ = a.on_record_result(thumb::Msg::Play);
+            let (_p, progress) = std::sync::mpsc::channel();
+            let (done, done_rx) = std::sync::mpsc::channel();
+            done.send(Err(why.to_string())).unwrap();
+            a.rec.trim_job = Some(TrimJob {
+                cancel: Default::default(),
+                progress,
+                done: done_rx,
+                replace_original: true,
+                kept_duration: Duration::from_secs(1),
+            });
+            let _ = a.on_record_tick(a.rec.last_beat + Duration::from_millis(250));
+            assert!(shown(&a, want), "{why}: {:?}", a.windows.toasts());
+        }
+    }
+
+    /// P-07 B: with the tray as the bar, an Encoder start failure is also a window (the toast
+    /// with the hint) and the tray no longer shows the running "● 00:00".
+    #[test]
+    fn p07_b_a_tray_start_failure_reaches_the_user() {
+        REC_SHOWN.with_borrow_mut(Vec::clear);
+        let mut app = app();
+        let _ = app.record_start_on(false, Target::WholeScreen, false);
+        app.rec.fake.fail_start = Some(Fault::Encoder);
+        let _ = app.on_record_bar(B::Record);
+        assert_eq!(app.rec.state, State::Error(Fault::Encoder));
+        // (the real recorder sets the note before the failure event; the fake cannot)
+        app.rec.bar.note = "install the PipeWire plugin".into();
+        app.rec.err_seen = false;
+        let hints = |a: &App| {
+            a.windows
+                .toasts()
+                .iter()
+                .filter(|(w, _)| w.contains("PipeWire"))
+                .count()
+        };
+        let _ = app.record_show(Instant::now());
+        assert_eq!(hints(&app), 1, "{:?}", app.windows.toasts());
+        // later updates of the same error (mic, mute, the beat) do not show it again
+        app.rec.tray = None;
+        let _ = app.record_show(Instant::now());
+        app.rec.bar.muted = !app.rec.bar.muted;
+        let _ = app.record_show(Instant::now());
+        assert_eq!(hints(&app), 1, "{:?}", app.windows.toasts());
+        let (label, _) = REC_SHOWN
+            .with_borrow(|s| s.last().cloned())
+            .flatten()
+            .expect("the tray's state");
+        assert!(!label.contains('●') && !label.contains("00:0"), "{label}");
     }
 
     /// R02-18 (Q1): where the window cannot be kept out of a whole-screen recording, no bar

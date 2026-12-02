@@ -153,7 +153,7 @@ pub(super) fn trim_file(
             check()?;
             video.fill(&dec, false)?;
             if video.held.is_none() && since.elapsed() > STALL {
-                return Err("the recording gave no picture".into());
+                return Err(gst.no_picture_text(src, "the recording gave no picture"));
             }
         }
         let (first, _) = video.held.as_ref().ok_or("the recording has no picture")?;

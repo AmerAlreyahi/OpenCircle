@@ -6,6 +6,8 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+use crate::shared::platform::encode::NO_H264;
+
 use gtk::glib;
 
 /// The few GStreamer calls we need.
@@ -32,6 +34,10 @@ pub(crate) struct Gst {
     get_state: unsafe extern "C" fn(*mut c_void, *mut c_int, *mut c_int, u64) -> c_int,
     structure_get_fraction:
         unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_int, *mut c_int) -> c_int,
+    factory_list: unsafe extern "C" fn(u64, u32) -> *mut glib::ffi::GList,
+    factory_can_sink: unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_int,
+    caps_from_string: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+    feature_list_free: unsafe extern "C" fn(*mut glib::ffi::GList),
 }
 
 /// GstMapInfo (ABI-stable since GStreamer 1.0).
@@ -132,6 +138,10 @@ impl Gst {
                 seek_simple: f!(c"gst_element_seek_simple"),
                 get_state: f!(c"gst_element_get_state"),
                 structure_get_fraction: f!(c"gst_structure_get_fraction"),
+                factory_list: f!(c"gst_element_factory_list_get_elements"),
+                factory_can_sink: f!(c"gst_element_factory_can_sink_any_caps"),
+                caps_from_string: f!(c"gst_caps_from_string"),
+                feature_list_free: f!(c"gst_plugin_feature_list_free"),
             };
             if init(
                 std::ptr::null_mut(),
@@ -773,6 +783,39 @@ impl Gst {
         }
     }
 
+    /// Whether ANY installed decoder takes H.264, asked of the registry the way decodebin picks
+    /// one (decoder factories for video that can sink `video/x-h264`): `avdec_h264`
+    /// (gstreamer1.0-libav), openh264, VA, V4L2, NVIDIA, Intel, Vulkan, ... Looked up once.
+    pub(crate) fn has_h264_decoder(&self) -> bool {
+        static HAS: OnceLock<bool> = OnceLock::new();
+        *HAS.get_or_init(|| {
+            // GST_ELEMENT_FACTORY_TYPE_DECODER | _MEDIA_VIDEO, at least GST_RANK_MARGINAL
+            const DECODER_VIDEO: u64 = 1 | (1 << 49);
+            let mut found = false;
+            // SAFETY: the list and the caps are ours, freed here; the factories belong to the list.
+            unsafe {
+                let caps = (self.caps_from_string)(c"video/x-h264".as_ptr());
+                let list = (self.factory_list)(DECODER_VIDEO, 64);
+                let mut at = list;
+                while !caps.is_null() && !at.is_null() && !found {
+                    found = (self.factory_can_sink)((*at).data, caps) != 0;
+                    at = (*at).next;
+                }
+                (self.feature_list_free)(list);
+                if !caps.is_null() {
+                    (self.mini_object_unref)(caps);
+                }
+            }
+            found
+        })
+    }
+
+    /// Why a video gave no picture: an H.264 container (our MP4) with no H.264 decoder installed
+    /// says that (the message the user can act on), anything else `generic`.
+    pub(crate) fn no_picture_text(&self, path: &std::path::Path, generic: &str) -> String {
+        failure_text(!h264_container(path) || self.has_h264_decoder(), generic)
+    }
+
     /// Opens a video file paused for in-process playback and frame scrubbing in the trim player.
     pub(crate) fn open_video(&'static self, path: &std::path::Path) -> Result<VideoPlay, String> {
         let loc = quote_location(path);
@@ -796,7 +839,17 @@ impl Gst {
             (self.set_state)(pipe, STATE_PAUSED);
             let mut cur = 0;
             let mut pend = 0;
-            (self.get_state)(pipe, &mut cur, &mut pend, 3_000_000_000);
+            let ret = (self.get_state)(pipe, &mut cur, &mut pend, 3_000_000_000);
+            // decodebin links no picture branch without a decoder ("Delayed linking failed"):
+            // the pipeline never reaches PAUSED. Say why only when that is the reason.
+            // only for an H.264 container: a WebM (VP8, no x264) never gets the H.264 message
+            let stuck = ret == STATE_CHANGE_FAILURE || cur != STATE_PAUSED;
+            if stuck && h264_container(path) && !self.has_h264_decoder() {
+                (self.set_state)(pipe, STATE_NULL);
+                (self.object_unref)(sink);
+                (self.object_unref)(pipe);
+                return Err(NO_H264.into());
+            }
         }
         Ok(VideoPlay {
             gst: self,
@@ -805,6 +858,21 @@ impl Gst {
             playing: false,
             eos: false,
         })
+    }
+}
+
+/// The containers OpenCircle writes H.264 into (a WebM recording is VP8).
+fn h264_container(path: &std::path::Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| ["mp4", "m4v", "mov"].contains(&e.to_ascii_lowercase().as_str()))
+}
+
+/// `generic` unless no decoder takes H.264 (then the words the app turns into the install hint).
+fn failure_text(h264_decoder_exists: bool, generic: &str) -> String {
+    match h264_decoder_exists {
+        true => generic.into(),
+        false => NO_H264.into(),
     }
 }
 
@@ -923,6 +991,37 @@ impl Drop for VideoPlay {
                 (self.gst.object_unref)(self.sink);
             }
             (self.gst.object_unref)(self.pipe);
+        }
+    }
+}
+
+#[cfg(test)]
+mod h264_tests {
+    use super::*;
+
+    /// P-07 A: a failed decode says "install a decoder" only when none takes H.264.
+    #[test]
+    fn p07_a_the_message_names_the_decoder_only_when_none_exists() {
+        assert_eq!(failure_text(false, "no picture"), NO_H264);
+        assert_eq!(failure_text(true, "no picture"), "no picture");
+    }
+
+    /// P-07 A: only an H.264 container can get the H.264 message (a WebM never does).
+    #[test]
+    fn p07_a_only_an_h264_container_gets_the_decoder_message() {
+        use std::path::Path;
+        assert!(h264_container(Path::new("rec-1.mp4")));
+        assert!(h264_container(Path::new("REC.MOV")));
+        assert!(!h264_container(Path::new("rec-1.webm")));
+        assert!(!h264_container(Path::new("rec-1")));
+    }
+
+    /// P-07 A: the registry answer agrees with a plain element lookup (avdec_h264 alone counts).
+    #[test]
+    fn p07_a_the_registry_sees_avdec_h264() {
+        let Some(gst) = Gst::get() else { return };
+        if gst.has("avdec_h264") {
+            assert!(gst.has_h264_decoder());
         }
     }
 }

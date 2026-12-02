@@ -443,12 +443,19 @@ pub fn recording(shown: Option<Shown>) {
         gtk::glib::idle_add_once(move || {
             crate::shared::app_language::set(lang);
             let on = shown.is_some();
+            // an error card is no running recording: the idle icon, not the red dot
+            let failed = (shown.iter().flat_map(|(_, r)| r)).any(|(r, _)| {
+                matches!(
+                    r,
+                    Row::ErrMic | Row::ErrRefused | Row::ErrEncoder | Row::ErrWrite
+                )
+            });
             let was = RECORDING.replace(on);
             let rows: Vec<(Row, String)> = (shown.iter().flat_map(|(_, r)| r)).cloned().collect();
             let same = on && was && REC_ROWS.with_borrow(|r| *r == rows);
             HELD.with_borrow(|held| {
                 if let Some(tray) = held {
-                    let dot = if on || CAPTURING.get() {
+                    let dot = if (on && !failed) || CAPTURING.get() {
                         Some(RECORD)
                     } else {
                         DOT.get()
