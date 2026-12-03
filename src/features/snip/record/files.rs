@@ -55,7 +55,7 @@ pub fn sweep_discarded(dir: &Path) {
                 let _ = std::fs::remove_file(&file);
                 let _ = std::fs::remove_file(&m);
             }
-            Some("offered") if !file.exists() => {
+            Some("offered" | "live") if !file.exists() => {
                 let _ = std::fs::remove_file(&m);
             }
             _ => {}
@@ -63,8 +63,8 @@ pub fn sweep_discarded(dir: &Path) {
     }
 }
 
-/// Recordings a crash left in `dir` (every `rec-*` file that is not marked discarded), oldest
-/// first, never deleted silently. (One with an "offered" marker was shown once already.)
+/// The `rec-*` files in `dir` that are not marked discarded (finished recordings and crash
+/// leftovers alike; `crashed` tells them apart), oldest first, never deleted silently. (One with an "offered" marker was shown once already.)
 pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
@@ -75,12 +75,38 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
             name.starts_with("rec-")
                 && !name.ends_with(".discard")
                 && !name.ends_with(".offered")
+                && !name.ends_with(".live")
                 && !marker(&e.path()).exists()
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The note beside `file` that says its recording session is still open. The recorder writes
+/// it when the session starts and removes it when the session ends (Stop, Quit, an update
+/// restart). One still there at the next start means the app or PC died while recording: the
+/// only kind of leftover that is offered. Files with no note (cleanly ended, or older than
+/// this note) are never offered.
+fn live_marker(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_os_string();
+    name.push(".live");
+    PathBuf::from(name)
+}
+
+pub fn mark_live(file: &Path) {
+    let _ = std::fs::write(live_marker(file), b"");
+}
+
+/// The session ended cleanly: the file is a finished recording, not a crash leftover.
+pub fn end_live(file: &Path) {
+    let _ = std::fs::remove_file(live_marker(file));
+}
+
+/// True when `file`'s session never ended cleanly (a crash left it).
+pub fn crashed(file: &Path) -> bool {
+    live_marker(file).exists()
 }
 
 /// The note beside `file` that says it was already offered on the thumbnail once.
@@ -212,6 +238,7 @@ pub fn sweep_empty(dir: &Path) {
             );
             let _ = std::fs::remove_file(&f);
             unmark_offered(&f);
+            end_live(&f);
         }
     }
 }
@@ -231,6 +258,7 @@ pub fn cap_leftovers(dir: &Path, keep: usize) {
         );
         let _ = std::fs::remove_file(old);
         unmark_offered(old);
+        end_live(old);
     }
 }
 

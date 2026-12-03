@@ -2246,3 +2246,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   start; he had not triggered anything. Lead default (owner may reverse): at start, offer ONLY a real crash leftover (a
   recording whose session did not end cleanly: the app or PC died while recording); never offer anything after an update
   restart or a clean quit, and never a recording that ended cleanly (kept quietly in temp with Recent off). Fix in v0.6.2 (P-12).
+  P-12 detail (lead default 2026-12-03): a cleanly ended recording (incl. a trim "Save as copy", rec-*-trimmed) is never offered
+  at start: with Recent on it moves into Recent as before, with Recent off it stays quietly in temp (cap 5). This replaces P-01's
+  "a trim Save as copy IS offered at the next start" and "a failed Save unmarks it so it is offered again" for clean files; real
+  crash leftovers keep P-01's offered-once rule.

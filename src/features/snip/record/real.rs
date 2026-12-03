@@ -105,6 +105,9 @@ struct Live {
 #[derive(Default)]
 pub struct Real {
     live: Option<Live>,
+    /// The temp file of the session that began last (kept after `flush_async` took `live`), so
+    /// a shutdown can end its `.live` note whatever the worker is doing.
+    session: Option<PathBuf>,
     /// The file of the last recording (kept after `flush`, until saved or deleted).
     pub file: Option<PathBuf>,
     /// Tests: the time the session would report.
@@ -146,7 +149,11 @@ impl Real {
         session.raise(fault, why);
         let path = std::env::temp_dir().join(format!("oc-p06-{}.mp4", std::process::id()));
         Real {
-            live: Some(Live { session, path }),
+            live: Some(Live {
+                session,
+                path: path.clone(),
+            }),
+            session: Some(path),
             ..Real::default()
         }
     }
@@ -214,9 +221,16 @@ impl Real {
         // (the start state: nothing of a muted source is ever heard, not even the first packets)
         (cfg.mic_muted, cfg.sound_muted) = (req.mic_muted, !req.sound);
         let session = Session::start(cfg, source, inputs, sink);
+        files::mark_live(&path); // removed when the session ends (`finish`)
+        self.session = Some(path.clone());
         self.live = Some(Live { session, path });
         self.file = None;
         Ok(())
+    }
+
+    /// The temp file of the session that began last (the one its `.live` note sits beside).
+    pub fn session_path(&self) -> Option<&Path> {
+        self.session.as_deref()
     }
 
     pub fn pause(&self) {
@@ -316,6 +330,7 @@ impl Real {
         }
         if let Some(live) = self.live.take() {
             files::mark_discarded(&live.path);
+            files::end_live(&live.path); // discarded, not a crash: even if the delete fails
             std::thread::spawn(move || {
                 let path = live.path.clone();
                 let _ = live.session.stop();
@@ -371,7 +386,9 @@ fn finish(live: Live) -> Flushed {
     let poster = live.session.poster();
     let wave = live.session.wave(audio::player::WAVE_BARS);
     let ran = live.session.is_live();
-    let error = match live.session.stop() {
+    let stopped = live.session.stop();
+    files::end_live(&live.path); // ended (cleanly or with an error): not a crash leftover
+    let error = match stopped {
         Ok(stats) => {
             crate::log!(
                 "[opencircle] recording done: {} frames, {} dropped, {:?}",
@@ -462,6 +479,7 @@ mod tests {
                 Box::new(Null),
             );
             assert!(!session.is_live(), "no frame ever came");
+            files::mark_live(&path);
             let done = finish(Live {
                 session,
                 path: path.clone(),
@@ -469,8 +487,22 @@ mod tests {
             assert_eq!(done.file.is_some(), kept, "{name}");
             assert_eq!(done.nothing, !kept, "{name}");
             assert_eq!(path.exists(), kept, "{name}");
+            assert!(
+                !files::crashed(&path),
+                "P-12: finish ends the session's note: {name}"
+            );
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P-12: discarding a running recording ends its `.live` note at once (the delete may fail).
+    #[test]
+    fn p12_discard_ends_the_live_note() {
+        let mut real = Real::with_fault(Fault::Cancelled, "");
+        let path = real.session_path().unwrap().to_path_buf();
+        files::mark_live(&path);
+        real.discard();
+        assert!(!files::crashed(&path));
     }
 
     /// R-17: Request applies RecordQuality scaling (whole area kept in `from`) and fps.

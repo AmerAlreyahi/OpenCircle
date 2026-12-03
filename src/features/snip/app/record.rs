@@ -1387,9 +1387,15 @@ impl App {
 
     /// Quit and Restart-to-update: a recording that runs is stopped and its file closed (bounded
     /// wait: a stuck encoder cannot hold the exit). NOTHING is deleted or moved here, whatever
-    /// Recent says: the file stays in the temp folder and the next start offers it.
+    /// Recent says: the file stays in the temp folder; the next start does not offer it (P-12),
+    /// because the session's `.live` note is ended here whatever the worker does in time.
     pub(crate) fn record_shutdown(&mut self) {
         self.rec.player = None;
+        let session = self
+            .rec
+            .real
+            .as_ref()
+            .and_then(|r| r.session_path().map(Path::to_path_buf));
         let wait = Duration::from_secs(8);
         let mut done = self
             .rec
@@ -1403,6 +1409,9 @@ impl App {
         }
         if let Some(done) = done {
             self.rec.file = done.file;
+        }
+        if let Some(p) = session {
+            files::end_live(&p); // (a slow `finish` must not leave it: that was the bug)
         }
         self.rec.in_use = true;
     }
@@ -1450,9 +1459,11 @@ impl App {
             if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) {
                 continue;
             }
-            if files::was_offered(&f) {
-                // seen already (offered once, or played / copied / opened): never shown again.
-                // Recent on: into it; off or unable: it stays in temp, quietly (capped above)
+            // only a session that never ended (a crash) is offered. Everything else (a cleanly
+            // ended recording, a trim's `rec-*-trimmed` copy, a file from before the note, one
+            // seen already) is never shown: Recent on: into it; off or unable: it stays in temp,
+            // quietly (capped above)
+            if !files::crashed(&f) || files::was_offered(&f) {
                 if recent_on
                     && settle_unsaved(&f, recent, true, false, RECENT_LIMIT) == Settled::Moved
                 {
@@ -2883,6 +2894,7 @@ mod tests {
             ("rec-0.mp4", "gone"),
         ] {
             std::fs::write(temp.join(n), body).unwrap();
+            files::mark_live(&temp.join(n)); // a killed session's files
         }
         files::mark_discarded(&temp.join("rec-0.mp4")); // a killed worker's discard
         let mut app = app();
@@ -2911,6 +2923,7 @@ mod tests {
         std::fs::create_dir_all(&temp2).unwrap();
         for n in ["rec-1.ogg", "rec-2.mp4"] {
             std::fs::write(temp2.join(n), b"x").unwrap();
+            files::mark_live(&temp2.join(n));
         }
         let mut again = App::idle(iced::window::Id::unique());
         let _ = again.record_offer_leftovers_in(&temp2, Some(&recent2), false);
@@ -2929,6 +2942,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
         std::fs::write(temp.join("rec-1.m4a"), b"x").unwrap();
+        files::mark_live(&temp.join("rec-1.m4a"));
         let wide = platform::monitor::Place {
             origin: (0, 0),
             px: (2556, 1195),
@@ -2949,6 +2963,7 @@ mod tests {
         std::fs::create_dir_all(&temp).unwrap();
         let real = crate::features::snip::record::length::tests::mp4_with(0);
         std::fs::write(temp.join("rec-1.mp4"), real).unwrap();
+        files::mark_live(&temp.join("rec-1.mp4"));
         let mut app = App::idle(iced::window::Id::unique());
         let _ = app.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(
@@ -2958,6 +2973,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
         std::fs::write(temp.join("rec-2.mp4"), b"x").unwrap();
+        files::mark_live(&temp.join("rec-2.mp4"));
         let mut bad = App::idle(iced::window::Id::unique());
         let _ = bad.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(bad.rec.recorded(Duration::ZERO), Duration::ZERO);
@@ -3005,6 +3021,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&temp);
         std::fs::create_dir_all(&temp).unwrap();
         std::fs::write(temp.join("rec-1.m4a"), b"x").unwrap();
+        files::mark_live(&temp.join("rec-1.m4a"));
         let mut app = App::idle(iced::window::Id::unique());
         let _ = app.record_offer_leftovers_in(&temp, None, false);
         assert!(app.rec.bar.audio_only);
@@ -3045,6 +3062,7 @@ mod tests {
         std::fs::create_dir_all(&temp).unwrap();
         let file = temp.join("rec-7.mp4");
         std::fs::write(&file, b"film").unwrap();
+        files::mark_live(&file); // a crash left it
         let mut first = app();
         let _ = first.record_offer_leftovers_in(&temp, Some(&recent), false);
         assert_eq!(first.rec.state, State::Result { audio_only: false });
@@ -3101,6 +3119,7 @@ mod tests {
         assert!(used.exists(), "kept");
         // an unseen one (a crash mid-recording) is still offered
         std::fs::write(temp.join("rec-2.mp4"), b"x").unwrap();
+        files::mark_live(&temp.join("rec-2.mp4"));
         let mut crash = App::idle(iced::window::Id::unique());
         let _ = crash.record_offer_leftovers_in(&temp, None, false);
         assert_eq!(crash.rec.state, State::Result { audio_only: false });
@@ -3211,7 +3230,7 @@ mod tests {
             app.rec.file.as_ref() == Some(&undo),
             "no Undo after the end"
         );
-        // Quit during the window: nothing is deleted, the next start offers it
+        // Quit during the window: nothing is deleted (the next start does not offer it: P-12)
         let kept = fresh("rec-3.mp4");
         let mut quitting = App::idle(iced::window::Id::unique());
         let _ = quitting.record_discard_later(kept.clone(), false);
@@ -3219,7 +3238,107 @@ mod tests {
         assert!(kept.exists(), "Quit keeps the file");
         let mut next = App::idle(iced::window::Id::unique());
         let _ = next.record_offer_leftovers_in(&dir, None, false);
-        assert!(next.rec.file.is_some(), "the next start offers a leftover");
+        assert!(
+            next.rec.file.is_none(),
+            "a clean quit offers nothing (P-12)"
+        );
+        assert!(kept.exists(), "and it stays quietly in temp");
+    }
+
+    /// P-12: a running session taken through the restart's shutdown loses its `.live` note
+    /// (nothing else ends it here), and the next start offers nothing.
+    #[test]
+    fn p12_an_update_restart_ends_the_session_note() {
+        let mut app = App::idle(iced::window::Id::unique());
+        app.rec.real = Some(Real::with_fault(Fault::Cancelled, ""));
+        let path = app
+            .rec
+            .real
+            .as_ref()
+            .unwrap()
+            .session_path()
+            .unwrap()
+            .to_path_buf();
+        files::mark_live(&path);
+        assert!(files::crashed(&path));
+        app.record_shutdown(); // (the Restart's first step)
+        assert!(!files::crashed(&path), "the note is gone");
+        let dir = path.parent().unwrap().join("oc-p12-restart");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rec-1.mp4"), b"film").unwrap();
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert!(next.rec.file.is_none(), "nothing offered");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P-12: a clean file (and a trim's copy) is never offered: Recent on moves it into Recent,
+    /// Recent off keeps it quietly in temp.
+    #[test]
+    fn p12_clean_files_go_to_recent_or_stay_quiet() {
+        let dir = crate::shared::paths::test_dir("rec-p12-recent");
+        let _ = std::fs::remove_dir_all(&dir);
+        let (temp, recent) = (dir.join("tmp"), dir.join("recent").join("recordings"));
+        std::fs::create_dir_all(&temp).unwrap();
+        let names = ["rec-1.mp4", "rec-2.ogg", "rec-1-trimmed.mp4"];
+        for n in names {
+            std::fs::write(temp.join(n), b"x").unwrap();
+        }
+        let mut off = App::idle(iced::window::Id::unique());
+        let _ = off.record_offer_leftovers_in(&temp, Some(&recent), false);
+        assert!(off.rec.file.is_none(), "Recent off: nothing offered");
+        assert!(names.iter().all(|n| temp.join(n).exists()), "kept in temp");
+        assert!(!recent.exists(), "nothing moved");
+        let mut on = App::idle(iced::window::Id::unique());
+        let _ = on.record_offer_leftovers_in(&temp, Some(&recent), true);
+        assert!(on.rec.file.is_none(), "Recent on: nothing offered");
+        assert!(
+            names.iter().all(|n| recent.join(n).exists()),
+            "moved to Recent"
+        );
+        assert!(names.iter().all(|n| !temp.join(n).exists()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// P-12 (root cause: Quit / Restart-to-update kept the file "for the next start's offer", and
+    /// every unseen temp file was offered). Only a session that never ended is offered now.
+    #[test]
+    fn p12_only_a_crashed_session_is_offered_once() {
+        let dir = crate::shared::paths::test_dir("rec-p12");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let w = |n: &str| {
+            std::fs::write(dir.join(n), b"film").unwrap();
+            dir.join(n)
+        };
+        // cleanly ended video + audio, an old unmarked file: never offered
+        for n in ["rec-1.mp4", "rec-2.ogg", "rec-3.mp4"] {
+            let f = w(n);
+            files::mark_live(&f); // started ...
+            files::end_live(&f); // ... and ended cleanly
+        }
+        let _ = w("rec-4.m4a"); // from before the note existed
+        let mut app = App::idle(iced::window::Id::unique());
+        let _ = app.record_offer_leftovers_in(&dir, None, false);
+        assert!(app.rec.file.is_none(), "nothing offered");
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert!(next.rec.file.is_none(), "an update restart offers nothing");
+        // a killed session (the note stays): offered once
+        let killed = w("rec-6.mp4");
+        files::mark_live(&killed);
+        let mut start = App::idle(iced::window::Id::unique());
+        let _ = start.record_offer_leftovers_in(&dir, None, false);
+        assert_eq!(start.rec.file, Some(killed.clone()), "the crash leftover");
+        let mut again = App::idle(iced::window::Id::unique());
+        let _ = again.record_offer_leftovers_in(&dir, None, false);
+        assert!(again.rec.file.is_none(), "offered once only");
+        assert!(
+            killed.exists(),
+            "the offered file is never deleted (the cap-5 cleanup is old)"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// R04B-5: a new recording starting closes a pending discard's pill (its Undo restores
@@ -3249,10 +3368,10 @@ mod tests {
         let _ = app.update(Message::Windows(crate::app::windows::Msg::ToastAction));
         assert_eq!(app.rec.state, state, "Undo restores nothing");
         assert!(app.rec.file.is_none() && !pill(&app));
-        // ... and it is the next start's offer
+        // ... and it stays quietly in temp: it ended cleanly, so the next start offers nothing (P-12)
         let mut next = App::idle(iced::window::Id::unique());
         let _ = next.record_offer_leftovers_in(&dir, None, false);
-        assert_eq!(next.rec.file.as_ref(), Some(&open));
+        assert!(next.rec.file.is_none());
     }
 
     /// R04B-10: the discard pill's end, a replacement and the Snip pill hand back the task that
