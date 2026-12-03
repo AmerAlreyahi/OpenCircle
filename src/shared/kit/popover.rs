@@ -24,6 +24,8 @@ pub enum Corner {
     /// Over the start edge, at the bottom.
     #[cfg(test)]
     BottomStart,
+    /// Over the end edge, at the bottom (a menu that opens up from a row of buttons).
+    BottomEnd,
     /// Under the start edge (left; right in right-to-left).
     TopStart,
 }
@@ -76,6 +78,17 @@ pub fn over<'a, Message: Clone + 'a>(
     over_with(base, content, corner, offset, close, true)
 }
 
+/// `over` for content that is already a panel (a menu): no card around it, no X.
+pub fn over_bare<'a, Message: Clone + 'a>(
+    base: Element<'a, Message>,
+    content: Element<'a, Message>,
+    corner: Corner,
+    offset: Padding,
+    close: Message,
+) -> Element<'a, Message> {
+    over_with(base, content, corner, offset, close, false)
+}
+
 fn over_with<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     content: Element<'a, Message>,
@@ -90,13 +103,14 @@ fn over_with<'a, Message: Clone + 'a>(
         .width(Fill)
         .height(Fill)
         .align_x(match corner {
-            Corner::TopEnd => dir::end(),
+            Corner::TopEnd | Corner::BottomEnd => dir::end(),
             #[cfg(test)]
             Corner::BottomStart => dir::start(),
             Corner::TopStart => dir::start(),
         })
         .align_y(match corner {
             Corner::TopEnd | Corner::TopStart => iced::alignment::Vertical::Top,
+            Corner::BottomEnd => iced::alignment::Vertical::Bottom,
             #[cfg(test)]
             Corner::BottomStart => iced::alignment::Vertical::Bottom,
         });

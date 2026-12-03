@@ -182,6 +182,55 @@ fn decode_line(loc: &str, audio_only: bool, audio: bool) -> String {
     }
 }
 
+/// The front of a picture-only decode of `src`, up to raw pictures. A recording of this app is
+/// H.264 in an MP4 or VP8 in a WebM, so its own demuxer and decoder are named, on ONE thread:
+/// `decodebin` loads every plugin it tries (~170 MB resident) and a decoder's frame threads hold
+/// several full pictures each (~150 MB more at 1080p). `any` asks for `decodebin` anyway: a file
+/// of another kind, or a PC without those decoders.
+fn picture_head(gst: &Gst, src: &Path, any: bool) -> String {
+    let loc = quote_location(src);
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let has = |names: &[&str]| names.iter().all(|n| gst.has(n));
+    match ext {
+        "mp4" if !any && has(&["qtdemux", "avdec_h264"]) => {
+            format!("filesrc location={loc} ! qtdemux name=d d.video_0 ! avdec_h264 max-threads=1")
+        }
+        "webm" if !any && has(&["matroskademux", "vp8dec"]) => {
+            format!("filesrc location={loc} ! matroskademux name=d d.video_0 ! vp8dec threads=1")
+        }
+        _ => format!("filesrc location={loc} ! decodebin"),
+    }
+}
+
+/// The GIF's decode line (picture only): scaled to `to` (`gif_clip::size` of the picture's own
+/// size, so never enlarged, the ratio kept) BEFORE the RGBA convert, inside the pipeline, so a
+/// full-size picture never reaches the app; one picture waits at the queue and one at the sink.
+fn gif_decode_line(head: &str, (w, h): (u32, u32)) -> String {
+    format!(
+        "{head} ! queue max-size-buffers=2 ! videoscale ! \
+         video/x-raw,width={w},height={h} ! videoconvert ! video/x-raw,format=RGBA ! \
+         appsink name=vsink sync=false max-buffers=1"
+    )
+}
+
+/// The size of the first picture of a decode of `head` (it stops after that one picture).
+fn picture_size(gst: &'static Gst, head: &str) -> Option<(u32, u32)> {
+    let line =
+        format!("{head} ! queue max-size-buffers=1 ! appsink name=vsink sync=false max-buffers=1");
+    let dec = gst.decode(&line).ok()?;
+    let since = std::time::Instant::now();
+    while since.elapsed() < STALL {
+        if let Some(sample) = dec.pull(false, Duration::from_millis(200)) {
+            let (w, h, _) = sample.video_caps();
+            return Some((w.max(1), h.max(1)));
+        }
+        if dec.error().is_some() {
+            break;
+        }
+    }
+    None
+}
+
 const RATE: u128 = 48_000;
 
 /// Nanoseconds of `f` sound frames at 48 kHz.
@@ -348,6 +397,74 @@ pub(super) fn trim_file(
     Ok(())
 }
 
+/// Every picture of `src` in `[start, end)` as RGBA (`each(rgba, width, height, time since start)`),
+/// decoded in order; `each` failing or `cancel` raised ends it. (R-18: the GIF's source.)
+pub(super) fn frames(
+    src: &Path,
+    start: Duration,
+    end: Duration,
+    cancel: &AtomicBool,
+    each: super::gif_clip::Each,
+) -> Result<(), String> {
+    let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
+    let own = picture_head(gst, src, false);
+    let (head, (w, h)) = match picture_size(gst, &own) {
+        Some(size) => (own, size),
+        None => {
+            let any = picture_head(gst, src, true);
+            let size = picture_size(gst, &any)
+                .ok_or_else(|| gst.no_picture_text(src, "the recording gave no picture"))?;
+            (any, size)
+        }
+    };
+    let dec = gst.decode(&gif_decode_line(&head, super::gif_clip::size(w, h)))?;
+    if !start.is_zero() && !dec.seek(start, Duration::from_secs(10)) {
+        crate::log!("[opencircle] gif: no seek, decoding from the start");
+    }
+    let mut video = Lane {
+        held: None,
+        done: false,
+        past: false,
+    };
+    let mut any = false;
+    let mut last_data = std::time::Instant::now();
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        video.fill(&dec, false)?;
+        let Some((sample, t)) = video.held.take() else {
+            match video.done {
+                true => break,
+                false if last_data.elapsed() > STALL => {
+                    return Err(gst.no_picture_text(src, "the recording gave no picture"));
+                }
+                false => continue,
+            }
+        };
+        last_data = std::time::Instant::now();
+        if t >= end {
+            break;
+        }
+        if t < start {
+            continue;
+        }
+        let (w, h, _) = sample.video_caps();
+        let want = w as usize * h as usize * 4;
+        sample
+            .bytes(|b| match b.len() >= want && want > 0 {
+                true => each(&b[..want], w, h, t - start),
+                false => Err("a picture of the recording could not be read".to_string()),
+            })
+            .ok_or("a picture of the recording could not be read")??;
+        any = true;
+    }
+    match any {
+        true => Ok(()),
+        false => Err(gst.no_picture_text(src, "the recording gave no picture")),
+    }
+}
+
 /// The muxer element (with its options) the extension `ext` of a file written here picks.
 fn muxer(ext: &str) -> &'static str {
     match ext {
@@ -405,7 +522,10 @@ fn copy_demux_line(
         )
     };
     Ok(match (audio_only, audio) {
-        (true, _) => format!("{head} d. ! {}", sink("asink")),
+        // the sound's own pad: a picture file's first pad is its picture (an ogg file's one pad
+        // has a serial for its name)
+        (true, _) if demux == "oggdemux" => format!("{head} d. ! {}", sink("asink")),
+        (true, _) => format!("{head} d.audio_0 ! {}", sink("asink")),
         (false, true) => format!(
             "{head} d.video_0 ! {} d.audio_0 ! {}",
             sink("vsink"),
@@ -428,6 +548,11 @@ fn copy_mux_line(
     demuxer_of(ext)?;
     let mux = muxer(ext);
     need(&has, &[mux.split(' ').next().unwrap_or(mux), "appsrc"])?;
+    // Opus taken out of an MP4 / WebM has no stream headers, which an Ogg file starts with
+    let with_headers = audio_caps
+        .filter(|_| ext == "ogg")
+        .and_then(opus_headers_caps);
+    let audio_caps = with_headers.as_deref().or(audio_caps);
     let file = dst
         .to_string_lossy()
         .replace('\\', "\\\\")
@@ -450,21 +575,66 @@ fn copy_mux_line(
     Ok(line)
 }
 
+/// The two header packets an Ogg Opus stream starts with (OpusHead, OpusTags), built from the
+/// caps of an Opus stream that came without them (out of an MP4 / WebM), added to those caps as
+/// `streamheader`; none when the caps are not Opus or already have them.
+fn opus_headers_caps(caps: &str) -> Option<String> {
+    let num = |key: &str| -> Option<u32> {
+        // (" rate=" only: not the end of "bitrate=")
+        let at = caps.find(&format!(" {key}=(int)"))? + key.len() + 7;
+        caps[at..]
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
+    };
+    if !caps.starts_with("audio/x-opus") || caps.contains("streamheader") {
+        return None;
+    }
+    let (rate, channels) = (num("rate").unwrap_or(48_000), num("channels").unwrap_or(2));
+    let mut head = b"OpusHead".to_vec();
+    head.extend([1, channels as u8]);
+    head.extend(312u16.to_le_bytes()); // the encoder's usual pre-skip
+    head.extend(rate.to_le_bytes());
+    head.extend(0i16.to_le_bytes());
+    head.push(0); // mapping family 0: mono or stereo
+    let vendor = b"OpenCircle";
+    let mut tags = b"OpusTags".to_vec();
+    tags.extend((vendor.len() as u32).to_le_bytes());
+    tags.extend(vendor);
+    tags.extend(0u32.to_le_bytes());
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    Some(format!(
+        "{caps}, streamheader=(buffer)<{}, {}>",
+        hex(&head),
+        hex(&tags)
+    ))
+}
+
+/// Whether a stream copy carries the sound: a sound alone always, a picture's only when the file
+/// has one and the copy is not "without sound" (R-18: then the sound is never even looked for).
+fn wants_audio(audio_only: bool, no_sound: bool, file_has: impl FnOnce() -> bool) -> bool {
+    audio_only || (!no_sound && file_has())
+}
+
 /// Cuts `[start, end]` by copying the compressed streams (no encoder, no decoder): the demuxer
 /// is moved to the keyframe at or before `start` and stopped at `end`, its buffers are written to
 /// the same container again with their times moved so the file starts at 0.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn trim_copy(
     src: &Path,
     dst: &Path,
     start: Duration,
     end: Duration,
     audio_only: bool,
+    no_sound: bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), String> {
     let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
-    let audio = audio_only || gst.has_audio(src);
-    let ext = dst.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let audio = wants_audio(audio_only, no_sound, || gst.has_audio(src));
+    // the demuxer is the SOURCE's (a sound taken out of an .mp4 into an .ogg is read by qtdemux)
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
     let line = copy_demux_line(|e| gst.has(e), src, ext, audio_only, audio)?;
     let dec = gst.decode(&line)?;
     dec.seek_cut(start, end, Duration::from_secs(10), cancel)?;
@@ -1470,6 +1640,96 @@ mod tests {
                 false => eprintln!("{ext}: plugins missing, the real trim was not run"),
             }
         }
+    }
+
+    /// R-18: a stream copy carries the sound only when asked (a sound alone: always; a picture:
+    /// when the file has one and the copy is not "without sound", then it is not even looked for).
+    #[test]
+    fn r18_the_sound_is_carried_only_when_wanted() {
+        let looked = std::cell::Cell::new(0);
+        let has = |yes| {
+            let looked = &looked;
+            move || {
+                looked.set(looked.get() + 1);
+                yes
+            }
+        };
+        assert!(wants_audio(false, false, has(true)));
+        assert!(!wants_audio(false, false, has(false)));
+        assert!(
+            !wants_audio(false, true, has(true)),
+            "without sound drops it"
+        );
+        assert!(
+            wants_audio(true, false, has(false)),
+            "a sound alone is the sound"
+        );
+        assert_eq!(looked.get(), 2, "without sound never looks for one");
+        // sound only out of an MP4 / WebM is the sound's own demux into the Ogg muxer, no picture
+        let all = |_: &str| true;
+        for ext in ["mp4", "webm"] {
+            let dec = copy_demux_line(all, Path::new("/s/in"), ext, true, true).unwrap();
+            let mux =
+                copy_mux_line(all, Path::new("/d/o.ogg"), None, Some("audio/x-opus")).unwrap();
+            assert!(!dec.contains("vsink") && dec.contains("asink"), "{dec}");
+            assert!(
+                dec.contains("d.audio_0"),
+                "the sound's own pad, not the first: {dec}"
+            );
+            assert!(mux.starts_with("oggmux") && !mux.contains("vsrc"), "{mux}");
+        }
+    }
+
+    /// R-18: Opus out of an MP4 gets its Ogg headers (OpusHead + OpusTags) in the caps; caps that
+    /// have them, or are not Opus, are left alone.
+    #[test]
+    fn r18_opus_without_headers_gets_them_for_ogg() {
+        let c = opus_headers_caps(
+            "audio/x-opus, rate=(int)48000, channels=(int)2, channel-mapping-family=(int)0",
+        )
+        .expect("headers added");
+        assert!(c.contains("streamheader=(buffer)<4f707573486561"), "{c}");
+        assert!(c.contains(", 4f70757354616773"), "{c}");
+        assert!(opus_headers_caps(&c).is_none(), "already has them");
+        assert!(opus_headers_caps("audio/mpeg, rate=(int)48000").is_none());
+        let c =
+            opus_headers_caps("audio/x-opus, bitrate=(int)64000, rate=(int)44100, channels=(int)1")
+                .unwrap();
+        // rate 44100 = 44 ac 00 00 (LE), channels 1: not the bitrate's 64000
+        assert!(c.contains("0101380144ac0000"), "{c}");
+    }
+
+    /// R-18: the GIF's decode line scales to the given size before the RGBA convert, with one
+    /// picture at its sink.
+    #[test]
+    fn r18_the_gif_decode_line_scales_before_the_convert_with_one_buffer() {
+        let line = gif_decode_line("filesrc location=\"/s/in.mp4\" ! decodebin", (800, 450));
+        let at = |w: &str| line.find(w).unwrap_or_else(|| panic!("{w} in {line}"));
+        assert!(at("videoscale") < at("videoconvert"), "{line}");
+        assert!(line.contains("width=800,height=450"), "{line}");
+        assert!(line.contains("max-buffers=1"), "{line}");
+    }
+
+    /// R-18: the three exports of a real clip (the shared check, this backend's readers).
+    #[test]
+    fn r18_the_real_exports_have_their_streams() {
+        let Some(gst) = Gst::get().filter(|g| g.has("decodebin")) else {
+            return eprintln!("no GStreamer decoders: the real exports were not run");
+        };
+        if !(gst.has("x264enc") && gst.has("mp4mux") && gst.has("opusenc") && gst.has("oggmux")) {
+            return eprintln!("plugins missing: the real exports were not run");
+        }
+        super::super::tests::export_a_real_clip(
+            "ogg",
+            |p| {
+                (
+                    !keyframes_of(p).is_empty(),
+                    Gst::get().is_some_and(|g| g.has_audio(p)),
+                )
+            },
+            length_of,
+            picture_of,
+        );
     }
 
     /// R-17 fix round: x264enc pass=qual sets bitrate={peak_kbps} explicitly (not default 2048),

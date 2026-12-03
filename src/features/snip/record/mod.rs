@@ -3,6 +3,7 @@
 //! R-02: the pure state machine (`state`) and the pause-aware clock (`clock`).
 
 pub mod clock;
+pub mod export_menu;
 pub mod fake;
 pub mod files;
 pub mod length;

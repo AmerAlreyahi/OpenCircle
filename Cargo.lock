@@ -3879,6 +3879,7 @@ dependencies = [
  "arboard",
  "base64 0.22.1",
  "clipper2-rust",
+ "color_quant",
  "cosmic-text",
  "cpal",
  "dirs",

@@ -11,10 +11,12 @@ use iced::widget::{image, mouse_area};
 use iced::{Element, Size, mouse};
 
 use crate::features::snip::record::clock;
+use crate::features::snip::record::export_menu::{self, Item, Place};
 use crate::features::snip::record::session::{POSTER_H, POSTER_W};
+use crate::features::snip::screens::export_menu as menu;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::tooltip::tip;
-use crate::shared::kit::{dir, grip, icon_button, recording as parts};
+use crate::shared::kit::{dir, grip, icon_button, popover, recording as parts};
 use crate::shared::widget::dismiss::{self, Hold};
 use crate::t;
 
@@ -48,6 +50,12 @@ pub enum Msg {
     DragOut,
     /// Open / expand the audio chip into the simple trim player.
     Expand,
+    /// The export menu (R-18) opens or closes from the Save area; a row sends `Export`.
+    OpenMenu,
+    CloseMenu,
+    Export(Item),
+    /// Stop of the export that runs (its status line).
+    StopExport,
     /// Click or drag on the audio waveform: seek to per-mille (0..=1000) of duration.
     Seek(u16),
 }
@@ -72,6 +80,12 @@ pub struct Thumb {
     pub saved_label: Option<String>,
     /// Time shown so far; the timer line is what is left of SLIDE.
     pub shown: Duration,
+    /// The export menu is open (it holds the timer like the pointer does).
+    pub menu: bool,
+    /// An export of the widget runs (`0..=1`): the status line shows it with its Stop.
+    pub saving: Option<f32>,
+    /// Another save runs (an export here, or one in the trim player): the menu's rows are off.
+    pub busy: bool,
 }
 
 impl Thumb {
@@ -88,6 +102,9 @@ impl Thumb {
             loading: false,
             saved_label: None,
             shown: Duration::ZERO,
+            menu: false,
+            saving: None,
+            busy: false,
         }
     }
 
@@ -125,7 +142,7 @@ impl Thumb {
             }
         }
         let hold = Hold {
-            hover: self.hover,
+            hover: self.hover || self.menu || self.saving.is_some(),
             drag: self.pinned,
             play: self.playing,
         };
@@ -141,6 +158,8 @@ impl Thumb {
         match msg {
             Msg::Hover(on) => self.hover = on,
             Msg::Grab => self.pinned = true,
+            Msg::OpenMenu => self.menu = !self.menu && !self.audio_only,
+            Msg::CloseMenu | Msg::Export(_) => self.menu = false,
             Msg::Play if self.audio_only => {
                 self.loading = false;
                 self.playing = !self.playing;
@@ -189,6 +208,13 @@ impl Thumb {
 
     /// The centred status line: where it was saved, or "Not saved . Save".
     fn status(&self) -> Element<'_, Msg> {
+        if let Some(p) = self.saving {
+            let pct = (p.clamp(0.0, 1.0) * 100.0).round() as u32;
+            return parts::result_button(
+                format!("{} {pct}% · {}", t!(export_saving), t!(trim_stop)),
+                Msg::StopExport,
+            );
+        }
         match &self.saved_label {
             Some(folder) => {
                 parts::result_link(t!(rec_saved_in).replace("{}", folder), Msg::ShowInFolder)
@@ -214,7 +240,19 @@ impl Thumb {
             ),
             (Icon::Trash.glyph(), t!(rec_delete), false, Msg::Delete),
         ];
-        parts::actions(Self::tipped(words, top))
+        let mut actions = Self::tipped(words, top);
+        // the export menu's opener sits after Save (video only: a sound keeps its own Save)
+        if !self.audio_only {
+            actions.insert(
+                2,
+                tip(
+                    parts::action(Icon::ChevronDown.glyph(), false, Msg::OpenMenu),
+                    t!(export_more),
+                    top,
+                ),
+            );
+        }
+        parts::actions(actions)
     }
 
     /// The action buttons with their tooltips; Delete (the Trash glyph) tints red when hot.
@@ -252,13 +290,37 @@ impl Thumb {
             .on_press(Msg::DragOut)
             .interaction(mouse::Interaction::Grab)
             .into();
-        parts::video_result(
+        let card = parts::video_result(
             corners,
             poster_drag,
             self.video_actions(),
             self.status(),
             self.left(),
-        )
+        );
+        match self.menu {
+            false => card,
+            true => {
+                let rows = export_menu::rows(
+                    Place::ResultWidget,
+                    self.audio_only,
+                    self.duration,
+                    self.busy,
+                );
+                // opens upward from the actions row, at the end edge
+                popover::over_bare(
+                    card,
+                    menu::view(&rows, self.duration, self.busy, Msg::Export),
+                    popover::Corner::BottomEnd,
+                    iced::Padding {
+                        top: 0.0,
+                        right: len(12.0),
+                        bottom: len(THUMB.height - POSTER_H),
+                        left: len(12.0),
+                    },
+                    Msg::CloseMenu,
+                )
+            }
+        }
     }
 
     fn chip(&self, corners: f32) -> Element<'_, Msg> {
@@ -469,6 +531,95 @@ mod tests {
             "playing pauses auto-dismiss"
         );
         assert_eq!(a.play_pos, Duration::from_secs(4));
+    }
+
+    /// Every message a click anywhere on `t`'s view sends.
+    fn clicks(t: &Thumb, radius: f32) -> Vec<Msg> {
+        let size = t.size();
+        let mut all = Vec::new();
+        for x in (0..size.width as u32).step_by(6) {
+            for y in (0..size.height as u32).step_by(6) {
+                all.extend(shot::click(
+                    t.view(radius),
+                    size,
+                    Point::new(x as f32, y as f32),
+                ));
+            }
+        }
+        all
+    }
+
+    /// R-18: a video's Save area has the menu's opener, a sound's does not; open, the menu's rows
+    /// send their item (no Exact cut here), and a press outside closes it; it holds the timer.
+    #[test]
+    fn r18_the_result_widget_has_the_export_menu_for_video_only() {
+        let mut v = video();
+        assert!(clicks(&v, RADIUS).contains(&Msg::OpenMenu));
+        assert!(!clicks(&audio(), CHIP_RADIUS).contains(&Msg::OpenMenu));
+        v.update(Msg::OpenMenu);
+        assert!(v.menu);
+        let open = clicks(&v, RADIUS);
+        for item in [Item::Mp4, Item::NoSound, Item::Gif, Item::SoundOnly] {
+            assert!(
+                open.contains(&Msg::Export(item)),
+                "{item:?} missing: {open:?}"
+            );
+        }
+        assert!(!open.contains(&Msg::Export(Item::Exact)));
+        assert!(open.contains(&Msg::CloseMenu), "a press outside closes it");
+        v.shown = Duration::ZERO;
+        v.saved_label = None;
+        assert!(!v.tick(SLIDE * 3), "an open menu holds the timer");
+        v.update(Msg::Export(Item::Gif));
+        assert!(!v.menu, "a pick closes it");
+        let mut a = audio();
+        a.update(Msg::OpenMenu);
+        assert!(!a.menu, "a sound has no menu");
+    }
+
+    /// R-18: while an export runs the status line shows its progress with Stop (which sends
+    /// StopExport), and while another save runs every menu row is off.
+    #[test]
+    fn r18_the_status_line_shows_the_export_with_stop_and_busy_turns_the_rows_off() {
+        let mut v = video();
+        v.saved_label = None;
+        v.saving = Some(0.42);
+        let size = v.size();
+        let words = shot::texts_at(v.view(RADIUS), size);
+        assert!(words.iter().any(|(_, w)| w.contains("42%")), "{words:?}");
+        assert!(clicks(&v, RADIUS).contains(&Msg::StopExport));
+        assert!(!v.tick(SLIDE * 3), "a running export holds the timer");
+        let mut b = video();
+        b.busy = true;
+        b.update(Msg::OpenMenu);
+        let all = clicks(&b, RADIUS);
+        assert!(
+            !all.iter().any(|m| matches!(m, Msg::Export(_))),
+            "busy: no row answers: {all:?}"
+        );
+    }
+
+    /// R-18: a clip over a minute has its GIF row off (no message), over 15 s the warning shows.
+    #[test]
+    fn r18_the_result_widgets_menu_turns_the_gif_off_over_a_minute() {
+        let mut long = video();
+        long.duration = Duration::from_secs(61);
+        long.update(Msg::OpenMenu);
+        let all = clicks(&long, RADIUS);
+        assert!(!all.contains(&Msg::Export(Item::Gif)), "off above 60 s");
+        assert!(all.contains(&Msg::Export(Item::NoSound)));
+        let words = |t: &Thumb| {
+            shot::texts_at(t.view(RADIUS), t.size())
+                .into_iter()
+                .map(|(_, w)| w)
+                .collect::<Vec<_>>()
+        };
+        assert!(!words(&long).iter().any(|w| w.contains("Long clips")));
+        let mut mid = video();
+        mid.duration = Duration::from_secs(30);
+        mid.update(Msg::OpenMenu);
+        assert!(words(&mid).iter().any(|w| w.contains("Long clips")));
+        assert!(clicks(&mid, RADIUS).contains(&Msg::Export(Item::Gif)));
     }
 
     /// B08-A1: the video widget is 380x295 and the audio chip 380x204, and no other

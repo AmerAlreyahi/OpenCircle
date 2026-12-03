@@ -1752,9 +1752,10 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     .into()
 }
 
-/// Action row: Cancel | Save as copy | Save trimmed.
+/// Action row: Cancel | Save as copy | Save trimmed | (v).
 /// `copy`: the Save as copy button (none while the trim player asks to discard); `question`: a
-/// line at the start edge (the discard question).
+/// line at the start edge (the discard question); `more`: the export menu's opener, a chevron
+/// joined to Save (R-18; none for audio and while the discard question shows).
 pub fn trim_actions<'a, M: Clone + 'a>(
     cancel_label: &'a str,
     copy: Option<(&'a str, M)>,
@@ -1762,6 +1763,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     question: Option<&'a str>,
     on_cancel: M,
     on_save: Option<M>,
+    more: Option<M>,
 ) -> Element<'a, M> {
     let enabled = on_save.is_some();
     let cancel = focus::press(
@@ -1890,6 +1892,38 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     items.extend([Space::new().width(Fill).into(), cancel.into()]);
     items.extend(copy.map(Into::into));
     items.push(save.into());
+    items.extend(more.map(|on_more| {
+        let chevron: Element<'a, M> = focus::press(
+            button(
+                container(icon(Icon::ChevronDown, 16.0).color(fixed::TRIM_TEXT))
+                    .center_x(Fill)
+                    .center_y(Fill),
+            )
+            .width(len(40.0))
+            .height(len(40.0))
+            .padding(0)
+            .style(|_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        if hot {
+                            fixed::TRIM_RING
+                        } else {
+                            fixed::TRIM_LINE
+                        }
+                        .into(),
+                    ),
+                    text_color: fixed::TRIM_TEXT,
+                    border: Border::default().rounded(half(12.0)),
+                    ..button::Style::default()
+                }
+            }),
+            12.0,
+            Some(on_more),
+        )
+        .into();
+        chevron
+    }));
     dir::row(items).spacing(len(10.0)).align_y(Center).into()
 }
 

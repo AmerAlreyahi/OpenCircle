@@ -9,6 +9,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+pub mod gif_clip;
 #[cfg(target_os = "linux")]
 mod gst;
 #[cfg(windows)]
@@ -318,6 +319,39 @@ pub fn save_cut(
     }
 }
 
+/// The other ways to save a recording (R-18; the MP4 is `save_cut`): `NoSound` and `SoundOnly`
+/// copy the compressed streams (no encoder, no decoder); `Gif` is the one re-encode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Export {
+    NoSound,
+    SoundOnly,
+    Gif,
+}
+
+/// Writes `[start, end]` of `src` into `dst` the way `how` says (see `Export`), reporting
+/// progress `0.0..=1.0` and aborting if `cancel` becomes `true`; a stopped export leaves no `dst`.
+pub fn export(
+    how: Export,
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
+    match how {
+        Export::NoSound => copy_streams(src, dst, start, end, false, true, cancel, progress),
+        Export::SoundOnly => copy_streams(src, dst, start, end, true, false, cancel, progress),
+        Export::Gif => {
+            let done = gif_clip::write(src, dst, start, end, cancel, progress);
+            if done.is_err() {
+                let _ = std::fs::remove_file(dst);
+            }
+            done
+        }
+    }
+}
+
 /// A plain byte copy of `src` to `dst`, by chunks so the progress moves and a stop is seen
 /// within one chunk; a stopped copy leaves no `dst`.
 pub fn copy_file(
@@ -370,10 +404,25 @@ pub fn trim_copy(
     cancel: &std::sync::atomic::AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), String> {
+    copy_streams(src, dst, start, end, audio_only, false, cancel, progress)
+}
+
+/// `trim_copy`; `no_sound` copies the picture's stream alone (R-18 "Save without sound").
+#[allow(clippy::too_many_arguments)]
+fn copy_streams(
+    src: &Path,
+    dst: &Path,
+    start: Duration,
+    end: Duration,
+    audio_only: bool,
+    no_sound: bool,
+    cancel: &std::sync::atomic::AtomicBool,
+    progress: &mut dyn FnMut(f32),
+) -> Result<(), String> {
     if end <= start {
         return Err("trim range is empty".into());
     }
-    let done = imp::trim_copy(src, dst, start, end, audio_only, cancel, progress);
+    let done = imp::trim_copy(src, dst, start, end, audio_only, no_sound, cancel, progress);
     // a copy that ended early (stopped, or failed) leaves nothing behind
     if done.is_err() {
         let _ = std::fs::remove_file(dst);
@@ -738,6 +787,115 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// R-18: a 6 s clip (picture and sound) saved the three other ways, 2-4 s of it, each result
+    /// read back by this backend (`streams_of`: whether it has a picture, whether a sound):
+    /// - without sound: a picture, no sound, the picture right side up, ~2 s;
+    /// - sound only: a sound, no picture, ~2 s;
+    /// - GIF: 20 frames of 10 cs, at most 800 wide, the colours kept.
+    ///
+    /// No encoder of the recorder is opened by any of them; a stop raised after the first progress
+    /// ends each within a deadline as "cancelled" and leaves no file. A PC without the encoders
+    /// or the demuxers skips with a note.
+    pub(super) fn export_a_real_clip(
+        sound_ext: &str,
+        streams_of: fn(&Path) -> (bool, bool),
+        length_of: fn(&Path) -> Option<Duration>,
+        picture_of: fn(&Path) -> Option<(u32, bool, bool)>,
+    ) {
+        let dir = std::env::temp_dir().join(format!("oc-export-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("rec.mp4");
+        if let Err(why) = write_clip(&src, true, 180) {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("no sink here ({why}), the real exports were not run");
+        }
+        let (a, b) = (Duration::from_secs(2), Duration::from_secs(4));
+        let opened = ENCODERS_OPENED.with(std::cell::Cell::get);
+        let run = |how, out: &Path, stop: &std::sync::atomic::AtomicBool| {
+            let mut last = 0.0;
+            let done = export(how, &src, out, a, b, stop, &mut |p| last = p);
+            (done, last)
+        };
+        let go = std::sync::atomic::AtomicBool::new(false);
+
+        let quiet = dir.join("quiet.mp4");
+        let (done, last) = run(Export::NoSound, &quiet, &go);
+        if let Err(why) = &done
+            && why.starts_with("Cutting needs")
+        {
+            let _ = std::fs::remove_dir_all(&dir);
+            return eprintln!("{why}, the real exports were not run");
+        }
+        done.unwrap();
+        assert_eq!(last, 1.0);
+        assert_eq!(
+            streams_of(&quiet),
+            (true, false),
+            "without sound: a picture alone"
+        );
+        let (frames, varied, upright) = picture_of(&quiet).expect("a picture");
+        assert!(
+            frames >= 25 && varied && upright,
+            "{frames} {varied} {upright}"
+        );
+        let kept = length_of(&quiet).expect("a length").as_secs_f64();
+        assert!((1.8..=3.6).contains(&kept), "{kept} s of 2-4 s");
+
+        let sound = dir.join(format!("sound.{sound_ext}"));
+        run(Export::SoundOnly, &sound, &go).0.unwrap();
+        assert_eq!(streams_of(&sound), (false, true), "sound only: no picture");
+        let kept = length_of(&sound).expect("a length").as_secs_f64();
+        assert!((1.8..=2.2).contains(&kept), "{kept} s of 2 s");
+
+        let anim = dir.join("clip.gif");
+        run(Export::Gif, &anim, &go).0.unwrap();
+        let mut d = ::gif::DecodeOptions::new();
+        d.set_color_output(::gif::ColorOutput::RGBA);
+        let mut r = d.read_info(std::fs::File::open(&anim).unwrap()).unwrap();
+        assert_eq!(r.width(), 640, "a 640 px clip is not enlarged");
+        let (mut n, mut first) = (0, None);
+        while let Some(f) = r.read_next_frame().unwrap() {
+            assert_eq!(f.delay, 10);
+            first.get_or_insert_with(|| f.buffer.to_vec());
+            n += 1;
+        }
+        assert!((19..=21).contains(&n), "{n} frames for 2 s at 10 fps");
+        let px = first.unwrap();
+        assert!(
+            red_over_blue(&px, r.width() as usize, r.height() as usize),
+            "the GIF is upright and keeps its colours"
+        );
+
+        assert_eq!(
+            ENCODERS_OPENED.with(std::cell::Cell::get),
+            opened,
+            "no encoder"
+        );
+
+        for (how, name) in [
+            (Export::NoSound, "stop.mp4"),
+            (Export::SoundOnly, "stop.snd"),
+            (Export::Gif, "stop.gif"),
+        ] {
+            let out = if how == Export::SoundOnly {
+                dir.join(format!("stop.{sound_ext}"))
+            } else {
+                dir.join(name)
+            };
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let begun = std::time::Instant::now();
+            let why = export(how, &src, &out, a, b, &stop, &mut |p| {
+                if p > 0.0 {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
+            assert_eq!(why, Err("cancelled".to_string()), "{how:?}");
+            assert!(begun.elapsed() < Duration::from_secs(5), "{how:?}");
+            assert!(!out.exists(), "{how:?}: a stopped export leaves no file");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// R-16: a clip whose sound starts 6 s after its picture (8 s of picture), made by `make`
     /// (our own recorder cannot write one: its muxer queue blocks the picture): the picture is
     /// all queued for the muxer long before the first sound arrives; the copy must still end
@@ -904,6 +1062,65 @@ mod tests {
             dst.display()
         );
         done.unwrap();
+    }
+
+    /// R-18, run by hand on the VMs: `OC_R18_SRC=<file> OC_R18_HOW=nosound|sound|gif
+    /// OC_R18_FROM=<s> OC_R18_TO=<s> OC_R18_OUT=<file> [OC_R18_STOP_MS=<ms>] cargo test
+    /// r18_vm_export -- --ignored --nocapture` exports that range of a real file, prints the
+    /// time, the peak memory (Linux) and, with a stop after some milliseconds, whether the
+    /// stopped export left a file behind.
+    #[test]
+    #[ignore = "a manual check on a real file (see the doc)"]
+    fn r18_vm_export_a_real_file() {
+        let env = |k: &str| std::env::var(k).ok();
+        let (Some(src), Some(how), Some(a), Some(b), Some(out)) = (
+            env("OC_R18_SRC"),
+            env("OC_R18_HOW"),
+            env("OC_R18_FROM"),
+            env("OC_R18_TO"),
+            env("OC_R18_OUT"),
+        ) else {
+            return eprintln!("OC_R18_SRC / HOW / FROM / TO / OUT not set");
+        };
+        let how = match how.as_str() {
+            "nosound" => Export::NoSound,
+            "sound" => Export::SoundOnly,
+            _ => Export::Gif,
+        };
+        let secs = |v: &str| Duration::from_secs_f64(v.parse().expect("seconds"));
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let began = std::time::Instant::now();
+        let stop_ms = env("OC_R18_STOP_MS").map(|v| v.parse::<u64>().expect("ms"));
+        let done = export(
+            how,
+            Path::new(&src),
+            Path::new(&out),
+            secs(&a),
+            secs(&b),
+            &stop,
+            &mut |_| {
+                if stop_ms.is_some_and(|ms| began.elapsed().as_millis() as u64 >= ms) {
+                    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+        );
+        let peak = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|s| {
+                s.lines()
+                    .find(|l| l.starts_with("VmHWM"))
+                    .map(str::to_owned)
+            });
+        eprintln!(
+            "R18 {done:?} in {:.2} s; {}; out exists: {}, {} bytes",
+            began.elapsed().as_secs_f64(),
+            peak.unwrap_or_else(|| "no VmHWM".into()),
+            Path::new(&out).exists(),
+            std::fs::metadata(&out).map_or(0, |m| m.len()),
+        );
+        if stop_ms.is_none() {
+            done.unwrap();
+        }
     }
 
     /// R-16: nothing trimmed is a plain byte copy that opens no encoder; a stopped one leaves no

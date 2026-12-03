@@ -8,10 +8,12 @@ use iced::widget::image;
 use iced::{Element, Size};
 
 use crate::features::snip::record::clock;
+use crate::features::snip::record::export_menu::{self, Item, Place};
 use crate::features::snip::record::trim::{Handle, NUDGE, NUDGE_COARSE, TrimRange};
-use crate::shared::kit::dir;
+use crate::features::snip::screens::export_menu as menu;
 use crate::shared::kit::recording::{self as parts, TrimTarget, TrimTimeline};
 use crate::shared::kit::scale::len;
+use crate::shared::kit::{dir, popover};
 use crate::t;
 
 pub const WIDTH: f32 = 860.0;
@@ -40,10 +42,13 @@ pub enum Msg {
     Cancel,
     SaveCopy,
     SaveTrimmed,
-    /// Save trimmed with a frame-exact re-encode (slower). No approved design shows a control
-    /// for it yet: the export menu (R-18) will send this.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Save trimmed with a frame-exact re-encode (slower): the export menu's "Exact cut".
     SaveExact,
+    /// The export menu opens (or closes) from the Save area.
+    OpenMenu,
+    CloseMenu,
+    /// A row of the export menu (R-18).
+    Export(Item),
     StopSaving,
     /// The discard question's answers (Esc with the range changed).
     Discard,
@@ -62,6 +67,8 @@ pub enum Action {
     SaveCopy,
     SaveTrimmed,
     SaveExact,
+    /// Write the kept range the way the menu row says (not Save / Exact cut: those have their own).
+    Export(Item),
     StopSaving,
 }
 
@@ -79,6 +86,11 @@ pub struct TrimPlayer {
     pub saving: Option<f32>,
     /// Esc after the range changed asked "Discard the trim?"; only Cancel / x close it unasked.
     pub asking: bool,
+    /// The export menu is open.
+    pub menu: bool,
+    /// What is being saved is an export of the menu (its words say "Saving…", not "the trimmed
+    /// recording").
+    pub exporting: bool,
 }
 
 impl TrimPlayer {
@@ -94,6 +106,8 @@ impl TrimPlayer {
             dragging: None,
             saving: None,
             asking: false,
+            menu: false,
+            exporting: false,
         }
     }
 
@@ -134,6 +148,11 @@ impl TrimPlayer {
             // Esc never closes the player (it would lose the trim): saving stops, a changed
             // range asks first, an unchanged one does nothing; Cancel / x close it
             Msg::Key(TrimKey::Esc) if locked => Action::StopSaving,
+            // an open menu closes first
+            Msg::Key(TrimKey::Esc) if self.menu => {
+                self.menu = false;
+                Action::None
+            }
             Msg::Key(TrimKey::Esc) => {
                 self.asking = self.changed() && !self.asking;
                 Action::None
@@ -152,6 +171,27 @@ impl TrimPlayer {
             }
             Msg::StopSaving => Action::StopSaving,
             _ if locked => Action::None,
+            Msg::OpenMenu => {
+                self.menu = !self.menu && !self.audio_only;
+                Action::None
+            }
+            Msg::CloseMenu => {
+                self.menu = false;
+                Action::None
+            }
+            Msg::Export(Item::Mp4) => self.update(Msg::SaveTrimmed),
+            Msg::Export(Item::Exact) => self.update(Msg::SaveExact),
+            Msg::Export(item) => {
+                self.menu = false;
+                if item == Item::Gif && export_menu::gif_too_long(self.range.keeping()) {
+                    return Action::None;
+                }
+                self.playing = false;
+                self.dragging = None;
+                self.saving = Some(0.0);
+                self.exporting = true;
+                Action::Export(item)
+            }
             Msg::TogglePlay | Msg::Key(TrimKey::Space) => {
                 if self.range.playhead >= self.range.end || self.range.playhead < self.range.start {
                     self.range.playhead = self.range.start;
@@ -201,6 +241,8 @@ impl TrimPlayer {
             }
             Msg::SaveCopy => {
                 self.playing = false;
+                self.menu = false;
+                self.exporting = false;
                 self.dragging = None;
                 self.saving = Some(0.0);
                 Action::SaveCopy
@@ -209,12 +251,16 @@ impl TrimPlayer {
             Msg::SaveTrimmed | Msg::SaveExact if self.range.is_full() => Action::None,
             Msg::SaveTrimmed => {
                 self.playing = false;
+                self.menu = false;
+                self.exporting = false;
                 self.dragging = None;
                 self.saving = Some(0.0);
                 Action::SaveTrimmed
             }
             Msg::SaveExact => {
                 self.playing = false;
+                self.menu = false;
+                self.exporting = false;
                 self.dragging = None;
                 self.saving = Some(0.0);
                 Action::SaveExact
@@ -313,9 +359,15 @@ impl TrimPlayer {
         );
 
         let actions = match (self.saving, self.asking) {
-            (Some(progress), _) => {
-                parts::trim_saving_row(t!(trim_saving), progress, t!(trim_stop), Msg::StopSaving)
-            }
+            (Some(progress), _) => parts::trim_saving_row(
+                match self.exporting {
+                    true => t!(export_saving),
+                    false => t!(trim_saving),
+                },
+                progress,
+                t!(trim_stop),
+                Msg::StopSaving,
+            ),
             (None, true) => parts::trim_actions(
                 t!(win_keep_editing),
                 None,
@@ -323,6 +375,7 @@ impl TrimPlayer {
                 Some(t!(trim_discard_ask)),
                 Msg::KeepEditing,
                 Some(Msg::Discard),
+                None,
             ),
             (None, false) => parts::trim_actions(
                 t!(rec_cancel),
@@ -332,10 +385,38 @@ impl TrimPlayer {
                 Msg::Cancel,
                 // stays off until a handle has moved
                 (!self.range.is_full()).then_some(Msg::SaveTrimmed),
+                (!self.audio_only).then_some(Msg::OpenMenu),
             ),
         };
 
-        parts::trim_panel(corners, header, media, controls, info, actions)
+        let panel = parts::trim_panel(corners, header, media, controls, info, actions);
+        match self.menu {
+            false => panel,
+            true => {
+                let rows = export_menu::rows(
+                    Place::Trim {
+                        moved: !self.range.is_full(),
+                    },
+                    self.audio_only,
+                    self.range.keeping(),
+                    false,
+                );
+                let menu = menu::view(&rows, self.range.keeping(), false, Msg::Export);
+                // opens upward from the Save area: above the action row, at the end edge
+                popover::over_bare(
+                    panel,
+                    menu,
+                    popover::Corner::BottomEnd,
+                    iced::Padding {
+                        top: 0.0,
+                        right: len(24.0),
+                        bottom: len(22.0 + 40.0 + 8.0),
+                        left: len(24.0),
+                    },
+                    Msg::CloseMenu,
+                )
+            }
+        }
     }
 }
 
@@ -414,6 +495,100 @@ mod tests {
             Action::Cancel,
             "x / Cancel close at once"
         );
+    }
+
+    /// R-18: the Save area opens the one menu (video only); Esc closes the menu before it asks
+    /// anything; a row closes it and starts its save: MP4 is Save trimmed, Exact cut is R-16's,
+    /// the rest are exports with the progress row ("Saving…") and Stop.
+    #[test]
+    fn r18_the_menu_opens_from_the_save_area_and_its_rows_start_their_saves() {
+        let mut p = video_ready();
+        assert_eq!(p.update(Msg::OpenMenu), Action::None);
+        assert!(p.menu);
+        assert_eq!(p.update(Msg::Key(TrimKey::Esc)), Action::None);
+        assert!(
+            !p.menu && !p.asking,
+            "Esc closes the menu first, asks nothing"
+        );
+        let _ = p.update(Msg::OpenMenu);
+        assert_eq!(p.update(Msg::Export(Item::Mp4)), Action::SaveTrimmed);
+        assert!(!p.menu && p.is_saving() && !p.exporting);
+        let mut p = video_ready();
+        assert_eq!(p.update(Msg::Export(Item::Exact)), Action::SaveExact);
+        for item in [Item::NoSound, Item::Gif, Item::SoundOnly] {
+            let mut p = video_ready();
+            let _ = p.update(Msg::OpenMenu);
+            assert_eq!(p.update(Msg::Export(item)), Action::Export(item));
+            assert!(!p.menu && p.is_saving() && p.exporting, "{item:?}");
+            assert_eq!(p.update(Msg::Key(TrimKey::Esc)), Action::StopSaving);
+        }
+        let mut a = audio_ready();
+        assert_eq!(a.update(Msg::OpenMenu), Action::None);
+        assert!(!a.menu, "audio keeps its own Save");
+    }
+
+    /// R-18: the exports also work with nothing trimmed (the whole recording); a GIF of more
+    /// than a minute of it does nothing.
+    #[test]
+    fn r18_exports_of_the_whole_recording_and_the_gif_bound() {
+        let mut whole = TrimPlayer::new(false, Duration::from_secs(60));
+        assert_eq!(
+            whole.update(Msg::Export(Item::NoSound)),
+            Action::Export(Item::NoSound)
+        );
+        let mut whole = TrimPlayer::new(false, Duration::from_secs(60));
+        assert_eq!(
+            whole.update(Msg::Export(Item::Gif)),
+            Action::Export(Item::Gif)
+        );
+        let mut long = TrimPlayer::new(false, Duration::from_secs(61));
+        assert_eq!(long.update(Msg::Export(Item::Gif)), Action::None);
+        assert!(!long.is_saving());
+        long.range.set_end(Duration::from_secs(60));
+        assert_eq!(
+            long.update(Msg::Export(Item::Gif)),
+            Action::Export(Item::Gif)
+        );
+    }
+
+    /// R-18: the chevron beside Save opens the menu; open, the rows are the video's for this
+    /// state (Exact cut once a handle moved); the audio player has no chevron.
+    #[test]
+    fn r18_the_trim_view_menu_rows_are_reachable() {
+        let clicks = |p: &TrimPlayer| {
+            let size = p.size();
+            let mut all = Vec::new();
+            for x in (0..size.width as u32).step_by(8) {
+                for y in (0..size.height as u32).step_by(8) {
+                    all.extend(shot::click(
+                        p.view(RADIUS),
+                        size,
+                        iced::Point::new(x as f32, y as f32),
+                    ));
+                }
+            }
+            all
+        };
+        let mut p = video_ready();
+        assert!(clicks(&p).contains(&Msg::OpenMenu));
+        assert!(!clicks(&audio_ready()).contains(&Msg::OpenMenu));
+        p.menu = true;
+        let open = clicks(&p);
+        for item in [
+            Item::Mp4,
+            Item::NoSound,
+            Item::Gif,
+            Item::SoundOnly,
+            Item::Exact,
+        ] {
+            assert!(open.contains(&Msg::Export(item)), "{item:?}: {open:?}");
+        }
+        let mut still = TrimPlayer::new(false, Duration::from_secs(40));
+        still.menu = true;
+        let open = clicks(&still);
+        assert!(!open.contains(&Msg::Export(Item::Exact)), "no handle moved");
+        assert!(!open.contains(&Msg::Export(Item::Mp4)), "Save stays off");
+        assert!(open.contains(&Msg::Export(Item::Gif)));
     }
 
     #[test]

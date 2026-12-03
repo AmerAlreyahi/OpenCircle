@@ -14,6 +14,7 @@ use crate::app::App;
 use crate::app::message::Message;
 use crate::app::screens::toast::Tone;
 use crate::features::snip::record::clock::{self, Clock};
+use crate::features::snip::record::export_menu::{self, Item};
 use crate::features::snip::record::fake::Fake;
 use crate::features::snip::record::files;
 use crate::features::snip::record::placement::{self, Ctx, Row, Surface, Target};
@@ -116,12 +117,34 @@ pub(crate) struct Recording {
     trim_job: Option<TrimJob>,
 }
 
+/// What a background save writes: a cut of the recording (Save, Save as copy, Exact cut) or one
+/// of the export menu's other rows (R-18).
+#[derive(Debug, Clone, Copy)]
+enum Write {
+    Cut(Cut),
+    Export(Item),
+}
+
+impl From<Cut> for Write {
+    fn from(cut: Cut) -> Self {
+        Write::Cut(cut)
+    }
+}
+
+/// An export (not a cut) that runs: the folder it writes into (named in the "Saved" words) and
+/// whether the result widget started it (else the trim player did).
+struct ExportInfo {
+    folder: String,
+    widget: bool,
+}
+
 struct TrimJob {
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
     progress: Receiver<f32>,
     done: Receiver<Result<PathBuf, String>>,
     replace_original: bool,
     kept_duration: Duration,
+    export: Option<ExportInfo>,
 }
 
 impl Default for Recording {
@@ -1129,6 +1152,23 @@ impl App {
             thumb::Msg::Delete => Act::Delete,
             thumb::Msg::OpenWith => Act::OpenWith,
             thumb::Msg::Expand => return self.open_trim_player(),
+            thumb::Msg::OpenMenu | thumb::Msg::CloseMenu => {
+                self.windows.on_record_result(msg);
+                return Task::none();
+            }
+            thumb::Msg::Export(item) => {
+                self.windows.on_record_result(msg);
+                return self.export_from_result(item);
+            }
+            thumb::Msg::StopExport => {
+                if let Some(job) = self.rec.trim_job.take() {
+                    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                if let Some(t) = self.windows.record_thumb_mut() {
+                    t.saving = None;
+                }
+                return Task::none();
+            }
             thumb::Msg::Seek(_) => {
                 self.windows.on_record_result(msg);
                 if let Some(pos) = self.windows.record_thumb().map(|t| t.play_pos)
@@ -1142,6 +1182,41 @@ impl App {
             }
         };
         self.record_action(act)
+    }
+
+    /// The result widget's export menu (R-18): Save is today's Save; the others are written
+    /// straight from here (the whole recording), their progress and Stop in the status line.
+    /// Never while another save runs (the rows are off; a stray one says so).
+    fn export_from_result(&mut self, item: Item) -> Task<Message> {
+        if item == Item::Mp4 {
+            return self.record_action(Act::Save);
+        }
+        if self.rec.trim_job.is_some() {
+            return self.busy_toast();
+        }
+        let Some(dur) = self.windows.record_thumb().map(|t| t.duration) else {
+            return Task::none();
+        };
+        if item == Item::Gif && export_menu::gif_too_long(dur) {
+            return Task::none();
+        }
+        self.rec.in_use = true;
+        self.windows.pin_record_thumb();
+        let range = trim::TrimRange::full(dur.max(Duration::from_secs(1)));
+        let task = self.start_trim_save(false, range, false, Write::Export(item));
+        if self.rec.trim_job.is_some()
+            && let Some(t) = self.windows.record_thumb_mut()
+        {
+            t.saving = Some(0.0);
+        }
+        task
+    }
+
+    /// "Another save is running": a save is never cancelled without saying so.
+    fn busy_toast(&mut self) -> Task<Message> {
+        (self.windows)
+            .toast(t!(export_busy), Tone::Neutral, None, 3200)
+            .map(Message::Windows)
     }
 
     /// Copy / Save / Edit / Open with, the one place. Copy puts the file on the clipboard (it
@@ -1732,6 +1807,10 @@ impl App {
         let Some(file) = self.rec.file.clone() else {
             return Task::none();
         };
+        // (a save that runs is never cancelled by opening the player: it says so instead)
+        if self.rec.trim_job.is_some() {
+            return self.busy_toast();
+        }
         files::mark_seen(&file);
         let audio_only = self.rec.bar.audio_only;
         self.rec.in_use = true;
@@ -1865,6 +1944,9 @@ impl App {
             trim_player::Action::SaveExact => {
                 self.start_trim_save(true, range, audio_only, Cut::Exact)
             }
+            trim_player::Action::Export(item) => {
+                self.start_trim_save(false, range, audio_only, Write::Export(item))
+            }
         }
     }
 
@@ -1873,8 +1955,9 @@ impl App {
         replace_original: bool,
         range: trim::TrimRange,
         audio_only: bool,
-        cut: Cut,
+        how: impl Into<Write>,
     ) -> Task<Message> {
+        let how = how.into();
         let Some(src) = self.rec.file.clone() else {
             if let Some(tp) = self.windows.trim_player_mut() {
                 tp.saving = None;
@@ -1896,11 +1979,23 @@ impl App {
             )
         });
 
-        let target = if replace_original {
-            src.clone()
-        } else {
-            trim::copy_name(&src)
+        let target = match how {
+            Write::Export(item) => match export_target(&src, item) {
+                Some(path) => path,
+                None => {
+                    crate::log!("[opencircle] export: there is no folder to save into");
+                    if let Some(tp) = self.windows.trim_player_mut() {
+                        tp.saving = None;
+                    }
+                    return (self.windows)
+                        .toast(t!(export_failed), Tone::Error, None, 6000)
+                        .map(Message::Windows);
+                }
+            },
+            Write::Cut(_) if replace_original => src.clone(),
+            Write::Cut(_) => trim::copy_name(&src),
         };
+        let target_dir = target.parent().map(Path::to_path_buf);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let cancel_worker = cancel.clone();
         let (ptx, prx) = std::sync::mpsc::channel();
@@ -1915,19 +2010,34 @@ impl App {
                 let res = trim::run_safe_commit(
                     &target,
                     |tmp| {
-                        platform::encode::save_cut(
-                            cut,
-                            whole,
-                            &src,
-                            tmp,
-                            start,
-                            end,
-                            audio_only,
-                            &cancel_worker,
-                            &mut |p| {
-                                let _ = ptx.send(p);
+                        let mut report = |p| {
+                            let _ = ptx.send(p);
+                        };
+                        match how {
+                            Write::Cut(cut) => platform::encode::save_cut(
+                                cut,
+                                whole,
+                                &src,
+                                tmp,
+                                start,
+                                end,
+                                audio_only,
+                                &cancel_worker,
+                                &mut report,
+                            ),
+                            Write::Export(item) => match item.export() {
+                                Some(kind) => platform::encode::export(
+                                    kind,
+                                    &src,
+                                    tmp,
+                                    start,
+                                    end,
+                                    &cancel_worker,
+                                    &mut report,
+                                ),
+                                None => Err(trim::WORKER_STOPPED.into()),
                             },
-                        )
+                        }
                     },
                     trim::commit_unless_stopped(&cancel_worker),
                 );
@@ -1939,12 +2049,27 @@ impl App {
             done: drx,
             replace_original,
             kept_duration: range.keeping(),
+            export: match how {
+                Write::Export(_) => Some(ExportInfo {
+                    folder: folder_short_label(target_dir.as_deref().unwrap_or(Path::new(""))),
+                    widget: self.windows.trim_player().is_none(),
+                }),
+                Write::Cut(_) => None,
+            },
         });
         Task::none()
     }
 
     fn tick_trim_player(&mut self) -> Task<Message> {
-        if self.windows.trim_player().is_none() {
+        // the result widget's menu knows whether another save runs
+        let busy = self.rec.trim_job.is_some();
+        if let Some(t) = self.windows.record_thumb_mut()
+            && t.busy != busy
+        {
+            t.busy = busy;
+        }
+        // (an export of the result widget runs with no player open)
+        if self.windows.trim_player().is_none() && self.rec.trim_job.is_none() {
             return Task::none();
         }
         // 1. Poll 110-bar audio waveform decode
@@ -2030,19 +2155,26 @@ impl App {
         }
         // 4. Poll background trim save job
         let mut finished_job = None;
+        let mut finished_export: Option<String> = None;
         if let Some(job) = &self.rec.trim_job {
             let mut latest_p = None;
             while let Ok(p) = job.progress.try_recv() {
                 latest_p = Some(p);
             }
-            if let Some(p) = latest_p
-                && let Some(tp) = self.windows.trim_player_mut()
-            {
-                tp.saving = Some(p);
+            if let Some(p) = latest_p {
+                if let Some(tp) = self.windows.trim_player_mut() {
+                    tp.saving = Some(p);
+                }
+                if job.export.as_ref().is_some_and(|e| e.widget)
+                    && let Some(t) = self.windows.record_thumb_mut()
+                {
+                    t.saving = Some(p);
+                }
             }
             match job.done.try_recv() {
                 Ok(res) => {
                     finished_job = Some((res, job.replace_original, job.kept_duration));
+                    finished_export = job.export.as_ref().map(|e| e.folder.clone());
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
@@ -2051,11 +2183,41 @@ impl App {
                         job.replace_original,
                         job.kept_duration,
                     ));
+                    finished_export = job.export.as_ref().map(|e| e.folder.clone());
                 }
             }
         }
         if let Some((res, replace_original, kept_duration)) = finished_job {
             self.rec.trim_job = None;
+            // an export ends where it started: the player stays open (a second export works),
+            // the widget's status line goes back; the words name the folder, or say it failed
+            if let Some(folder) = finished_export {
+                if let Some(tp) = self.windows.trim_player_mut() {
+                    tp.saving = None;
+                    tp.exporting = false;
+                }
+                if let Some(t) = self.windows.record_thumb_mut() {
+                    t.saving = None;
+                    t.busy = false;
+                }
+                return match res {
+                    Ok(_) => (self.windows)
+                        .toast(
+                            &t!(rec_saved_in).replace("{}", &folder),
+                            Tone::Neutral,
+                            None,
+                            4000,
+                        )
+                        .map(Message::Windows),
+                    Err(why) if why == trim::CANCELLED => Task::none(),
+                    Err(why) => {
+                        crate::log!("[opencircle] export failed: {why}");
+                        (self.windows)
+                            .toast(t!(export_failed), Tone::Error, None, 6000)
+                            .map(Message::Windows)
+                    }
+                };
+            }
             match res {
                 Ok(saved_path) => {
                     if replace_original {
@@ -2163,6 +2325,16 @@ impl App {
             .spawn(move || drop(players));
         self.rec.trim_wave = None;
     }
+}
+
+/// Where an export of `src` is written: the save folder of the recordings (where Save puts a
+/// recording), under the stamped name with the row's suffix, never over a file.
+fn export_target(src: &Path, item: Item) -> Option<PathBuf> {
+    let rc = crate::shared::config::current().snip.recording;
+    let dir = files::save_folder(false, &rc).or_else(tools::save_folder)?;
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = export_menu::file_name(&crate::features::circle::stamped_name(""), item, src);
+    Some(files::free_name(&dir, &name))
 }
 
 /// What a failed trim says: the decoder hint when no H.264 decoder is installed, else the plain
@@ -2350,6 +2522,7 @@ mod tests {
                 done: done_rx,
                 replace_original: true,
                 kept_duration: Duration::from_secs(1),
+                export: None,
             });
             let _ = a.on_record_tick(a.rec.last_beat + Duration::from_millis(250));
             assert!(shown(&a, want), "{why}: {:?}", a.windows.toasts());
@@ -4188,6 +4361,7 @@ mod tests {
             done: drx,
             replace_original: true,
             kept_duration: Duration::from_secs(2),
+            export: None,
         });
         dtx.send(Ok(PathBuf::from("/nowhere/u05b-9.mp4"))).unwrap();
         drop(ptx);
@@ -4442,6 +4616,177 @@ mod tests {
             3_000_000
         );
     }
+    /// R-18: an export from the trim view runs off the UI thread with the progress row; it ends
+    /// within a deadline (here the file is not a recording: the failure is shown, nothing is left
+    /// in the folder, the player is usable again); Stop ends it and its flag is raised.
+    #[test]
+    fn r18_an_export_runs_in_the_background_and_ends_or_stops_within_a_deadline() {
+        let dir = crate::shared::paths::test_dir("r18-export");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("r18.mp4");
+        std::fs::write(&file, vec![7u8; 4096]).unwrap();
+        let save = dir.join("saved");
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.video_folder = save.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(file.clone());
+            let _ = app.on_record_result(thumb::Msg::Play);
+            for item in [Item::NoSound, Item::SoundOnly, Item::Gif] {
+                let _ = app.on_trim_player(trim_player::Msg::Export(item));
+                let tp = app.windows.trim_player().expect("the player stays open");
+                assert!(tp.is_saving() && tp.exporting, "{item:?}: the progress row");
+                assert!(app.rec.trim_job.is_some(), "{item:?}");
+                let mut at = app.rec.last_beat;
+                let deadline = Instant::now() + Duration::from_secs(20);
+                while app.rec.trim_job.is_some() && Instant::now() < deadline {
+                    at += Duration::from_millis(50);
+                    let _ = app.on_record_tick(at);
+                    std::thread::yield_now();
+                }
+                assert!(app.rec.trim_job.is_none(), "{item:?}: the save ended");
+                assert!(
+                    !app.windows.trim_player().unwrap().is_saving(),
+                    "{item:?}: failed, the player is usable again"
+                );
+                assert_eq!(
+                    std::fs::read(&file).unwrap().len(),
+                    4096,
+                    "the original stays"
+                );
+                let left: Vec<_> = std::fs::read_dir(&save)
+                    .map(|d| d.flatten().map(|e| e.file_name()).collect())
+                    .unwrap_or_default();
+                assert!(left.is_empty(), "{item:?}: nothing half-written: {left:?}");
+            }
+            // Stop: the job's flag is raised and the progress row goes
+            let _ = app.on_trim_player(trim_player::Msg::Export(Item::NoSound));
+            let flag = app.rec.trim_job.as_ref().expect("a job").cancel.clone();
+            let _ = app.on_trim_player(trim_player::Msg::StopSaving);
+            assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
+            assert!(app.rec.trim_job.is_none());
+            assert!(!app.windows.trim_player().unwrap().is_saving());
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R-18: the result widget exports straight (no player opens): its status line shows the
+    /// progress with Stop; while it runs the menu's rows are off and Play says so instead of
+    /// cancelling it; Stop raises its flag and the status goes back; an ended export says where
+    /// it saved (or that it failed), and a trim player stays open for the next one.
+    #[test]
+    fn r18_the_result_widget_exports_directly_with_progress_stop_and_busy_rows() {
+        let dir = crate::shared::paths::test_dir("r18-widget");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("r18w.mp4");
+        std::fs::write(&file, vec![7u8; 4096]).unwrap();
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.video_folder = dir.join("saved").to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(file.clone());
+            let _ = app.on_record_result(thumb::Msg::OpenMenu);
+            assert!(app.windows.record_thumb().is_some_and(|t| t.menu));
+            let _ = app.on_record_result(thumb::Msg::Export(Item::NoSound));
+            assert!(app.windows.trim_player().is_none(), "no player opens");
+            let t = app.windows.record_thumb().unwrap();
+            assert!(
+                !t.menu && t.saving.is_some(),
+                "the status line shows the save"
+            );
+            assert!(app.rec.trim_job.is_some());
+            assert_eq!(
+                app.rec.file,
+                Some(file.clone()),
+                "the recording is not replaced"
+            );
+            // busy: the rows are off, Play does not cancel the save
+            let _ = app.on_record_tick(app.rec.last_beat + Duration::from_millis(1));
+            // (the job may have failed already on this PC: only check while it runs)
+            if app.rec.trim_job.is_some() {
+                assert!(app.windows.record_thumb().unwrap().busy);
+                let _ = app.on_record_result(thumb::Msg::Play);
+                assert!(
+                    app.windows.trim_player().is_none(),
+                    "Play does not open over a save"
+                );
+                assert!(app.rec.trim_job.is_some(), "and does not cancel it");
+                let _ = app.on_record_result(thumb::Msg::StopExport);
+                assert!(app.rec.trim_job.is_none());
+            }
+            assert!(app.windows.record_thumb().unwrap().saving.is_none());
+            // an ended export: the failure (here: not a recording) has its own words
+            let _ = app.on_record_result(thumb::Msg::Export(Item::SoundOnly));
+            let mut at = app.rec.last_beat;
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while app.rec.trim_job.is_some() && Instant::now() < deadline {
+                at += Duration::from_millis(50);
+                let _ = app.on_record_tick(at);
+                std::thread::yield_now();
+            }
+            assert!(app.rec.trim_job.is_none(), "the save ended");
+            let t = app.windows.record_thumb().unwrap();
+            assert!(t.saving.is_none() && !t.busy);
+            assert!(
+                app.windows
+                    .toasts()
+                    .iter()
+                    .any(|(w, _)| w == t!(export_failed)),
+                "{:?}",
+                app.windows.toasts()
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R-18: an export finished in the trim player leaves it open (a second export works) and
+    /// names the folder it saved into.
+    #[test]
+    fn r18_a_finished_export_keeps_the_player_open_and_names_the_folder() {
+        let mut app = app();
+        recording(&mut app);
+        let _ = app.on_record_bar(B::Stop);
+        app.rec.file = Some(PathBuf::from("/nowhere/r18-open.mp4"));
+        let _ = app.on_record_result(thumb::Msg::Play);
+        let (ptx, prx) = std::sync::mpsc::channel();
+        let (dtx, drx) = std::sync::mpsc::channel();
+        app.rec.trim_job = Some(TrimJob {
+            cancel: Default::default(),
+            progress: prx,
+            done: drx,
+            replace_original: false,
+            kept_duration: Duration::from_secs(2),
+            export: Some(ExportInfo {
+                folder: "Videos/OpenCircle".into(),
+                widget: false,
+            }),
+        });
+        {
+            let tp = app.windows.trim_player_mut().unwrap();
+            tp.saving = Some(0.5);
+            tp.exporting = true;
+        }
+        dtx.send(Ok(PathBuf::from("/nowhere/x-no-sound.mp4")))
+            .unwrap();
+        drop(ptx);
+        let _ = app.on_record_tick(app.rec.last_beat + Duration::from_millis(250));
+        let tp = app.windows.trim_player().expect("the player stays open");
+        assert!(!tp.is_saving() && !tp.exporting);
+        assert!(app.rec.trim_job.is_none());
+        let want = t!(rec_saved_in).replace("{}", "Videos/OpenCircle");
+        assert!(
+            app.windows.toasts().iter().any(|(w, _)| *w == want),
+            "{:?}",
+            app.windows.toasts()
+        );
+    }
+
     /// U-06 item 12: with two monitors, a recording with no pick (audio) opens its widgets on one
     /// screen whole: where the capture widget was, else the one under the pointer.
     #[test]

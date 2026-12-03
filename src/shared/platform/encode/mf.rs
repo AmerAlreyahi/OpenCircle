@@ -681,6 +681,136 @@ fn seek_to(reader: &IMFSourceReader, at: i64) {
     }
 }
 
+/// The picture of `reader` as RGB32: the size and rate a file is written at, and the picture's
+/// own size with the stride the reader REALLY delivers (negative: its rows run bottom-up, see
+/// `rgba_rows`).
+fn rgb_picture(reader: &IMFSourceReader) -> Result<(VideoFmt, (usize, usize, i32)), String> {
+    let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+    let vtype = media(true).map_err(why)?;
+    guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
+    // only the subtype is asked for (more attributes on the requested type are refused by
+    // some readers); the stride the reader REALLY delivers is read back below
+    let set = unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) };
+    let got = unsafe { reader.GetCurrentMediaType(video_idx) };
+    match (&set, &got) {
+        (Ok(()), Ok(actual)) => {
+            let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+            let w = (packed >> 32) as u32;
+            let h = (packed & 0xFFFF_FFFF) as u32;
+            let rate = unsafe { actual.GetUINT64(&MF_MT_FRAME_RATE) }.unwrap_or(0);
+            let num = (rate >> 32) as u32;
+            let den = (rate & 0xFFFF_FFFF) as u32;
+            let fps = if den > 0 && num > 0 {
+                (num / den).clamp(1, 120)
+            } else {
+                30
+            };
+            if w >= 2 && h >= 2 {
+                let fmt = VideoFmt::of(w & !1, h & !1, fps);
+                // the delivered stride (negative: bottom-up); missing: what Media
+                // Foundation gives for RGB32 of this width
+                let stride = match unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) } {
+                    Ok(v) => v as i32,
+                    Err(_) => {
+                        unsafe { MFGetStrideForBitmapInfoHeader(MFVideoFormat_RGB32.data1, w) }
+                            .unwrap_or(0)
+                    }
+                };
+                Ok((fmt, (w as usize, h as usize, stride)))
+            } else {
+                Err(format!("the recording's picture has no size ({w}x{h})"))
+            }
+        }
+        (Err(e), _) => {
+            crate::log!("[opencircle] trim: SetCurrentMediaType(RGB32) failed: {e}");
+            Err(format!(
+                "could not decode the recording's picture: SetCurrentMediaType(RGB32) {e}"
+            ))
+        }
+        (_, Err(e)) => {
+            crate::log!("[opencircle] trim: GetCurrentMediaType failed: {e}");
+            Err(format!(
+                "could not decode the recording's picture: GetCurrentMediaType {e}"
+            ))
+        }
+    }
+}
+
+/// Every picture of `src` in `[start, end)` as RGBA (`each(rgba, width, height, time since start)`),
+/// decoded in order; `each` failing or `cancel` raised ends it. (R-18: the GIF's source.)
+pub(super) fn frames(
+    src: &Path,
+    start: Duration,
+    end: Duration,
+    cancel: &std::sync::atomic::AtomicBool,
+    each: super::gif_clip::Each,
+) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+
+    thread_init();
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.map_err(why)?;
+    struct MfGuard;
+    impl Drop for MfGuard {
+        fn drop(&mut self) {
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+    let _guard = MfGuard;
+
+    let reader: IMFSourceReader = video_reader(src).map_err(why)?;
+    let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+    let (_, (pw, ph, stride)) = rgb_picture(&reader)?;
+    let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+    let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
+    let (start_hns, end_hns) = (
+        (start.as_nanos() / 100) as i64,
+        (end.as_nanos() / 100) as i64,
+    );
+    if start_hns > 0 {
+        seek_to(&reader, start_hns);
+    }
+    let mut any = false;
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        let (mut flags, mut ts) = (0u32, 0i64);
+        let mut samp: Option<IMFSample> = None;
+        // SAFETY: plain call on a live reader with out-parameters of the right types.
+        unsafe {
+            reader.ReadSample(
+                video_idx,
+                0,
+                None,
+                Some(&mut flags),
+                Some(&mut ts),
+                Some(&mut samp),
+            )
+        }
+        .map_err(why)?;
+        if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 || ts >= end_hns {
+            break;
+        }
+        let Some(samp) = samp else {
+            continue;
+        };
+        if ts < start_hns {
+            continue;
+        }
+        let Some(rgba) = crate::shared::platform::audio::player::sample_rgba(&samp, pw, ph, stride)
+        else {
+            return Err("a picture of the recording could not be read".into());
+        };
+        let at = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+        each(&rgba, pw as u32, ph as u32, at)?;
+        any = true;
+    }
+    match any {
+        true => Ok(()),
+        false => Err("the recording gave no usable picture".into()),
+    }
+}
+
 pub(super) fn trim_file(
     src: &Path,
     dst: &Path,
@@ -713,58 +843,9 @@ pub(super) fn trim_file(
     // the picture's own size, and whether its rows run bottom-up (`rgba_rows`)
     let mut video_px = (0usize, 0usize, 0i32);
     if !audio_only {
-        let vtype = media(true).map_err(why)?;
-        guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
-        // only the subtype is asked for (more attributes on the requested type are refused by
-        // some readers); the stride the reader REALLY delivers is read back below
-        let set = unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) };
-        let got = unsafe { reader.GetCurrentMediaType(video_idx) };
-        match (&set, &got) {
-            (Ok(()), Ok(actual)) => {
-                let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
-                let w = (packed >> 32) as u32;
-                let h = (packed & 0xFFFF_FFFF) as u32;
-                let rate = unsafe { actual.GetUINT64(&MF_MT_FRAME_RATE) }.unwrap_or(0);
-                let num = (rate >> 32) as u32;
-                let den = (rate & 0xFFFF_FFFF) as u32;
-                let fps = if den > 0 && num > 0 {
-                    (num / den).clamp(1, 120)
-                } else {
-                    30
-                };
-                if w >= 2 && h >= 2 {
-                    video_fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
-                    // the delivered stride (negative: bottom-up); missing: what Media
-                    // Foundation gives for RGB32 of this width
-                    let stride = match unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) } {
-                        Ok(v) => v as i32,
-                        Err(_) => {
-                            unsafe { MFGetStrideForBitmapInfoHeader(MFVideoFormat_RGB32.data1, w) }
-                                .unwrap_or(0)
-                        }
-                    };
-                    video_px = (w as usize, h as usize, stride);
-                } else {
-                    return Err(format!("the recording's picture has no size ({w}x{h})"));
-                }
-            }
-            (Err(e), _) => {
-                crate::log!("[opencircle] trim: SetCurrentMediaType(RGB32) failed: {e}");
-                return Err(format!(
-                    "could not decode the recording's picture: SetCurrentMediaType(RGB32) {e}"
-                ));
-            }
-            (_, Err(e)) => {
-                crate::log!("[opencircle] trim: GetCurrentMediaType failed: {e}");
-                return Err(format!(
-                    "could not decode the recording's picture: GetCurrentMediaType {e}"
-                ));
-            }
-        }
-        // a video that gives no picture is an error, never a quiet trim of its sound
-        if video_fmt.is_none() {
-            return Err("could not decode the recording's picture".into());
-        }
+        let (fmt, px) = rgb_picture(&reader)?;
+        video_fmt = Some(fmt);
+        video_px = px;
     }
 
     let mut audio_info: Option<(u32, u16)> = None;
@@ -1026,12 +1107,14 @@ fn native_stream(reader: &IMFSourceReader, major: &GUID) -> Option<(u32, IMFMedi
 /// Cuts `[start, end]` by copying the compressed samples (no decoder, no encoder): the source
 /// reader hands out each stream in its own compressed type and the sink writer takes it as it is.
 /// The picture starts at the keyframe at or before `start`; the sound starts there too.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn trim_copy(
     src: &Path,
     dst: &Path,
     start: Duration,
     end: Duration,
     audio_only: bool,
+    no_sound: bool,
     cancel: &std::sync::atomic::AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Result<(), String> {
@@ -1068,7 +1151,8 @@ pub(super) fn trim_copy(
     // position): (its reader, the stream's index there, the writer's stream index, is the picture)
     let mut lanes: Vec<(IMFSourceReader, u32, u32, bool)> = Vec::new();
     for (major, is_video) in [(&MFMediaType_Video, true), (&MFMediaType_Audio, false)] {
-        if audio_only && is_video {
+        // `no_sound` (R-18): the picture's stream alone
+        if (audio_only && is_video) || (no_sound && !is_video) {
             continue;
         }
         let reader: IMFSourceReader =
@@ -1429,6 +1513,20 @@ mod tests {
             picture_of,
             |_| Vec::new(),
             0.0,
+        );
+    }
+
+    /// R-18: the three exports of a real clip (the shared check, this backend's readers).
+    #[test]
+    fn r18_the_real_exports_have_their_streams() {
+        super::super::tests::export_a_real_clip(
+            "m4a",
+            |p| {
+                let (v, a) = stream_ends(p);
+                (v.is_some(), a.is_some())
+            },
+            length_of,
+            picture_of,
         );
     }
 

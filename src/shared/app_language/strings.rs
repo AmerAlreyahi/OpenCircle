@@ -3248,4 +3248,26 @@ strings! {
         | "تشغيل الفيديو أو قصّه يحتاج إلى مفكّك H.264 لـ GStreamer، مثل gstreamer1.0-libav؛ ثبّته ثم أعد تشغيل OpenCircle.";
     trim_failed: "The trimmed recording could not be saved. The original is kept."
         | "تعذّر حفظ التسجيل المقصوص. بقي الملف الأصلي كما هو.";
+    export_more: "More ways to save"
+        | "طرق حفظ أخرى";
+    export_mp4: "Save as MP4"
+        | "حفظ بصيغة MP4";
+    export_no_sound: "Save without sound"
+        | "حفظ بدون صوت";
+    export_gif: "Save as GIF"
+        | "حفظ بصيغة GIF";
+    export_sound_only: "Save sound only"
+        | "حفظ الصوت فقط";
+    export_exact: "Exact cut (slower)"
+        | "قص دقيق (أبطأ)";
+    export_gif_long: "Long clips make large GIFs"
+        | "المقاطع الطويلة تعطي ملفات GIF كبيرة";
+    export_gif_too_long: "A GIF can be at most 60 seconds. Trim the clip first."
+        | "أقصى مدة لملف GIF هي 60 ثانية. قصّ المقطع أولاً.";
+    export_saving: "Saving…"
+        | "جارٍ الحفظ…";
+    export_busy: "Another save is running. Wait for it or stop it first."
+        | "هناك عملية حفظ أخرى جارية. انتظرها أو أوقفها أولاً.";
+    export_failed: "The file could not be saved. The recording is kept."
+        | "تعذّر حفظ الملف. بقي التسجيل كما هو.";
 }
