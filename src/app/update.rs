@@ -275,7 +275,7 @@ impl App {
                 // Snip's grab had our floating windows in (`App::capture`): out
                 // now (Linux), not over its overlay
                 let out = match &shot {
-                    Ok(s) if s.snip.is_some() => self.leave_frame(n),
+                    Ok(s) if s.snip.is_some() => self.leave_frame(n, false),
                     _ => None,
                 };
                 let opened = self.open(at, shot);

@@ -291,6 +291,7 @@ pub struct Windows {
 }
 
 /// What `Windows::leave_frame` took out of capture number `capture`'s grab.
+#[derive(Default)]
 struct Out {
     capture: u32,
     /// Where windows hide (X11): hidden, shown again as they are.
@@ -298,6 +299,8 @@ struct Out {
     /// Wayland (no hiding): closed, opened again after.
     pins: Vec<Pin>,
     steps: bool,
+    /// The failure card (Wayland): its text and whether its details were open.
+    failure: Option<(failure::Failure, bool)>,
 }
 
 /// A normal window's header state.
@@ -1738,67 +1741,76 @@ impl Windows {
         }))
     }
 
-    /// Linux: our floating windows (Steps strip, pins, pills, the tray menu; not
-    /// the update's, which show in captures, nor the AI chat's: `App::leave_frame`) out of capture number `capture`'s
-    /// grab: no OS call keeps a window out of an X11 grab or the Wayland portal's
-    /// shot (Windows: every floating window is out of every capture,
-    /// `windows::floating`, so `None` there). Hidden where windows hide, else
-    /// closed (pills for good; the others open again in `back_in_frame`).
-    /// `None`: nothing to take out (the grab needn't wait).
-    pub fn leave_frame(&mut self, capture: u32) -> Option<Task<Msg>> {
+    /// Linux: our floating windows that are out of captures (`Behaviours::leaves`: by
+    /// their `Capture`, so a new `Out` widget is covered; the toast is the one `In`
+    /// that leaves) out of capture number `capture`'s grab: no OS call keeps a window
+    /// out of an X11 grab or the Wayland portal's shot (Windows: every floating window
+    /// is out of every capture, `windows::floating`, so `None` there). `snip`: Snip's
+    /// grab keeps `Out` ones in (it may pick one) and drops the unpicked (the strip).
+    /// Hidden where windows hide, else closed (pills for good; the others open again in
+    /// `back_in_frame`). `None`: nothing new to take out (the grab needn't wait).
+    pub fn leave_frame(&mut self, capture: u32, snip: bool) -> Option<Task<Msg>> {
         if cfg!(windows) {
             return None;
         }
-        self.leave_frame_as(capture, platform::monitor::can_hide_windows())
+        self.leave_frame_as(capture, platform::monitor::can_hide_windows(), snip)
     }
 
-    pub(crate) fn leave_frame_as(&mut self, capture: u32, can_hide: bool) -> Option<Task<Msg>> {
-        if let Some(out) = &mut self.out {
-            out.capture = capture; // still out: this grab's now
-            return None;
+    pub(crate) fn leave_frame_as(
+        &mut self,
+        capture: u32,
+        can_hide: bool,
+        snip: bool,
+    ) -> Option<Task<Msg>> {
+        let leaves = |kind| host::behaviours(kind).leaves(snip);
+        let had = self.out.is_some();
+        let mut out = self.out.take().unwrap_or_default();
+        out.capture = capture; // still out: this grab's now
+        let mut gone: Vec<window::Id> = Vec::new();
+        if leaves(WidgetKind::Toast) {
+            gone.extend(self.toasts.drain(..).map(|(id, ..)| id));
         }
-        // what leaves the grab is the host's list (`Behaviours::leaves_grab`)
-        let leaves = |kind| host::behaviours(kind).leaves_grab;
-        let toasts: Vec<_> = match leaves(WidgetKind::Toast) {
-            true => self.toasts.drain(..).map(|(id, ..)| id).collect(),
-            false => Vec::new(),
-        };
-        let menu = match leaves(WidgetKind::TrayMenu) {
-            true => self.tray_menu.take().map(|(id, _)| id),
-            false => None,
-        };
-        let mut gone: Vec<window::Id> = toasts.into_iter().chain(menu).collect();
-        let mut out = Out {
-            capture,
-            hidden: Vec::new(),
-            pins: Vec::new(),
-            steps: false,
-        };
-        let steps = self
-            .steps
-            .as_mut()
-            .filter(|_| leaves(WidgetKind::StepsStrip))
-            .and_then(|(id, _)| match can_hide {
-                true => *id,
-                false => id.take(), // its strip stays
-            });
-        let pins = leaves(WidgetKind::Pin);
+        if leaves(WidgetKind::TrayMenu) {
+            gone.extend(self.tray_menu.take().map(|(id, _)| id));
+        }
+        let mut hide: Vec<window::Id> = Vec::new();
         if can_hide {
-            out.hidden = (self.pins.iter().filter(|_| pins).map(|p| p.id))
-                .chain(steps)
-                .collect();
-        } else {
-            out.steps = steps.is_some();
-            if pins {
-                out.pins = std::mem::take(&mut self.pins);
+            for (kind, _) in host::WIDGETS.iter().filter(|(k, _)| leaves(*k)) {
+                for id in self.hideable(*kind) {
+                    if !out.hidden.contains(&id) {
+                        out.hidden.push(id);
+                        hide.push(id);
+                    }
+                }
             }
-            gone.extend(out.pins.iter().map(|p| p.id).chain(steps));
+        } else {
+            // ponytail: what can't hide is closed only where it opens again (pins, strip,
+            // failure card); the recording widgets stay in a Wayland grab.
+            if leaves(WidgetKind::Pin) {
+                let pins = std::mem::take(&mut self.pins);
+                gone.extend(pins.iter().map(|p| p.id));
+                out.pins.extend(pins);
+            }
+            let steps = (self.steps.as_mut())
+                .filter(|_| leaves(WidgetKind::StepsStrip))
+                .and_then(|(id, _)| id.take());
+            out.steps |= steps.is_some();
+            gone.extend(steps);
+            if leaves(WidgetKind::Failure)
+                && let Some((id, failure, open)) = self.failure.take()
+            {
+                gone.push(id);
+                out.failure = Some((failure, open));
+            }
         }
-        if gone.is_empty() && out.hidden.is_empty() {
+        if gone.is_empty() && hide.is_empty() {
+            self.out = had.then_some(out);
             return None;
         }
         // at once (no fade): the grab follows
-        let hide = (out.hidden.iter()).map(|id| window::set_mode(*id, window::Mode::Hidden));
+        let hide = hide
+            .into_iter()
+            .map(|id| window::set_mode(id, window::Mode::Hidden));
         let tasks: Vec<_> = (gone.into_iter().map(|id| {
             forget(id);
             window::close(id)
@@ -1811,6 +1823,29 @@ impl Windows {
         );
         self.out = Some(out);
         Some(Task::batch(tasks))
+    }
+
+    /// The open windows of `kind` that can be hidden for a grab (every kind is listed:
+    /// a new one does not compile until it says where its window is).
+    fn hideable(&self, kind: WidgetKind) -> Vec<window::Id> {
+        use WidgetKind::*;
+        let one = |id: Option<window::Id>| id.into_iter().collect::<Vec<_>>();
+        match kind {
+            Pin => self.pins.iter().map(|p| p.id).collect(),
+            StepsStrip => one(self.steps_window()),
+            Failure => one(self.failure.as_ref().map(|(id, ..)| *id)),
+            RecordBar => one(self.record_bar.as_ref().map(|(id, _)| *id)),
+            ResultWidget => one(self.record_thumb_window()),
+            TrimPlayer => one(self.trim_player_window()),
+            ZoneOutline => self.zone_outlines.iter().map(|(id, _)| *id).collect(),
+            AreaBorder => one(self.area_border.as_ref().map(|(id, _)| *id)),
+            WhatCard => one(self.what_card.as_ref().map(|(id, _)| *id)),
+            UpdateCard => one(self.update_card.as_ref().map(|(id, _)| *id)),
+            UpdatePill => one(self.update_pill.as_ref().map(|(id, ..)| *id)),
+            // closed for good (a pill, a menu) or not ours (the chat, `App::leave_frame`;
+            // the live controller, its step's mask)
+            Toast | TrayMenu | AiChat | LiveController => Vec::new(),
+        }
     }
 
     /// Some window is out of a grab (`leave_frame`).
@@ -1853,6 +1888,10 @@ impl Windows {
         let place = self.steps.as_ref().map(|(_, strip)| strip.place());
         if let Some(place) = place.filter(|_| out.steps) {
             tasks.push(self.open_steps(place));
+        }
+        // (a card shown during the grab, a failed capture's, is newer: it stays)
+        if let Some((failure, open)) = out.failure.filter(|_| self.failure.is_none()) {
+            tasks.push(self.show_failure(failure, open));
         }
         Task::batch(tasks)
     }
@@ -2732,7 +2771,7 @@ impl Windows {
     }
 
     /// Test hook, `OPENCIRCLE_TEST_OPEN=settings,shot,settings,shot`: one step every
-    /// 1.5 s. `settings` = the tray's Settings item, `permission` / `toast` / `toast-error` / `notice` / `update` / `whatsnew` = those windows (`close-card` closes the card), `max` = maximise or restore Settings, `light`/`dark`/`save` and `next`/`finish` = the same clicks in Settings / onboarding, `close` = the X button on Settings, `pin` / `zoom` / `unpin` = a pin of the test frame, the wheel over it, closing it, `problem` = an unsaveable edit, `restart-update` = Restart now on a waiting update, `shot` = save the open window as
+    /// 1.5 s. `settings` = the tray's Settings item, `permission` / `toast` / `toast-error` / `notice` / `update` / `whatsnew` = those windows (`close-card` closes the card), `max` = maximise or restore Settings, `light`/`dark`/`save` and `next`/`finish` = the same clicks in Settings / onboarding, `close` = the X button on Settings, `step` / `failure` = a Steps strip with a step, a failure card, `pin` / `zoom` / `unpin` = a pin of the test frame, the wheel over it, closing it, `problem` = an unsaveable edit, `restart-update` = Restart now on a waiting update, `shot` = save the open window as
     /// `$OPENCIRCLE_TEST_DIR/<kind>-<step>.png`, `quit`.
     fn test_step(&mut self, step: usize, what: &str) -> Task<Msg> {
         match what {
@@ -2793,6 +2832,37 @@ impl Windows {
                     Task::none()
                 }
             },
+            // a Steps strip with one step (the test frame or the screen, 400x300 of it)
+            "step" => match crate::shared::platform::capture::monitor_under_cursor() {
+                Ok(f) => {
+                    let (w, h) = (f.width.min(400), f.height.min(300));
+                    let rgba = (0..h)
+                        .flat_map(|y| {
+                            let from = (y * f.width * 4) as usize;
+                            f.rgba[from..from + (w * 4) as usize].iter().copied()
+                        })
+                        .collect();
+                    let place = platform::monitor::Place {
+                        origin: (0, 0),
+                        px: (f.width, f.height),
+                        scale: 1.0,
+                    };
+                    self.add_step(
+                        Crop {
+                            width: w,
+                            height: h,
+                            rgba,
+                        },
+                        None,
+                        place,
+                    )
+                }
+                Err(e) => {
+                    crate::log!("test step failed: {e}");
+                    Task::none()
+                }
+            },
+            "failure" => self.failure(failure::capture_failed("test".into())),
             // the wheel over the newest pin: it grows 10 % a notch, through `monitor::resize`
             "zoom" => match self.pins.last().map(|p| p.id) {
                 Some(id) => self.on_pin(

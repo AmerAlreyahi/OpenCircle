@@ -219,14 +219,17 @@ fn floating_windows() -> (Windows, window::Id, window::Id) {
 #[test]
 fn where_windows_cant_hide_a_grab_closes_our_floating_ones_and_opens_them_again() {
     let (mut windows, pin, strip) = floating_windows();
-    assert!(windows.leave_frame_as(7, false).is_some());
+    assert!(windows.leave_frame_as(7, false, false).is_some());
     assert!(windows.pins.is_empty() && windows.toasts.is_empty());
     assert!(windows.steps_window().is_none());
     assert!(windows.update_card.is_some() && windows.update_pill.is_some());
     let _ = windows.update(Msg::Closed(pin));
     let _ = windows.update(Msg::Closed(strip));
     assert!(windows.steps.is_some(), "the strip's steps stay");
-    assert!(windows.leave_frame_as(8, false).is_none(), "out already");
+    assert!(
+        windows.leave_frame_as(8, false, false).is_none(),
+        "out already"
+    );
     let _ = windows.back_in_frame(Some(7));
     assert!(windows.out.is_some(), "capture 8's now");
     let _ = windows.back_in_frame(Some(8));
@@ -240,7 +243,7 @@ fn where_windows_cant_hide_a_grab_closes_our_floating_ones_and_opens_them_again(
     assert!(windows.steps_window().is_some_and(|id| id != strip));
     assert!(windows.update_card.is_some());
     assert!(windows.toasts.is_empty(), "a pill doesn't come back");
-    assert!(windows.leave_frame_as(9, false).is_some(), "again");
+    assert!(windows.leave_frame_as(9, false, false).is_some(), "again");
     let _ = windows.back_in_frame(None);
     assert_eq!(pin_ids(&windows).len(), 1);
 }
@@ -250,7 +253,7 @@ fn where_windows_cant_hide_a_grab_closes_our_floating_ones_and_opens_them_again(
 #[test]
 fn where_windows_hide_a_grab_hides_our_floating_ones() {
     let (mut windows, pin, strip) = floating_windows();
-    assert!(windows.leave_frame_as(1, true).is_some());
+    assert!(windows.leave_frame_as(1, true, false).is_some());
     let hidden = &windows.out.as_ref().unwrap().hidden;
     for id in [pin, strip] {
         assert!(hidden.contains(&id));
@@ -260,8 +263,74 @@ fn where_windows_hide_a_grab_hides_our_floating_ones() {
     let _ = windows.back_in_frame(Some(1));
     assert!(windows.out.is_none());
     assert_eq!(windows.steps_window(), Some(strip));
-    assert!(Windows::default().leave_frame_as(2, true).is_none());
-    assert!(Windows::default().leave_frame_as(2, false).is_none());
+    assert!(Windows::default().leave_frame_as(2, true, false).is_none());
+    assert!(Windows::default().leave_frame_as(2, false, false).is_none());
+}
+
+/// K7-2 (G10): the failure card is out of a Linux grab like the pins: hidden where windows
+/// hide, closed and opened again (its text and fold kept) where they can't.
+#[test]
+fn k7_2_the_failure_card_leaves_a_grab() {
+    let mut w = Windows::default();
+    let _ = w.failure(failure::capture_failed("no".into()));
+    let _ = w.failure_details();
+    let card = w.failure.as_ref().unwrap().0;
+    assert!(w.leave_frame_as(1, true, false).is_some());
+    assert!(w.out.as_ref().unwrap().hidden.contains(&card), "hidden");
+    let _ = w.back_in_frame(Some(1));
+    assert_eq!(w.failure_open().map(|(_, open)| open), Some(true));
+    assert!(w.leave_frame_as(2, false, false).is_some());
+    assert!(w.failure.is_none(), "closed for the grab");
+    let _ = w.back_in_frame(Some(2));
+    assert_eq!(w.failure_open().map(|(_, open)| open), Some(true), "back");
+    assert!(w.failure.as_ref().is_some_and(|(id, ..)| *id != card));
+}
+
+/// K7-4: Wayland: a card a failed capture shows during the grab is not replaced by the stale one.
+#[test]
+fn k7_4_a_new_failure_card_survives_the_grab_end() {
+    let mut w = Windows::default();
+    let _ = w.failure(failure::capture_failed("old".into()));
+    assert!(w.leave_frame_as(1, false, false).is_some());
+    let _ = w.failure(failure::capture_failed("new".into()));
+    let new = w.failure.as_ref().unwrap().0;
+    let _ = w.back_in_frame(Some(1));
+    assert_eq!(w.failure.as_ref().map(|(id, ..)| *id), Some(new));
+    assert_eq!(
+        w.failure_open().map(|(f, _)| f.detail.as_str()),
+        Some("new")
+    );
+}
+
+/// K7-3 (G11): Snip's grab has the Steps strip out of its picture (it is never a pick),
+/// the pins and toasts stay in (it may pick a pin); once the grab is over the rest leave,
+/// and the strip stays out for the whole Snip (P-09).
+#[test]
+fn k7_3_snips_grab_drops_the_strip_and_keeps_the_pickable() {
+    for can_hide in [true, false] {
+        let (mut w, pin, strip) = floating_windows();
+        let _ = w.failure(failure::capture_failed("no".into()));
+        assert!(w.leave_frame_as(1, can_hide, true).is_some(), "the strip");
+        assert!(w.steps_window() != Some(strip) || can_hide);
+        let out = w.out.as_ref().unwrap();
+        assert_eq!(out.hidden.contains(&strip), can_hide, "strip out");
+        assert!(!out.hidden.contains(&pin) && out.pins.is_empty(), "pin in");
+        assert_eq!(w.pins.len(), 1);
+        assert_eq!(w.toasts.len(), 1, "toast in");
+        assert!(w.failure.is_some(), "an Out widget Snip may pick stays in");
+        // the grab is over: the others leave, the strip is not taken twice
+        assert!(w.leave_frame_as(1, can_hide, false).is_some());
+        assert!(w.toasts.is_empty() && w.failure.is_none() != can_hide);
+        let out = w.out.as_ref().unwrap();
+        assert_eq!(
+            out.hidden.iter().filter(|i| **i == strip).count(),
+            can_hide as usize
+        );
+        assert_eq!(out.steps, !can_hide);
+        // (the overlay closes: all of it comes back)
+        let _ = w.back_in_frame(None);
+        assert!(w.out.is_none() && w.steps_window().is_some());
+    }
 }
 
 /// The update pill sits above the tray: the main screen's bottom-right
@@ -2100,7 +2169,7 @@ mod p09_strip {
     #[test]
     fn p09_3_steps_keep_their_strip_until_closed_or_the_studio_holds_them() {
         let (mut w, strip) = floating_windows_with_strip();
-        let _ = w.leave_frame_as(1, true);
+        let _ = w.leave_frame_as(1, true, false);
         let _ = w.back_in_frame(Some(1));
         assert_eq!(w.steps_window(), Some(strip));
         assert_eq!(w.steps(), Some(1));

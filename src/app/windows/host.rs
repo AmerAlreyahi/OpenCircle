@@ -96,7 +96,6 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             remember: Remember::Saved(memory::STEPS),
             dock: Dock::Sides,
             capture: Capture::OutUnpicked,
-            leaves_grab: true,
             // never activated while Snip's overlay is up, on a click otherwise (`focus::lock`)
             keys: Keys::OnClick,
             over_snip: true,
@@ -110,7 +109,6 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             drag: true,
             esc: Esc::Close,
-            leaves_grab: true,
             sized: true,
             ..B::BASE
         },
@@ -168,7 +166,6 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::TrayMenu,
         B {
             esc: Esc::Close,
-            leaves_grab: true,
             ..B::BASE
         },
     ),
@@ -416,22 +413,26 @@ mod tests {
         sized(kind, || crate::shared::kit::scale::len(34.0))
     }
 
-    /// K1-3: the windows Linux's `leave_frame` takes out of a grab.
+    /// K7-1: what leaves a grab comes from `capture` (+ the toast's `leaves_grab`): a new
+    /// `Out` kind is in the list with no edit. Snip's grab drops the unpicked only.
     #[test]
-    fn k1_3_leave_frame_list_is_todays() {
-        let left: Vec<_> = WIDGETS
-            .iter()
-            .filter(|(_, b)| b.leaves_grab)
-            .map(|(k, _)| *k)
-            .collect();
-        assert_eq!(
-            left,
-            [
-                WidgetKind::StepsStrip,
-                WidgetKind::Pin,
-                WidgetKind::Toast,
-                WidgetKind::TrayMenu
-            ]
-        );
+    fn k7_1_leave_list_is_driven_by_capture() {
+        let list = |snip| -> Vec<_> {
+            WIDGETS
+                .iter()
+                .filter(|(_, b)| b.leaves(snip))
+                .map(|(k, _)| *k)
+                .collect()
+        };
+        for (kind, b) in WIDGETS {
+            let out = !b.capture.seen();
+            let toast = *kind == WidgetKind::Toast;
+            assert_eq!(list(false).contains(kind), out || toast, "{kind:?}");
+            assert_eq!(list(true).contains(kind), b.capture.unpicked(), "{kind:?}");
+        }
+        use WidgetKind::*;
+        assert!(list(false).contains(&Failure), "G10");
+        assert!(!list(true).contains(&Failure) && !list(true).contains(&Toast));
+        assert_eq!(list(true), [ZoneOutline, StepsStrip]);
     }
 }

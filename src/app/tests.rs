@@ -177,9 +177,10 @@ fn p09_the_strip_through_a_snip() {
     };
     let _ = app.capture(Instant::now(), snip);
     let n = app.capturing.unwrap();
-    assert!(
-        !app.windows.out_of_frame(),
-        "Snip's grab has it in (Linux, pickable widgets)"
+    assert_eq!(
+        app.windows.out_of_frame(),
+        linux,
+        "G11: the strip is out of Snip's picture (Linux; pickable widgets stay in)"
     );
     let _ = app.update(shot(n));
     let _ = app.update(Message::Grabbed(n));
@@ -1720,7 +1721,7 @@ fn k4_2_snips_toolbar_keeps_off_the_steps_strip() {
         "{at:?} {size:?} clear of {strip:?}"
     );
     // X11: the strip is hidden for the grab (its id kept): nothing to keep off
-    let _ = app.windows.leave_frame_as(1, true);
+    let _ = app.windows.leave_frame_as(1, true, false);
     assert!(app.windows.steps_rect().is_none(), "hidden: not there");
     assert_eq!(app.bar_target(), free, "hidden strip: today's spot");
     app.windows = crate::app::windows::Windows::default();

@@ -149,12 +149,10 @@ impl App {
             })
         };
         // our windows leave the frame first (Linux), the screen redraws; Snip's
-        // grab has them in, to pick one (owner, 2026-11-10): they leave once it
-        // is over, before its overlay shows (`Message::Captured`)
-        let out = match snip {
-            Some(_) => None,
-            None => self.leave_frame(n),
-        };
+        // grab has the pickable ones in (owner, 2026-11-10): they leave once it
+        // is over, before its overlay shows (`Message::Captured`); the unpicked
+        // (the strip) are out of its picture too
+        let out = self.leave_frame(n, snip.is_some());
         let wait = grab_wait(out.is_some(), self.overlay_gone, Instant::now());
         let shot = match wait.is_zero() {
             true => shot(),
@@ -176,11 +174,11 @@ impl App {
     /// till the grab is over (X11, `grabbed`: then it is live above the
     /// overlay), or goes where windows can't hide (the overlay draws the chat).
     /// `None`: none was there.
-    pub(crate) fn leave_frame(&mut self, n: u32) -> Option<Task<Message>> {
-        let out = (self.windows.leave_frame(n)).map(|out| out.map(Message::Windows));
+    pub(crate) fn leave_frame(&mut self, n: u32, snip: bool) -> Option<Task<Message>> {
+        let out = (self.windows.leave_frame(n, snip)).map(|out| out.map(Message::Windows));
         let own = self.own_window();
         let gone = match self.chat_win.as_mut() {
-            _ if cfg!(windows) => None,
+            _ if cfg!(windows) || snip => None, // (Snip's grab may pick the chat)
             Some(w) if own && !w.hidden => {
                 (w.out, w.hidden) = (true, true);
                 Some(window::set_mode(w.id, Mode::Hidden))

@@ -70,8 +70,8 @@ pub struct Behaviours {
     pub esc: Esc,
     /// In, out of, or out of and never picked in captures (applied now, `capture`).
     pub capture: Capture,
-    /// Linux: `Windows::leave_frame` takes it out of Snip's grab (applied now: the
-    /// toast is `In` for captures yet leaves the grab, so this is not `Capture`).
+    /// Linux: leaves a grab although `capture` is `In` (the toast: `Windows::leave_frame`).
+    /// Every other widget leaves by its `capture`: see `leaves`.
     pub leaves_grab: bool,
     pub keys: Keys,
     /// Stays clickable above Snip's overlay.
@@ -85,6 +85,15 @@ pub struct Behaviours {
 }
 
 impl Behaviours {
+    /// Linux: `Windows::leave_frame` takes it out before a grab. Snip's grab keeps `Out`
+    /// widgets in (it may pick one) and `In` ones (owner, 2026-11-10); it drops the unpicked.
+    pub const fn leaves(&self, snip: bool) -> bool {
+        match snip {
+            true => self.capture.unpicked(),
+            false => self.leaves_grab || !self.capture.seen(),
+        }
+    }
+
     /// A floating widget that is out of captures and asks for nothing else.
     pub const BASE: Behaviours = Behaviours {
         open_at: OpenAt::At,

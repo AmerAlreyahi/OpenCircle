@@ -157,7 +157,7 @@ impl Windows {
         self.failure.as_ref().map(|(_, f, open)| (f, *open))
     }
 
-    fn show_failure(&mut self, failure: Failure, open: bool) -> Task<Msg> {
+    pub(super) fn show_failure(&mut self, failure: Failure, open: bool) -> Task<Msg> {
         let old = self.failure.take().map(|(id, ..)| close(id));
         let size = spoken_as(WidgetKind::Failure, || failure.size(open));
         let place = Spot::Centre.place_active(None, size, false);
