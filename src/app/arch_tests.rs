@@ -1075,7 +1075,9 @@ fn k6_3_only_click_through_toggles_passthrough() {
 /// Undo and the tips count on the app's beat (`widget::dismiss`).
 #[test]
 fn k6_4_no_sleeping_thread_per_dismiss() {
-    let windows = std::fs::read_to_string("src/app/windows.rs").unwrap();
+    let windows = std::fs::read_to_string("src/app/windows.rs")
+        .unwrap()
+        .replace("\r\n", "\n");
     let toast = windows.split("fn toast_window").nth(1).unwrap();
     let toast = toast.split("\n    }\n").next().unwrap();
     let undo = windows
@@ -1083,13 +1085,19 @@ fn k6_4_no_sleeping_thread_per_dismiss() {
         .nth(1)
         .unwrap();
     let undo = undo.split("steps::Do::Wait").next().unwrap();
-    let snip = std::fs::read_to_string("src/features/snip/app/snip.rs").unwrap();
+    let snip = std::fs::read_to_string("src/features/snip/app/snip.rs")
+        .unwrap()
+        .replace("\r\n", "\n");
     let snip = snip.split("fn snip_undo_offer").nth(1).unwrap();
     let snip = snip.split("\n    }\n").next().unwrap();
-    let rec = std::fs::read_to_string("src/features/snip/app/record.rs").unwrap();
+    let rec = std::fs::read_to_string("src/features/snip/app/record.rs")
+        .unwrap()
+        .replace("\r\n", "\n");
     let rec = rec.split("fn record_discard_later").nth(1).unwrap();
     let rec = rec.split("\n    }\n").next().unwrap();
-    let tips = std::fs::read_to_string("src/app/tips.rs").unwrap();
+    let tips = std::fs::read_to_string("src/app/tips.rs")
+        .unwrap()
+        .replace("\r\n", "\n");
     let tips = tips.split("#[cfg(test)]").next().unwrap();
     for (what, src) in [
         ("toast", toast),
