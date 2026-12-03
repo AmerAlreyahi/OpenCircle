@@ -420,12 +420,14 @@ impl Config {
                 c.snip.recording.sound_on = get(r, p, "sound_on", d.sound_on, &mut w);
                 c.snip.recording.mic_on = get(r, p, "mic_on", d.mic_on, &mut w);
                 c.snip.recording.mic_device = get(r, p, "mic_device", d.mic_device.clone(), &mut w);
+                c.snip.recording.resolution = get(r, p, "resolution", d.resolution, &mut w);
                 c.snip.recording.fps = get_checked(r, p, "fps", d.fps, &mut w, |n: &u32| {
-                    [24, 30, 60]
+                    [15, 24, 30, 60]
                         .contains(n)
                         .then_some(())
-                        .ok_or_else(|| "expected 24, 30 or 60 fps".to_string())
+                        .ok_or_else(|| "expected 15, 24, 30 or 60 fps".to_string())
                 });
+                c.snip.recording.quality = get(r, p, "quality", d.quality, &mut w);
                 c.snip.recording.show_cursor = get(r, p, "show_cursor", d.show_cursor, &mut w);
                 c.snip.recording.countdown =
                     get_checked(r, p, "countdown", d.countdown, &mut w, |n: &u8| {

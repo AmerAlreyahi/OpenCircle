@@ -609,22 +609,27 @@ impl App {
 
     /// What the real recorder does for an effect, and what it answers. Nothing here waits: the
     /// file is closed on a worker (`Real::flush_async`), its end comes in `record_flushed`.
-    fn run_real(rec: &mut Recording, effect: Effect) -> Option<Event> {
+    fn build_request(rec: &Recording, rc: &crate::shared::config::RecordingConfig) -> Request {
         let (audio_only, region) = (rec.bar.audio_only, rec.region);
         let mic = rec
             .bar
             .mic
             .map(|i| Some(rec.mic_ids.get(i).cloned()).flatten());
-        let req = Request {
+        Request {
             audio_only,
             region,
             mic,
             sound: rec.bar.sound_on,
             mic_muted: rec.bar.muted,
             fps: rec.bar.fps,
-            quality: Default::default(),
+            quality: crate::shared::platform::encode::RecordQuality::from_config(rc),
             zones: rec.zones.clone(),
-        };
+        }
+    }
+
+    fn run_real(rec: &mut Recording, effect: Effect) -> Option<Event> {
+        let rc = crate::shared::config::current().snip.recording;
+        let req = Self::build_request(rec, &rc);
         let real = rec.real.as_mut()?;
         match effect {
             Effect::Begin => match real.begin(&req) {
@@ -972,7 +977,7 @@ impl App {
                 return self.record_show(at);
             }
             M::SetFps(fps) => {
-                if [24, 30, 60].contains(&fps) {
+                if crate::shared::config::FPS_CHOICES.contains(&fps) {
                     self.rec.bar.fps = fps;
                     self.rec.bar.menu = Menu::None;
                     crate::shared::config::update_in_background(move |c| {
@@ -4570,5 +4575,49 @@ mod tests {
             app.windows.record_thumb().map(|t| t.duration),
             Some(ms(12_700))
         );
+    }
+
+    /// R-17 step 2: RecordingConfig resolution / fps / quality reach Request and VideoFmt.
+    #[test]
+    fn r17s_recording_config_reaches_request_and_video_fmt() {
+        use crate::shared::config::{RecordingConfig, RecordingQuality, RecordingResolution};
+        use crate::shared::platform::encode::{
+            QualityLevel, RecordFps, RecordQuality, RecordScale,
+        };
+
+        let mut app = app();
+        app.rec.bar.fps = 15;
+        let mut rc = RecordingConfig {
+            resolution: RecordingResolution::P720,
+            fps: 15,
+            quality: RecordingQuality::Small,
+            ..Default::default()
+        };
+
+        let req = App::build_request(&app.rec, &rc);
+        assert_eq!(
+            req.quality,
+            RecordQuality {
+                scale: RecordScale::P720,
+                fps: RecordFps::Fps15,
+                level: QualityLevel::Small,
+            }
+        );
+        let vf = req.video_fmt(3840, 2160);
+        assert_eq!((vf.width, vf.height), (1280, 720));
+        assert_eq!(vf.from, (3840, 2160));
+        assert_eq!(vf.fps, 15);
+        assert_eq!(vf.level, QualityLevel::Small);
+
+        // 1080p / 60 / High
+        app.rec.bar.fps = 60;
+        rc.resolution = RecordingResolution::P1080;
+        rc.fps = 60;
+        rc.quality = RecordingQuality::High;
+        let req2 = App::build_request(&app.rec, &rc);
+        let vf2 = req2.video_fmt(3840, 2160);
+        assert_eq!((vf2.width, vf2.height), (1920, 1080));
+        assert_eq!(vf2.fps, 60);
+        assert_eq!(vf2.level, QualityLevel::High);
     }
 }

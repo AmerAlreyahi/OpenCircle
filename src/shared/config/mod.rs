@@ -549,8 +549,43 @@ pub struct SnipConfig {
     pub recording: RecordingConfig,
 }
 
+/// The frame rates both menus (Settings and the recording bar) offer; an older file's 24 still loads and
+/// records at 24 but is not offered.
+pub const FPS_CHOICES: [u32; 3] = [15, 30, 60];
+
+/// Video recording resolution target (R-17): lower sizes shrink the whole recording keeping aspect
+/// ratio, never cropping.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingResolution {
+    #[default]
+    Original,
+    #[serde(rename = "1080p")]
+    P1080,
+    #[serde(rename = "720p")]
+    P720,
+}
+
+fn is_default_recording_resolution(r: &RecordingResolution) -> bool {
+    *r == RecordingResolution::default()
+}
+
+/// Video recording quality / file-size trade-off (R-17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingQuality {
+    #[default]
+    Standard,
+    High,
+    Small,
+}
+
+fn is_default_recording_quality(q: &RecordingQuality) -> bool {
+    *q == RecordingQuality::default()
+}
+
 /// Recording preferences (U-02): PC sound defaults OFF (remembered once toggled on),
-/// fps / cursor / countdown options, and auto-save on Stop + OS folders by kind.
+/// resolution / fps / quality / cursor / countdown options, and auto-save on Stop + OS folders by kind.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecordingConfig {
     /// Capture PC/system sound (OFF by default; remembered once turned on).
@@ -560,8 +595,14 @@ pub struct RecordingConfig {
     /// The microphone's device id (empty = the system default).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub mic_device: String,
-    /// Video frame rate: 24, 30 or 60.
+    /// Video resolution target: original (default), 1080p or 720p.
+    #[serde(skip_serializing_if = "is_default_recording_resolution")]
+    pub resolution: RecordingResolution,
+    /// Video frame rate: 15, 30 or 60 (legacy 24 still accepted on load).
     pub fps: u32,
+    /// Video quality level: standard (default), high or small.
+    #[serde(skip_serializing_if = "is_default_recording_quality")]
+    pub quality: RecordingQuality,
     /// Include the mouse cursor in video recordings.
     pub show_cursor: bool,
     /// Pre-record countdown seconds: 0 (off) or 3.
@@ -582,7 +623,9 @@ impl Default for RecordingConfig {
             sound_on: false,
             mic_on: true,
             mic_device: String::new(),
+            resolution: RecordingResolution::default(),
             fps: 30,
+            quality: RecordingQuality::default(),
             show_cursor: true,
             countdown: 3,
             save_on_stop: true,

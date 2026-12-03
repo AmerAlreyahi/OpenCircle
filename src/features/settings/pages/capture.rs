@@ -12,7 +12,10 @@ use iced::widget::column;
 
 use super::super::state::{CaptureTab, Message, MicChoice, RecFolder, Slot, State};
 use super::{general, history, shortcuts};
-use crate::shared::config::{Format, LONG_MAX, SnipAfter, SnipConfig, StudioOpenIn};
+use crate::shared::config::{
+    FPS_CHOICES, Format, LONG_MAX, RecordingQuality, RecordingResolution, SnipAfter, SnipConfig,
+    StudioOpenIn,
+};
 use crate::shared::kit::button::Kind;
 use crate::shared::kit::choice_card::{Choice, Mark, choice_tabs};
 use crate::shared::kit::section::section;
@@ -134,7 +137,9 @@ fn sound_row(state: &State) -> Element<'_, Message> {
 }
 
 fn video(state: &State) -> Element<'_, Message> {
+    let res_base = state.draft.snip.clone();
     let fps_base = state.draft.snip.clone();
+    let quality_base = state.draft.snip.clone();
     let ptr_base = state.draft.snip.clone();
     let r = &state.draft.snip.recording;
     let video = section(Some(t!(sn_mode_video)), None, || {
@@ -150,14 +155,48 @@ fn video(state: &State) -> Element<'_, Message> {
                 }),
             ),
             setting_row::row(
+                title(t!(cap_res)),
+                t!(cap_res_d),
+                segmented(
+                    &[
+                        (RecordingResolution::Original, t!(cap_res_orig)),
+                        (RecordingResolution::P1080, t!(cap_res_1080)),
+                        (RecordingResolution::P720, t!(cap_res_720)),
+                    ],
+                    r.resolution,
+                    r.resolution,
+                    1.0,
+                    move |resolution| rec_msg(&res_base, |c| c.resolution = resolution),
+                ),
+            ),
+            setting_row::row(
                 title(t!(cap_fps)),
                 t!(cap_fps_d),
                 segmented(
-                    &[(24, "24 fps"), (30, "30 fps"), (60, "60 fps")],
+                    &FPS_CHOICES.map(|n| match n {
+                        15 => (n, t!(cap_fps_15)),
+                        30 => (n, t!(cap_fps_30)),
+                        _ => (n, t!(cap_fps_60)),
+                    }),
                     r.fps,
                     r.fps,
                     1.0,
                     move |fps| rec_msg(&fps_base, |c| c.fps = fps),
+                ),
+            ),
+            setting_row::row(
+                title(t!(cap_quality)),
+                t!(cap_quality_d),
+                segmented(
+                    &[
+                        (RecordingQuality::Standard, t!(cap_quality_std)),
+                        (RecordingQuality::High, t!(cap_quality_high)),
+                        (RecordingQuality::Small, t!(cap_quality_small)),
+                    ],
+                    r.quality,
+                    r.quality,
+                    1.0,
+                    move |quality| rec_msg(&quality_base, |c| c.quality = quality),
                 ),
             ),
         ]

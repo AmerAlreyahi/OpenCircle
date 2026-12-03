@@ -50,7 +50,7 @@ pub enum Menu {
     Audio,
     /// Dedicated Hide zones popover (Hide an area, Hide an app, Clear all).
     Hide,
-    /// Recording options popover (fps 24/30/60, show cursor, countdown off/3/5/10 s).
+    /// Recording options popover (fps 15/30/60, show cursor, countdown off/3/5/10 s).
     Options,
 }
 
@@ -496,10 +496,15 @@ impl Bar {
         option_list::floating_menu_width(crate::shared::kit::tokens::widget_e::MENU_W, rows)
     }
 
-    /// Compact Options popover opened from the size/fps readout: fps 24/30/60, cursor, countdown.
+    /// Compact Options popover opened from the size/fps readout: fps 15/30/60, cursor, countdown.
     fn options_menu(&self) -> Element<'_, Msg> {
         let mut rows: Vec<Element<'_, Msg>> = vec![parts::heading(t!(rec_fps_h))];
-        for (fps, label) in [(24u32, "24 fps"), (30, "30 fps"), (60, "60 fps")] {
+        for fps in crate::shared::config::FPS_CHOICES {
+            let label = match fps {
+                15 => "15 fps",
+                30 => "30 fps",
+                _ => "60 fps",
+            };
             let on = self.fps == fps;
             rows.push(option_list::floating_item(
                 label,
@@ -1011,7 +1016,7 @@ mod tests {
         );
     }
 
-    /// U02-2: Mic toggle, PC sound toggle, dedicated Hide button, and Options popover (fps 24/30/60,
+    /// U02-2: Mic toggle, PC sound toggle, dedicated Hide button, and Options popover (fps 15/30/60,
     /// cursor on/off, countdown 0/3 s) are all reachable and emit their messages; Hide is out of Audio menu.
     /// U04-2: PC sound tooltip names what it does ("Record PC sound · On/Off · <device>") in EN + AR,
     /// and its icon differs between ON (volume-2) and OFF (volume-x).
@@ -1074,8 +1079,22 @@ mod tests {
                 )
             })
             .collect();
+        // R-17: the bar and Settings read ONE list; 24 is no longer offered.
+        let offered: Vec<u32> = all
+            .iter()
+            .filter_map(|m| {
+                if let Msg::SetFps(f) = m {
+                    Some(*f)
+                } else {
+                    None
+                }
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        assert_eq!(offered, crate::shared::config::FPS_CHOICES.to_vec());
         for want in [
-            Msg::SetFps(24),
+            Msg::SetFps(15),
             Msg::SetFps(30),
             Msg::SetFps(60),
             Msg::SetCursor(true),

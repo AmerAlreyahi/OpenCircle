@@ -16,8 +16,11 @@ const CLOSE: Duration = Duration::from_secs(20);
 const MUX_PROBE_WAIT: Duration = Duration::from_millis(500);
 /// Deadline for the pipeline to reach `STATE_PLAYING` once muxer inputs are fed.
 const PLAYING_WAIT: Duration = Duration::from_secs(2);
-/// Upper bound on early video frames retained while waiting for the first buffer to reach `mux`.
-const MAX_PENDING_VIDEO: usize = 16;
+/// Byte cap on early RGBA video frames retained while waiting for the first buffer to reach `mux`
+/// (~64 MiB; at least 1 frame is always kept so a fallback pipeline can replay it).
+/// Byte cap on early audio held for the same replay (~8 MiB, about 40 s of 48 kHz stereo f32).
+const MAX_PENDING_AUDIO_BYTES: usize = 8 * 1024 * 1024;
+const MAX_PENDING_VIDEO_BYTES: usize = 64 * 1024 * 1024;
 
 pub(super) struct Imp {
     path: PathBuf,
@@ -30,6 +33,12 @@ pub(super) struct Imp {
     /// Early video frames kept while `!confirmed && !fallbacks.is_empty()` so a fallback pipeline
     /// can replay them without dropping frames.
     pending_video: Vec<(Vec<u8>, Duration)>,
+    /// Total RGBA bytes currently held in `pending_video`.
+    pending_video_bytes: usize,
+    /// True once we logged that `pending_video` hit `MAX_PENDING_VIDEO_BYTES`.
+    pending_video_capped_logged: bool,
+    /// Total bytes currently held in `pending_audio`.
+    pending_audio_bytes: usize,
     /// Early audio buffers (raw F32LE bytes + pts) kept while `!confirmed && !fallbacks.is_empty()`
     /// so a fallback restart never loses audio written before video is confirmed.
     pending_audio: Vec<(Vec<u8>, Duration)>,
@@ -707,6 +716,9 @@ impl Imp {
                         audio,
                         fallbacks,
                         pending_video: Vec::new(),
+                        pending_video_bytes: 0,
+                        pending_video_capped_logged: false,
+                        pending_audio_bytes: 0,
                         pending_audio: Vec::new(),
                         audio_pushed_to_current: false,
                         confirmed,
@@ -728,7 +740,45 @@ impl Imp {
         self.confirmed = true;
         self.fallbacks.clear();
         self.pending_video.clear();
+        self.pending_video_bytes = 0;
         self.pending_audio.clear();
+        self.pending_audio_bytes = 0;
+    }
+
+    /// Retains early audio for fallback replay while within `MAX_PENDING_AUDIO_BYTES` (the oldest is
+    /// kept; later buffers beyond the cap are dropped, a short gap in the fallback's sound).
+    fn buffer_pending_audio(&mut self, bytes: &[u8], pts: Duration) -> bool {
+        if self.pending_audio_bytes.saturating_add(bytes.len()) > MAX_PENDING_AUDIO_BYTES {
+            return false;
+        }
+        self.pending_audio_bytes += bytes.len();
+        self.pending_audio.push((bytes.to_vec(), pts));
+        true
+    }
+
+    /// Note: a fallback's file starts with the held frames and then jumps to the next live frame
+    /// (frames dropped past the cap are not replayed), a short freeze at the start.
+    ///
+    /// Retains an early RGBA frame for fallback replay if within `MAX_PENDING_VIDEO_BYTES`
+    /// (always keeping at least 1 frame). Drops frames beyond the cap and logs once.
+    fn buffer_pending_video(&mut self, rgba: &[u8], pts: Duration) -> bool {
+        let within_cap = self.pending_video.is_empty()
+            || self.pending_video_bytes.saturating_add(rgba.len()) <= MAX_PENDING_VIDEO_BYTES;
+        if within_cap {
+            self.pending_video_bytes = self.pending_video_bytes.saturating_add(rgba.len());
+            self.pending_video.push((rgba.to_vec(), pts));
+            true
+        } else {
+            if !self.pending_video_capped_logged {
+                self.pending_video_capped_logged = true;
+                crate::log!(
+                    "[opencircle] recording: pre-confirmation video buffer hit {} MB cap ({} frames held); dropping further held frames until encoder confirms",
+                    MAX_PENDING_VIDEO_BYTES / (1024 * 1024),
+                    self.pending_video.len(),
+                );
+            }
+            false
+        }
     }
 
     /// Checks whether the first encoded video buffer has reached `mux`, flushes any buffered early
@@ -841,9 +891,7 @@ impl Imp {
             }
             return Ok(());
         }
-        if self.pending_video.len() < MAX_PENDING_VIDEO {
-            self.pending_video.push((rgba.to_vec(), pts));
-        }
+        self.buffer_pending_video(rgba, pts);
         let step = self
             .feed
             .as_ref()
@@ -865,7 +913,7 @@ impl Imp {
             std::slice::from_raw_parts(pcm.as_ptr() as *const u8, std::mem::size_of_val(pcm))
         };
         if self.video.is_some() && !self.confirmed && !self.fallbacks.is_empty() {
-            self.pending_audio.push((bytes.to_vec(), pts));
+            self.buffer_pending_audio(bytes, pts);
             let video_at_mux = self
                 .feed
                 .as_ref()
@@ -923,6 +971,7 @@ impl Imp {
     pub(super) fn finish(mut self) -> Result<(), String> {
         if self.audio && !self.audio_pushed_to_current && !self.pending_audio.is_empty() {
             let pending = std::mem::take(&mut self.pending_audio);
+            self.pending_audio_bytes = 0;
             if let Some(feed) = self.feed.as_ref() {
                 for (bytes, pts) in pending {
                     feed.push("asrc", &bytes, pts)?;
@@ -1609,5 +1658,85 @@ mod tests {
             assert!(got_audio, "fallback MP4 must preserve early audio");
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// R-17 step 2: pre-confirmation RGBA video hold is capped by bytes (~64 MiB, at least 1 frame)
+    /// so 4K recordings (3840x2160 = ~33.2 MB/frame) never retain 16 frames (~530 MB).
+    #[test]
+    fn r17s_pending_video_buffer_caps_memory_at_4k() {
+        let mut imp = Imp {
+            path: PathBuf::from("/tmp/r17s-mem-cap.mp4"),
+            feed: None,
+            video: Some(VideoFmt::of(3840, 2160, 30)),
+            audio: false,
+            fallbacks: vec![("sw".into(), "fakesink".into())],
+            pending_video: Vec::new(),
+            pending_video_bytes: 0,
+            pending_video_capped_logged: false,
+            pending_audio_bytes: 0,
+            pending_audio: Vec::new(),
+            audio_pushed_to_current: false,
+            confirmed: false,
+        };
+        let frame_4k = vec![0u8; 3840 * 2160 * 4]; // 33,177,600 bytes (~31.6 MiB)
+        let mut kept = 0usize;
+        for i in 0..16u64 {
+            if imp.buffer_pending_video(&frame_4k, Duration::from_millis(i * 33)) {
+                kept += 1;
+            }
+            assert!(
+                imp.pending_video_bytes <= MAX_PENDING_VIDEO_BYTES,
+                "4K hold {} bytes exceeded cap {} after frame {i}",
+                imp.pending_video_bytes,
+                MAX_PENDING_VIDEO_BYTES
+            );
+        }
+        assert!(kept >= 1, "must hold at least 1 frame");
+        assert_eq!(
+            kept, 2,
+            "64 MiB holds 2 4K RGBA frames (~63.3 MiB), drops the rest"
+        );
+        assert_eq!(imp.pending_video.len(), 2);
+        assert_eq!(imp.pending_video_bytes, 2 * frame_4k.len());
+        assert!(imp.pending_video_capped_logged, "cap drop is logged once");
+
+        // Even a single frame larger than the cap is kept once ("at least 1 frame"), 2nd dropped.
+        imp.mark_confirmed();
+        assert_eq!(imp.pending_video_bytes, 0);
+        imp.confirmed = false;
+        imp.pending_video_capped_logged = false;
+        let huge = vec![0u8; MAX_PENDING_VIDEO_BYTES + 1024];
+        assert!(imp.buffer_pending_video(&huge, Duration::ZERO));
+        assert_eq!(imp.pending_video.len(), 1);
+        assert!(!imp.buffer_pending_video(&huge, Duration::from_millis(33)));
+        assert_eq!(imp.pending_video.len(), 1);
+        assert!(imp.pending_video_capped_logged);
+    }
+
+    /// R-17 step 2: the early audio hold is capped by bytes (~8 MiB), the oldest buffers are kept.
+    #[test]
+    fn r17s_pending_audio_buffer_is_capped_by_bytes() {
+        let mut imp = Imp {
+            path: PathBuf::from("/tmp/r17s-audio-cap.mp4"),
+            feed: None,
+            video: Some(VideoFmt::of(1280, 720, 30)),
+            audio: true,
+            fallbacks: vec![("sw".into(), "fakesink".into())],
+            pending_video: Vec::new(),
+            pending_video_bytes: 0,
+            pending_video_capped_logged: false,
+            pending_audio_bytes: 0,
+            pending_audio: Vec::new(),
+            audio_pushed_to_current: false,
+            confirmed: false,
+        };
+        let chunk = vec![0u8; 1024 * 1024];
+        let kept = (0..20u64)
+            .filter(|i| imp.buffer_pending_audio(&chunk, Duration::from_millis(*i)))
+            .count();
+        assert_eq!(kept, 8);
+        assert_eq!(imp.pending_audio_bytes, MAX_PENDING_AUDIO_BYTES);
+        imp.mark_confirmed();
+        assert_eq!(imp.pending_audio_bytes, 0);
     }
 }

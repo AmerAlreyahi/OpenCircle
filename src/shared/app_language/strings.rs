@@ -2935,12 +2935,39 @@ strings! {
         | "إظهار مؤشر الماوس";
     cap_ptr_d: "Draw the pointer into the video"
         | "رسم المؤشر في الفيديو";
+    cap_res: "Resolution"
+        | "الدقة";
+    cap_res_d: "Lower sizes shrink the whole recording, nothing is cut off."
+        | "الأحجام الأصغر تصغّر التسجيل بالكامل دون قصّ أي جزء.";
+    cap_res_orig: "Original"
+        | "الأصلي";
+    cap_res_1080: "1080p"
+        | "1080p";
+    cap_res_720: "720p"
+        | "720p";
     cap_fps: "Frame rate"
         | "معدل الإطارات";
     cap_fps_d: "Higher is sharper and makes a bigger file"
         | "الأعلى أوضح ويعطي ملفًا أكبر";
     cap_border_gnome: "The recording border isn't shown on Wayland desktops."
         | "لا يظهر إطار التسجيل على أسطح مكتب Wayland.";
+
+    cap_fps_15: "15 fps"
+        | "15 fps";
+    cap_fps_30: "30 fps"
+        | "30 fps";
+    cap_fps_60: "60 fps"
+        | "60 fps";
+    cap_quality: "Quality"
+        | "الجودة";
+    cap_quality_d: "Balances sharpness and file size"
+        | "يوازن بين الوضوح وحجم الملف";
+    cap_quality_std: "Standard"
+        | "عادية";
+    cap_quality_high: "High"
+        | "عالية";
+    cap_quality_small: "Small"
+        | "صغيرة";
     cap_devices: "Sound devices"
         | "أجهزة الصوت";
     cap_mic_device: "Microphone device"

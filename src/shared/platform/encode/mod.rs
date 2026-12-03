@@ -22,7 +22,6 @@ use mf as imp;
 /// Resolution target for a screen recording (R-17).
 /// Lower targets scale the WHOLE recorded area down keeping the aspect ratio (even dimensions),
 /// never cropping, and never upscaling a smaller area.
-#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RecordScale {
     /// Keep the captured area's full resolution (still capped at `MAX_SIDE` on the long edge).
@@ -35,7 +34,6 @@ pub enum RecordScale {
 }
 
 /// Recording frame-rate presets (R-17).
-#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RecordFps {
     Fps15,
@@ -55,7 +53,6 @@ impl RecordFps {
 }
 
 /// Visual quality / file-size trade-off for screen recordings (R-17).
-#[allow(dead_code)] // hooks for upcoming recording quality settings UI (R-17)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum QualityLevel {
     /// Balanced screen-content default (~1.5-2.5 Mbit/s at 1080p30 for slides, rising for motion).
@@ -83,6 +80,29 @@ impl Default for RecordQuality {
             fps: RecordFps::Fps30,
             level: QualityLevel::Standard,
         }
+    }
+}
+
+impl RecordQuality {
+    /// Converts user recording settings into the encoder's `RecordQuality`.
+    pub fn from_config(rc: &crate::shared::config::RecordingConfig) -> Self {
+        use crate::shared::config::{RecordingQuality, RecordingResolution};
+        let scale = match rc.resolution {
+            RecordingResolution::Original => RecordScale::Original,
+            RecordingResolution::P1080 => RecordScale::P1080,
+            RecordingResolution::P720 => RecordScale::P720,
+        };
+        let fps = match rc.fps {
+            15 => RecordFps::Fps15,
+            60 => RecordFps::Fps60,
+            _ => RecordFps::Fps30,
+        };
+        let level = match rc.quality {
+            RecordingQuality::Standard => QualityLevel::Standard,
+            RecordingQuality::High => QualityLevel::High,
+            RecordingQuality::Small => QualityLevel::Small,
+        };
+        Self { scale, fps, level }
     }
 }
 
@@ -1057,5 +1077,40 @@ mod tests {
         };
         assert!(FileSink::open(Path::new("/x/a.mp4"), Some(odd), true).is_err());
         assert!(FileSink::open(Path::new("/x/a.mp4"), None, false).is_err());
+    }
+
+    /// R-17 step 2: RecordingConfig values map faithfully to RecordQuality.
+    #[test]
+    fn r17s_record_quality_maps_from_recording_config() {
+        use crate::shared::config::{RecordingConfig, RecordingQuality, RecordingResolution};
+        let def = RecordQuality::from_config(&RecordingConfig::default());
+        assert_eq!(def, RecordQuality::default());
+
+        let mut rc = RecordingConfig {
+            resolution: RecordingResolution::P720,
+            fps: 15,
+            quality: RecordingQuality::Small,
+            ..Default::default()
+        };
+        assert_eq!(
+            RecordQuality::from_config(&rc),
+            RecordQuality {
+                scale: RecordScale::P720,
+                fps: RecordFps::Fps15,
+                level: QualityLevel::Small,
+            }
+        );
+
+        rc.resolution = RecordingResolution::P1080;
+        rc.fps = 60;
+        rc.quality = RecordingQuality::High;
+        assert_eq!(
+            RecordQuality::from_config(&rc),
+            RecordQuality {
+                scale: RecordScale::P1080,
+                fps: RecordFps::Fps60,
+                level: QualityLevel::High,
+            }
+        );
     }
 }

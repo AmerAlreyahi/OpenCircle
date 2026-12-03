@@ -7931,3 +7931,69 @@ fn r19_8_the_video_tab_says_gnome_has_no_recording_border() {
         1
     );
 }
+
+/// R-17 step 2: Settings > Capture > Video shows Resolution, Frame rate (15/30/60) and Quality
+/// in English and Arabic, and Settings search finds all three rows under CaptureTab::Video.
+#[test]
+fn r17s_video_tab_shows_resolution_fps_quality_and_search_finds_them() {
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Video));
+
+    // English labels + help line.
+    let words = shot::texts(view(&s));
+    for want in [
+        "Resolution",
+        "Lower sizes shrink the whole recording, nothing is cut off.",
+        "Original",
+        "1080p",
+        "720p",
+        "Frame rate",
+        "15 fps",
+        "30 fps",
+        "60 fps",
+        "Quality",
+        "Standard",
+        "High",
+        "Small",
+    ] {
+        assert!(
+            words.iter().any(|t| t == want),
+            "missing EN {want}: {words:?}"
+        );
+    }
+
+    // Search finds each row under CaptureTab::Video.
+    for query in ["Resolution", "Frame rate", "Quality"] {
+        update(&mut s, Message::SearchOpen);
+        update(&mut s, Message::SearchInput(query.into()));
+        let hit = s
+            .search
+            .as_ref()
+            .and_then(|f| f.hit(0))
+            .cloned()
+            .unwrap_or_else(|| panic!("search did not find {query}"));
+        assert_eq!(hit.section, Section::Capture, "{query}");
+        assert_eq!(hit.tab, Some(CaptureTab::Video), "{query}");
+    }
+
+    // Arabic labels.
+    let prev = crate::shared::app_language::current();
+    crate::shared::app_language::set(crate::shared::app_language::Lang::Ar);
+    let words_ar = shot::texts(view(&s));
+    crate::shared::app_language::set(prev);
+    for want in [
+        "الدقة",
+        "الأصلي",
+        "معدل الإطارات",
+        "الجودة",
+        "عادية",
+        "عالية",
+        "صغيرة",
+    ] {
+        assert!(
+            words_ar.iter().any(|t| t.trim_start_matches('‏') == want),
+            "missing AR {want}: {words_ar:?}"
+        );
+    }
+}

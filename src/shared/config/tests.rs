@@ -2235,3 +2235,65 @@ fn w02_11_widget_size_round_trips_with_and_without_the_key() {
     assert!(w.iter().any(|w| w.contains("widget_size")), "{w:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// R-17 step 2: resolution / fps / quality keys round-trip with and without the keys,
+/// legacy 24 fps still loads clean, and invalid values fall back to defaults with a warning.
+#[test]
+fn r17s_recording_quality_keys_round_trip_and_old_files_load_unchanged() {
+    let d = Config::default().snip.recording;
+    assert_eq!(d.resolution, RecordingResolution::Original);
+    assert_eq!(d.fps, 30);
+    assert_eq!(d.quality, RecordingQuality::Standard);
+
+    // Round-trip with all three keys set to non-default values.
+    let (c, w) = Config::parse(
+        r#"[snip.recording]
+resolution = "720p"
+fps = 15
+quality = "small"
+"#,
+    );
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(c.snip.recording.resolution, RecordingResolution::P720);
+    assert_eq!(c.snip.recording.fps, 15);
+    assert_eq!(c.snip.recording.quality, RecordingQuality::Small);
+
+    let dir = crate::shared::paths::test_dir("r17s-quality-cfg");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("config.toml");
+    c.save_to(&path).unwrap();
+    let (back, w) = Config::load_from(&path);
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(back.snip.recording, c.snip.recording);
+
+    // Second combination: 1080p / 60 / high.
+    let mut c2 = Config::default();
+    c2.snip.recording.resolution = RecordingResolution::P1080;
+    c2.snip.recording.fps = 60;
+    c2.snip.recording.quality = RecordingQuality::High;
+    c2.save_to(&path).unwrap();
+    let (back2, w) = Config::load_from(&path);
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(back2.snip.recording, c2.snip.recording);
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // Old file without resolution / quality (and with legacy fps = 24): loads clean with defaults.
+    let (old, w) = Config::parse("version = 17\n[snip.recording]\nfps = 24\n");
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(old.snip.recording.resolution, RecordingResolution::Original);
+    assert_eq!(old.snip.recording.fps, 24);
+    assert_eq!(old.snip.recording.quality, RecordingQuality::Standard);
+
+    // Invalid values warn and fall back to defaults.
+    let (bad, w) = Config::parse(
+        r#"[snip.recording]
+resolution = "480p"
+fps = 90
+quality = "ultra"
+"#,
+    );
+    assert_eq!(w.len(), 3, "{w:?}");
+    assert_eq!(bad.snip.recording.resolution, RecordingResolution::Original);
+    assert_eq!(bad.snip.recording.fps, 30);
+    assert_eq!(bad.snip.recording.quality, RecordingQuality::Standard);
+}
