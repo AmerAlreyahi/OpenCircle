@@ -2927,6 +2927,8 @@ strings! {
         | "معدل الإطارات";
     cap_fps_d: "Higher is sharper and makes a bigger file"
         | "الأعلى أوضح ويعطي ملفًا أكبر";
+    cap_border_gnome: "The recording border isn't shown on Wayland desktops."
+        | "لا يظهر إطار التسجيل على أسطح مكتب Wayland.";
     cap_devices: "Sound devices"
         | "أجهزة الصوت";
     cap_mic_device: "Microphone device"

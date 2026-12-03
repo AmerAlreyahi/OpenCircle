@@ -7846,3 +7846,22 @@ fn u07_a_non_finite_aspect_is_not_used() {
     assert_eq!(rect(Some(f32::INFINITY)), rect(None));
     assert_eq!(rect(Some(f32::NAN)), rect(None));
 }
+
+/// R19-8: Settings > Capture > Video says once that Wayland desktops have no recording border;
+/// a desktop that draws it says nothing.
+#[test]
+fn r19_8_the_video_tab_says_gnome_has_no_recording_border() {
+    let words = |s: &State| shot::texts(view(s)).join("|");
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Capture));
+    update(&mut s, Message::CaptureTab(CaptureTab::Video));
+    s.no_border = false;
+    assert!(!words(&s).contains("recording border"));
+    s.no_border = true;
+    let on = words(&s);
+    assert_eq!(
+        on.matches("The recording border isn't shown on Wayland desktops.")
+            .count(),
+        1
+    );
+}

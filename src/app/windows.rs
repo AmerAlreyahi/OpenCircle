@@ -276,6 +276,11 @@ pub struct Windows {
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area
     /// (logical px) each shows.
     zone_outlines: Vec<(window::Id, platform::monitor::Place)>,
+    /// R-19: the ring around the area being recorded: its window and what it shows.
+    area_border: Option<(
+        window::Id,
+        crate::features::snip::screens::area_border::Ring,
+    )>,
     /// A recording is on without a bar (the tray is its bar): the beat still runs.
     pub record_beat: bool,
 }
@@ -2373,6 +2378,9 @@ impl Windows {
                     self.trim_player = None;
                 }
                 self.zone_outlines.retain(|(w, _)| *w != id);
+                if self.area_border.as_ref().is_some_and(|(b, _)| *b == id) {
+                    self.area_border = None;
+                }
                 self.toasts.retain(|(t, ..)| *t != id);
                 self.toast_clock.retain(|(t, _)| *t != id);
                 if self.failure.as_ref().is_some_and(|(f, ..)| *f == id) {
@@ -2770,6 +2778,7 @@ impl Windows {
             || self.record_thumb_window() == Some(window)
             || self.trim_player_window() == Some(window)
             || self.zone_outlines.iter().any(|(w, _)| *w == window)
+            || self.area_border.as_ref().is_some_and(|(b, _)| *b == window)
         {
             return crate::t!(win_t_record);
         }

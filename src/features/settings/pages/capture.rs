@@ -18,6 +18,8 @@ use crate::shared::kit::choice_card::{Choice, Mark, choice_tabs};
 use crate::shared::kit::section::section;
 use crate::shared::kit::segmented::{boolean, segmented};
 use crate::shared::kit::setting_row::{self, title};
+use crate::shared::kit::text::muted;
+use crate::shared::kit::tokens::Role;
 
 fn off_on() -> [&'static str; 2] {
     [t!(c_off), t!(c_on)]
@@ -160,9 +162,11 @@ fn video(state: &State) -> Element<'_, Message> {
             ),
         ]
     });
-    column![video, devices(state)]
-        .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
-        .into()
+    let mut page = column![video].spacing(crate::shared::kit::tokens::settings::SECTION_GAP);
+    if state.no_border {
+        page = page.push(muted(Role::META, t!(cap_border_gnome)));
+    }
+    page.push(devices(state)).into()
 }
 
 fn audio(state: &State) -> Element<'_, Message> {

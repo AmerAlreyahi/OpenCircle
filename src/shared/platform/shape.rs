@@ -313,6 +313,23 @@ pub fn hole(handle: RawWindowHandle, hole: Px, keep: &[Px]) -> Result<(), String
     }
 }
 
+/// Shapes the window behind `handle` to exactly `pieces` (window px): R-19's ring.
+/// `Ok` also where nothing can be cut (Wayland).
+pub fn pieces(handle: RawWindowHandle, pieces: &[Px]) -> Result<(), String> {
+    match handle {
+        #[cfg(windows)]
+        RawWindowHandle::Win32(h) => win::rects(h.hwnd.get(), |_, _| pieces.to_vec()),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xlib(h) => x11::rects(h.window as u32, |_, _| pieces.to_vec()),
+        #[cfg(target_os = "linux")]
+        RawWindowHandle::Xcb(h) => x11::rects(h.window.get(), |_, _| pieces.to_vec()),
+        _ => {
+            let _ = pieces;
+            Ok(())
+        }
+    }
+}
+
 /// Shapes the X11 window behind `handle` to `parts` (window px, each with its
 /// corner radius): Wayland's long capture pop-up, a picture over a panel.
 /// `Ok` where nothing can be cut.

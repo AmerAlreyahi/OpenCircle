@@ -486,6 +486,11 @@ pub fn is_floating(id: window::Id) -> bool {
     FLOATING.lock().unwrap().iter().any(|(f, ..)| *f == id)
 }
 
+/// `id` is no floating window (no re-cut, no fade-out); its capture flags stay.
+fn unfloat(id: window::Id) {
+    FLOATING.lock().unwrap().retain(|(f, ..)| *f != id);
+}
+
 fn forget_floating(id: window::Id) {
     SEEN.lock().unwrap().retain(|f| *f != id);
     UNPICKED.lock().unwrap().retain(|f| *f != id);
@@ -672,6 +677,22 @@ pub fn hole<T: Send + 'static>(
     .discard()
 }
 
+/// The window `id` is cut to `pieces` (window px) and nothing else (`shape::pieces`).
+/// It is no floating window afterwards (R-19): a resize (DPI, rounding, an X11 ConfigureNotify)
+/// must never re-cut it to a whole rounded rectangle, a solid box over the area. It stays out of
+/// captures (`SEEN` is kept) and closes at once.
+pub fn pieces<T: Send + 'static>(id: window::Id, pieces: Vec<(i32, i32, u32, u32)>) -> Task<T> {
+    unfloat(id);
+    window::run(id, move |w| {
+        if let Ok(handle) = w.window_handle()
+            && let Err(e) = super::shape::pieces(handle.as_raw(), &pieces)
+        {
+            crate::log!("[opencircle] window shape: {e}");
+        }
+    })
+    .discard()
+}
+
 /// No system backdrop behind the transparent window `id` again
 /// (`super::shape::no_backdrop`; `open` did it once): a theming mod re-applies its
 /// blur to every window when its settings change, and long capture grabs
@@ -777,6 +798,20 @@ pub(crate) fn app_window(settings: window::Settings) -> window::Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R19-9: a ring cut to pieces is no floating window: a resize does not re-cut it to a whole
+    /// rectangle (`reshape` does nothing), and it stays out of captures.
+    #[test]
+    fn r19_9_a_resize_never_recuts_the_ring_to_a_box() {
+        let id = window::Id::unique();
+        FLOATING.lock().unwrap().push((id, 0.0, POPUP));
+        SEEN.lock().unwrap().retain(|f| *f != id);
+        assert_eq!(reshape::<()>(id).units(), 1, "a floating window is re-cut");
+        let _ = pieces::<()>(id, vec![(0, 0, 2, 10)]);
+        assert!(!is_floating(id));
+        assert_eq!(reshape::<()>(id).units(), 0, "the ring is not re-cut");
+        assert!(!in_captures(id), "and stays out of captures");
+    }
 
     #[test]
     fn no_window_ever_gets_the_os_title_bar() {

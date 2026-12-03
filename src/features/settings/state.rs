@@ -687,6 +687,8 @@ pub struct State {
     /// Wayland: the desktop eats a key it already uses, so the recorder never
     /// sees it; modifiers held and let go with no key is the only sign.
     pub(super) wayland: bool,
+    /// Wayland (windows can't be cut there): no recording border (R-19).
+    pub(super) no_border: bool,
     pub(super) mods_held: bool,
     /// The modifiers last held while recording (what a key the desktop ate had).
     pub(super) last_mods: iced::keyboard::Modifiers,
@@ -1357,6 +1359,8 @@ impl State {
             store,
             recording: None,
             wayland: cfg!(target_os = "linux") && linux_wayland(),
+            no_border: cfg!(target_os = "linux")
+                && !crate::shared::platform::sys::session::can_hide_windows(),
             mods_held: false,
             last_mods: iced::keyboard::Modifiers::empty(),
             shortcut_error: None,

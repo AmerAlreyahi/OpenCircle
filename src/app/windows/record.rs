@@ -7,6 +7,7 @@ use iced::{Point, Rectangle, Size, Task};
 
 use super::host::{self, WidgetKind};
 use super::{Msg, POPUP, Windows, close, platform, shape};
+use crate::features::snip::screens::area_border::Ring;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
@@ -391,6 +392,52 @@ impl Windows {
         Task::batch(tasks)
     }
 
+    /// Shows `ring` (R-19) around the area being recorded, or removes it (`None`): one
+    /// click-through window cut to the ring, replaced only when what it shows changed.
+    pub fn show_area_border(&mut self, ring: Option<Ring>) -> Task<Msg> {
+        if self.area_border.as_ref().map(|(_, r)| r) == ring.as_ref() {
+            return Task::none();
+        }
+        let gone = match self.area_border.take() {
+            Some((id, _)) => close(id),
+            None => Task::none(),
+        };
+        let Some(ring) = ring else { return gone };
+        let area = ring.at;
+        let (id, open) = host::open(
+            WidgetKind::AreaBorder,
+            window::Settings {
+                size: area.size(),
+                position: spawn::position(Some(area), Position::Default),
+                visible: false,
+                resizable: false,
+                ..window::Settings::default()
+            },
+            0.0,
+            POPUP,
+        );
+        let pieces = ring.pieces.clone();
+        self.area_border = Some((id, ring));
+        // placed, then cut to the ring, then shown: never a filled box for a frame
+        let shown = open
+            .discard()
+            .chain(platform::monitor::place_window(id, area))
+            .chain(platform::windows::pieces(id, pieces))
+            .chain(platform::windows::appear(id, POPUP));
+        Task::batch([
+            gone,
+            shown.chain(click_through::on_open(
+                host::behaviours(WidgetKind::AreaBorder),
+                id,
+            )),
+        ])
+    }
+
+    #[cfg(test)]
+    pub fn area_border(&self) -> Option<&Ring> {
+        self.area_border.as_ref().map(|(_, r)| r)
+    }
+
     /// The thumbnail's own messages (hover): the timer waits while it is on it.
     pub fn on_record_result(&mut self, msg: record_result::Msg) {
         if let Some((_, thumb)) = &mut self.record_thumb {
@@ -449,6 +496,9 @@ impl Windows {
     }
 
     pub(super) fn record_bar_view(&self, window: window::Id) -> Option<iced::Element<'_, Msg>> {
+        if let Some((_, ring)) = self.area_border.as_ref().filter(|(w, _)| *w == window) {
+            return Some(crate::shared::kit::recording::area_border(ring.paused));
+        }
         if self.zone_outlines.iter().any(|(w, _)| *w == window) {
             return Some(crate::shared::kit::recording::zone_outline(shape::radius(
                 ZONE_CORNERS,

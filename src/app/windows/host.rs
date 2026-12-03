@@ -17,6 +17,8 @@ pub enum WidgetKind {
     ResultWidget,
     TrimPlayer,
     ZoneOutline,
+    /// R-19: the ring around the recorded area.
+    AreaBorder,
     StepsStrip,
     /// A picture pin and a live pin.
     Pin,
@@ -69,6 +71,16 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::ZoneOutline,
         B {
             capture: Capture::OutUnpicked,
+            keys: Keys::Never,
+            click_through: true,
+            ..B::BASE
+        },
+    ),
+    // (no drag, no dismiss: `B::BASE`; it is only ever closed when the recording stops)
+    (
+        WidgetKind::AreaBorder,
+        B {
+            capture: Capture::Out,
             keys: Keys::Never,
             click_through: true,
             ..B::BASE
@@ -205,6 +217,7 @@ mod tests {
             ResultWidget,
             TrimPlayer,
             ZoneOutline,
+            AreaBorder,
             StepsStrip,
             Pin,
             Toast,
@@ -217,9 +230,9 @@ mod tests {
             LiveController,
         ] {
             match k {
-                RecordBar | ResultWidget | TrimPlayer | ZoneOutline | StepsStrip | Pin | Toast
-                | Failure | WhatCard | UpdateCard | UpdatePill | TrayMenu | AiChat
-                | LiveController => v.push(k),
+                RecordBar | ResultWidget | TrimPlayer | ZoneOutline | AreaBorder | StepsStrip
+                | Pin | Toast | Failure | WhatCard | UpdateCard | UpdatePill | TrayMenu
+                | AiChat | LiveController => v.push(k),
             }
         }
         v
@@ -239,7 +252,15 @@ mod tests {
     #[test]
     fn k1_2_capture_is_todays_per_kind() {
         use WidgetKind::*;
-        for k in [Pin, Failure, TrayMenu, AiChat, LiveController, RecordBar] {
+        for k in [
+            Pin,
+            Failure,
+            TrayMenu,
+            AiChat,
+            LiveController,
+            RecordBar,
+            AreaBorder,
+        ] {
             assert_eq!(behaviours(k).capture, Capture::Out, "{k:?}");
         }
         for k in [
@@ -266,6 +287,7 @@ mod tests {
             RecordBar,
             ResultWidget,
             ZoneOutline,
+            AreaBorder,
             Toast,
             UpdatePill,
             LiveController,
@@ -292,6 +314,7 @@ mod tests {
             RecordBar,
             ResultWidget,
             ZoneOutline,
+            AreaBorder,
             StepsStrip,
             Toast,
             UpdateCard,
@@ -301,6 +324,18 @@ mod tests {
         ] {
             assert_eq!(behaviours(k).esc, Esc::Ignore, "{k:?}");
         }
+    }
+
+    /// R19-6: the border ring is out of captures, never takes keys, lets clicks through, and has
+    /// no drag, dismiss, Esc or remembered spot.
+    #[test]
+    fn r19_6_the_area_border_is_a_click_through_ring() {
+        let b = behaviours(WidgetKind::AreaBorder);
+        assert_eq!(b.capture, Capture::Out);
+        assert_eq!(b.keys, Keys::Never);
+        assert!(b.click_through);
+        assert!(!b.drag && b.dismiss.is_none() && b.esc == Esc::Ignore);
+        assert_eq!(b.remember, Remember::No);
     }
 
     /// K1-3: the windows Linux's `leave_frame` takes out of a grab.

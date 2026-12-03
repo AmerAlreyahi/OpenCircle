@@ -119,6 +119,26 @@ pub fn zone_outline<'a, M: 'a>(corners: f32) -> Element<'a, M> {
         .into()
 }
 
+/// R-19: the recorded area's ring (the window is cut to it, so it is opaque): the theme's accent
+/// while recording; while paused the accent mixed 40 % into the surface tone (dimmed, not darker;
+/// its cut is dashed as well).
+pub fn area_border<'a, M: 'a>(paused: bool) -> Element<'a, M> {
+    let accent = current().c.accent;
+    let colour = if paused {
+        super::colour::mix(c().bg, accent, 0.4)
+    } else {
+        accent
+    };
+    container(Space::new())
+        .width(Fill)
+        .height(Fill)
+        .style(move |_| container::Style {
+            background: Some(colour.into()),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A group heading of the device list.
 pub fn heading<'a, M: 'a>(words: &'a str) -> Element<'a, M> {
     container(super::text::muted(Role::SECTION, words))

@@ -21,6 +21,7 @@ use crate::features::snip::record::real::{Failure, Flushed, Real, Request};
 use crate::features::snip::record::state::{Effect, Event, Fault, State};
 use crate::features::snip::record::trim;
 use crate::features::snip::record::zones::{Zone, Zones};
+use crate::features::snip::screens::area_border;
 use crate::features::snip::screens::record_bar::{self, Bar, Menu, Phase};
 use crate::features::snip::screens::record_result::{self as thumb, Thumb};
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
@@ -93,6 +94,8 @@ pub(crate) struct Recording {
     count_audio: bool,
     /// The picked area (logical desktop px) the bar docks next to; none = top centre.
     pub(crate) area: Option<Rectangle>,
+    /// Windows here can be cut to a ring (R-19; asked at start, tests set it).
+    border_cut: bool,
     /// Where the pick put this recording (its screen and area), for `record_start_on`: set by
     /// `record_picked`, cleared by every start that has no pick (audio, a whole-screen key).
     pick: Option<(platform::monitor::Place, Option<Rectangle>)>,
@@ -158,6 +161,7 @@ impl Default for Recording {
             player: None,
             count_audio: false,
             area: None,
+            border_cut: false,
             pick: None,
             start_on: None,
             hide_resume: None,
@@ -344,6 +348,7 @@ impl App {
         // the screen it was started on
         let (place, area) = rec.pick.unwrap_or((unpicked, None));
         rec.area = area;
+        rec.border_cut = platform::shape::available();
         rec.place = place;
         rec.screen = Rectangle::new(place.logical_origin(), place.size());
         rec.bar = Bar::new(audio_only);
@@ -808,6 +813,15 @@ impl App {
             false => Vec::new(),
         };
         tasks.push(self.windows.show_zone_outlines(&areas));
+        // R-19: the ring around an area that records (gone at stop, discard, whole screen)
+        let ring = area_border::shown(
+            self.rec.target,
+            self.rec.region,
+            self.rec.place,
+            phase.filter(|_| !self.rec.bar.audio_only),
+            self.rec.border_cut,
+        );
+        tasks.push(self.windows.show_area_border(ring));
         match self.rec.state {
             State::Result { audio_only } => {
                 let mut t = Thumb::new(audio_only, self.rec.recorded(now));
@@ -3666,6 +3680,46 @@ mod tests {
         let _ = app.on_record_bar(B::Pause);
         let _ = app.record_show(Instant::now());
         assert_eq!(app.windows.zone_outlines().len(), can, "paused");
+    }
+
+    /// R19-7: an area recording has a ring while it records (solid), while paused (dashed) and none
+    /// at Ready, after Stop or Discard; a whole screen never has one.
+    #[test]
+    fn r19_7_the_ring_follows_the_recording() {
+        let can = 1; // (the host's own ability is `rec.border_cut`: set here, so Wayland hosts test it too)
+        let ring = |app: &App| usize::from(app.windows.area_border().is_some());
+        let mut app = app();
+        let _ = app.record_start_on(false, Target::Area, true);
+        app.rec.border_cut = true;
+        app.rec.region = Some((100, 100, 300, 200));
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), 0, "Ready: no ring yet");
+        let _ = app.on_record_bar(B::Record);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), can, "recording");
+        assert!(app.windows.area_border().is_some_and(|r| !r.paused));
+        let _ = app.on_record_bar(B::Pause);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), can, "paused");
+        assert!(app.windows.area_border().is_some_and(|r| r.paused));
+        let _ = app.on_record_bar(B::Stop);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), 0, "stopped: removed at once");
+        // a discard
+        let _ = app.record_start_on(false, Target::Area, true);
+        app.rec.border_cut = true;
+        app.rec.region = Some((100, 100, 300, 200));
+        let _ = app.on_record_bar(B::Record);
+        let _ = app.record_show(Instant::now());
+        let _ = app.on_record_bar(B::Discard);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), 0, "discarded");
+        // a whole screen
+        let _ = app.record_start_on(false, Target::WholeScreen, true);
+        app.rec.border_cut = true;
+        let _ = app.on_record_bar(B::Record);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(ring(&app), 0, "whole screen: no ring");
     }
 
     /// R06-25: outlines: Ready and paused where windows can be placed; while recording only where
