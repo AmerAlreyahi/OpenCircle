@@ -1692,6 +1692,41 @@ fn a_recent_capture_opens_picked_with_snips_toolbar() {
     assert_eq!(copy::copied::image(), None, "a pick copies nothing");
 }
 
+/// K4-2: Snip's toolbar docked beside the picked area never covers the Steps strip's window
+/// (the strip sits where the toolbar would go: the toolbar takes the next side), and with the
+/// strip gone it is back where it was.
+#[test]
+fn k4_2_snips_toolbar_keeps_off_the_steps_strip() {
+    let area = Rectangle::new(Point::new(300.0, 200.0), Size::new(200.0, 150.0));
+    let mut app = snipping(area);
+    let crop = Crop {
+        width: 200,
+        height: 150,
+        rgba: vec![200; 200 * 150 * 4],
+    };
+    let _ = app.on_snip(pick::Msg::Loaded(Ok(crop)));
+    let (_, _, size) = app.snip_dock().expect("its toolbar docks");
+    let free = app.bar_target();
+    assert!(app.windows.steps_rect().is_none());
+    // the strip up exactly where the toolbar goes
+    let monitor = app.place();
+    app.windows.show_steps_at(monitor, free);
+    let strip = app.windows.steps_rect().expect("the strip is up");
+    assert!(Rectangle::new(free, size).intersects(&strip), "set up");
+    let at = app.bar_target();
+    assert_ne!(at, free, "it moved");
+    assert!(
+        !Rectangle::new(at, size).intersects(&strip),
+        "{at:?} {size:?} clear of {strip:?}"
+    );
+    // X11: the strip is hidden for the grab (its id kept): nothing to keep off
+    let _ = app.windows.leave_frame_as(1, true);
+    assert!(app.windows.steps_rect().is_none(), "hidden: not there");
+    assert_eq!(app.bar_target(), free, "hidden strip: today's spot");
+    app.windows = crate::app::windows::Windows::default();
+    assert_eq!(app.bar_target(), free, "no strip: today's spot");
+}
+
 #[test]
 fn after_a_drag_out_the_snip_toolbar_is_still_there_or_the_overlay_closes_whole() {
     let area = Rectangle::new(Point::new(100.0, 80.0), Size::new(300.0, 200.0));

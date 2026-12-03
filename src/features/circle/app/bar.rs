@@ -14,7 +14,7 @@ use crate::app::monitors as screens;
 use crate::features::circle::screens::bar::geometry as bar;
 use crate::features::snip::screens::snip_toolbar::SnipToolbar;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::widget::{screen, spot};
+use crate::shared::widget::{dock, screen, spot};
 
 use crate::app::{ASK_INPUT, App};
 
@@ -106,7 +106,10 @@ impl App {
             // a translation of the area (More > Translate): its pill stays at top centre
             let pill = (self.o.translate.as_ref())
                 .map(|_| crate::features::translate::screens::pill::view::pill_rect(self.o.screen));
-            return bar::dock(area, size, &[work], avoid, pill);
+            // the Steps strip's window (if up) too: the toolbar never covers it
+            let strip = (self.windows.steps_place()).map(|p| screens::area_of(self.o.place(), p));
+            let off: Vec<Rectangle> = pill.into_iter().chain(strip).collect();
+            return dock::beside(area, size, &[work], avoid, &off);
         }
         let canvas = self.o.edit.as_ref().map(SnipToolbar::canvas_rect);
         let (room, size, inset, _) = self.bar_spot();

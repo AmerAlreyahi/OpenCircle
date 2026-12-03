@@ -849,12 +849,13 @@ mod tests {
         use crate::app::windows::bar_spot;
         let b = bar(Phase::Recording, false);
         let screen = Rectangle::new(Point::new(0.0, 0.0), Size::new(1920.0, 1080.0));
-        let at = bar_spot(b.size(), screen, 1.0, None);
+        let at = bar_spot(b.size(), screen, 1.0, None, None);
         assert_eq!(at.y, TOP);
         assert!((at.x + b.size().width / 2.0 - 960.0).abs() < 0.51);
         let second = Rectangle::new(Point::new(1920.0, 0.0), Size::new(1280.0, 720.0));
         assert!(
-            (bar_spot(b.size(), second, 1.0, None).x + b.size().width / 2.0 - 2560.0).abs() < 0.51
+            (bar_spot(b.size(), second, 1.0, None, None).x + b.size().width / 2.0 - 2560.0).abs()
+                < 0.51
         );
     }
 

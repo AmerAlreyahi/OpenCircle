@@ -20,6 +20,7 @@ use crate::shared::kit::motion;
 use crate::shared::kit::panel_frame as card;
 use crate::shared::platform::monitor::{Place, place_window};
 use crate::shared::platform::shape::Anchor;
+use crate::shared::widget::dock;
 use crate::shared::widget::{screen, spot};
 
 use crate::app::App;
@@ -685,7 +686,7 @@ impl App {
         };
         let (origin, screen, inset) = w.home;
         let here = Rectangle::new(w.at - (origin - Point::ORIGIN), w.size);
-        let side = self.chat_side.unwrap_or(card::dock_side(here, screen));
+        let side = self.chat_side.unwrap_or(dock_side(here, screen));
         let dock = self.chat_dock(screen, side, inset);
         self.put_chat_window(dock)
     }
@@ -743,7 +744,7 @@ impl App {
         }
         let (origin, screen, inset) = chat.home;
         let here = Rectangle::new(chat.at - iced::Vector::new(origin.x, origin.y), chat.size);
-        let side = card::dock_side(here, screen);
+        let side = dock_side(here, screen);
         self.chat_side = Some(side);
         let dock = self.chat_dock(screen, side, inset);
         let Some(chat) = self.chat_win.as_mut() else {
@@ -808,7 +809,7 @@ impl App {
         self.o.chat_on = self.screen_holding(r);
         let (screen, inset, origin, k) = self.chat_room();
         let local = Rectangle::new(Point::ORIGIN + (r.position() - origin) * k, r.size() * k);
-        let side = card::dock_side(local, screen);
+        let side = dock_side(local, screen);
         self.chat_side = Some(side);
         self.chat_width = Some(local.width);
         let dock = self.chat_dock(screen, side, inset);
@@ -1058,7 +1059,7 @@ impl App {
         let selection = selection.filter(|_| self.o.chat_on.is_none());
         let side = self
             .chat_side
-            .unwrap_or_else(|| card::dock_side(card::place(screen, selection, None), screen));
+            .unwrap_or_else(|| dock_side(card::place(screen, selection, None), screen));
         // docked in its screen's own px, shown in the starting screen's
         let dock = self.chat_dock(screen, side, inset);
         let dock = Rectangle::new(
@@ -1149,7 +1150,7 @@ impl App {
         self.o.chat_on = self.screen_holding(at); // dropped across a bezel: the larger part
         let (screen, _, origin, k) = self.chat_room();
         let local = Rectangle::new(Point::ORIGIN + (at.position() - origin) * k, at.size() * k);
-        self.chat_side = Some(card::dock_side(local, screen));
+        self.chat_side = Some(dock_side(local, screen));
         self.o.chat_off = iced::Vector::ZERO;
         self.o.chat_glide = Some((now, at, 0.0));
     }
@@ -1180,4 +1181,12 @@ fn chat_level(id: Option<window::Id>, pinned: bool) -> Task<Message> {
         false => window::Level::Normal,
     };
     window::set_level(id, level)
+}
+
+/// The side a dragged chat card docks to where it is let go: the one its middle is on.
+fn dock_side(r: Rectangle, screen: Size) -> card::Side {
+    match dock::nearest_side(r, screen.width) {
+        true => card::Side::Left,
+        false => card::Side::Right,
+    }
 }

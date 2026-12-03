@@ -1,10 +1,10 @@
 //! Where a widget goes on a screen: a `Spot` turned into a physical `Place` (what
 //! `place_window` takes), RTL-aware, on the work area of the screen it opens on. THE
-//! rules for a default corner, for beside an area (`beside`) and for keeping a rectangle
+//! rules for a default corner, for beside an area (`dock::beside`) and for keeping a rectangle
 //! inside an area (`inside`).
 use iced::{Point, Rectangle, Size};
 
-use super::screen;
+use super::{dock, screen};
 use crate::shared::platform::monitor::Place;
 
 /// Between a bar or chip and the selection, and the minimum distance to screen edges (logical px).
@@ -26,7 +26,7 @@ pub enum Corner {
 pub enum Spot {
     /// `Corner` at (`x`, `y`) logical px from the work area's edges.
     Corner(Corner, f32, f32),
-    /// Next to an area of the desktop (physical px), outside its pixels (`beside`).
+    /// Next to an area of the desktop (physical px), outside its pixels (`dock::beside`).
     BesideArea(Rectangle),
     /// Where the desktop says (physical px).
     At((i32, i32)),
@@ -39,6 +39,12 @@ impl Spot {
     /// `screen::work_area`), in physical px at the scale of that screen: `place_window` takes it
     /// as it is, so a mixed-DPI desktop puts it where it says, not at the opening monitor's scale.
     pub fn place(self, work: Place, size: Size, rtl: bool) -> Place {
+        self.place_clear(work, size, rtl, &[])
+    }
+
+    /// `place`, a spot beside an area also keeping off `keep_off` (physical px: the Steps strip)
+    /// while another spot is free.
+    pub fn place_clear(self, work: Place, size: Size, rtl: bool, keep_off: &[Rectangle]) -> Place {
         let s = work.scale;
         let px = |v: f32| (v * s).round() as i32;
         let (w, h) = (px(size.width), px(size.height));
@@ -72,7 +78,8 @@ impl Spot {
                     Point::new(x0 as f32, y0 as f32),
                     Size::new(work.px.0 as f32, work.px.1 as f32),
                 ));
-                let at = beside(logical(area), size, &[screen], None, None);
+                let off: Vec<Rectangle> = keep_off.iter().map(|r| logical(*r)).collect();
+                let at = dock::beside(logical(area), size, &[screen], None, &off);
                 (px(at.x), px(at.y))
             }
             Spot::At(at) => at,
@@ -103,47 +110,6 @@ pub fn inside(at: Point, size: Size, area: Rectangle) -> Point {
         fit(at.x, area.x, area.width, size.width),
         fit(at.y, area.y, area.height, size.height),
     )
-}
-
-/// Where a widget of size `bar` goes next to `area` (logical px): centred under it, else
-/// above it, else inside its top edge, else inside its bottom edge; on the screen of `screens`
-/// (work areas) that holds the larger part of the area; never off that screen, and never over
-/// `avoid` (the handle being dragged) nor `keep_off` (the translate pill, which never moves)
-/// while another spot is free. Snip's toolbar and the recording bar.
-pub fn beside(
-    area: Rectangle,
-    bar: Size,
-    screens: &[Rectangle],
-    avoid: Option<Point>,
-    keep_off: Option<Rectangle>,
-) -> Point {
-    let screen = (screen::holding(screens, area)
-        .and_then(|i| screens.get(i))
-        .copied())
-    .unwrap_or(area);
-    let part = area.intersection(&screen).unwrap_or(area);
-    let (top, bottom) = (screen.y + GAP, screen.y + screen.height - GAP - bar.height);
-    let x = (part.center_x() - bar.width / 2.0)
-        .min(screen.x + screen.width - GAP - bar.width)
-        .max(screen.x + GAP);
-    let spots = [
-        part.y + part.height + GAP,
-        part.y - GAP - bar.height,
-        part.y + GAP,
-        part.y + part.height - GAP - bar.height,
-    ];
-    let fits = |y: f32| y >= top && y <= bottom;
-    // The handle's own reach around it stays clear.
-    let clear = |y: f32| {
-        let r = Rectangle::new(Point::new(x, y), bar).expand(GAP);
-        avoid.is_none_or(|p| !r.contains(p)) && keep_off.is_none_or(|k| !r.intersects(&k))
-    };
-    let y = (spots.iter().copied())
-        .find(|&y| fits(y) && clear(y))
-        .or_else(|| spots.iter().copied().find(|&y| fits(y)))
-        .unwrap_or(bottom);
-    // on whole px: a bar on half px drew sliver quads (crisp, too)
-    Point::new(x.round(), y.min(bottom).max(top).round())
 }
 
 #[cfg(test)]

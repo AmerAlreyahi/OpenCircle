@@ -11,11 +11,11 @@ use crate::shared::config::BarAnchor;
 use crate::shared::kit::scale::len;
 use crate::shared::kit::tokens::{size, space, widget_e};
 use crate::shared::kit::{field, grip};
-use crate::shared::widget::scale;
+use crate::shared::widget::{dock, scale};
 
 /// Between a bar or chip and the selection, and the minimum distance to screen edges; and
-/// where Snip's toolbar docks beside an area (both are `widget::spot`'s).
-pub(crate) use crate::shared::widget::spot::{GAP, beside as dock};
+/// where Snip's toolbar docks beside an area (`widget::dock::beside`).
+pub(crate) use crate::shared::widget::spot::GAP;
 
 /// The bar (the design's search bar, solid): its gap to the work area's edges
 /// (above the taskbar), its top spot's distance from the top (clear of the
@@ -203,10 +203,7 @@ pub(crate) fn anchor_at(anchor: BarAnchor, screen: Size, size: Size, inset: f32)
 
 /// The anchor nearest to a bar let go at top-left `at`.
 pub(crate) fn nearest(at: Point, screen: Size, size: Size, inset: f32) -> BarAnchor {
-    let off = |a: BarAnchor| anchor_at(a, screen, size, inset).distance(at);
-    let mut all = ANCHORS;
-    all.sort_by(|a, b| off(*a).total_cmp(&off(*b)));
-    all[0]
+    dock::nearest_anchor(&ANCHORS, at, |a| anchor_at(a, screen, size, inset)).unwrap_or_default()
 }
 
 /// Where the bar goes: `chosen`, unless it would cover something `blocked`
@@ -218,15 +215,9 @@ pub(crate) fn free(
     size: Size,
     inset: f32,
 ) -> BarAnchor {
-    let rect = |a| Rectangle::new(anchor_at(a, screen, size, inset), size);
-    let clear = |a| blocked.iter().all(|b| !b.intersects(&rect(a)));
-    let home = anchor_at(chosen, screen, size, inset);
-    let mut all = ANCHORS;
-    all.sort_by(|a, b| {
-        let off = |x: BarAnchor| anchor_at(x, screen, size, inset).distance(home);
-        off(*a).total_cmp(&off(*b))
-    });
-    all.into_iter().find(|a| clear(*a)).unwrap_or(chosen)
+    dock::free_anchor(chosen, &ANCHORS, blocked, size, |a| {
+        anchor_at(a, screen, size, inset)
+    })
 }
 
 #[cfg(test)]
@@ -264,22 +255,8 @@ mod tests {
         }
     }
     use super::*;
-    use crate::shared::widget::screen::holding;
 
     const SCREEN: Size = Size::new(1920.0, 1080.0);
-    const BAR: Size = Size::new(400.0, 56.0);
-
-    fn on_screen(p: Point) -> bool {
-        p.x >= GAP
-            && p.y >= GAP
-            && p.x + BAR.width <= SCREEN.width - GAP
-            && p.y + BAR.height <= SCREEN.height - GAP
-    }
-
-    fn sel(x: f32, y: f32, w: f32, h: f32) -> Rectangle {
-        Rectangle::new(Point::new(x, y), Size::new(w, h))
-    }
-
     #[test]
     fn the_bar_docks_at_anchors_above_the_taskbar() {
         let (field, size) = bottom_size(1920.0, 3.0);
@@ -399,98 +376,5 @@ mod tests {
         let key = |ctrl, letter| Key { ctrl, letter };
         assert_eq!(key_hint(key(true, 's')), "Ctrl+S");
         assert_eq!(key_hint(key(false, 'a')), "A");
-    }
-
-    #[test]
-    fn snips_toolbar_docks_below_then_above_then_inside_never_off_screen() {
-        let work = [Rectangle::with_size(SCREEN)];
-        let at = |a: Rectangle| dock(a, BAR, &work, None, None);
-        // Room below: centred under the area.
-        let a = sel(800.0, 300.0, 200.0, 100.0);
-        assert_eq!(at(a), Point::new(700.0, 416.0));
-        // None below: above.
-        let low = sel(800.0, 950.0, 200.0, 100.0);
-        assert_eq!(at(low).y, 950.0 - GAP - BAR.height);
-        // As tall as the screen: inside its top edge.
-        let tall = sel(100.0, 0.0, 600.0, 1080.0);
-        assert_eq!(at(tall).y, GAP);
-        // Corners and edges: always fully on the screen.
-        for a in [
-            sel(0.0, 0.0, 30.0, 30.0),
-            sel(1890.0, 1050.0, 30.0, 30.0),
-            sel(0.0, 0.0, 1920.0, 1080.0),
-            sel(-300.0, 500.0, 320.0, 40.0),
-        ] {
-            assert!(on_screen(at(a)), "{a:?} -> {:?}", at(a));
-        }
-    }
-
-    #[test]
-    fn snips_toolbar_keeps_off_the_handle_being_dragged() {
-        let work = [Rectangle::with_size(SCREEN)];
-        let a = sel(800.0, 300.0, 200.0, 100.0);
-        let below = dock(a, BAR, &work, None, None);
-        // Dragging the bottom edge's handle down into where the toolbar sits.
-        let handle = Point::new(900.0, 430.0);
-        let moved = dock(a, BAR, &work, Some(handle), None);
-        assert!(!Rectangle::new(moved, BAR).expand(GAP).contains(handle));
-        assert_eq!(moved.y, 300.0 - GAP - BAR.height, "above instead");
-        // A handle far away changes nothing.
-        assert_eq!(
-            dock(a, BAR, &work, Some(Point::new(10.0, 10.0)), None),
-            below
-        );
-    }
-
-    #[test]
-    fn snips_toolbar_keeps_off_the_translate_pill() {
-        // #172: a whole-screen area translated from More: the toolbar sat
-        // inside its top edge, under the pill (fixed at top centre)
-        let work = [Rectangle::with_size(SCREEN)];
-        let whole = sel(0.0, 0.0, SCREEN.width, SCREEN.height);
-        let pill = sel(SCREEN.width / 2.0 - 140.0, 14.0, 280.0, 36.0);
-        assert_eq!(dock(whole, BAR, &work, None, None).y, GAP, "inside the top");
-        let p = dock(whole, BAR, &work, None, Some(pill));
-        assert!(!Rectangle::new(p, BAR).intersects(&pill));
-        assert_eq!(p.y, SCREEN.height - GAP - BAR.height, "inside the bottom");
-        // an area lower down: under it as always
-        let a = sel(800.0, 300.0, 200.0, 100.0);
-        assert_eq!(
-            dock(a, BAR, &work, None, Some(pill)),
-            dock(a, BAR, &work, None, None)
-        );
-    }
-
-    /// Design state 8: the toolbar docks on the screen holding the larger
-    /// part of the area, whole, never across the bezel.
-    #[test]
-    fn snips_toolbar_goes_to_the_screen_with_the_larger_part_of_the_area() {
-        // Two screens side by side; the area spans both, low on the left one
-        // (little room under it there) and high on the right one.
-        let left = sel(0.0, 0.0, 1920.0, 1080.0);
-        let right = sel(1920.0, -600.0, 1280.0, 1800.0);
-        // 420 px on the left, 380 on the right: the left one, above the area
-        let a = sel(1500.0, 900.0, 800.0, 150.0);
-        assert_eq!(holding(&[left, right], a), Some(0));
-        let p = dock(a, BAR, &[left, right], None, None);
-        let r = Rectangle::new(p, BAR);
-        assert!(r.x >= left.x + GAP && r.x + r.width <= left.x + left.width - GAP);
-        assert_eq!(p.y, 900.0 - GAP - BAR.height, "above it: no room below");
-        // mostly on the right: under the area there
-        let b = sel(1800.0, 900.0, 800.0, 150.0);
-        assert_eq!(holding(&[left, right], b), Some(1));
-        let p = dock(b, BAR, &[left, right], None, None);
-        let r = Rectangle::new(p, BAR);
-        assert!(r.x >= right.x + GAP && r.x + r.width <= right.x + right.width - GAP);
-        assert_eq!(
-            p.y,
-            900.0 + 150.0 + GAP,
-            "under the area on the right screen"
-        );
-        // on neither (past the desktop's edge): the nearest one
-        assert_eq!(
-            holding(&[left, right], sel(5000.0, 0.0, 10.0, 10.0)),
-            Some(1)
-        );
     }
 }

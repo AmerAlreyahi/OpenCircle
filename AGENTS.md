@@ -2250,3 +2250,6 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   at start: with Recent on it moves into Recent as before, with Recent off it stays quietly in temp (cap 5). This replaces P-01's
   "a trim Save as copy IS offered at the next start" and "a failed Save unmarks it so it is offered again" for clean files; real
   crash leftovers keep P-01's offered-once rule.
+- R-18 export flow (lead default 2026-12-03, owner may reverse): the result widget exports DIRECTLY (progress + Stop in its own
+  status line); the trim player keeps its own menu and stays open after an export. The new chevron button beside Save is not on
+  an approved design: shown to the owner 2026-12-03, waiting for his look OK before release.

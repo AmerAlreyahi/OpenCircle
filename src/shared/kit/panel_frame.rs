@@ -222,7 +222,7 @@ fn keep_on(r: Rectangle, screen: Size) -> Rectangle {
 /// by its inner edge), else 35 % of the screen (340..640 px), never past the
 /// screen; 95 % of the height above the taskbar (`taskbar` px at the bottom),
 /// 16 px from the `side` (left or right; `Top` counts as right) and 14 px from
-/// the top. A drag moves it, and where it is let go it docks (`dock_side`).
+/// the top. A drag moves it, and where it is let go it docks (`widget::dock::nearest_side`).
 pub fn docked(screen: Size, side: Side, taskbar: f32, width: Option<f32>) -> Rectangle {
     const SHARE: f32 = 0.35;
     const WIDE: (f32, f32) = (340.0, 640.0);
@@ -240,15 +240,6 @@ pub fn docked(screen: Size, side: Side, taskbar: f32, width: Option<f32>) -> Rec
         _ => screen.width - SIDE_GAP - width,
     };
     Rectangle::new(Point::new(x, TOP_GAP), Size::new(width, height.max(0.0)))
-}
-
-/// The side a dragged chat card docks to where it is let go: the one its
-/// middle is on.
-pub fn dock_side(r: Rectangle, screen: Size) -> Side {
-    match r.center_x() < screen.width / 2.0 {
-        true => Side::Left,
-        false => Side::Right,
-    }
 }
 
 /// The part of the screen the card at `at` leaves free (with `GAP` to it):
@@ -570,19 +561,6 @@ mod tests {
         assert_eq!(
             docked(SCREEN, Side::Left, 48.0, Some(5000.0)).width,
             1920.0 - 32.0
-        );
-        // let go: it docks to the side its middle is on
-        let dragged = right + Vector::new(-500.0, 30.0);
-        assert_eq!(
-            dock_side(dragged, SCREEN),
-            Side::Right,
-            "a short drag stays"
-        );
-        let dragged = right + Vector::new(-1000.0, 30.0);
-        assert_eq!(dock_side(dragged, SCREEN), Side::Left);
-        assert_eq!(
-            dock_side(left + Vector::new(1200.0, 0.0), SCREEN),
-            Side::Right
         );
     }
 

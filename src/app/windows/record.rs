@@ -56,13 +56,20 @@ fn screen_of(at: (i32, i32), size: Size, scale: f32) -> Option<platform::monitor
 
 /// Where the recording bar opens on `screen` (logical px at `scale`): next to the recorded
 /// `area` (outside its pixels, as Snip's toolbar docks), or, with a whole screen, at the top
-/// centre of `screen` (`TOP` down).
-pub fn bar_spot(size: Size, screen: Rectangle, scale: f32, area: Option<Rectangle>) -> Point {
+/// centre of `screen` (`TOP` down). It keeps off `strip` (the Steps strip's window, physical px)
+/// while another side of the area is free.
+pub fn bar_spot(
+    size: Size,
+    screen: Rectangle,
+    scale: f32,
+    area: Option<Rectangle>,
+    strip: Option<Rectangle>,
+) -> Point {
     let spot = match area {
         Some(a) => Spot::BesideArea(physical(a, scale).rect()),
         None => Spot::Corner(Corner::TopCentre, 0.0, record_bar::TOP),
     };
-    spot.place(physical(screen, scale), size, false)
+    spot.place_clear(physical(screen, scale), size, false, strip.as_slice())
         .logical_origin()
 }
 
@@ -133,7 +140,8 @@ impl Windows {
             .and_then(|at| screen_of(at, closed, self.record_place.scale));
         let scale = there.map_or(self.record_place.scale, |p| p.scale);
         self.bar_scale = scale;
-        let default_at = |sz: Size| bar_spot(sz, screen, scale, area);
+        let strip = self.steps_rect();
+        let default_at = |sz: Size| bar_spot(sz, screen, scale, area, strip);
         let spot = (self.record_spot).map(|(x, y)| Point::new(x as f32 / scale, y as f32 / scale));
         // the bar's own place is where it sits with nothing under it; its list or card goes on
         // the side with room, and the window stays inside the work area of ITS screen

@@ -1031,6 +1031,29 @@ fn one_rule_for_the_screen_and_the_spot_of_a_widget() {
     }
 }
 
+/// W-01 K4: ONE place does the dock arithmetic (`shared::widget::dock`): the nearest side, the
+/// nearest anchor, and beside an area. The old copies do not come back.
+#[test]
+fn k4_one_dock_module_does_the_dock_math() {
+    let gone = [
+        "center_x() < ",
+        "fn beside(",
+        "fn nearest_anchor",
+        "fn nearest_side",
+        "fn free_anchor",
+    ];
+    for (name, src) in sources("") {
+        if name == "app/arch_tests.rs" || name == "shared/widget/dock.rs" {
+            continue;
+        }
+        for l in code(&src) {
+            for g in gone {
+                assert!(!l.contains(g), "{name}: `{g}` is `widget::dock`'s: {l}");
+            }
+        }
+    }
+}
+
 /// K6-3: passing the pointer through a window is `widget::click_through`'s call alone (the live
 /// pin's Ctrl rule and the zone outlines both go through it).
 #[test]

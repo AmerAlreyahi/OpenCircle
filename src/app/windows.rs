@@ -751,6 +751,28 @@ impl Windows {
         self.steps.as_ref().and_then(|(id, _)| *id)
     }
 
+    /// The Steps strip's window while it is up and shown (physical px): what a toolbar beside an area
+    /// keeps off (`dock::beside`).
+    pub fn steps_place(&self) -> Option<platform::monitor::Place> {
+        let (id, strip) = self.steps.as_ref()?;
+        // (hidden out of Snip's grab, X11: its window is not there to keep off)
+        let id = id.filter(|id| self.out.as_ref().is_none_or(|o| !o.hidden.contains(id)));
+        id.map(|_| strip.place())
+    }
+
+    /// A strip window up on `monitor` at `spot` (logical px in its work area).
+    #[cfg(test)]
+    pub(crate) fn show_steps_at(&mut self, monitor: platform::monitor::Place, spot: Point) {
+        let mut strip = Strip::new(monitor, [0.0; 4], false);
+        strip.set_spot(spot);
+        self.steps = Some((Some(window::Id::unique()), strip));
+    }
+
+    /// `steps_place` as a rectangle.
+    pub fn steps_rect(&self) -> Option<Rectangle> {
+        self.steps_place().map(|p| p.rect())
+    }
+
     /// Steps in the strip (`None`: no strip, or it says "Steps cleared"):
     /// Snip's toolbar shows "Add step N" while there is one.
     pub fn steps(&self) -> Option<usize> {
@@ -1730,7 +1752,7 @@ impl Windows {
         self.leave_frame_as(capture, platform::monitor::can_hide_windows())
     }
 
-    fn leave_frame_as(&mut self, capture: u32, can_hide: bool) -> Option<Task<Msg>> {
+    pub(crate) fn leave_frame_as(&mut self, capture: u32, can_hide: bool) -> Option<Task<Msg>> {
         if let Some(out) = &mut self.out {
             out.capture = capture; // still out: this grab's now
             return None;

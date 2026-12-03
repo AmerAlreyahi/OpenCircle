@@ -670,12 +670,12 @@ fn c01_13_the_recording_bar_docks_beside_the_area() {
     use iced::Size;
     let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
     let bar = Size::new(590.0, 52.0);
-    let at = bar_spot(bar, screen, 1.0, Some(AREA));
+    let at = bar_spot(bar, screen, 1.0, Some(AREA), None);
     assert!(
         !Rectangle::new(at, bar).intersects(&AREA),
         "{at:?} outside {AREA:?}"
     );
-    let whole = bar_spot(bar, screen, 1.0, None);
+    let whole = bar_spot(bar, screen, 1.0, None, None);
     assert_eq!(
         (whole.x + bar.width / 2.0, whole.y),
         (640.0, 14.0),
@@ -686,6 +686,24 @@ fn c01_13_the_recording_bar_docks_beside_the_area() {
     let _ = app.on_pick_mode(Mode::Video);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
     assert!(app.rec.area.is_some(), "an area, not a whole screen");
+}
+
+/// K4-2: the recording bar beside the area never covers the Steps strip's window.
+#[test]
+fn k4_2_the_recording_bar_keeps_off_the_steps_strip() {
+    use crate::app::windows::bar_spot;
+    use iced::Size;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let bar = Size::new(590.0, 52.0);
+    let free = bar_spot(bar, screen, 1.0, Some(AREA), None);
+    let strip = Rectangle::new(free, Size::new(112.0, 300.0));
+    let at = bar_spot(bar, screen, 1.0, Some(AREA), Some(strip));
+    assert_ne!(at, free, "it moved");
+    assert!(
+        !Rectangle::new(at, bar).intersects(&strip),
+        "{at:?} {strip:?}"
+    );
+    assert!(!Rectangle::new(at, bar).intersects(&AREA));
 }
 
 /// C01-14: Alt+A, pick, Esc (back to picking): the widget comes back, at the bar's spot.
@@ -711,6 +729,7 @@ fn expected_bar_spot(app: &App) -> iced::Point {
         app.rec.screen,
         app.rec.place.scale,
         app.rec.area,
+        app.windows.steps_rect(),
     )
 }
 

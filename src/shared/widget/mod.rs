@@ -9,6 +9,7 @@
 pub(crate) mod capture;
 pub(crate) mod click_through;
 pub mod dismiss;
+pub mod dock;
 pub mod drag;
 pub(crate) mod esc;
 pub(crate) mod focus;
@@ -21,6 +22,7 @@ pub(crate) mod stacking;
 
 pub use capture::Capture;
 pub use dismiss::Dismiss;
+pub use dock::Dock;
 
 /// Where a widget opens (the kind of `spot::Spot` it asks for; applied from slice K2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,16 +40,6 @@ pub enum Remember {
     Session,
     /// Also in the next run, under this key (`memory`).
     Saved(&'static str),
-}
-
-/// How it docks (applied from slice K4). `Anchors` is the overlay's main bar, not in the host yet.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Dock {
-    None,
-    Sides,
-    Anchors,
-    BesideArea,
 }
 
 /// What Esc does in its window (`esc`). `Back` is the overlay's, not in the host yet.
