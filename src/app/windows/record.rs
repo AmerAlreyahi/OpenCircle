@@ -10,10 +10,22 @@ use super::{Msg, POPUP, Windows, close, platform, shape};
 use crate::features::snip::screens::area_border::Ring;
 use crate::features::snip::screens::record_bar::{self, Bar};
 use crate::features::snip::screens::record_result::{self, Thumb};
+use crate::features::snip::screens::steps;
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
+use crate::shared::kit::scale::{half, len};
 use crate::shared::kit::{popover, recording as parts};
 use crate::shared::widget::spot::{self, Corner, Spot};
 use crate::shared::widget::{click_through, drag, memory, screen, spawn};
+
+/// The recording bar's window size at the Widget size.
+fn bar_size(bar: &Bar) -> Size {
+    host::sized(WidgetKind::RecordBar, || bar.size())
+}
+
+/// Its bar's height at the Widget size (the window is this tall with nothing under the bar).
+fn bar_h() -> f32 {
+    host::sized(WidgetKind::RecordBar, || len(parts::BAR_H))
+}
 
 /// The corners of a zone's outline.
 const ZONE_CORNERS: f32 = 8.0;
@@ -104,8 +116,9 @@ impl Windows {
         area: Option<Rectangle>,
     ) -> Task<Msg> {
         let mut bar = bar;
-        let size = bar.size();
-        let closed = Size::new(size.width, parts::BAR_H);
+        self.record_bar_for = Some((screen, area));
+        let size = bar_size(&bar);
+        let closed = Size::new(size.width, bar_h());
         if self.record_bar.is_none() && self.record_spot.is_none() {
             // a new bar opens where one was left on this screen
             let how = host::behaviours(WidgetKind::RecordBar).remember;
@@ -137,9 +150,10 @@ impl Windows {
         let held = spot::inside(held, size, work);
         match &mut self.record_bar {
             Some((id, shown)) => {
-                let resized = shown.size() != size;
+                let resized = self.record_bar_size != size;
                 *shown = bar;
                 let id = *id;
+                self.record_bar_size = size;
                 let at = held;
                 // it moves when its size changed or its docked spot is not where it is
                 // (a dragged bar's spot is where it already is)
@@ -147,12 +161,18 @@ impl Windows {
                 let moved = self.record_placed != Some(at) && !self.bar_drag.moving();
                 self.record_placed = Some(at);
                 // in physical px: a logical move is read at the scale of the monitor the window is on
-                match resized || moved {
-                    true => platform::monitor::place_window(
-                        id,
-                        physical(Rectangle::new(at, size), scale),
-                    ),
-                    false => Task::none(),
+                let place = || {
+                    platform::monitor::place_window(id, physical(Rectangle::new(at, size), scale))
+                };
+                match (resized, moved) {
+                    // (a new size cuts the window to its new corners too)
+                    (true, _) => {
+                        let radius =
+                            host::sized(WidgetKind::RecordBar, || half(record_bar::RADIUS));
+                        place().chain(platform::windows::cut(id, radius))
+                    }
+                    (_, true) => place(),
+                    _ => Task::none(),
                 }
             }
             None => {
@@ -172,13 +192,91 @@ impl Windows {
                         resizable: false,
                         ..window::Settings::default()
                     },
-                    record_bar::RADIUS,
+                    host::sized(WidgetKind::RecordBar, || half(record_bar::RADIUS)),
                     POPUP,
                 );
                 self.record_bar = Some((id, bar));
+                self.record_bar_size = size;
                 spawn::placed(id, open, Some(place), POPUP)
             }
         }
+    }
+
+    /// The Widget size changed: every open widget takes its new size now (its window, its corner
+    /// cut and its place), not at its next change.
+    pub fn widget_size_changed(&mut self) -> Task<Msg> {
+        let mut tasks = Vec::new();
+        if let (Some((_, bar)), Some((screen, area))) = (&self.record_bar, self.record_bar_for) {
+            let bar = bar.clone();
+            tasks.push(self.show_record_bar(bar, screen, area));
+        }
+        // the update card through its own path (Wayland opens a new window for a new size)
+        if let Some((_, card)) = &self.update_card {
+            let card = card.clone();
+            tasks.push(self.update_card(card));
+        }
+        // every other open sized window, from the one list (`sized_windows`): sized, re-cut and
+        // put back at its spot (a docked one grows from its corner, not off it)
+        for (id, place, radius) in self.sized_windows() {
+            tasks.push(platform::monitor::place_window(id, place));
+            tasks.push(platform::windows::cut(id, radius));
+        }
+        if let Some((Some(id), strip)) = &self.steps {
+            let id = *id;
+            let radius = host::sized(WidgetKind::StepsStrip, || half(steps::RADIUS));
+            tasks.push(platform::monitor::place_window(id, strip.place()));
+            tasks.push(platform::windows::cut(id, radius));
+        }
+        Task::batch(tasks)
+    }
+
+    /// Every open window of a sized widget, bar, strip and update card apart (they have their own
+    /// lines in `widget_size_changed`), with the place (its spot, at the size it has now) and
+    /// the corner radius it gets: the one list that resizes them. Not in it, and why: the
+    /// toasts and the Exported card go within seconds (the next one has the new size); the AI
+    /// chat is drawn as a card in the overlay, which lays it out again each frame; the live
+    /// controller is the live layer's own window (`fit_controller` sizes it on its next change);
+    /// the overlay's widgets are laid out again by the overlay; a pin keeps its picture's size; the
+    /// area border (a 2 px ring) and the zone outlines are not sized at all.
+    fn sized_windows(&self) -> Vec<(window::Id, platform::monitor::Place, f32)> {
+        use super::{spoken_as, what_card};
+        let scale = self.record_place.scale;
+        let centred = |size: Size| {
+            Spot::Centre
+                .place_active(None, size, false)
+                .unwrap_or_else(|| physical(Rectangle::new(Point::ORIGIN, size), scale))
+        };
+        let mut all = Vec::new();
+        if let Some((id, t)) = &self.record_thumb {
+            let k = WidgetKind::ResultWidget;
+            let size = host::sized(k, || t.size());
+            all.push((*id, self.thumb_place(size), host::sized(k, || t.radius())));
+        }
+        if let Some((id, p)) = &self.trim_player {
+            let k = WidgetKind::TrimPlayer;
+            let radius = host::sized(k, || half(trim_player::RADIUS));
+            let size = host::sized(k, || p.size());
+            let place = Spot::Centre.place(physical(self.thumb_screen, scale), size, false);
+            all.push((*id, place, radius));
+        }
+        if let Some((id, c)) = &self.what_card {
+            let k = WidgetKind::WhatCard;
+            let radius = host::sized(k, || half(what_card::RADIUS));
+            all.push((*id, centred(spoken_as(k, || c.size())), radius));
+        }
+        if let Some((id, p, _)) = &self.update_pill {
+            let k = WidgetKind::UpdatePill;
+            let radius = host::sized(k, || half(super::update_pill::RADIUS));
+            let size = spoken_as(k, || p.size());
+            let place = super::pill_place(size).unwrap_or_else(|| centred(size));
+            all.push((*id, place, radius));
+        }
+        if let Some((id, f, open)) = &self.failure {
+            let k = WidgetKind::Failure;
+            let radius = host::sized(k, || half(super::failure::RADIUS));
+            all.push((*id, centred(spoken_as(k, || f.size(*open))), radius));
+        }
+        all
     }
 
     pub fn close_record_bar(&mut self) -> Task<Msg> {
@@ -221,7 +319,7 @@ impl Windows {
     /// is that much higher.
     fn bar_lift(&self) -> f32 {
         (self.record_bar.as_ref()).map_or(0.0, |(_, b)| match b.above {
-            true => b.size().height - parts::BAR_H,
+            true => bar_size(b).height - bar_h(),
             false => 0.0,
         })
     }
@@ -254,7 +352,8 @@ impl Windows {
             );
             // it stopped: on the screen holding it, what the next bar there opens at
             let spot = self.put_bar(at, s.scale);
-            let size = Size::new(parts::BAR_H, parts::BAR_H);
+            let side = bar_h();
+            let size = Size::new(side, side);
             let origin =
                 screen_of(spot, size, s.scale).map_or(self.record_place.origin, |p| p.origin);
             let how = host::behaviours(WidgetKind::RecordBar).remember;
@@ -297,23 +396,24 @@ impl Windows {
         if self.record_thumb_window() != Some(s.id) {
             return;
         }
-        let size = self.record_thumb().map_or(Size::ZERO, Thumb::size);
+        let size = (self.record_thumb()).map_or(Size::ZERO, |t| {
+            host::sized(WidgetKind::ResultWidget, || t.size())
+        });
         let origin =
             screen_of(s.at_physical, size, s.scale).map_or(self.record_place.origin, |p| p.origin);
         let how = host::behaviours(WidgetKind::ResultWidget).remember;
         self.memory.set(memory::RESULT, how, origin, s.at_physical);
     }
 
-    pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
-        self.thumb_screen = screen;
-        let size = thumb.size();
+    /// Where the result widget of `size` goes on its screen: where it was left (kept on the
+    /// screen), else the bottom-end corner.
+    fn thumb_place(&self, size: Size) -> platform::monitor::Place {
         let scale = self.record_place.scale;
-        // where it was left on this screen (physical px, kept on it), else the bottom-end corner
         let how = host::behaviours(WidgetKind::ResultWidget).remember;
         let left = self
             .memory
             .get(memory::RESULT, how, self.record_place.origin);
-        let work = physical(screen, scale);
+        let work = physical(self.thumb_screen, scale);
         let spot = match left {
             Some(at) => {
                 let at = Point::new(at.0 as f32, at.1 as f32);
@@ -323,8 +423,14 @@ impl Windows {
             }
             None => Spot::Corner(Corner::BottomEnd, CORNER, CORNER),
         };
-        let place = spot.place(work, size, crate::shared::kit::dir::rtl());
-        let radius = thumb.radius();
+        spot.place(work, size, crate::shared::kit::dir::rtl())
+    }
+
+    pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
+        self.thumb_screen = screen;
+        let size = host::sized(WidgetKind::ResultWidget, || thumb.size());
+        let place = self.thumb_place(size);
+        let radius = host::sized(WidgetKind::ResultWidget, || thumb.radius());
         let gone = self.close_record_thumb();
         let (id, open) = host::open(
             WidgetKind::ResultWidget,
@@ -505,20 +611,22 @@ impl Windows {
             )));
         }
         if let Some((_, bar)) = self.record_bar.as_ref().filter(|(w, _)| *w == window) {
-            return Some(bar.view(shape::radius(record_bar::RADIUS)).map(Msg::Record));
+            let view = host::sized_view(WidgetKind::RecordBar, || {
+                bar.view(shape::radius(half(record_bar::RADIUS)))
+            });
+            return Some(view.map(Msg::Record));
         }
         if let Some((_, tp)) = self.trim_player.as_ref().filter(|(w, _)| *w == window) {
-            return Some(
-                tp.view(shape::radius(trim_player::RADIUS))
-                    .map(Msg::TrimPlayer),
-            );
+            let view = host::sized_view(WidgetKind::TrimPlayer, || {
+                tp.view(shape::radius(half(trim_player::RADIUS)))
+            });
+            return Some(view.map(Msg::TrimPlayer));
         }
         let (_, thumb) = self.record_thumb.as_ref().filter(|(w, _)| *w == window)?;
-        Some(
-            thumb
-                .view(shape::radius(thumb.radius()))
-                .map(Msg::RecordResult),
-        )
+        let view = host::sized_view(WidgetKind::ResultWidget, || {
+            thumb.view(shape::radius(thumb.radius()))
+        });
+        Some(view.map(Msg::RecordResult))
     }
 
     pub fn trim_player(&self) -> Option<&TrimPlayer> {
@@ -535,7 +643,14 @@ impl Windows {
 
     /// Opens the simple trim player centred on `screen` (replacing any open one).
     pub fn show_trim_player(&mut self, player: TrimPlayer, screen: Rectangle) -> Task<Msg> {
-        let size = player.size();
+        let mut size = player.size();
+        if crate::shared::config::widget_size() != crate::shared::config::WidgetSize::M {
+            // a bigger Widget size never makes the player bigger than the screen holds
+            size = Size::new(
+                size.width.min(screen.width - 48.0),
+                size.height.min(screen.height - 48.0),
+            );
+        }
         let scale = self.record_place.scale;
         let place = Spot::Centre.place(physical(screen, scale), size, false);
         let gone = self.close_trim_player();
@@ -557,7 +672,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            trim_player::RADIUS,
+            host::sized(WidgetKind::TrimPlayer, || half(trim_player::RADIUS)),
             POPUP,
         );
         self.trim_player = Some((id, player));

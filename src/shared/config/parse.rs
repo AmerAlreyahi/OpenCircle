@@ -118,6 +118,8 @@ impl Config {
                     _ => Err("expected \"en\" or \"ar\"".into()),
                 },
             );
+            c.general.widget_size =
+                get(t, "general.", "widget_size", d.general.widget_size, &mut w);
             c.general.shortcuts_taken_shown =
                 get(t, "general.", "shortcuts_taken_shown", vec![], &mut w);
             c.general.pin_hint_seen = get(t, "general.", "pin_hint_seen", false, &mut w);

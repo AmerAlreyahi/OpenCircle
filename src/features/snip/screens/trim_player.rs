@@ -11,6 +11,7 @@ use crate::features::snip::record::clock;
 use crate::features::snip::record::trim::{Handle, NUDGE, NUDGE_COARSE, TrimRange};
 use crate::shared::kit::dir;
 use crate::shared::kit::recording::{self as parts, TrimTarget, TrimTimeline};
+use crate::shared::kit::scale::len;
 use crate::t;
 
 pub const WIDTH: f32 = 860.0;
@@ -102,14 +103,11 @@ impl TrimPlayer {
     }
 
     pub fn size(&self) -> Size {
-        Size::new(
-            WIDTH,
-            if self.audio_only {
-                AUDIO_HEIGHT
-            } else {
-                VIDEO_HEIGHT
-            },
-        )
+        let (w, h) = match self.audio_only {
+            true => (WIDTH, AUDIO_HEIGHT),
+            false => (WIDTH, VIDEO_HEIGHT),
+        };
+        crate::shared::widget::scale::sized(|| Size::new(len(w), len(h)))
     }
 
     pub fn is_saving(&self) -> bool {

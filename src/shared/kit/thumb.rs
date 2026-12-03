@@ -7,6 +7,7 @@
 //! at the top-end corner.
 //! `close(on_press)` = the strip's and a step's small x (20 px, `muted`;
 //! `hover` fill under the cursor), one look for both.
+use super::scale::{half, len};
 use iced::widget::{button, container, image, pin, stack, text};
 use iced::{Border, Center, ContentFit, Element, Fill, Size};
 
@@ -83,10 +84,10 @@ pub fn strip_step<'a, Message: Clone + 'a>(
         look,
         on_delete,
         Frame {
-            well: STRIP_WELL,
+            well: Size::new(len(STRIP_WELL.width), len(STRIP_WELL.height)),
             badge,
-            corner: radius::TRACK,
-            inset: widget_e::STRIP_BADGE_INSET,
+            corner: half(radius::TRACK),
+            inset: len(widget_e::STRIP_BADGE_INSET),
             style_e: true,
         },
     )
@@ -109,7 +110,8 @@ pub fn cell<'a, Message: Clone + 'a>(
     )
 }
 
-/// A step's picture for the strip: cropped to the well and corner-masked, once.
+/// A step's picture for the strip: cropped to the well and corner-masked, once (in token px:
+/// the mask is relative to the well, so it fits every Widget size).
 pub fn strip_picture(handle: &image::Handle) -> image::Handle {
     round_handle(handle, STRIP_WELL, radius::TRACK, true)
 }
@@ -233,7 +235,7 @@ pub fn pending<'a, Message: 'a>(number: usize, size: Size) -> Element<'a, Messag
         background: Some(c().track.into()),
         border: Border::default()
             .rounded(CORNER)
-            .width(1)
+            .width(len(1.0))
             .color(c().divider),
         ..container::Style::default()
     })
@@ -257,7 +259,7 @@ pub fn failed<'a, Message: 'a>(size: Size) -> Element<'a, Message> {
         background: Some(c().track.into()),
         border: Border::default()
             .rounded(CORNER)
-            .width(1)
+            .width(len(1.0))
             .color(super::tokens::fixed::DANGER),
         ..container::Style::default()
     })
@@ -364,7 +366,11 @@ fn build<'a, Message: Clone + 'a>(
             .y(badge_inset)
     ];
     if let Some(delete) = on_delete.filter(|_| look.hover) {
-        layers = layers.push(pin(close(delete)).x(at_end(frame.inset, X)).y(frame.inset));
+        layers = layers.push(
+            pin(close(delete))
+                .x(at_end(frame.inset, len(X)))
+                .y(frame.inset),
+        );
     }
     layers
         .width(well_size.width)
@@ -384,12 +390,12 @@ fn round<'a, Message: Clone + 'a>(glyph: char, on_press: Option<Message>) -> Ele
     let live = on_press.is_some();
     super::focus::press(
         button(
-            container(text(glyph).font(FONT).size(12))
+            container(text(glyph).font(FONT).size(len(12.0)))
                 .center(Fill)
                 .align_y(Center),
         )
-        .width(X)
-        .height(X)
+        .width(len(X))
+        .height(len(X))
         .padding(0)
         .style(move |_, status| {
             let hot = matches!(status, Status::Hovered | Status::Pressed);
@@ -401,13 +407,13 @@ fn round<'a, Message: Clone + 'a>(glyph: char, on_press: Option<Message>) -> Ele
                     _ => c().text_muted,
                 },
                 border: Border::default()
-                    .rounded(radius::FULL)
-                    .width(1)
+                    .rounded(half(radius::FULL))
+                    .width(len(1.0))
                     .color(c().rim),
                 ..button::Style::default()
             }
         }),
-        radius::FULL,
+        half(radius::FULL),
         on_press,
     )
     .into()

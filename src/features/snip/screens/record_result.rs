@@ -4,6 +4,7 @@
 //!   Save, Open with, Delete) and a centred status line (Saved to ... / Not saved . Save).
 //! - Audio result chip (380x204, D-08): grip and close, a card with Play / Pause and the
 //!   waveform (click or drag to seek), the times under it, the actions and the status centred.
+use crate::shared::kit::scale::{half, len};
 use std::time::Duration;
 
 use iced::widget::{image, mouse_area};
@@ -91,17 +92,18 @@ impl Thumb {
     }
 
     pub fn size(&self) -> Size {
-        match self.audio_only {
-            true => CHIP,
-            false => THUMB,
-        }
+        let (w, h) = match self.audio_only {
+            true => (CHIP.width, CHIP.height),
+            false => (THUMB.width, THUMB.height),
+        };
+        Size::new(len(w), len(h))
     }
 
     pub fn radius(&self) -> f32 {
-        match self.audio_only {
+        half(match self.audio_only {
             true => CHIP_RADIUS,
             false => RADIUS,
-        }
+        })
     }
 
     /// How long it stays: longer after an automatic save.
@@ -239,7 +241,7 @@ impl Thumb {
     fn video(&self, corners: f32) -> Element<'_, Msg> {
         let poster_view = parts::poster(
             self.poster.as_ref(),
-            Size::new(POSTER_W, POSTER_H),
+            Size::new(len(POSTER_W), len(POSTER_H)),
             corners,
             parts::play_circle(self.hover, Msg::Play),
             parts::duration(Icon::Video, &clock::short(self.duration)),
@@ -271,7 +273,7 @@ impl Thumb {
         } else {
             0.0
         };
-        let wave = parts::wave(&self.wave, progress, 56.0, Msg::Seek);
+        let wave = parts::wave(&self.wave, progress, len(56.0), Msg::Seek);
         let player = parts::audio_player(
             tip(parts::play_round(glyph, Msg::Play), t!(rec_play), top),
             wave,

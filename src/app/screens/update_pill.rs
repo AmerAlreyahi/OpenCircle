@@ -5,6 +5,7 @@
 //! with the spinning logo across the restart, and "Updated to <v> · What's
 //! new" once after a quiet install. Unlike the other floating widgets they
 //! show in screenshots and recordings (owner, 2026-11-10).
+use crate::shared::kit::scale::len;
 use iced::widget::row;
 use iced::{Center, Element, Size};
 
@@ -93,7 +94,7 @@ impl Pill {
                     crate::shared::kit::text::size(Role::CONTROL),
                     font(Role::CONTROL),
                 );
-                later + ACTION_GAP + labelled_width(Pill::main(how).1)
+                later + len(ACTION_GAP) + labelled_width(Pill::main(how).1)
             }
             _ => 0.0,
         }
@@ -122,7 +123,7 @@ pub fn view(p: &Pill, radius: f32, turn: f32, still: bool) -> Element<'_, Msg> {
             with_action(&p.title, Tone::Ok, radius, t!(g_whats_new), Msg::WhatsNew)
         }
         Kind::Updating => banner(
-            spinner(logo(32), size::ICON, turn, still),
+            spinner(logo(32), len(size::ICON), turn, still),
             &p.title,
             p.line(),
             None,
@@ -142,7 +143,7 @@ pub fn view(p: &Pill, radius: f32, turn: f32, still: bool) -> Element<'_, Msg> {
                     Some(Msg::Main)
                 ),
             ]
-            .spacing(ACTION_GAP)
+            .spacing(len(ACTION_GAP))
             .align_y(Center);
             let lead = icon(Icon::Download, size::ICON);
             banner(lead, &p.title, p.line(), Some(actions.into()), radius, at)

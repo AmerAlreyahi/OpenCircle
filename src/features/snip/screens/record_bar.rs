@@ -7,6 +7,7 @@
 //! remembered for the session (`Bar::spot`). Its error is the one calm error card
 //! under it. Placed through `windows::floating`, out of captures like every
 //! floating widget of ours.
+use crate::shared::kit::scale::len;
 use std::time::Duration;
 
 use iced::widget::{column, mouse_area};
@@ -195,11 +196,27 @@ impl Bar {
     }
 
     fn bar_width(&self) -> f32 {
-        match (self.phase, self.audio_only) {
-            (_, true) => W_AUDIO,
-            (Phase::Ready, false) => W_READY,
-            (_, false) => W_VIDEO,
-        }
+        let base = match (self.phase, self.audio_only) {
+            (_, true) => len(W_AUDIO),
+            (Phase::Ready, false) => len(W_READY),
+            (_, false) => len(W_VIDEO),
+        };
+        base + self.room()
+    }
+
+    /// What the bar needs on top of its table width: a longer "fps" (Arabic's) must fit its pill
+    /// at every size (M included), and at a Widget size other than M the last pill keeps the
+    /// bar's end padding (the parts' roundings differ from M's proportions).
+    fn room(&self) -> f32 {
+        let wide = parts::meta_width;
+        let longer = wide(&self.fps_words()) - wide(&format!("{} fps", self.fps));
+        let rounding = match crate::shared::kit::scale::percent() {
+            100 => 0.0,
+            _ => len(6.0) + (0.04 * len(W_VIDEO)).ceil(),
+        };
+        // (only where the readout is drawn tight: the live bar; the ready bar's has room at M)
+        let tight = !self.audio_only && (self.phase != Phase::Ready || rounding > 0.0);
+        (if tight { longer.max(0.0).ceil() } else { 0.0 }) + rounding
     }
 
     fn menu_rows(&self) -> (usize, usize) {
@@ -228,18 +245,20 @@ impl Bar {
         let under = match (self.menu, self.phase) {
             (Menu::Audio | Menu::Hide | Menu::Options, _) => {
                 let (items, lines) = self.menu_rows();
-                GAP + option_list::floating_menu_height(items, lines) + HEADING * (lines + 1) as f32
+                len(GAP)
+                    + option_list::floating_menu_height(items, lines)
+                    + len(HEADING) * (lines + 1) as f32
             }
-            (Menu::None, Phase::Error(_)) => GAP + 150.0,
-            _ if self.shows_silent_card() => GAP + 128.0,
+            (Menu::None, Phase::Error(_)) => len(GAP) + len(150.0),
+            _ if self.shows_silent_card() => len(GAP) + len(128.0),
             _ => 0.0,
         };
         let width = match (self.menu, self.phase) {
-            (_, Phase::Error(_)) => self.bar_width().max(CARD_W),
-            _ if self.shows_silent_card() => self.bar_width().max(CARD_W),
+            (_, Phase::Error(_)) => self.bar_width().max(len(CARD_W)),
+            _ if self.shows_silent_card() => self.bar_width().max(len(CARD_W)),
             _ => self.bar_width(),
         };
-        Size::new(width, parts::BAR_H + under)
+        Size::new(width, len(parts::BAR_H) + under)
     }
 
     pub fn view(&self, corners: f32) -> Element<'_, Msg> {
@@ -567,7 +586,7 @@ impl Bar {
             headline: headline.into(),
             hint,
             detail: String::new(),
-            width: CARD_W,
+            width: len(CARD_W),
             open: false,
             on_details: Msg::Retry,
             fix,
@@ -578,7 +597,7 @@ impl Bar {
                 retry: t!(rec_try_again),
             },
         });
-        parts::card_under(CARD_W, card)
+        parts::card_under(len(CARD_W), card)
     }
 
     /// Calm notice when an unmuted microphone delivers continuous all-zero packets.
@@ -590,16 +609,17 @@ impl Bar {
                 regular(t!(rec_mic_settings), false, Some(Msg::MicSettings)),
                 regular(t!(rec_mic_silent_dismiss), false, Some(Msg::DismissSilent)),
             ])
-            .spacing(PAD),
+            .spacing(len(PAD)),
         ]
-        .spacing(PAD);
-        parts::card_under(CARD_W, card.into())
+        .spacing(len(PAD));
+        parts::card_under(len(CARD_W), card.into())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::kit::scale::half;
     use crate::shared::kit::testing::{arabic, golden, shot};
     use iced::{Point, Rectangle};
 
@@ -651,6 +671,115 @@ mod tests {
                 }
             }
         });
+    }
+
+    /// W02-6: the bar's window follows the Widget size (SPEC B: the bar is 44 / 52 / 60 / 68 high,
+    /// its 610 px width and the list's rows go with it), and the bar drawn at S and XL matches its
+    /// golden images (light, English and Arabic; M is `r02_1`'s).
+    #[test]
+    fn w02_6_the_bar_follows_the_widget_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+        use crate::shared::widget::scale;
+        for (size, w, h) in [
+            (S, 519.0, 44.0),
+            (M, 610.0, 52.0),
+            (L, 702.0, 60.0),
+            (Xl, 793.0, 68.0),
+        ] {
+            let got = scale::with(size, || bar(Phase::Recording, false).size());
+            // (M is the table's 610; the others are at least the table's width plus the room
+            // their rounding needs)
+            assert_eq!(got.height, h, "{size:?}");
+            assert!(
+                got.width >= w && (size != M || got.width == w),
+                "{size:?} {got:?}"
+            );
+        }
+        // with the list open the window grows by the scaled list, not by today's
+        let open = |size| {
+            let mut b = bar(Phase::Recording, false);
+            b.menu = Menu::Audio;
+            scale::with(size, || b.size().height)
+        };
+        assert!(open(S) < open(M) && open(M) < open(L) && open(L) < open(Xl));
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for rtl in [false, true] {
+            let _ar = rtl.then(arabic);
+            let ar = if rtl { "-ar" } else { "" };
+            for (size, tag) in [(S, "s"), (Xl, "xl")] {
+                for (name, phase) in [("ready", Phase::Ready), ("recording", Phase::Recording)] {
+                    let b = bar(phase, false);
+                    let at = scale::with(size, || b.size());
+                    let file = format!("w02-record-bar-{name}-{tag}{ar}-daylight");
+                    failed.extend(golden::check("screens", &file, at, &[1.0], || {
+                        scale::view(size, || b.view(scale::with(size, || half(RADIUS))))
+                    }));
+                }
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// W02-6b: at every Widget size, in both directions, every text of the bar sits inside it with
+    /// the bar's end padding, and no two texts touch (the size and fps pill's words used to run into
+    /// each other and past its edge), M Arabic included.
+    #[test]
+    fn w02_6b_every_text_of_the_bar_fits_at_every_size_in_both_directions() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::widget::scale;
+        for rtl in [false, true] {
+            let _ar = rtl.then(arabic);
+            for size in [S, M, L, Xl] {
+                for (phase, audio) in [
+                    (Phase::Ready, false),
+                    (Phase::Recording, false),
+                    (Phase::Paused, false),
+                    (Phase::Recording, true),
+                ] {
+                    let b = bar(phase, audio);
+                    let at = scale::with(size, || b.size());
+                    let margin = scale::with(size, || len(8.0));
+                    let spots = scale::with(size, || {
+                        shot::texts_at(scale::view(size, || b.view(half(RADIUS))), at)
+                    });
+                    // (words only: the icon font's glyphs sit close by design)
+                    let shown: Vec<_> = (spots.iter())
+                        .filter(|(_, w)| {
+                            !w.is_empty()
+                                && !w.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c))
+                        })
+                        .collect();
+                    for (r, words) in &shown {
+                        // a text gets the room it is shaped at (the Arabic fps word was squeezed)
+                        if words.contains("إطار") || words.contains("fps") {
+                            let want = scale::with(size, || parts::meta_width(words));
+                            assert!(
+                                r.width + 0.5 >= want,
+                                "{size:?} rtl={rtl} {phase:?}: {words:?} squeezed to {} of {want}",
+                                r.width
+                            );
+                        }
+                        assert!(
+                            r.x >= margin && r.x + r.width <= at.width - margin,
+                            "{size:?} rtl={rtl} {phase:?} audio={audio}: {words:?} {r:?} in {at:?}"
+                        );
+                    }
+                    for (i, (a, wa)) in shown.iter().enumerate() {
+                        for (c, wc) in &shown[i + 1..] {
+                            let same_line = (a.y - c.y).abs() < a.height;
+                            let apart = a.x + a.width <= c.x || c.x + c.width <= a.x;
+                            assert!(
+                                !same_line || apart,
+                                "{size:?} rtl={rtl} {phase:?}: {wa:?} touches {wc:?}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// R04-30 (owner shot 2026-11-27): the timer, the microphone's name and the size all sit on

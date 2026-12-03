@@ -18,11 +18,13 @@ use crate::features::{
 use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button::{self, pill_icon, quiet_close};
+use crate::shared::kit::scale::len;
 use crate::shared::kit::surface::{Join, segment_row, tray};
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, radius, size, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::kit::{button, chip, field, grip};
+use crate::shared::widget::scale;
 use crate::t;
 
 impl App {
@@ -37,6 +39,10 @@ impl App {
     /// takes the keys only once clicked: until then letters are the action
     /// shortcuts (L, A, T still search, ask and translate).
     pub(crate) fn bottom_bar(&self) -> Element<'_, Message> {
+        scale::drawn(scale::sized(|| self.bottom_bar_sized()))
+    }
+
+    fn bottom_bar_sized(&self) -> Element<'_, Message> {
         // laid out for the screen it is on (its own logical px), as `bar_spot` sizes it
         let (.., room) = self.bar_spot();
         let (width, _) = self.bar_size_on(room);
@@ -106,7 +112,7 @@ impl App {
         .into_iter()
         .zip(widths)
         .map(|((which, glyph, label, keys), width)| {
-            let labelled = width > bar::ICON_PILL;
+            let labelled = width > bar::icon_pill();
             let state = (self.o.pill == which, kbd(Stop::Button(which)));
             // Copy text while the screen's text is read: the spinner in its
             // glyph's place, how far in its tooltip (#169, sheet b1-b6)
@@ -201,11 +207,17 @@ impl App {
         ));
         let icons = segment_row(icons);
         let row = crate::dir_row![grip::grip(Message::BarGrab), field, pills, icons]
-            .spacing(bar::SPACING)
+            .spacing(len(bar::SPACING))
             .align_y(iced::Center);
         let shape = tray(self.o.bar_drag.is_some(), radius::FULL, Join::None, row)
-            .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
-            .height(bar::HEIGHT);
+            .padding([
+                crate::shared::kit::surface::centred_pad_y(
+                    len(bar::HEIGHT),
+                    len(widget_e::PILL_H) + 2.0 * len(widget_e::SEGMENT_PAD_Y),
+                ),
+                len(widget_e::TRAY_PAD_X),
+            ])
+            .height(len(bar::HEIGHT));
         // A press on the padding (not taken by the field or a button) drags
         // the bar too; opaque: a press on it never starts a selection.
         let bar = iced::widget::mouse_area(shape)
@@ -277,10 +289,11 @@ impl App {
         screen: f32,
     ) -> Element<'a, Message> {
         let (at, size) = (bar.position(), bar.size());
+        let gap = scale::sized(|| len(bar::SPACING));
         let (y, room, align) = match at.y > screen / 2.0 {
-            true => (0.0, at.y - bar::SPACING, iced::Bottom),
+            true => (0.0, at.y - gap, iced::Bottom),
             false => {
-                let y = at.y + size.height + bar::SPACING;
+                let y = at.y + size.height + gap;
                 (y, screen - y, iced::Top)
             }
         };
@@ -312,7 +325,7 @@ impl App {
 pub(crate) fn ask_placeholder(width: f32) -> &'static str {
     crate::shared::kit::text::fitting(
         &ask_placeholders(),
-        field::SLOTS_TEXT,
+        scale::sized(|| crate::shared::kit::scale::half(field::SLOTS_TEXT)),
         bar::text_room(width),
     )
 }
@@ -439,6 +452,65 @@ mod tests {
         app.o.include = false;
         app.o.bar_focus = Some(Stop::Include);
         shoot(&app, "question-only");
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// W02-17: the main bar follows the Widget size: 48 / 56 / 64 / 73 high, the width with it
+    /// (the field and the pills through the one factor), a click on its buttons at XL lands on
+    /// the same buttons, in the same order, as at M, and the bar at S and XL matches its golden
+    /// images (light, English and Arabic).
+    #[test]
+    fn w02_17_the_main_bar_follows_the_widget_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        let mut app = open_app(1920, 1080, 1.0);
+        app.o.labs = crate::features::settings::labs::Labs::all_on();
+        let at = |app: &App, size| scale::with(size, || app.bar_size().1);
+        for (size, h) in [(S, 48.0), (M, 56.0), (L, 64.0), (Xl, 73.0)] {
+            assert_eq!(at(&app, size).height, h, "{size:?}");
+        }
+        let widths = [S, M, L, Xl].map(|s| at(&app, s).width);
+        assert!(widths.windows(2).all(|w| w[0] < w[1]), "{widths:?}");
+        // every button is hit where it is drawn: the order of what a sweep along the bar
+        // presses is the same at every size
+        let sweep = |size| {
+            let bar = at(&app, size);
+            let mut seen: Vec<String> = Vec::new();
+            for x in (0..bar.width as u32).step_by(2) {
+                let hit = crate::shared::kit::testing::shot::click(
+                    scale::with(size, || app.bottom_bar()),
+                    bar,
+                    iced::Point::new(x as f32, bar.height / 2.0),
+                );
+                for m in hit {
+                    let m = format!("{m:?}");
+                    if !m.contains("Field") && seen.last() != Some(&m) {
+                        seen.push(m);
+                    }
+                }
+            }
+            seen
+        };
+        let m = sweep(M);
+        assert!(m.len() >= 6, "the buttons: {m:?}");
+        for size in [S, L, Xl] {
+            assert_eq!(sweep(size), m, "{size:?}");
+        }
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for rtl in [false, true] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            for (size, tag) in [(S, "s"), (Xl, "xl")] {
+                let name = format!(
+                    "w02-bar-rest-{tag}{}-daylight",
+                    if rtl { "-ar" } else { "" }
+                );
+                let bar = at(&app, size);
+                failed.extend(golden::check("screens", &name, bar, &[1.0], || {
+                    scale::with(size, || app.bottom_bar())
+                }));
+            }
+        }
         themes::set(&SAPPHIRE);
         assert!(failed.is_empty(), "{failed:#?}");
     }

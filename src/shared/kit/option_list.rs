@@ -6,6 +6,7 @@
 //! `elevated` with its edge; a `badge` at its end. States change colour only.
 //! A menu (`menu`, `item`, `separator`: the tray menu) is the same kind of
 //! list: plain rows with a shortcut hint.
+use super::scale::{half, len};
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Shell, mouse};
@@ -62,13 +63,13 @@ pub fn opener<'a, Message: Clone + 'a>(
         } else {
             Icon::ChevronDown
         },
-        size::ICON_SMALL,
+        len(size::ICON_SMALL),
     );
     let content = match rtl {
         true => row![chevron, name],
         false => row![name, chevron],
     }
-    .spacing(space::GAP)
+    .spacing(len(space::GAP))
     .align_y(Center);
     super::focus::press(
         button(container(content).center_y(Fill))
@@ -85,10 +86,10 @@ pub fn opener<'a, Message: Clone + 'a>(
                 };
                 let ring = match open {
                     true => Border::default()
-                        .rounded(radius::TRACK)
-                        .width(1.5)
+                        .rounded(half(radius::TRACK))
+                        .width(len(1.5))
                         .color(c().accent),
-                    false => Border::default().rounded(radius::TRACK),
+                    false => Border::default().rounded(half(radius::TRACK)),
                 };
                 button::Style {
                     background: Some(fill.into()),
@@ -97,7 +98,7 @@ pub fn opener<'a, Message: Clone + 'a>(
                     ..button::Style::default()
                 }
             }),
-        radius::TRACK,
+        half(radius::TRACK),
         Some(on_press),
     )
     .into()
@@ -111,8 +112,8 @@ pub fn frame<'a, Message: 'a>(
     container(content).style(|_| container::Style {
         background: Some(c().dropdown.into()),
         border: Border::default()
-            .rounded(radius::DROPDOWN)
-            .width(1)
+            .rounded(half(radius::DROPDOWN))
+            .width(len(1.0))
             .color(c().rim),
         ..container::Style::default()
     })
@@ -184,7 +185,7 @@ pub fn choice<'a, Message: Clone + 'a>(
             if rtl {
                 parts.reverse();
             }
-            row(parts).spacing(space::GAP + 2.0).into()
+            row(parts).spacing(len(space::GAP) + 2.0).into()
         }
     };
     let name: Element<'a, Message> = match rtl {
@@ -197,7 +198,11 @@ pub fn choice<'a, Message: Clone + 'a>(
         ends.push(needs_ai(look.hovered || look.ringed));
     }
     if look.current {
-        ends.push(icon(Icon::Check, size::ICON_SMALL).color(c().accent).into());
+        ends.push(
+            icon(Icon::Check, len(size::ICON_SMALL))
+                .color(c().accent)
+                .into(),
+        );
     }
     let mut parts: Vec<Element<'a, Message>> = Vec::new();
     if look.current {
@@ -208,7 +213,7 @@ pub fn choice<'a, Message: Clone + 'a>(
     if rtl {
         parts.reverse();
     }
-    let content = row(parts).spacing(space::GAP + 2.0).align_y(Center);
+    let content = row(parts).spacing(len(space::GAP) + 2.0).align_y(Center);
     super::focus::press(
         button(container(content).center_y(Fill))
             .width(width)
@@ -226,13 +231,13 @@ pub fn choice<'a, Message: Clone + 'a>(
                     background: fill.map(Into::into),
                     text_color: c().text,
                     border: Border::default()
-                        .rounded(radius::TRACK)
-                        .width(1)
+                        .rounded(half(radius::TRACK))
+                        .width(len(1.0))
                         .color(edge),
                     ..button::Style::default()
                 }
             }),
-        radius::TRACK,
+        half(radius::TRACK),
         Some(on_press),
     )
     .into()
@@ -252,7 +257,7 @@ pub fn needs_ai<'a, Message: 'a>(loud: bool) -> Element<'a, Message> {
         .height(MARK)
         .style(move |_| container::Style {
             border: Border::default()
-                .rounded(radius::FULL)
+                .rounded(half(radius::FULL))
                 .width(MARK_EDGE)
                 .color(if loud { c().text_sub } else { c().text_muted }),
             ..container::Style::default()
@@ -287,12 +292,12 @@ pub fn group<'a, Message: 'a>(label: &'a str, height: f32) -> Element<'a, Messag
 fn current_bar<'a, Message: 'a>() -> Element<'a, Message> {
     container(
         Space::new()
-            .width(widget_e::CURRENT_BAR_W)
-            .height(widget_e::CURRENT_BAR_H),
+            .width(len(widget_e::CURRENT_BAR_W))
+            .height(len(widget_e::CURRENT_BAR_H)),
     )
     .style(|_| container::Style {
         background: Some(c().accent.into()),
-        border: Border::default().rounded(2),
+        border: Border::default().rounded(half(2.0)),
         ..container::Style::default()
     })
     .into()
@@ -320,22 +325,22 @@ pub fn floating_menu_width<'a, Message: 'a>(
     items: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     frame(column(items))
-        .padding(widget_e::MENU_PAD)
-        .width(width)
+        .padding(len(widget_e::MENU_PAD))
+        .width(len(width))
         .into()
 }
 
 /// Height of a `floating_menu` with `items` rows and `separators` dividers.
 pub fn floating_menu_height(items: usize, separators: usize) -> f32 {
-    2.0 * widget_e::MENU_PAD
-        + items as f32 * widget_e::MENU_ITEM_H
-        + separators as f32 * widget_e::MENU_SEP_H
+    2.0 * len(widget_e::MENU_PAD)
+        + items as f32 * len(widget_e::MENU_ITEM_H)
+        + separators as f32 * len(widget_e::MENU_SEP_H)
 }
 
 /// A floating menu's hairline (`.mhr`: 5 px above and below, 6 px in from the rows' edge: it starts
 /// 13 px from the menu's outer edge).
 pub fn floating_separator<'a, Message: 'a>() -> Element<'a, Message> {
-    container(divider()).padding([5.0, 6.0]).into()
+    container(divider()).padding([len(5.0), len(6.0)]).into()
 }
 
 /// Style E floating menu row (`.mr`): `item` at 34 px with 10 px corners; the
@@ -349,10 +354,10 @@ pub fn floating_item<'a, Message: Clone + 'a>(
     on_press: Message,
 ) -> Element<'a, Message> {
     let row = RowStyle {
-        height: widget_e::MENU_ITEM_H,
+        height: len(widget_e::MENU_ITEM_H),
         pad: OPENER_PAD,
-        corner: radius::TRACK,
-        check: size::ICON_SMALL,
+        corner: half(radius::TRACK),
+        check: len(size::ICON_SMALL),
     };
     menu_row(row, label, checked, hint, focused, current, Some(on_press))
 }
@@ -366,10 +371,10 @@ pub fn floating_item_when<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     let row = RowStyle {
-        height: widget_e::MENU_ITEM_H,
+        height: len(widget_e::MENU_ITEM_H),
         pad: OPENER_PAD,
-        corner: radius::TRACK,
-        check: size::ICON_SMALL,
+        corner: half(radius::TRACK),
+        check: len(size::ICON_SMALL),
     };
     menu_row(row, label, false, hint, focused, false, on_press)
 }
@@ -419,7 +424,7 @@ pub fn item<'a, Message: Clone + 'a>(
     let row = RowStyle {
         height: ITEM_H,
         pad: ITEM_PAD,
-        corner: radius::MENU_ITEM,
+        corner: half(radius::MENU_ITEM),
         check: CHECK,
     };
     menu_row(row, label, checked, hint, focused, false, Some(on_press))
@@ -474,7 +479,7 @@ fn menu_row<'a, Message: Clone + 'a>(
     });
     let bar = current.then(|| {
         container(current_bar()).padding(super::dir::pad(Padding {
-            right: space::GAP,
+            right: len(space::GAP),
             ..Padding::ZERO
         }))
     });
@@ -530,7 +535,7 @@ fn menu_row<'a, Message: Clone + 'a>(
 pub fn glyph<'a, Message: 'a>(glyph: char, hot: bool) -> Element<'a, Message> {
     text(glyph)
         .font(super::icon::FONT)
-        .size(size::ICON)
+        .size(len(size::ICON))
         .color(if hot { c().text } else { c().text_sub })
         .into()
 }
@@ -577,7 +582,7 @@ const EXTERNAL: f32 = 12.0;
 /// How wide a key's cap is: its text and 6 px each side, at least a square.
 pub fn cap_width(label: &str) -> f32 {
     let role = Role::KEYCAP;
-    (super::text::width(label, super::text::size(role), font(role)) + 12.0).max(size::KEYCAP_H)
+    (super::text::width(label, super::text::size(role), font(role)) + 12.0).max(len(size::KEYCAP_H))
 }
 
 /// A row's caps, one cell per key.
@@ -589,7 +594,7 @@ pub fn caps<'a, Message: 'a>(keys: &[String], live: bool) -> Element<'a, Message
         };
         container(cap).width(cap_width(k)).into()
     }))
-    .spacing(CAP_GAP)
+    .spacing(len(CAP_GAP))
     .into()
 }
 
@@ -617,10 +622,10 @@ pub fn action<'a, Message: Clone + 'a>(r: ActionRow<'a, Message>) -> Element<'a,
     if super::dir::rtl() {
         parts.reverse();
     }
-    let content = row(parts).spacing(ACTION_SPACE).align_y(Center);
+    let content = row(parts).spacing(len(ACTION_SPACE)).align_y(Center);
     pick_row(
         content.into(),
-        ACTION_H,
+        len(ACTION_H),
         r.focused.then_some(Mark::Fill),
         r.press,
     )
@@ -648,7 +653,7 @@ fn pick_row<'a, Message: Clone + 'a>(
         button(container(content).center_y(Fill))
             .width(Fill)
             .height(height)
-            .padding(ACTION_PAD)
+            .padding([len(ACTION_PAD[0]), len(ACTION_PAD[1])])
             .style(move |_, status| {
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
@@ -656,18 +661,18 @@ fn pick_row<'a, Message: Clone + 'a>(
                     (_, true) => Some(c().hover),
                     _ => None,
                 };
-                let edge = Border::default().rounded(radius::MENU_ITEM);
+                let edge = Border::default().rounded(half(radius::MENU_ITEM));
                 button::Style {
                     background: fill.map(Into::into),
                     text_color: c().text,
                     border: match focused {
-                        Some(Mark::Ring) => edge.width(2).color(c().accent),
+                        Some(Mark::Ring) => edge.width(len(2.0)).color(c().accent),
                         _ => edge,
                     },
                     ..button::Style::default()
                 }
             }),
-        radius::MENU_ITEM,
+        half(radius::MENU_ITEM),
         press,
     )
     .into()
@@ -703,22 +708,22 @@ pub fn described<'a, Message: Clone + 'a>(r: DescribedRow<'a, Message>) -> Eleme
             .font(font(hint_role))
             .color(ink(c().text_sub)),
     ]
-    .spacing(1)
+    .spacing(len(1.0))
     .width(Fill);
     let mut parts: Vec<Element<'a, Message>> = vec![
         container(glyph(r.glyph, live))
-            .width(20)
-            .center_x(20)
+            .width(len(20.0))
+            .center_x(len(20.0))
             .into(),
         words.into(),
     ];
     if super::dir::rtl() {
         parts.reverse();
     }
-    let content = row(parts).spacing(ACTION_SPACE).align_y(Center);
+    let content = row(parts).spacing(len(ACTION_SPACE)).align_y(Center);
     pick_row(
         content.into(),
-        DESCRIBED_H,
+        len(DESCRIBED_H),
         r.focused.then_some(Mark::Ring),
         r.press,
     )
@@ -734,16 +739,16 @@ pub fn foot<'a, Message: 'a>(words: &'a str) -> Element<'a, Message> {
             .font(font(role))
             .color(c().text_sub),
     )
-    .padding([0.0, ACTION_SPACE])
-    .height(FOOT_H)
-    .center_y(FOOT_H);
+    .padding([0.0, len(ACTION_SPACE)])
+    .height(len(FOOT_H))
+    .center_y(len(FOOT_H));
     let line = match super::dir::rtl() {
         true => line.align_right(Fill),
         false => line.width(Fill),
     };
     column![
         container(divider()).padding(Padding {
-            top: FOOT_RULE,
+            top: len(FOOT_RULE),
             left: 4.0,
             right: 4.0,
             bottom: 0.0,
@@ -760,9 +765,9 @@ pub fn action_menu<'a, Message: 'a>(
     items: Vec<Element<'a, Message>>,
     foot: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let list = column(items).spacing(ACTION_GAP);
+    let list = column(items).spacing(len(ACTION_GAP));
     frame(column![list].push(foot))
-        .padding(widget_e::MENU_PAD)
+        .padding(len(widget_e::MENU_PAD))
         .width(width)
         .into()
 }
@@ -795,7 +800,7 @@ pub fn tinted<'a, Message: Clone + 'a>(
     let tag_w = badge.as_deref().map_or(0.0, |b| {
         super::text::width(b, 9.5, super::text::weight(iced::font::Weight::Normal))
             + 12.0
-            + space::GAP
+            + len(space::GAP)
     });
     let room = width - 2.0 * ROW_PAD[1] - 2.0 - tag_w;
     let shown = super::text::cut_middle(&label, super::text::size(role), font(role), room);
@@ -816,7 +821,9 @@ pub fn tinted<'a, Message: Clone + 'a>(
             .into(),
     ];
     content.extend(badge.map(tag));
-    let content = super::dir::row(content).spacing(space::GAP).align_y(Center);
+    let content = super::dir::row(content)
+        .spacing(len(space::GAP))
+        .align_y(Center);
     super::focus::press(
         button(container(content).center_y(Fill))
             .width(width)
@@ -832,7 +839,10 @@ pub fn tinted<'a, Message: Clone + 'a>(
                 button::Style {
                     background: fill.map(Into::into),
                     text_color: tint.unwrap_or(c().text),
-                    border: Border::default().rounded(ROW_RADIUS).width(1).color(edge),
+                    border: Border::default()
+                        .rounded(ROW_RADIUS)
+                        .width(len(1.0))
+                        .color(edge),
                     ..button::Style::default()
                 }
             }),

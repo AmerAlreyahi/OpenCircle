@@ -2,6 +2,7 @@
 //! on, solid (glass joins with the GPU renderer). Floating widgets use style E
 //! two-tone trays (`Material::Tray` / `tray`) holding raised `widget` segments
 //! (`segment`, `segment_row`, `segment_card`).
+use super::scale::{half, len};
 use iced::widget::{Container, container, text::IntoFragment};
 use iced::{Border, Center, Color, Element};
 
@@ -9,7 +10,9 @@ use super::themes::{self, c};
 use super::tokens::{Role, radius, widget_e};
 
 /// A hint's padding (the toast pill's, design 11.2).
-const HINT_PAD: [f32; 2] = [8.0, 14.0];
+fn hint_pad() -> [f32; 2] {
+    [len(8.0), len(14.0)]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Material {
@@ -61,10 +64,10 @@ fn corners<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
     let radius = iced::border::Radius {
-        top_left: corners[0],
-        top_right: corners[1],
-        bottom_right: corners[2],
-        bottom_left: corners[3],
+        top_left: super::scale::half(corners[0]),
+        top_right: super::scale::half(corners[1]),
+        bottom_right: super::scale::half(corners[2]),
+        bottom_left: super::scale::half(corners[3]),
     };
     container(content).style(move |_| {
         let (fill, edge) = match material {
@@ -81,7 +84,10 @@ fn corners<'a, Message: 'a>(
         };
         container::Style {
             background: Some(fill.into()),
-            border: Border::default().rounded(radius).width(1).color(edge),
+            border: Border::default()
+                .rounded(radius)
+                .width(len(1.0))
+                .color(edge),
             ..container::Style::default()
         }
     })
@@ -110,6 +116,12 @@ impl Join {
 
 /// The corner radius on a joined edge: small, so two trays read as one piece.
 pub const JOIN_RADIUS: f32 = 8.0;
+
+/// The tray's vertical padding that centres `inner` (a raised segment) in a bar `bar_h` tall:
+/// the table's bar heights (44 / 52 / 60 / 68) are round(52 x f), the parts' sum can be 1 px off.
+pub fn centred_pad_y(bar_h: f32, inner: f32) -> f32 {
+    ((bar_h - inner) / 2.0).max(0.0)
+}
 
 /// Style E floating-widget tray (`track`, `rim` or `accent` while `held`); its `join` edge is
 /// nearly square, to sit flush against its neighbour.
@@ -150,7 +162,7 @@ pub fn segment_pad<'a, Message: 'a>(
     pad_y: f32,
     content: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
-    segment_card(radius::FULL, content).padding([pad_y, widget_e::SEGMENT_PAD_X])
+    segment_card(radius::FULL, content).padding([len(pad_y), len(widget_e::SEGMENT_PAD_X)])
 }
 
 /// Style E raised pill segment holding a direction-aware row of controls.
@@ -168,7 +180,7 @@ pub fn segment_row_pad<'a, Message: 'a>(
     segment_pad(
         pad_y,
         super::dir::row(items)
-            .spacing(widget_e::SEGMENT_GAP)
+            .spacing(len(widget_e::SEGMENT_GAP))
             .align_y(Center),
     )
     .into()
@@ -183,8 +195,8 @@ pub fn segment_card<'a, Message: 'a>(
     container(content).style(move |_| container::Style {
         background: Some(c().widget.into()),
         border: Border::default()
-            .rounded(corner)
-            .width(1)
+            .rounded(half(corner))
+            .width(len(1.0))
             .color(segment_edge()),
         ..container::Style::default()
     })
@@ -195,15 +207,15 @@ pub fn segment_card<'a, Message: 'a>(
 pub fn panel<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Container<'a, Message> {
     use super::tokens::{size, space};
     tray(false, radius::DROPDOWN, Join::None, segment(content))
-        .padding(space::BAR_PAD)
-        .width(size::PANEL)
+        .padding(len(space::BAR_PAD))
+        .width(len(size::PANEL))
 }
 
 /// A one-line hint over the screen ("Circle, drag or tap anything", the
 /// editor's area picker, a protected capture): a style E tray pill in every theme.
 pub fn hint<'a, Message: 'a>(label: impl IntoFragment<'a>) -> Container<'a, Message> {
     let line = super::text::text(Role::NOTE, label);
-    tray(false, radius::FULL, Join::None, line).padding(HINT_PAD)
+    tray(false, radius::FULL, Join::None, line).padding(hint_pad())
 }
 
 /// Style E live pin frame (`.pinw`): `content` with a `widget_e::PIN_BORDER` ring
@@ -239,7 +251,7 @@ pub(crate) fn tooltip_pill<'a, Message: 'a>(
     label: impl IntoFragment<'a>,
 ) -> Container<'a, Message> {
     let line = super::text::text(Role::NOTE, label);
-    surface(Material::Widget, radius::FULL, line).padding(HINT_PAD)
+    surface(Material::Widget, radius::FULL, line).padding(hint_pad())
 }
 
 #[cfg(test)]
@@ -281,7 +293,7 @@ mod tests {
                 Join::None,
                 segment_row([super::super::text::text(Role::CONTROL, "Action").into()]),
             )
-            .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X]);
+            .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)]);
             let px = shot::render(view.into(), 140, 48);
             let has = |col: Color| {
                 let target = col.into_rgba8();

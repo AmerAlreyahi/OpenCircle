@@ -30,6 +30,8 @@ pub mod translate;
 pub use appearance::picks as look_picks;
 #[cfg(test)]
 pub use general::START_LABEL;
+#[cfg(test)]
+pub(in crate::features::settings) use general::widget_size_row;
 
 /// The rows onboarding shows: the same functions as Settings' pages (one
 /// source of truth for every setting's words and control).

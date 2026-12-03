@@ -13,6 +13,7 @@ pub mod drag;
 pub(crate) mod esc;
 pub(crate) mod focus;
 pub mod memory;
+pub mod scale;
 pub(crate) mod screen;
 pub(crate) mod spawn;
 pub mod spot;

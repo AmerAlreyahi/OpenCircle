@@ -406,32 +406,41 @@ fn size_face<'a, Message: 'a>(
     hot: bool,
 ) -> container::Container<'a, Message> {
     let ink = if live { c().accent } else { c().text };
-    let (glyph, pad, height, corner) = (13, 10, widget_e::SIZE_PILL_H, radius::FULL);
+    let (glyph, pad, height, corner) = (
+        super::scale::len(13.0),
+        super::scale::len(10.0),
+        super::scale::len(widget_e::SIZE_PILL_H),
+        super::scale::half(radius::FULL),
+    );
     let picture = text(super::icon::Icon::Picture.glyph())
         .font(super::icon::FONT)
         .size(glyph)
         .color(if hot { c().text } else { c().text_sub });
     // one line always (the design's `.szc`), however wide the pixels are
     let size = text(label.to_string())
-        .size(11.5)
+        .size(super::scale::half(11.5))
         .font(mono(Weight::Medium))
         .wrapping(iced::widget::text::Wrapping::None)
         .color(ink);
-    container(row![picture, size].spacing(space::GAP).align_y(Center))
-        .padding([0, pad])
-        .height(height)
-        .center_y(height)
-        .style(move |_| {
-            let (fill, width, edge) = match hot {
-                true => (c().elevated, 1, c().elevated_border),
-                false => (c().hover, 0, c().hover),
-            };
-            container::Style {
-                background: Some(fill.into()),
-                border: Border::default().rounded(corner).width(width).color(edge),
-                ..container::Style::default()
-            }
-        })
+    container(
+        row![picture, size]
+            .spacing(super::scale::len(space::GAP))
+            .align_y(Center),
+    )
+    .padding([0.0, pad])
+    .height(height)
+    .center_y(height)
+    .style(move |_| {
+        let (fill, width, edge) = match hot {
+            true => (c().elevated, 1, c().elevated_border),
+            false => (c().hover, 0, c().hover),
+        };
+        container::Style {
+            background: Some(fill.into()),
+            border: Border::default().rounded(corner).width(width).color(edge),
+            ..container::Style::default()
+        }
+    })
 }
 
 /// The size chip, the picture's drag handle (owner, 2026-11-02): an `image` glyph and

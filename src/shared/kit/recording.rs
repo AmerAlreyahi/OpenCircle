@@ -3,6 +3,7 @@
 //! button, the device button, the size and fps readout, level and waveform
 //! bars, the thumbnail frame with its duration chip and actions, the audio
 //! chip. Screens only compose them; nothing here reads the config or a clock.
+use super::scale::{half, len};
 use iced::font::Weight;
 use iced::widget::{Space, button, column, container, image, row, stack};
 use iced::{Border, Center, Color, ContentFit, Element, Fill, Length};
@@ -12,7 +13,7 @@ use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
 use super::icon_button::quiet_style;
-use super::surface::{Join, segment_card, segment_row_pad, tray};
+use super::surface::{Join, centred_pad_y, segment_card, segment_row_pad, tray};
 use super::text;
 use super::themes::{c, current};
 use super::tokens::{Role, fixed, radius, size, space, widget_e};
@@ -46,6 +47,12 @@ fn hot(status: button::Status) -> bool {
     matches!(status, button::Status::Hovered | button::Status::Pressed)
 }
 
+/// The width of `words` as the size and fps readout draws them (mono, 11 px at M).
+pub fn meta_width(words: &str) -> f32 {
+    let role = mono(11.0, Weight::Medium);
+    text::width(words, text::size(role), text::font(role))
+}
+
 /// The bar: a pill `width` wide of `items` (in the reading direction), 4 px apart.
 pub fn bar<'a, M: 'a>(
     corners: f32,
@@ -60,15 +67,21 @@ pub fn bar<'a, M: 'a>(
     }
     for group in segments {
         if !group.is_empty() {
-            parts.push(segment_row_pad(widget_e::SEGMENT_PAD_Y_SNIP, group));
+            parts.push(segment_row_pad(len(widget_e::SEGMENT_PAD_Y_SNIP), group));
         }
     }
-    let content = dir::row(parts).spacing(space::GAP).align_y(Center);
+    let content = dir::row(parts).spacing(len(space::GAP)).align_y(Center);
     tray(held, corners, Join::None, content)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .padding([
+            centred_pad_y(
+                len(BAR_H),
+                len(SIDE) + 2.0 * len(widget_e::SEGMENT_PAD_Y_SNIP),
+            ),
+            len(widget_e::TRAY_PAD_X),
+        ])
         .width(width)
-        .height(BAR_H)
-        .center_y(BAR_H)
+        .height(len(BAR_H))
+        .center_y(len(BAR_H))
         .into()
 }
 
@@ -78,7 +91,7 @@ pub fn hung<'a, M: 'a>(
     under: Option<Element<'a, M>>,
     above: bool,
 ) -> Element<'a, M> {
-    let mut stack = column![].spacing(GAP).align_x(Center);
+    let mut stack = column![].spacing(len(GAP)).align_x(Center);
     match (under, above) {
         // on the bar's other side when the screen has no room under it (`kit::popover`)
         (Some(under), true) => stack = stack.push(under).push(bar),
@@ -91,10 +104,10 @@ pub fn hung<'a, M: 'a>(
 /// A card under the bar, `width` wide.
 pub fn card_under<'a, M: 'a>(width: f32, content: Element<'a, M>) -> Element<'a, M> {
     let body = segment_card(radius::TRACK, content)
-        .padding(12.0)
+        .padding(len(12.0))
         .width(Fill);
     tray(false, radius::DROPDOWN, Join::None, body)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
         .width(width)
         .into()
 }
@@ -142,7 +155,7 @@ pub fn area_border<'a, M: 'a>(paused: bool) -> Element<'a, M> {
 /// A group heading of the device list.
 pub fn heading<'a, M: 'a>(words: &'a str) -> Element<'a, M> {
     container(super::text::muted(Role::SECTION, words))
-        .padding([6.0, 10.0])
+        .padding([len(6.0), len(10.0)])
         .into()
 }
 
@@ -150,18 +163,18 @@ pub fn heading<'a, M: 'a>(words: &'a str) -> Element<'a, M> {
 pub fn dot<'a, M: 'a>(paused: bool) -> Element<'a, M> {
     let tone = if paused { amber() } else { red() };
     let inner = container(Space::new())
-        .width(10)
-        .height(10)
+        .width(len(10.0))
+        .height(len(10.0))
         .style(move |_| container::Style {
             background: Some(tone.into()),
-            border: Border::default().rounded(5),
+            border: Border::default().rounded(half(5.0)),
             ..container::Style::default()
         });
     container(inner)
-        .center(18)
+        .center(len(18.0))
         .style(move |_| container::Style {
             background: Some(faded(tone, 0.22).into()),
-            border: Border::default().rounded(9),
+            border: Border::default().rounded(half(9.0)),
             ..container::Style::default()
         })
         .into()
@@ -170,8 +183,8 @@ pub fn dot<'a, M: 'a>(paused: bool) -> Element<'a, M> {
 /// `00:12` in mono, 56 px wide so the bar does not breathe as it counts.
 pub fn timer<'a, M: 'a>(words: &str) -> Element<'a, M> {
     container(text::text(mono(14.0, Weight::Semibold), words.to_string()))
-        .width(56)
-        .padding([0.0, 6.0])
+        .width(len(56.0))
+        .padding([0.0, len(6.0)])
         .into()
 }
 
@@ -180,8 +193,8 @@ pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
     let face = container(icon(Icon::Stop, 14.0).color(Color::WHITE)).center(Fill);
     focus::press(
         button(face)
-            .width(SIDE)
-            .height(SIDE)
+            .width(len(SIDE))
+            .height(len(SIDE))
             .padding(0)
             .style(|_, status| button::Style {
                 background: Some(
@@ -190,10 +203,10 @@ pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
                         .into(),
                 ),
                 text_color: Color::WHITE,
-                border: Border::default().rounded(radius::TRACK),
+                border: Border::default().rounded(half(radius::TRACK)),
                 ..button::Style::default()
             }),
-        radius::TRACK,
+        half(radius::TRACK),
         on_press,
     )
     .into()
@@ -202,23 +215,23 @@ pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
 /// The "Record" call to action of the ready bar: red, with its white dot.
 pub fn record_button<'a, M: Clone + 'a>(label: &'a str, on_press: M) -> Element<'a, M> {
     let dot = container(Space::new())
-        .width(8)
-        .height(8)
+        .width(len(8.0))
+        .height(len(8.0))
         .style(|_| container::Style {
             background: Some(Color::WHITE.into()),
-            border: Border::default().rounded(4),
+            border: Border::default().rounded(half(4.0)),
             ..container::Style::default()
         });
     let face = container(
         row![dot, text::text(Role::CONTROL, label).color(Color::WHITE)]
-            .spacing(7)
+            .spacing(len(7.0))
             .align_y(Center),
     )
     .center_y(Fill);
     focus::press(
         button(face)
-            .height(SIDE)
-            .padding([0.0, 14.0])
+            .height(len(SIDE))
+            .padding([0.0, len(14.0)])
             .style(|_, status| button::Style {
                 background: Some(
                     red()
@@ -226,10 +239,10 @@ pub fn record_button<'a, M: Clone + 'a>(label: &'a str, on_press: M) -> Element<
                         .into(),
                 ),
                 text_color: Color::WHITE,
-                border: Border::default().rounded(radius::FULL),
+                border: Border::default().rounded(half(radius::FULL)),
                 ..button::Style::default()
             }),
-        radius::FULL,
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -245,12 +258,15 @@ pub fn paused_tag<'a, M: 'a>(label: &'a str) -> Element<'a, M> {
         },
         label,
     ))
-    .height(22)
-    .padding([0.0, 8.0])
-    .center_y(22)
+    .height(len(22.0))
+    .padding([0.0, len(8.0)])
+    .center_y(len(22.0))
     .style(|_| container::Style {
         text_color: Some(amber()),
-        border: Border::default().rounded(11).width(1).color(amber()),
+        border: Border::default()
+            .rounded(half(11.0))
+            .width(len(1.0))
+            .color(amber()),
         ..container::Style::default()
     })
     .into()
@@ -273,15 +289,15 @@ pub fn device<'a, M: Clone + 'a>(
         text::text(Role::CONTROL, shown).color(tone(c().text)),
         icon(Icon::ChevronDown, size::ICON_SMALL).color(c().text_sub),
     ]
-    .spacing(7)
+    .spacing(len(7.0))
     .align_y(Center);
     // (a button puts its content at the top: centred in the 34 px, like every other item)
     focus::press(
         button(container(face).center_y(Fill))
-            .height(SIDE)
-            .padding([0.0, 10.0])
-            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text, status)),
-        radius::FULL,
+            .height(len(SIDE))
+            .padding([0.0, len(10.0)])
+            .style(move |_, status| quiet_style(false, open, half(radius::FULL), c().text, status)),
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -295,17 +311,17 @@ pub fn meta<'a, M: 'a>(width: u32, height: u32, fps: String) -> Element<'a, M> {
             .wrapping(iced::widget::text::Wrapping::None)
     };
     let sep = container(Space::new())
-        .width(3)
-        .height(3)
+        .width(len(3.0))
+        .height(len(3.0))
         .style(|_| container::Style {
             background: Some(c().text_muted.into()),
-            border: Border::default().rounded(2),
+            border: Border::default().rounded(half(2.0)),
             ..container::Style::default()
         });
     row![part(format!("{width}×{height}")), sep, part(fps)]
-        .spacing(8)
+        .spacing(len(8.0))
         .align_y(Center)
-        .padding([0.0, 10.0])
+        .padding([0.0, len(10.0)])
         .into()
 }
 
@@ -313,18 +329,18 @@ pub fn meta<'a, M: 'a>(width: u32, height: u32, fps: String) -> Element<'a, M> {
 pub fn levels<'a, M: 'a>(heights: &[f32]) -> Element<'a, M> {
     let bars = heights.iter().map(|h| {
         container(Space::new())
-            .width(3)
+            .width(len(3.0))
             .height((h.clamp(0.0, 1.0) * 14.0).max(2.0))
             .style(|_| container::Style {
                 background: Some(c().accent.into()),
-                border: Border::default().rounded(2),
+                border: Border::default().rounded(half(2.0)),
                 ..container::Style::default()
             })
             .into()
     });
-    container(row(bars).spacing(2).align_y(Center))
-        .padding([0.0, 10.0])
-        .center_y(16)
+    container(row(bars).spacing(len(2.0)).align_y(Center))
+        .padding([0.0, len(10.0)])
+        .center_y(len(16.0))
         .into()
 }
 
@@ -501,15 +517,15 @@ pub fn duration<'a, M: 'a>(glyph: Icon, words: &str) -> Element<'a, M> {
                 .color(Color::WHITE)
                 .into(),
         ])
-        .spacing(5)
+        .spacing(len(5.0))
         .align_y(Center),
     )
-    .height(22)
-    .padding([0.0, 8.0])
-    .center_y(22)
+    .height(len(22.0))
+    .padding([0.0, len(8.0)])
+    .center_y(len(22.0))
     .style(|_| container::Style {
         background: Some(fixed::GLASS.into()),
-        border: Border::default().rounded(11),
+        border: Border::default().rounded(half(11.0)),
         ..container::Style::default()
     })
     .into()
@@ -534,13 +550,13 @@ fn action_as<'a, M: Clone + 'a>(
     let face = container(
         iced::widget::text(glyph)
             .font(FONT)
-            .size(size::ICON_SMALL + 2.0),
+            .size(len(size::ICON_SMALL) + 2.0),
     )
     .center(Fill);
     focus::press(
         button(face)
-            .width(30)
-            .height(30)
+            .width(len(30.0))
+            .height(len(30.0))
             .padding(0)
             .style(move |_, status| {
                 if primary {
@@ -551,18 +567,19 @@ fn action_as<'a, M: Clone + 'a>(
                                 .into(),
                         ),
                         text_color: Color::WHITE,
-                        border: Border::default().rounded(radius::TRACK),
+                        border: Border::default().rounded(half(radius::TRACK)),
                         ..button::Style::default()
                     }
                 } else {
-                    let mut st = quiet_style(false, false, radius::TRACK, c().text_sub, status);
+                    let mut st =
+                        quiet_style(false, false, half(radius::TRACK), c().text_sub, status);
                     if danger && hot(status) {
                         st.text_color = red();
                     }
                     st
                 }
             }),
-        radius::TRACK,
+        half(radius::TRACK),
         Some(on_press),
     )
     .into()
@@ -570,7 +587,7 @@ fn action_as<'a, M: Clone + 'a>(
 
 /// The actions in a row (in the reading direction), centred by the caller, 16 px apart.
 pub fn actions<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
-    dir::row(items).spacing(16).into()
+    dir::row(items).spacing(len(16.0)).into()
 }
 
 /// The video thumbnail (`.thumb`): the picture (or a flat tile), the duration
@@ -581,12 +598,12 @@ pub fn actions<'a, M: 'a>(items: Vec<Element<'a, M>>) -> Element<'a, M> {
 pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
     let glass = |face: Element<'a, M>| -> Element<'a, M> {
         container(face)
-            .width(24)
-            .height(24)
-            .center(24)
+            .width(len(24.0))
+            .height(len(24.0))
+            .center(len(24.0))
             .style(|_| container::Style {
                 background: Some(fixed::GLASS.into()),
-                border: Border::default().rounded(8),
+                border: Border::default().rounded(half(8.0)),
                 ..container::Style::default()
             })
             .into()
@@ -594,10 +611,10 @@ pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
     let dots = container(
         iced::widget::text('\u{e0ee}')
             .font(FONT)
-            .size(14)
+            .size(len(14.0))
             .color(Color::WHITE),
     )
-    .center(24);
+    .center(len(24.0));
     let grip = iced::widget::mouse_area(glass(dots.into()))
         .on_press(grab) // mouse only: drags the widget
         .interaction(iced::mouse::Interaction::Grab);
@@ -605,7 +622,7 @@ pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
         button(glass(
             iced::widget::text(Icon::Close.glyph())
                 .font(FONT)
-                .size(14)
+                .size(len(14.0))
                 .color(Color::WHITE)
                 .into(),
         ))
@@ -646,7 +663,7 @@ pub fn play_circle<'a, M: Clone + 'a>(hover: bool, on_press: M) -> Element<'a, M
         d / 2.0,
         Some(on_press),
     );
-    container(disc).center(66).into()
+    container(disc).center(len(66.0)).into()
 }
 
 /// The audio card's round Play / Pause (48 px, accent).
@@ -654,14 +671,14 @@ pub fn play_round<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M>
     let face = container(
         iced::widget::text(glyph)
             .font(FONT)
-            .size(20)
+            .size(len(20.0))
             .color(Color::WHITE),
     )
     .center(Fill);
     focus::press(
         button(face)
-            .width(48)
-            .height(48)
+            .width(len(48.0))
+            .height(len(48.0))
             .padding(0)
             .style(|_, status| button::Style {
                 background: Some(
@@ -670,7 +687,7 @@ pub fn play_round<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M>
                         .into(),
                 ),
                 text_color: Color::WHITE,
-                border: Border::default().rounded(24),
+                border: Border::default().rounded(half(24.0)),
                 ..button::Style::default()
             }),
         24.0,
@@ -687,18 +704,18 @@ pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a,
         row![
             iced::widget::text('\u{e246}')
                 .font(FONT)
-                .size(13.0)
+                .size(len(13.0))
                 .color(ink),
             text::text(Role::NOTE, shown.clone())
                 .color(ink)
                 .wrapping(iced::widget::text::Wrapping::None),
         ]
-        .spacing(6)
+        .spacing(len(6.0))
         .align_y(Center)
     };
     focus::press(
         button(face(c().text_sub))
-            .padding([2.0, 4.0])
+            .padding([len(2.0), len(4.0)])
             .style(|_, status| button::Style {
                 background: None,
                 text_color: if hot(status) {
@@ -728,7 +745,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
                 .font(text::font(Role::NOTE))
                 .wrapping(iced::widget::text::Wrapping::None),
         )
-        .padding([2.0, 4.0])
+        .padding([len(2.0), len(4.0)])
         .style(|_, status| quiet_style(false, false, 6.0, c().accent, status)),
         6.0,
         Some(on_press),
@@ -739,7 +756,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
         items.push(text::text(Role::NOTE, lead).color(c().text_sub).into());
     }
     items.push(save.into());
-    dir::row(items).spacing(2).align_y(Center).into()
+    dir::row(items).spacing(len(2.0)).align_y(Center).into()
 }
 
 /// Thin 3 px auto-dismiss timer line (0..1 left).
@@ -750,11 +767,11 @@ pub fn timer_line<'a, M: 'a>(left: f32) -> Element<'a, M> {
             .width(Length::FillPortion(
                 (left.clamp(0.0, 1.0) * 1000.0) as u16 + 1,
             ))
-            .height(3)
+            .height(len(3.0))
             .style(|_| container::Style::default().background(c().accent)),
     )
     .width(Fill)
-    .height(3)
+    .height(len(3.0))
     .style(move |_| container::Style::default().background(rest))
     .into()
 }
@@ -784,7 +801,7 @@ pub fn video_result<'a, M: 'a>(
             .height(VIDEO_ACTIONS_H)
             .center_y(VIDEO_ACTIONS_H),
         container(status).center_x(Fill).height(Fill).center_y(Fill),
-        container(timer_line(left)).padding([0.0, 8.0]),
+        container(timer_line(left)).padding([0.0, len(8.0)]),
     ];
     result_tray(corners, body.into())
 }
@@ -823,12 +840,12 @@ pub fn poster<'a, M: 'a>(
     };
     let mid = container(play_btn).center(Fill);
     // the chip sits at the start edge: bottom left, bottom right in Arabic
-    let foot = container(chip).padding(8.0).align_bottom(Fill);
+    let foot = container(chip).padding(len(8.0)).align_bottom(Fill);
     let foot = match dir::rtl() {
         true => foot.align_right(Fill),
         false => foot.align_left(Fill),
     };
-    let head = container(tools).padding(8.0).width(Fill);
+    let head = container(tools).padding(len(8.0)).width(Fill);
     container(stack![picture, mid, foot, head])
         .width(Fill)
         .height(size.height)
@@ -850,15 +867,20 @@ pub fn audio_result<'a, M: 'a>(
     let body = column![
         header,
         card,
-        container(times).padding([2.0, 6.0]).height(18),
-        container(action_bar).center_x(Fill).height(36).center_y(36),
+        container(times)
+            .padding([len(2.0), len(6.0)])
+            .height(len(18.0)),
+        container(action_bar)
+            .center_x(Fill)
+            .height(len(36.0))
+            .center_y(len(36.0)),
         container(status).center_x(Fill).height(Fill).center_y(Fill),
         timer_line(left),
     ];
     result_tray(
         corners,
         container(body)
-            .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+            .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
             .into(),
     )
 }
@@ -866,7 +888,7 @@ pub fn audio_result<'a, M: 'a>(
 /// The audio card: its row (Play + waveform) centred on the card's middle line.
 fn audio_card<'a, M: 'a>(player: Element<'a, M>) -> iced::widget::Container<'a, M> {
     segment_card(radius::TRACK, player)
-        .padding([0.0, 12.0])
+        .padding([0.0, len(12.0)])
         .width(Fill)
         .center_y(AUDIO_CARD_H)
 }
@@ -888,17 +910,17 @@ pub fn mini_meter<'a, M: 'a>(level: f32, active: bool) -> Element<'a, M> {
             _ => faded(c().text_muted, 0.45),
         };
         container(Space::new())
-            .width(3)
+            .width(len(3.0))
             .height(h)
             .style(move |_| container::Style {
                 background: Some(fill.into()),
-                border: Border::default().rounded(2),
+                border: Border::default().rounded(half(2.0)),
                 ..container::Style::default()
             })
             .into()
     });
-    container(row(bars).spacing(2).align_y(Center))
-        .center_y(16)
+    container(row(bars).spacing(len(2.0)).align_y(Center))
+        .center_y(len(16.0))
         .into()
 }
 
@@ -915,35 +937,37 @@ pub fn mic_control<'a, M: Clone + 'a>(
     let ink = if muted { fixed::DANGER } else { c().text };
     let toggle = focus::press(
         button(container(icon(glyph, size::ICON_SMALL).color(ink)).center(Fill))
-            .width(SIDE)
-            .height(SIDE)
+            .width(len(SIDE))
+            .height(len(SIDE))
             .padding(0)
             .style(move |_, status| {
-                let mut st = quiet_style(false, false, radius::FULL, ink, status);
+                let mut st = quiet_style(false, false, half(radius::FULL), ink, status);
                 if muted {
                     st.text_color = fixed::DANGER;
                 }
                 st
             }),
-        radius::FULL,
+        half(radius::FULL),
         Some(on_toggle),
     );
     let pick_face = row![
         mini_meter(level, !muted),
         icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub),
     ]
-    .spacing(4)
+    .spacing(len(4.0))
     .align_y(Center);
     let pick = focus::press(
         button(container(pick_face).center_y(Fill))
-            .height(SIDE)
-            .padding([0.0, 6.0])
-            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text_sub, status)),
-        radius::FULL,
+            .height(len(SIDE))
+            .padding([0.0, len(6.0)])
+            .style(move |_, status| {
+                quiet_style(false, open, half(radius::FULL), c().text_sub, status)
+            }),
+        half(radius::FULL),
         Some(on_menu),
     );
     dir::row(vec![toggle.into(), pick.into()])
-        .spacing(1)
+        .spacing(len(1.0))
         .align_y(Center)
         .into()
 }
@@ -956,14 +980,14 @@ pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> E
         icon(glyph, size::ICON_SMALL).color(ink),
         mini_meter(level, on),
     ]
-    .spacing(5)
+    .spacing(len(5.0))
     .align_y(Center);
     focus::press(
         button(container(face).center_y(Fill))
-            .height(SIDE)
-            .padding([0.0, 8.0])
-            .style(move |_, status| quiet_style(on, false, radius::FULL, ink, status)),
-        radius::FULL,
+            .height(len(SIDE))
+            .padding([0.0, len(8.0)])
+            .style(move |_, status| quiet_style(on, false, half(radius::FULL), ink, status)),
+        half(radius::FULL),
         Some(on_toggle),
     )
     .into()
@@ -982,13 +1006,15 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
                 .into(),
         );
     }
-    let face = dir::row(parts_row).spacing(4).align_y(Center);
+    let face = dir::row(parts_row).spacing(len(4.0)).align_y(Center);
     focus::press(
         button(container(face).center_y(Fill))
-            .height(SIDE)
-            .padding([0.0, 8.0])
-            .style(move |_, status| quiet_style(active, false, radius::FULL, c().text_sub, status)),
-        radius::FULL,
+            .height(len(SIDE))
+            .padding([0.0, len(8.0)])
+            .style(move |_, status| {
+                quiet_style(active, false, half(radius::FULL), c().text_sub, status)
+            }),
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -1011,11 +1037,11 @@ pub fn meta_button<'a, M: Clone + 'a>(
             .wrapping(iced::widget::text::Wrapping::None)
     };
     let sep = container(Space::new())
-        .width(3)
-        .height(3)
+        .width(len(3.0))
+        .height(len(3.0))
         .style(|_| container::Style {
             background: Some(c().text_muted.into()),
-            border: Border::default().rounded(2),
+            border: Border::default().rounded(half(2.0)),
             ..container::Style::default()
         });
     let face = row![
@@ -1024,14 +1050,16 @@ pub fn meta_button<'a, M: Clone + 'a>(
         part(fps),
         icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub),
     ]
-    .spacing(6)
+    .spacing(len(6.0))
     .align_y(Center);
     focus::press(
         button(container(face).center_y(Fill))
-            .height(SIDE)
-            .padding([0.0, 8.0])
-            .style(move |_, status| quiet_style(false, open, radius::FULL, c().text_sub, status)),
-        radius::FULL,
+            .height(len(SIDE))
+            .padding([0.0, len(8.0)])
+            .style(move |_, status| {
+                quiet_style(false, open, half(radius::FULL), c().text_sub, status)
+            }),
+        half(radius::FULL),
         Some(msg),
     )
     .into()
@@ -1043,7 +1071,7 @@ pub fn audio_player<'a, M: 'a>(
     wave_el: Element<'a, M>,
 ) -> Element<'a, M> {
     dir::row(vec![play_btn, wave_el])
-        .spacing(14)
+        .spacing(len(14.0))
         .align_y(Center)
         .into()
 }
@@ -1074,7 +1102,7 @@ pub fn trim_panel<'a, M: 'a>(
     info: Element<'a, M>,
     actions: Element<'a, M>,
 ) -> Element<'a, M> {
-    let body = column![header, media, controls, info, actions].spacing(16);
+    let body = column![header, media, controls, info, actions].spacing(len(16.0));
     let grad = iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
         .add_stop(0.0, fixed::TRIM_PANEL_TOP)
         .add_stop(1.0, fixed::TRIM_PANEL_BOT);
@@ -1119,22 +1147,22 @@ pub fn trim_header<'a, M: Clone + 'a>(
             .font(text::font(Role::SECTION))
             .color(fixed::PREVIEW_EYEBROW),
         iced::widget::text(title)
-            .size(20.0)
+            .size(half(20.0))
             .font(text::font(Role::PREVIEW_MAX_TITLE))
             .color(fixed::TRIM_TEXT),
         iced::widget::text(subtitle)
-            .size(12.5)
+            .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
             .color(fixed::TRIM_SUB),
     ]
-    .spacing(3)
+    .spacing(len(3.0))
     .width(Fill)
     .align_x(dir::start());
 
     let close_btn = focus::press(
         button(container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill))
-            .width(34)
-            .height(34)
+            .width(len(34.0))
+            .height(len(34.0))
             .padding(0)
             .style(|_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -1149,8 +1177,8 @@ pub fn trim_header<'a, M: Clone + 'a>(
                     ),
                     text_color: fixed::TRIM_TEXT,
                     border: Border::default()
-                        .rounded(17.0)
-                        .width(1)
+                        .rounded(half(17.0))
+                        .width(len(1.0))
                         .color(fixed::TRIM_RING),
                     ..button::Style::default()
                 }
@@ -1161,7 +1189,7 @@ pub fn trim_header<'a, M: Clone + 'a>(
 
     // Title bars are never mirrored: close stays on the right.
     row![title_col, close_btn]
-        .spacing(12)
+        .spacing(len(12.0))
         .align_y(iced::Alignment::Start)
         .into()
 }
@@ -1185,7 +1213,7 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
         .center(Fill)
         .style(|_| container::Style {
             background: Some(fixed::TRIM_PLAY_INK.into()),
-            border: Border::default().rounded(14.0),
+            border: Border::default().rounded(half(14.0)),
             ..container::Style::default()
         })
         .into(),
@@ -1198,7 +1226,7 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
                 .height(Fill)
                 .style(move |_| container::Style {
                     background: Some(iced::Background::Gradient(iced::Gradient::Linear(grad))),
-                    border: Border::default().rounded(14.0),
+                    border: Border::default().rounded(half(14.0)),
                     ..container::Style::default()
                 })
                 .into()
@@ -1212,8 +1240,8 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
                 container(icon(Icon::Play, 28.0).color(Color::WHITE.scale_alpha(alpha)))
                     .center(Fill),
             )
-            .width(64)
-            .height(64)
+            .width(len(64.0))
+            .height(len(64.0))
             .padding(0)
             .style(move |_, status| {
                 let hot =
@@ -1224,7 +1252,7 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
                             .scale_alpha(if hot { 0.85 } else { 1.0 })
                             .into(),
                     ),
-                    border: Border::default().rounded(32.0),
+                    border: Border::default().rounded(half(32.0)),
                     ..button::Style::default()
                 }
             }),
@@ -1240,10 +1268,10 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
 
     container(content)
         .width(Fill)
-        .height(340)
+        .height(len(340.0))
         .clip(true)
         .style(|_| container::Style {
-            border: Border::default().rounded(14.0),
+            border: Border::default().rounded(half(14.0)),
             ..container::Style::default()
         })
         .into()
@@ -1259,8 +1287,8 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
     let glyph = if playing { Icon::Pause } else { Icon::Play };
     focus::press(
         button(container(icon(glyph, 20.0).color(fixed::TRIM_PLAY_INK)).center(Fill))
-            .width(44)
-            .height(44)
+            .width(len(44.0))
+            .height(len(44.0))
             .padding(0)
             .style(move |_, status| {
                 let hot =
@@ -1271,7 +1299,7 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
                             .scale_alpha(if hot { 0.92 } else { alpha })
                             .into(),
                     ),
-                    border: Border::default().rounded(22.0),
+                    border: Border::default().rounded(half(22.0)),
                     ..button::Style::default()
                 }
             }),
@@ -1285,14 +1313,14 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
 pub fn trim_time_readout<'a, M: 'a>(current: String, total: String) -> Element<'a, M> {
     row![
         iced::widget::text(current)
-            .size(12.5)
+            .size(half(12.5))
             .font(iced::Font {
                 weight: Weight::Semibold,
                 ..text::MONO
             })
             .color(fixed::TRIM_TEXT),
         iced::widget::text(format!(" / {total}"))
-            .size(12.5)
+            .size(half(12.5))
             .font(text::MONO)
             .color(fixed::TRIM_SUB),
     ]
@@ -1310,7 +1338,7 @@ pub fn trim_controls_row<'a, M: 'a>(
     if let Some(tl) = timeline {
         items.push(tl);
     }
-    dir::row(items).spacing(14).align_y(Center).into()
+    dir::row(items).spacing(len(14.0)).align_y(Center).into()
 }
 
 /// Data for the interactive trim timeline (slim bar for video, 150 px waveform for audio).
@@ -1642,12 +1670,12 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
     let field_pill = |label: &'a str, val: String, msg: M| -> Element<'a, M> {
         let inner = dir::row(vec![
             iced::widget::text(label)
-                .size(12.0)
+                .size(half(12.0))
                 .font(text::font(Role::ROW_DESC))
                 .color(fixed::TRIM_SUB)
                 .into(),
             iced::widget::text(val)
-                .size(12.5)
+                .size(half(12.5))
                 .font(iced::Font {
                     weight: Weight::Semibold,
                     ..text::MONO
@@ -1655,13 +1683,13 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                 .color(fixed::TRIM_TEXT)
                 .into(),
         ])
-        .spacing(8)
+        .spacing(len(8.0))
         .align_y(Center);
         // (centred in the chip, as the design: the content is not left at the chip's top)
         focus::press(
             button(container(inner).center_y(Fill))
-                .height(32)
-                .padding([0, 12])
+                .height(len(32.0))
+                .padding([0.0, len(12.0)])
                 .style(move |_, status| {
                     let hot = !locked
                         && matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -1675,7 +1703,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                             .into(),
                         ),
                         text_color: fixed::TRIM_TEXT,
-                        border: Border::default().rounded(10.0),
+                        border: Border::default().rounded(half(10.0)),
                         ..button::Style::default()
                     }
                 }),
@@ -1687,12 +1715,12 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
 
     let keep = dir::row(vec![
         iced::widget::text(keeping_prefix)
-            .size(12.5)
+            .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
             .color(fixed::TRIM_SUB)
             .into(),
         iced::widget::text(keeping_val)
-            .size(12.5)
+            .size(half(12.5))
             .font(iced::Font {
                 weight: Weight::Semibold,
                 ..text::MONO
@@ -1700,17 +1728,17 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
             .color(fixed::TRIM_TEXT)
             .into(),
         iced::widget::text(keeping_of)
-            .size(12.5)
+            .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
             .color(fixed::TRIM_SUB)
             .into(),
         iced::widget::text(total_val)
-            .size(12.5)
+            .size(half(12.5))
             .font(text::MONO)
             .color(fixed::TRIM_SUB)
             .into(),
     ])
-    .spacing(5)
+    .spacing(len(5.0))
     .align_y(Center);
 
     dir::row(vec![
@@ -1719,7 +1747,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
         Space::new().width(Fill).into(),
         keep.into(),
     ])
-    .spacing(12)
+    .spacing(len(12.0))
     .align_y(Center)
     .into()
 }
@@ -1740,14 +1768,14 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         button(
             container(
                 iced::widget::text(cancel_label)
-                    .size(13.0)
+                    .size(half(13.0))
                     .font(text::font(Role::ROW_TITLE))
                     .color(fixed::TRIM_SUB),
             )
             .center_y(Fill),
         )
-        .height(40)
-        .padding([0, 18])
+        .height(len(40.0))
+        .padding([0.0, len(18.0)])
         .style(|_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
@@ -1760,7 +1788,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                     .into(),
                 ),
                 text_color: fixed::TRIM_SUB,
-                border: Border::default().rounded(12.0),
+                border: Border::default().rounded(half(12.0)),
                 ..button::Style::default()
             }
         }),
@@ -1775,22 +1803,22 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                     dir::row(vec![
                         iced::widget::text('\u{e0a2}')
                             .font(FONT)
-                            .size(16.0)
+                            .size(half(16.0))
                             .color(fixed::TRIM_TEXT)
                             .into(),
                         iced::widget::text(copy_label)
-                            .size(13.0)
+                            .size(half(13.0))
                             .font(text::font(Role::CHOICE_TITLE))
                             .color(fixed::TRIM_TEXT)
                             .into(),
                     ])
-                    .spacing(8)
+                    .spacing(len(8.0))
                     .align_y(Center),
                 )
                 .center_y(Fill),
             )
-            .height(40)
-            .padding([0, 18])
+            .height(len(40.0))
+            .padding([0.0, len(18.0)])
             .style(|_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
@@ -1803,7 +1831,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                         .into(),
                     ),
                     text_color: fixed::TRIM_TEXT,
-                    border: Border::default().rounded(12.0),
+                    border: Border::default().rounded(half(12.0)),
                     ..button::Style::default()
                 }
             }),
@@ -1819,18 +1847,18 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                 dir::row(vec![
                     icon(Icon::Check, 16.0).color(ink).into(),
                     iced::widget::text(save_label)
-                        .size(13.0)
+                        .size(half(13.0))
                         .font(text::font(Role::CHOICE_TITLE))
                         .color(ink)
                         .into(),
                 ])
-                .spacing(8)
+                .spacing(len(8.0))
                 .align_y(Center),
             )
             .center_y(Fill),
         )
-        .height(40)
-        .padding([0, 18])
+        .height(len(40.0))
+        .padding([0.0, len(18.0)])
         .style(move |_, status| {
             let hot =
                 enabled && matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -1843,7 +1871,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                         .into(),
                 ),
                 text_color: ink,
-                border: Border::default().rounded(12.0),
+                border: Border::default().rounded(half(12.0)),
                 ..button::Style::default()
             }
         }),
@@ -1853,7 +1881,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
 
     let ask: Option<Element<'a, M>> = question.map(|q| {
         iced::widget::text(q)
-            .size(13.0)
+            .size(half(13.0))
             .font(text::font(Role::CHOICE_TITLE))
             .color(fixed::TRIM_TEXT)
             .into()
@@ -1862,7 +1890,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     items.extend([Space::new().width(Fill).into(), cancel.into()]);
     items.extend(copy.map(Into::into));
     items.push(save.into());
-    dir::row(items).spacing(10).align_y(Center).into()
+    dir::row(items).spacing(len(10.0)).align_y(Center).into()
 }
 
 /// Saving row: progress spinner + label + percentage + 6 px progress bar + quiet Stop button.
@@ -1874,19 +1902,19 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let pct = (progress.clamp(0.0, 1.0) * 100.0).round() as u32;
     let spinner: Element<'a, M> = iced::widget::canvas(TrimSpinner)
-        .width(14)
-        .height(14)
+        .width(len(14.0))
+        .height(len(14.0))
         .into();
     let top = dir::row(vec![
         spinner,
         iced::widget::text(label)
-            .size(12.5)
+            .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
             .color(fixed::TRIM_TEXT)
             .into(),
         Space::new().width(Fill).into(),
         iced::widget::text(format!("{pct}%"))
-            .size(12.0)
+            .size(half(12.0))
             .font(iced::Font {
                 weight: Weight::Semibold,
                 ..text::MONO
@@ -1894,7 +1922,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
             .color(fixed::TRIM_SUB)
             .into(),
     ])
-    .spacing(9)
+    .spacing(len(9.0))
     .align_y(Center);
 
     let bar: Element<'a, M> = iced::widget::canvas(TrimProgressBar {
@@ -1902,23 +1930,23 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
         rtl: dir::rtl(),
     })
     .width(Fill)
-    .height(6)
+    .height(len(6.0))
     .into();
 
-    let prog_col = column![top, bar].spacing(7).width(Fill);
+    let prog_col = column![top, bar].spacing(len(7.0)).width(Fill);
 
     let stop = focus::press(
         button(
             container(
                 iced::widget::text(stop_label)
-                    .size(13.0)
+                    .size(half(13.0))
                     .font(text::font(Role::ROW_TITLE))
                     .color(fixed::TRIM_SUB),
             )
             .center_y(Fill),
         )
-        .height(40)
-        .padding([0, 18])
+        .height(len(40.0))
+        .padding([0.0, len(18.0)])
         .style(|_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
@@ -1931,7 +1959,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
                     .into(),
                 ),
                 text_color: fixed::TRIM_SUB,
-                border: Border::default().rounded(12.0),
+                border: Border::default().rounded(half(12.0)),
                 ..button::Style::default()
             }
         }),
@@ -1940,7 +1968,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
     );
 
     dir::row(vec![prog_col.into(), stop.into()])
-        .spacing(10)
+        .spacing(len(10.0))
         .align_y(Center)
         .into()
 }
@@ -2029,8 +2057,8 @@ mod audio_card_tests {
     fn u06_14_the_audio_row_is_centred_in_its_card() {
         let red = || {
             container(Space::new())
-                .width(40)
-                .height(20)
+                .width(len(40.0))
+                .height(len(20.0))
                 .style(|_| container::Style {
                     background: Some(Color::from_rgb(1.0, 0.0, 0.0).into()),
                     ..container::Style::default()

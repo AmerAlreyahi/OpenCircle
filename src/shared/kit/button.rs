@@ -5,6 +5,7 @@
 //! Sizes join with their first user: today the filled kinds are the design's
 //! call to action (44 px across, radius 12), `Elevated` the small `.oc-btn`
 //! (4x8, radius 9), `Quiet` bare text.
+use super::scale::{half, len};
 use iced::font::Weight;
 use iced::widget::{button as iced_button, container, row, text};
 use iced::{Background, Border, Center, Color, Element, Fill};
@@ -478,8 +479,16 @@ pub fn compact<'a, Message: Clone + 'a>(
     state: (bool, bool),
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    let glyph = text(glyph).font(super::icon::FONT).size(size::ICON_SMALL);
-    compact_with(glyph.into(), label, (width, COMPACT_H), state, on_press)
+    let glyph = text(glyph)
+        .font(super::icon::FONT)
+        .size(super::scale::len(size::ICON_SMALL));
+    compact_with(
+        glyph.into(),
+        label,
+        (width, len(COMPACT_H)),
+        state,
+        on_press,
+    )
 }
 
 /// The chat composer's round send / stop button (design `.send`): `side` px across, the accent
@@ -492,7 +501,9 @@ pub fn compact_round<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use iced_button::Status;
     let live = on_press.is_some();
-    let glyph = text(glyph).font(super::icon::FONT).size(size::ICON_SMALL);
+    let glyph = text(glyph)
+        .font(super::icon::FONT)
+        .size(super::scale::len(size::ICON_SMALL));
     super::focus::press(
         iced_button(container(glyph).center(Fill))
             .width(side)
@@ -532,7 +543,7 @@ pub fn compact_spinning<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let logo = super::logo::logo(size::ICON_SMALL as u32);
     let glyph = super::spinner::spinner(logo, size::ICON_SMALL, turn, still);
-    compact_with(glyph, label, (width, COMPACT_H), state, on_press)
+    compact_with(glyph, label, (width, len(COMPACT_H)), state, on_press)
 }
 
 fn compact_with<'a, Message: Clone + 'a>(
@@ -551,7 +562,7 @@ fn compact_with<'a, Message: Clone + 'a>(
                 .size(super::text::size(Role::BAR_PILL))
                 .font(super::text::font(Role::BAR_PILL))
         }))
-        .spacing(space::GAP)
+        .spacing(len(space::GAP))
         .align_y(Center);
     super::focus::press(
         iced_button(container(content).center(Fill))
@@ -579,13 +590,13 @@ fn compact_with<'a, Message: Clone + 'a>(
                     background: fill.map(Into::into),
                     text_color,
                     border: Border::default()
-                        .rounded(radius::FULL)
+                        .rounded(half(radius::FULL))
                         .width(width)
                         .color(edge),
                     ..iced_button::Style::default()
                 }
             }),
-        radius::FULL,
+        half(radius::FULL),
         on_press,
     )
     .into()
@@ -602,7 +613,9 @@ pub fn tool<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    let content = text(glyph).font(super::icon::FONT).size(size::ICON);
+    let content = text(glyph)
+        .font(super::icon::FONT)
+        .size(super::scale::len(size::ICON));
     tooled_corner(
         content,
         size::ICON_BUTTON,
@@ -630,7 +643,9 @@ pub fn strip_action<'a, Message: Clone + 'a>(
         _ => Role::CONTROL,
     };
     let content = crate::dir_row![
-        text(glyph).font(super::icon::FONT).size(size::ICON_SMALL),
+        text(glyph)
+            .font(super::icon::FONT)
+            .size(super::scale::len(size::ICON_SMALL)),
         text(label)
             .size(super::text::size(Role::CONTROL))
             .font(super::text::font(label_role))
@@ -682,7 +697,9 @@ pub fn labelled_sized<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use super::tokens::{Role, space};
     let content = row![
-        text(glyph).font(super::icon::FONT).size(size::ICON_SMALL),
+        text(glyph)
+            .font(super::icon::FONT)
+            .size(super::scale::len(size::ICON_SMALL)),
         text(label)
             .size(super::text::size(Role::CONTROL))
             .font(super::text::font(Role::CTA))

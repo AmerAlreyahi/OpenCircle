@@ -1,6 +1,7 @@
 //! `.oc-input`: a one-line text field. `input` is the design's (Settings'
 //! URL, model and key fields), `field` the installer's small mono one, `slots`
 //! the bar's AI field.
+use super::scale::{half, len};
 use iced::font::Weight;
 use iced::widget::text::LineHeight;
 use iced::widget::text_input;
@@ -31,12 +32,12 @@ pub fn input<'a, Message: Clone + 'a>(
         .font(font)
         .size(super::text::size(role))
         .line_height(1.5)
-        .padding([6, 11])
+        .padding([len(6.0), len(11.0)])
         .style(move |_, status| text_input::Style {
             background: c().track.into(),
             border: Border::default()
-                .rounded(radius::TRACK)
-                .width(1)
+                .rounded(half(radius::TRACK))
+                .width(len(1.0))
                 .color(match status {
                     _ if invalid => fixed::DANGER,
                     text_input::Status::Focused { .. } => c().accent,
@@ -71,7 +72,7 @@ pub fn search<'a, Message: Clone + 'a>(
         .icon(text_input::Icon {
             font: FONT,
             code_point: Icon::Search.glyph(),
-            size: Some(size::ICON_SMALL.into()),
+            size: Some(len(size::ICON_SMALL).into()),
             spacing: 8.0,
             side,
         })
@@ -89,13 +90,13 @@ pub fn field<'a, Message: Clone + 'a>(
         .font(mono(Weight::Normal))
         .size(10.5)
         .line_height(LineHeight::Absolute(16.into()))
-        .padding([4, 8])
+        .padding([len(4.0), len(8.0)])
         .on_submit(on_submit)
         .style(|_, status| text_input::Style {
             background: c().track.into(),
             border: Border::default()
-                .rounded(radius::TRACK)
-                .width(1)
+                .rounded(half(radius::TRACK))
+                .width(len(1.0))
                 .color(match status {
                     text_input::Status::Focused { .. } => c().accent,
                     _ => c().rim,
@@ -144,28 +145,28 @@ pub fn slots<'a, Message: Clone + 'a>(
     use super::text::LINE;
     use iced::widget::{container, space, stack};
     use iced::{Center, Padding};
-    let inner = width - 2.0 * RING;
+    let inner = width - 2.0 * len(RING);
     let input = text_input(placeholder, value)
         .id(id)
         .on_input(on_input)
         .on_submit(on_submit)
-        .size(SLOTS_TEXT)
+        .size(half(SLOTS_TEXT))
         .font(super::text::weight(Weight::Normal))
         .line_height(LINE)
         .width(inner)
         .align_x(super::dir::start())
         .padding(super::dir::pad(
-            Padding::new((SLOTS_H - SLOTS_TEXT * LINE) / 2.0)
-                .left(SLOTS_LEFT)
-                .right(SLOTS_RIGHT),
+            Padding::new((len(SLOTS_H) - half(SLOTS_TEXT) * LINE) / 2.0)
+                .left(len(SLOTS_LEFT))
+                .right(len(SLOTS_RIGHT)),
         ))
         .style(move |_, status| {
             let on = focused || matches!(status, text_input::Status::Focused { .. });
             text_input::Style {
                 background: c().widget.into(),
                 border: Border::default()
-                    .rounded(radius::FULL)
-                    .width(1)
+                    .rounded(half(radius::FULL))
+                    .width(len(1.0))
                     .color(if on { c().accent } else { c().rim }),
                 icon: c().text_sub,
                 placeholder: c().text_muted,
@@ -174,16 +175,18 @@ pub fn slots<'a, Message: Clone + 'a>(
             }
         });
     let over = crate::dir_row![left, space::horizontal(), right]
-        .padding(super::dir::pad(Padding::ZERO.left(8).right(6)))
+        .padding(super::dir::pad(
+            Padding::ZERO.left(len(8.0)).right(len(6.0)),
+        ))
         .width(inner)
-        .height(SLOTS_H)
+        .height(len(SLOTS_H))
         .align_y(Center);
     container(stack![input, over])
-        .padding(RING)
+        .padding(len(RING))
         .style(move |_| container::Style {
             border: Border::default()
-                .rounded(radius::FULL)
-                .width(RING)
+                .rounded(half(radius::FULL))
+                .width(len(RING))
                 .color(match focused {
                     true => c().accent_soft,
                     false => iced::Color::TRANSPARENT,
@@ -201,10 +204,10 @@ pub fn logo<'a, Message: Clone + 'a>(
     on_press: Message,
 ) -> Element<'a, Message> {
     use iced::widget::{button, container, image};
-    let picture = image(logo).width(16).height(16);
+    let picture = image(logo).width(len(16.0)).height(len(16.0));
     super::focus::press(
-        button(container(picture).center(20))
-            .padding(0)
+        button(container(picture).center(len(20.0)))
+            .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
                     button::Status::Hovered | button::Status::Pressed => Some(c().hover.into()),
@@ -213,7 +216,7 @@ pub fn logo<'a, Message: Clone + 'a>(
                 border: slot_edge(focused),
                 ..button::Style::default()
             }),
-        radius::FULL,
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -234,27 +237,29 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
         false => c().text_muted,
     };
     let line = row![
-        text(label).size(10.5).font(font),
+        text(label).size(half(10.5)).font(font),
         super::icon::icon(super::icon::Icon::Enter, 10.0).color(enter_colour),
     ]
-    .spacing(4)
+    .spacing(len(4.0))
     .align_y(iced::Center);
     super::focus::press(
-        button(line).padding([3, 8]).style(move |_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let (fill, ink) = match (ready, hot) {
-                (true, _) => (c().accent, super::themes::on(c().accent)),
-                (false, true) => (c().accent_soft, c().accent),
-                (false, false) => (c().hover, c().text_muted),
-            };
-            button::Style {
-                background: Some(fill.into()),
-                text_color: ink,
-                border: slot_edge(focused),
-                ..button::Style::default()
-            }
-        }),
-        radius::FULL,
+        button(line)
+            .padding([len(3.0), len(8.0)])
+            .style(move |_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                let (fill, ink) = match (ready, hot) {
+                    (true, _) => (c().accent, super::themes::on(c().accent)),
+                    (false, true) => (c().accent_soft, c().accent),
+                    (false, false) => (c().hover, c().text_muted),
+                };
+                button::Style {
+                    background: Some(fill.into()),
+                    text_color: ink,
+                    border: slot_edge(focused),
+                    ..button::Style::default()
+                }
+            }),
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -276,8 +281,8 @@ pub fn toggle<'a, Message: Clone + 'a>(
     };
     let glyph = super::icon::icon(glyph, super::tokens::size::ICON_SMALL).color(colour);
     super::focus::press(
-        button(container(glyph).center(20))
-            .padding(0)
+        button(container(glyph).center(len(20.0)))
+            .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
                     button::Status::Hovered | button::Status::Pressed => Some(c().hover.into()),
@@ -286,7 +291,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
                 border: slot_edge(focused),
                 ..button::Style::default()
             }),
-        radius::FULL,
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -298,7 +303,7 @@ pub fn pair<'a, Message: 'a>(
     second: Element<'a, Message>,
 ) -> Element<'a, Message> {
     crate::dir_row![first, second]
-        .spacing(4)
+        .spacing(len(4.0))
         .align_y(iced::Center)
         .into()
 }
@@ -306,8 +311,8 @@ pub fn pair<'a, Message: 'a>(
 /// A slot's corners (6 px) and its edge: `accent` while Tab is on it.
 fn slot_edge(focused: bool) -> Border {
     Border::default()
-        .rounded(radius::FULL)
-        .width(1)
+        .rounded(half(radius::FULL))
+        .width(len(1.0))
         .color(match focused {
             true => c().accent,
             false => iced::Color::TRANSPARENT,

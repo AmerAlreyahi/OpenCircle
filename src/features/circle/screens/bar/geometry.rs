@@ -8,8 +8,10 @@ use iced::{Point, Rectangle, Size};
 use crate::features::circle::actions::Key;
 use crate::features::settings::labs::BarButton;
 use crate::shared::config::BarAnchor;
+use crate::shared::kit::scale::len;
 use crate::shared::kit::tokens::{size, space, widget_e};
 use crate::shared::kit::{field, grip};
+use crate::shared::widget::scale;
 
 /// Between a bar or chip and the selection, and the minimum distance to screen edges; and
 /// where Snip's toolbar docks beside an area (both are `widget::spot`'s).
@@ -28,14 +30,13 @@ pub(crate) const PAD: f32 = widget_e::TRAY_PAD_X;
 pub(crate) const SPACING: f32 = space::GAP;
 pub(crate) const PILL_GAP: f32 = widget_e::SEGMENT_GAP;
 pub(crate) const HANDLE: f32 = grip::SIZE.width;
+#[cfg(test)]
 pub(crate) const FIELD: f32 = 270.0 + 2.0 * field::RING;
 const MIN_FIELD: f32 = 160.0;
 pub(crate) const PILLS: [f32; 3] = [132.0, 88.0, 88.0];
 pub(crate) const ICON_PILL: f32 = 36.0;
 /// The icon buttons after the pills.
 pub(crate) const BUBBLE: f32 = size::ICON_BUTTON;
-/// Extra width of one style E raised segment (horizontal padding each side).
-const SEG_EXTRA: f32 = 2.0 * widget_e::SEGMENT_PAD_X;
 /// The bar's height: tray padding + raised segment padding + 36 px pills (56 px, the design's `.bar`).
 pub(crate) const HEIGHT: f32 =
     widget_e::PILL_H + 2.0 * widget_e::SEGMENT_PAD_Y + 2.0 * widget_e::TRAY_PAD_Y;
@@ -50,7 +51,14 @@ pub(crate) const QR_SHOWN: usize = 36;
 
 /// The room the field's text has, `field` wide (its slots and ring aside).
 pub(crate) fn text_room(field: f32) -> f32 {
-    field - 2.0 * field::RING - field::SLOTS_LEFT - field::SLOTS_RIGHT
+    scale::sized(|| {
+        field - 2.0 * len(field::RING) - len(field::SLOTS_LEFT) - len(field::SLOTS_RIGHT)
+    })
+}
+
+/// The field's width at the Widget size, its ring included.
+fn field_w() -> f32 {
+    len(270.0) + 2.0 * len(field::RING)
 }
 
 /// What Tab can land on in the bar.
@@ -110,19 +118,32 @@ pub(crate) fn key_hint(key: Key) -> String {
 /// The bar without its field: grip, the raised pills segment, and the raised
 /// icons + quiet-x segment (style E: no dividers).
 fn fixed(pills: [f32; 3], bubbles: f32) -> f32 {
-    let pills = SEG_EXTRA + pills.iter().sum::<f32>() + 2.0 * PILL_GAP;
-    let icons = SEG_EXTRA + bubbles * BUBBLE + widget_e::QUIET_X + bubbles * PILL_GAP;
-    2.0 * PAD + HANDLE + 3.0 * SPACING + pills + icons
+    let seg = 2.0 * len(widget_e::SEGMENT_PAD_X);
+    let pills = seg + pills.iter().sum::<f32>() + 2.0 * len(PILL_GAP);
+    let icons = seg + bubbles * len(BUBBLE) + len(widget_e::QUIET_X) + bubbles * len(PILL_GAP);
+    2.0 * len(PAD) + len(HANDLE) + 3.0 * len(SPACING) + pills + icons
+}
+
+/// The pills' widths when labelled, at the Widget size.
+fn pills_wide() -> [f32; 3] {
+    PILLS.map(len)
 }
 
 /// The pills' widths on a screen `width` wide: labelled (`PILLS`), or icons
 /// only (`ICON_PILL` each) where the labelled bar would not fit (the design
 /// hides their labels on narrow screens).
 pub(crate) fn pill_widths(width: f32, bubbles: f32) -> [f32; 3] {
-    match fixed(PILLS, bubbles) + MIN_FIELD <= width - 2.0 * GAP {
-        true => PILLS,
-        false => [ICON_PILL; 3],
-    }
+    scale::sized(
+        || match fixed(pills_wide(), bubbles) + len(MIN_FIELD) <= width - 2.0 * GAP {
+            true => pills_wide(),
+            false => [len(ICON_PILL); 3],
+        },
+    )
+}
+
+/// A pill's width with its icon alone, at the Widget size.
+pub(crate) fn icon_pill() -> f32 {
+    scale::sized(|| len(ICON_PILL))
 }
 
 /// The bottom bar's field width and whole size on a `screen` that is `width`
@@ -130,9 +151,11 @@ pub(crate) fn pill_widths(width: f32, bubbles: f32) -> [f32; 3] {
 /// after them: the field gives up width on a narrow screen, then the pills
 /// their labels; the buttons never shrink.
 pub(crate) fn bottom_size(width: f32, bubbles: f32) -> (f32, Size) {
-    let fixed = fixed(pill_widths(width, bubbles), bubbles);
-    let field = (width - 2.0 * GAP - fixed).clamp(MIN_FIELD, FIELD);
-    (field, Size::new(fixed + field, HEIGHT))
+    scale::sized(|| {
+        let fixed = fixed(pill_widths(width, bubbles), bubbles);
+        let field = (width - 2.0 * GAP - fixed).clamp(len(MIN_FIELD), field_w());
+        (field, Size::new(fixed + field, len(HEIGHT)))
+    })
 }
 
 /// How long a held bar takes to catch up with the pointer (95 % of the way).
@@ -208,6 +231,38 @@ pub(crate) fn free(
 
 #[cfg(test)]
 mod tests {
+    /// W02-18: at every Widget size the docking anchors keep the bar inside the screen with the
+    /// gap (`GAP`) to its edges, and the bottom ones keep `BOTTOM_GAP` over the taskbar: the
+    /// scaled bar is what the anchors are worked out for.
+    #[test]
+    fn w02_18_the_anchors_keep_their_gap_at_every_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        let screen = Size::new(1366.0, 768.0);
+        let inset = 40.0;
+        for size in [S, M, L, Xl] {
+            let bar = crate::shared::widget::scale::with(size, || bottom_size(screen.width, 5.0).1);
+            for anchor in ANCHORS {
+                let at = anchor_at(anchor, screen, bar, inset);
+                let r = Rectangle::new(at, bar);
+                assert!(
+                    r.x >= GAP && r.y >= GAP && r.x + r.width <= screen.width - GAP,
+                    "{size:?} {anchor:?}: {r:?}"
+                );
+                if matches!(
+                    anchor,
+                    BarAnchor::Bottom | BarAnchor::BottomLeft | BarAnchor::BottomRight
+                ) {
+                    assert_eq!(
+                        screen.height - inset - (r.y + r.height),
+                        BOTTOM_GAP,
+                        "{size:?}"
+                    );
+                }
+                // a bar let go on an anchor snaps back to it
+                assert_eq!(nearest(at, screen, bar, inset), anchor, "{size:?}");
+            }
+        }
+    }
     use super::*;
     use crate::shared::widget::screen::holding;
 

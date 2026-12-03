@@ -15,6 +15,36 @@ pub fn look() -> Look {
     look_config().active()
 }
 
+/// The Widget size choice, without cloning the whole config (every widget view reads it).
+pub fn widget_size() -> WidgetSize {
+    #[cfg(test)]
+    if let Some(s) = TEST_CONFIG.with(|t| t.borrow().as_ref().map(|c| c.general.widget_size)) {
+        return s;
+    }
+    if let Some(c) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return c.general.widget_size;
+    }
+    current().general.widget_size
+}
+
+/// Makes `size` the running Widget size at once (Settings saves it with the rest a moment
+/// later), in memory, under the writer's lock like every other change of the config.
+pub fn set_widget_size(size: WidgetSize) {
+    #[cfg(test)]
+    if TEST_CONFIG.with(|t| {
+        t.borrow_mut()
+            .as_mut()
+            .map(|c| c.general.widget_size = size)
+            .is_some()
+    }) {
+        return;
+    }
+    let _w = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut running = current();
+    running.general.widget_size = size;
+    set_current(running);
+}
+
 /// The stored look choice (which design look, and the user's own).
 pub fn look_config() -> LookConfig {
     if let Some(c) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -66,6 +96,12 @@ pub fn with_test_config<R>(config: Config, body: impl FnOnce() -> R) -> R {
 }
 
 pub fn set_current(config: Config) {
+    // (a test with its own config: only its own thread's, never the process's)
+    #[cfg(test)]
+    if TEST_CONFIG.with(|t| t.borrow().is_some()) {
+        TEST_CONFIG.with(|t| *t.borrow_mut() = Some(config));
+        return;
+    }
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(config);
 }
 

@@ -1,6 +1,7 @@
 //! The options bar's parts, shared by the Studio's bar and Snip's options row (UX C4): one component.
 //! The groups read the editor's current values and send the editor's own messages; Snip's row
 //! (`snip_row_focused`) is built from the same parts.
+use crate::shared::kit::scale::len;
 use iced::widget::container;
 use iced::{Center, Element};
 
@@ -581,11 +582,14 @@ pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
     let mut head: Vec<El<'_>> = vec![text(Role::ROW_TITLE, tr(info(tool).name)).into()];
     if e.selection().is_empty() {
         let cap = keycap::keycap(base.key.to_ascii_uppercase().to_string());
-        head.push(container(cap).width(size::KEYCAP_H).into());
+        head.push(container(cap).width(len(size::KEYCAP_H)).into());
     }
     let mut items = lead;
     items.extend([
-        dir::row(head).spacing(space::GAP).align_y(Center).into(),
+        dir::row(head)
+            .spacing(len(space::GAP))
+            .align_y(Center)
+            .into(),
         hairline(),
     ]);
     items.append(&mut g);

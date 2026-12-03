@@ -36,9 +36,14 @@ fn made<'a, Message: Clone + 'a>(
     room: Size,
 ) -> Element<'a, Message> {
     let dots = |alpha: f32| {
-        container(text(DOTS).font(FONT).size(14).color(faded(c().text, alpha)))
-            .center_x(room.width)
-            .center_y(room.height)
+        container(
+            text(DOTS)
+                .font(FONT)
+                .size(super::scale::len(14.0))
+                .color(faded(c().text, alpha)),
+        )
+        .center_x(room.width)
+        .center_y(room.height)
     };
     // under the cursor the brighter dots are drawn over the dim ones:
     // 1 - (1 - .45)(1 - .73) = .85

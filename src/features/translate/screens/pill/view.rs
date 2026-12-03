@@ -1,6 +1,7 @@
 //! What translate in place shows over the frame (the design's "Translate
 //! screen" states), from kit parts only: the language pill (source → target,
 //! the status), and the result card for its prompts, errors and the word card.
+use crate::shared::kit::scale::{half, len};
 use iced::widget::{column, container, mouse_area, opaque, pin, stack};
 use iced::{Center, Element, Fill, Point, Rectangle, Size};
 
@@ -22,6 +23,7 @@ use crate::shared::kit::text::{muted, text as label};
 use crate::shared::kit::themes::c;
 use crate::shared::kit::tokens::{Role, radius};
 use crate::shared::kit::tooltip::{Why, hint};
+use crate::shared::widget::scale;
 use crate::t;
 
 /// The pill's distance to the top of the screen, and the status tag's to
@@ -49,6 +51,10 @@ impl Session {
     /// floating result card (at `at`, like every result card) for prompts,
     /// errors and the word card. `hover`: on the card's resize edge.
     pub fn view<'a>(&'a self, screen: Size, at: Rectangle, hover: bool) -> Element<'a, Msg> {
+        scale::drawn(scale::sized(|| self.view_sized(screen, at, hover)))
+    }
+
+    fn view_sized<'a>(&'a self, screen: Size, at: Rectangle, hover: bool) -> Element<'a, Msg> {
         // the pill and its lists speak the app's language (the word card's
         // own text follows the translation's language: `Card::rtl`)
         let _dir = dir::scope(crate::shared::app_language::rtl());
@@ -93,7 +99,7 @@ impl Session {
                     Msg::OpenSettings,
                     Msg::ErrorDetails,
                 );
-                let pill = Rectangle::new(pill_at(whole), picker::PILL);
+                let pill = Rectangle::new(pill_at(whole), picker::scaled::pill());
                 stack![
                     model_download::floating(card, screen, pill),
                     self.pill(whole, None, None, None)
@@ -115,7 +121,7 @@ impl Session {
                     headline: t!(tp_failed).into(),
                     hint: hint.to_string(),
                     detail: more.unwrap_or_default(),
-                    width: ERROR_W,
+                    width: len(ERROR_W),
                     open: self.details,
                     on_details: Msg::ErrorDetails,
                     fix: match &problem.redo {
@@ -130,7 +136,7 @@ impl Session {
                     whole,
                     None,
                     None,
-                    Some(container(card).width(ERROR_W).into()),
+                    Some(container(card).width(len(ERROR_W)).into()),
                 )
             }
             // lines kept in their own language: a quiet offer in the pill
@@ -145,7 +151,7 @@ impl Session {
                     Kind::Elevated,
                     Some(Msg::Retry),
                 );
-                let line = dir::row([note(lost).into(), retry]).spacing(TAG_SPACING);
+                let line = dir::row([note(lost).into(), retry]).spacing(len(TAG_SPACING));
                 self.pill(whole, None, Some(line.align_y(Center).into()), None)
             }
             Phase::Shown(shown) => match &self.card {
@@ -165,7 +171,7 @@ impl Session {
                                 Some(Msg::WholeScreen),
                             );
                             let line = dir::row([note(t!(tp_selection_only)).into(), whole])
-                                .spacing(TAG_SPACING);
+                                .spacing(len(TAG_SPACING));
                             Some(line.align_y(Center).into())
                         }
                         None => None,
@@ -272,7 +278,7 @@ impl Session {
         self.pill(region, Some(&o.found), Some(get), None)
     }
 
-    /// The pill (`picker::PILL`, fixed) at the top centre of `region` (the
+    /// The pill (`picker::scaled::pill()`, fixed) at the top centre of `region` (the
     /// screen, or what a card leaves free); `status` (and `then`, a button) a
     /// quiet tag beside it on its end side; `below` a note centred under it;
     /// the open language list hanging from its chip. Nothing here changes
@@ -292,26 +298,29 @@ impl Session {
             let line = dir::row([status.map(|s| note(s).into()), then].into_iter().flatten());
             let tag = surface(
                 Material::Widget,
-                radius::FULL,
-                line.spacing(TAG_SPACING).align_y(Center),
+                half(radius::FULL),
+                line.spacing(len(TAG_SPACING)).align_y(Center),
             )
-            .padding(TAG_PAD);
-            let tag = container(opaque(tag)).center_y(picker::PILL.height);
+            .padding([len(TAG_PAD[0]), len(TAG_PAD[1])]);
+            let tag = container(opaque(tag)).center_y(picker::scaled::pill().height);
             let tag: Element<'a, Msg> = match rtl {
                 true => {
-                    let room = (at.x - region.x - TAG_GAP).max(0.0);
+                    let room = (at.x - region.x - len(TAG_GAP)).max(0.0);
                     pin(tag.align_right(room))
                         .position(Point::new(region.x, at.y))
                         .into()
                 }
                 false => pin(tag)
-                    .position(Point::new(at.x + picker::PILL.width + TAG_GAP, at.y))
+                    .position(Point::new(
+                        at.x + picker::scaled::pill().width + len(TAG_GAP),
+                        at.y,
+                    ))
                     .into(),
             };
             layer = layer.push(tag);
         }
         if let Some(below) = below {
-            let y = at.y + picker::PILL.height + STACK;
+            let y = at.y + picker::scaled::pill().height + len(STACK);
             let below = container(opaque(below)).center_x(region.width);
             layer = layer.push(pin(below).position(Point::new(region.x, y)));
         }
@@ -327,21 +336,34 @@ impl Session {
 
 /// Where the pill's top-left corner is in `region`: centred, `PILL_TOP` down.
 pub fn pill_at(region: Rectangle) -> Point {
-    let x = region.x + ((region.width - picker::PILL.width) / 2.0).round();
+    scale::sized(|| pill_at_sized(region))
+}
+
+fn pill_at_sized(region: Rectangle) -> Point {
+    let x = region.x + ((region.width - picker::scaled::pill().width) / 2.0).round();
     Point::new(x, region.y + PILL_TOP)
 }
 
 /// The pill's rect on a whole `screen` (where it always sits).
 pub fn pill_rect(screen: Size) -> Rectangle {
-    Rectangle::new(pill_at(Rectangle::with_size(screen)), picker::PILL)
+    scale::sized(|| {
+        Rectangle::new(
+            pill_at(Rectangle::with_size(screen)),
+            picker::scaled::pill(),
+        )
+    })
 }
 
 /// `at` (a result card) kept off the pill: where it would reach the pill's
 /// rect (a side card on a screen too narrow to pass it), its top moves under
 /// the pill, its bottom staying; never shorter than `card::MIN`.
 pub fn clear_of_pill(at: Rectangle, screen: Size) -> Rectangle {
+    scale::sized(|| clear_of_pill_sized(at, screen))
+}
+
+fn clear_of_pill_sized(at: Rectangle, screen: Size) -> Rectangle {
     let pill = pill_rect(screen);
-    let below = pill.y + pill.height + STACK;
+    let below = pill.y + pill.height + len(STACK);
     if at.x >= pill.x + pill.width || at.x + at.width <= pill.x || at.y >= below {
         return at;
     }
@@ -377,7 +399,7 @@ fn add_form(form: &AddForm) -> Element<'_, Msg> {
             .width(Fill)
             .into(),
     ])
-    .spacing(TAG_SPACING)
+    .spacing(len(TAG_SPACING))
     .align_y(Center);
     let into: Element<'_, Msg> = match form.picks.is_empty() {
         true => input(t!(gl_name), &form.name, false, false)
@@ -390,9 +412,9 @@ fn add_form(form: &AddForm) -> Element<'_, Msg> {
         }
     };
     let line = dir::row([muted(Role::NOTE, t!(gl_in_glossary)).into(), into])
-        .spacing(TAG_SPACING)
+        .spacing(len(TAG_SPACING))
         .align_y(Center);
-    column![term, how, line].spacing(STACK).into()
+    column![term, how, line].spacing(len(STACK)).into()
 }
 
 /// The original text of the word card; the names a glossary could keep
@@ -441,7 +463,7 @@ fn card_view(card: &Card, width: f32) -> (Element<'_, Msg>, Element<'_, Msg>) {
         original(&card.block.original),
         side(label(Role::CHAT, card.block.translation.clone())),
     ]
-    .spacing(STACK);
+    .spacing(len(STACK));
     if let Some(turn) = card.chat.turns.last() {
         body = body.push(
             match turn.answer.is_empty() && card.chat.status == Status::Streaming {

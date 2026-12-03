@@ -4865,6 +4865,72 @@ fn f13_the_index_has_every_page_and_each_row_its_own_title() {
     }
 }
 
+/// W02-12: General has a "Widget size" row, S M L XL, right under "App language"; the search
+/// finds it in English and in Arabic, and a pick changes the draft.
+#[test]
+fn w02_12_the_widget_size_row_is_found_and_changes_the_draft() {
+    use crate::shared::config::WidgetSize;
+    let (mut s, _) = state(None);
+    let titles: Vec<String> = super::search::rows(&s)
+        .into_iter()
+        .filter(|e| e.section == Section::General && !e.is_page)
+        .map(|e| e.title)
+        .collect();
+    let at = titles.iter().position(|t| t == "App language").unwrap();
+    assert_eq!(titles[at + 1], "Widget size", "{titles:?}");
+    let mut find = super::search::Search::open(&s);
+    find.typed("widget size".into());
+    let hit = find.all_hits().into_iter().next().cloned().expect("a hit");
+    assert_eq!(
+        (hit.section, hit.title.as_str()),
+        (Section::General, "Widget size")
+    );
+    let words = shot::texts(view(&s));
+    for letter in ["S", "M", "L", "XL"] {
+        assert!(words.iter().any(|w| w == letter), "{letter} in {words:?}");
+    }
+    update(&mut s, Message::WidgetSize(WidgetSize::Xl));
+    assert_eq!(s.draft.general.widget_size, WidgetSize::Xl);
+    {
+        let _ar = crate::shared::kit::testing::arabic();
+        let mut find = super::search::Search::open(&s);
+        find.typed("حجم الأدوات".into());
+        assert!(
+            find.all_hits()
+                .iter()
+                .any(|e| e.title.contains("حجم الأدوات")),
+            "found in Arabic"
+        );
+    }
+}
+
+/// W02-13: the Widget size row, drawn as Settings draws it (both themes, English and Arabic),
+/// matches its golden images; the chosen size is the raised one.
+#[test]
+fn w02_13_the_widget_size_row_matches_its_golden_images() {
+    use crate::shared::config::WidgetSize;
+    use crate::shared::kit::testing::golden;
+    let (mut s, _) = state(None);
+    golden::each_theme(|theme, failed| {
+        for (rtl, size) in [(false, WidgetSize::M), (true, WidgetSize::Xl)] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            s.draft.general.widget_size = size;
+            let file = format!(
+                "settings-widget-size-row{}-{}",
+                if rtl { "-ar" } else { "" },
+                theme.id
+            );
+            failed.extend(golden::check(
+                "screens",
+                &file,
+                Size::new(760.0, 61.0),
+                &[1.0],
+                || pages::widget_size_row(&s),
+            ));
+        }
+    });
+}
+
 /// F13-7: Arabic matches through the alef forms, ta marbuta, alef maqsura and the vowel marks.
 #[test]
 fn f13_arabic_search_ignores_alef_forms_vowel_marks_and_case() {

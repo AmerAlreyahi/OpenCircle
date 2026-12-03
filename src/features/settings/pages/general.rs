@@ -13,7 +13,7 @@ use crate::shared::kit::choice_card::{Choice, Mark, choice_cards};
 use crate::shared::kit::field::field;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::section::section;
-use crate::shared::kit::segmented::boolean;
+use crate::shared::kit::segmented::{boolean, segmented};
 use crate::shared::kit::setting_row::{self, title};
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, space};
@@ -68,6 +68,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let basics = section(Some(t!(gp_basics)), None, || {
         vec![
             language_row(state),
+            widget_size_row(state),
             default,
             start_row(state),
             welcome_row(),
@@ -143,6 +144,28 @@ fn language_row(state: &State) -> Element<'_, Message> {
         title(t!(g_lang)),
         t!(g_lang_desc),
         crate::shared::kit::dropdown::dropdown(&CHOICES, Some(now), "", Message::AppLanguage),
+    )
+}
+
+/// Widget size (W-02): S / M / L / XL for every floating widget; the labels stay Latin in Arabic.
+pub(in crate::features::settings) fn widget_size_row(state: &State) -> Element<'_, Message> {
+    use crate::shared::config::WidgetSize::{L, M, S, Xl};
+    let now = state.draft.general.widget_size;
+    setting_row::row(
+        title(t!(g_widget_size)),
+        t!(g_widget_size_d),
+        segmented(
+            &[
+                (S, t!(g_size_s)),
+                (M, t!(g_size_m)),
+                (L, t!(g_size_l)),
+                (Xl, t!(g_size_xl)),
+            ],
+            now,
+            now,
+            1.0,
+            Message::WidgetSize,
+        ),
     )
 }
 

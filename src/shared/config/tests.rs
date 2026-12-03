@@ -2201,3 +2201,37 @@ fn c02_the_microphone_keys_default_parse_round_trip_and_load_from_old_files() {
     let (_, w) = Config::parse("[snip.recording]\ncountdown = 4\n");
     assert!(!w.is_empty(), "4 s is not a choice");
 }
+
+/// W02-11: the Widget size is an additive key: a file without it (every old one) loads as M with
+/// no warning, a chosen size round-trips, M writes no key, a wrong word falls back to M and says so.
+#[test]
+fn w02_11_widget_size_round_trips_with_and_without_the_key() {
+    for (name, text) in [("default", V010_DEFAULT), ("used", V010_USED)] {
+        let (c, w) = Config::parse(text);
+        assert!(w.is_empty(), "{name}: {w:?}");
+        assert_eq!(c.general.widget_size, WidgetSize::M, "{name}");
+    }
+    let (c, w) = Config::parse("version = 4\n[general]\nwidget_size = \"xl\"\n");
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(c.general.widget_size, WidgetSize::Xl);
+    let dir = tmp_dir("widget-size");
+    let path = dir.join("config.toml");
+    for size in WidgetSize::ALL {
+        let mut c = Config::default();
+        c.general.widget_size = size;
+        c.save_to(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text.contains("widget_size"),
+            size != WidgetSize::M,
+            "{size:?}"
+        );
+        let (back, w) = Config::load_from(&path);
+        assert!(w.is_empty(), "{w:?}");
+        assert_eq!(back.general.widget_size, size);
+    }
+    let (c, w) = Config::parse("version = 4\n[general]\nwidget_size = \"huge\"\n");
+    assert_eq!(c.general.widget_size, WidgetSize::M);
+    assert!(w.iter().any(|w| w.contains("widget_size")), "{w:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}

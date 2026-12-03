@@ -240,12 +240,13 @@ fn platform_is_isolated() {
 }
 
 /// Not components: the kit's data and clock (and the code colours, drawn by `markdown`).
-const KIT_DATA: [&str; 8] = [
+const KIT_DATA: [&str; 9] = [
     "code_colors",
     "dir",
     "looks",
     "mod",
     "motion",
+    "scale",
     "themes",
     "tokens",
     "wrap",

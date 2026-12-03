@@ -5,6 +5,7 @@
 //! Restart now ("Updated just now"), and from Settings > What's new before an
 //! update installs. Links open in the browser only when clicked. Pressing the
 //! heading drags it.
+use crate::shared::kit::scale::{half, len};
 use iced::widget::{column, row};
 use iced::{Center, Element, Size};
 
@@ -107,36 +108,40 @@ impl Card {
     /// The card's window (logical px): as tall as what it shows, up to `MAX_HEIGHT`.
     pub fn size(&self) -> Size {
         let tall = |line: &NoteLine, role: Role, wrap: f32| {
-            let n = lines(&plain_note(line), role.size, font(role), wrap).max(1);
-            n as f32 * role.size * LINKED_LINE
+            let n = lines(&plain_note(line), half(role.size), font(role), wrap).max(1);
+            n as f32 * half(role.size) * LINKED_LINE
         };
-        let bullet = width("•", TEXT.size, font(TEXT)) + BULLET_GAP;
+        let bullet = width("•", half(TEXT.size), font(TEXT)) + len(BULLET_GAP);
         let mut blocks = Vec::new();
         if self.nothing() {
             blocks.push(
-                lines(t!(wn_empty), TEXT.size, font(TEXT), BODY).max(1) as f32
-                    * TEXT.size
+                lines(t!(wn_empty), half(TEXT.size), font(TEXT), len(BODY)).max(1) as f32
+                    * half(TEXT.size)
                     * LINKED_LINE,
             );
         }
         if !self.notes.summary.is_empty() {
-            blocks.push(tall(&self.notes.summary, TEXT, BODY));
+            blocks.push(tall(&self.notes.summary, TEXT, len(BODY)));
         }
         if !self.notes.highlights.is_empty() {
-            blocks.push(Role::SECTION.size * LINKED_LINE);
+            blocks.push(half(Role::SECTION.size) * LINKED_LINE);
         }
-        blocks.extend((self.notes.highlights.iter()).map(|l| tall(l, TEXT, BODY - bullet)));
+        blocks.extend((self.notes.highlights.iter()).map(|l| tall(l, TEXT, len(BODY) - bullet)));
         if self.notes.more > 0 {
-            blocks.push(SMALL.size * LINKED_LINE);
+            blocks.push(half(SMALL.size) * LINKED_LINE);
         }
         for (_, _, items, open) in self.folds() {
-            blocks.push(FOLD_H);
+            blocks.push(len(FOLD_H));
             if open {
-                blocks.extend(items.iter().map(|l| tall(l, SMALL, BODY - 18.0 - bullet)));
+                blocks.extend(
+                    items
+                        .iter()
+                        .map(|l| tall(l, SMALL, len(BODY) - len(18.0) - bullet)),
+                );
             }
         }
-        let body = blocks.iter().sum::<f32>() + GAP * blocks.len().saturating_sub(1) as f32;
-        Size::new(WIDTH, height(body, MAX_HEIGHT))
+        let body = blocks.iter().sum::<f32>() + len(GAP) * blocks.len().saturating_sub(1) as f32;
+        Size::new(len(WIDTH), height(body, len(MAX_HEIGHT)))
     }
 }
 
@@ -157,7 +162,7 @@ fn bullet<'a>(line: &'a NoteLine, role: Role, mark: Ink) -> Element<'a, Msg> {
         styled([("•", mark, None)], role, Msg::Link),
         styled(runs(line), role, Msg::Link)
     ]
-    .spacing(BULLET_GAP)
+    .spacing(len(BULLET_GAP))
     .into()
 }
 
@@ -173,7 +178,7 @@ fn quoted<'a>(build: impl FnOnce() -> Element<'a, Msg>) -> Element<'a, Msg> {
 /// windows can't be cut).
 pub fn view(c: &Card, radius: f32) -> Element<'_, Msg> {
     let n = &c.notes;
-    let mut body = column![].spacing(GAP);
+    let mut body = column![].spacing(len(GAP));
     if c.nothing() {
         body = body.push(paragraph(crate::shared::kit::text::sub(TEXT, t!(wn_empty))));
     }
@@ -195,20 +200,20 @@ pub fn view(c: &Card, radius: f32) -> Element<'_, Msg> {
         if open {
             body = body.push(quoted(|| {
                 column(items.iter().map(|l| bullet(l, SMALL, Ink::Plain)))
-                    .spacing(GAP)
+                    .spacing(len(GAP))
                     .padding(iced::Padding::ZERO.left(18.0))
                     .into()
             }));
         }
     }
     let full = dir_row![label(t!(wn_full)), icon(Icon::External, size::ICON_SMALL)]
-        .spacing(space::GAP)
+        .spacing(len(space::GAP))
         .align_y(Center);
     let actions = dir_row![
         regular(t!(wn_done), true, Some(Msg::Close)),
         button(full, Kind::Quiet, Some(Msg::Page)),
     ]
-    .spacing(ACTION_GAP)
+    .spacing(len(ACTION_GAP))
     .align_y(Center);
     let (glyph, aside) = match c.installed {
         true => (Icon::Check, Some(t!(wn_installed))),

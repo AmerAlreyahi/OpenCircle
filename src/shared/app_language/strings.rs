@@ -93,6 +93,18 @@ strings! {
         | "لغة التطبيق";
     g_lang_desc: "The language of OpenCircle’s windows and menus. Your language is the one you picked in setup"
         | "لغة نوافذ OpenCircle وقوائمه. «لغتك» هي التي اخترتها عند الإعداد";
+    g_widget_size: "Widget size"
+        | "حجم الأدوات";
+    g_size_s: "S"
+        | "S";
+    g_size_m: "M"
+        | "M";
+    g_size_l: "L"
+        | "L";
+    g_size_xl: "XL"
+        | "XL";
+    g_widget_size_d: "How big the floating bars, toolbars and cards are"
+        | "حجم الأشرطة وأدوات الالتقاط والبطاقات العائمة";
     // the App language list: "your language" names the language it is now,
     // then each UI language in its own name (`Lang::endonym`: lang_en, lang_ar)
     g_lang_yours: "Your language ({})"

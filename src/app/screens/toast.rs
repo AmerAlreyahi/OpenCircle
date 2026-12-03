@@ -81,4 +81,48 @@ mod tests {
             }
         });
     }
+
+    /// W02-14: the toast (and the Copied pill) follows the Widget size: its window is 32 / 36 / 40 /
+    /// 47 high with its line, and the pill at S and XL matches its golden images (light, English
+    /// and Arabic).
+    #[test]
+    fn w02_14_the_toast_follows_the_widget_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+        use crate::shared::widget::scale;
+        let at = |size, s: &str| scale::with(size, || crate::shared::kit::toast::size(s));
+        for (size, h) in [(S, 32.0), (M, 36.0), (L, 40.0), (Xl, 47.0)] {
+            assert_eq!(at(size, "Copied").height, h, "{size:?}");
+        }
+        assert!(at(S, "Copied").width < at(M, "Copied").width);
+        assert!(at(Xl, "Copied").width > at(L, "Copied").width);
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for (rtl, text) in [(false, "Copied"), (true, "تم النسخ")] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            for (size, tag) in [(S, "s"), (Xl, "xl")] {
+                let file = format!(
+                    "w02-toast-ok-{tag}{}-daylight",
+                    if rtl { "-ar" } else { "" }
+                );
+                failed.extend(golden::check(
+                    "screens",
+                    &file,
+                    at(size, text),
+                    &[1.0],
+                    || {
+                        scale::view(size, || {
+                            view::<()>(
+                                text,
+                                Tone::Ok,
+                                scale::with(size, || crate::shared::kit::scale::half(RADIUS)),
+                            )
+                        })
+                    },
+                ));
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
 }

@@ -24,6 +24,7 @@
 //!                                   # written only when set)
 //! app_language = ""                 # the app's own language: "" = follow `language` (Settings' "Your
 //!                                   # language (...)"), else en | ar (written only when the user picks one)
+//! widget_size = "m"                 # s | m | l | xl: the size of the floating widgets (written only when not "m")
 //! shortcuts_taken_shown = []        # the shortcuts another app held when the one-time notice said so
 //!                                   # (written only when not empty)
 //! pin_hint_seen = true              # the one-time "Pinned" hint of the AI chat was shown (written only when true)
@@ -184,8 +185,8 @@ pub use look::PRESETS;
 #[cfg(test)]
 pub use store::with_test_config;
 pub use store::{
-    appearance, current, look, look_config, rebase, set_current, update, update_at,
-    update_in_background,
+    appearance, current, look, look_config, rebase, set_current, set_widget_size, update,
+    update_at, update_in_background, widget_size,
 };
 use {look::*, migrate::*, parse::*};
 
@@ -890,6 +891,9 @@ pub struct GeneralConfig {
     /// ("en", "ar"); written only when the user picks one.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub app_language: String,
+    /// Settings' Widget size: how big the floating widgets draw (`widget::scale`); M is today's.
+    #[serde(skip_serializing_if = "WidgetSize::is_default")]
+    pub widget_size: WidgetSize,
     /// The shortcuts another app held when the start notice last said so
     /// (`hotkey::taken_notice`): the same ones aren't told again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -914,11 +918,33 @@ impl Default for GeneralConfig {
             autostart: true,
             language: String::new(),
             app_language: String::new(),
+            widget_size: WidgetSize::default(),
             shortcuts_taken_shown: Vec::new(),
             pin_hint_seen: false,
             ctrl_hint_seen: false,
             folder_note: String::new(),
         }
+    }
+}
+
+/// How big the floating widgets draw (`[general] widget_size`): one factor for all of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetSize {
+    S,
+    /// Today's size.
+    #[default]
+    M,
+    L,
+    Xl,
+}
+
+impl WidgetSize {
+    #[cfg(test)]
+    pub const ALL: [WidgetSize; 4] = [WidgetSize::S, WidgetSize::M, WidgetSize::L, WidgetSize::Xl];
+
+    fn is_default(&self) -> bool {
+        *self == WidgetSize::default()
     }
 }
 

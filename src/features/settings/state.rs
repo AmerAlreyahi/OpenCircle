@@ -835,6 +835,8 @@ pub enum Message {
     DefaultAction(DefaultAction),
     /// General's App language: "" = your language (the onboarding pick), else en | ar.
     AppLanguage(crate::shared::app_language::Choice),
+    /// General's Widget size: S / M / L / XL (the open widgets take it at once, `Windows`).
+    WidgetSize(crate::shared::config::WidgetSize),
     Autostart(bool),
     /// Settings > Studio: open the Studio's preferences dialog.
     OpenStudioPreferences,
@@ -1230,6 +1232,17 @@ impl Write {
 }
 
 impl State {
+    /// A Settings window as `open` makes it (auto-save on), over the config file at `path` and
+    /// a keyring in memory (tests).
+    #[cfg(test)]
+    pub fn open_at(path: PathBuf) -> Self {
+        let (config, warnings) = Config::load_from(&path);
+        let store = Box::new(crate::shared::secrets::MemoryStore::default());
+        let mut s = Self::new(config, warnings, Some(path), store);
+        s.auto = true;
+        s
+    }
+
     /// The real config file and the real keyring.
     pub fn open() -> Self {
         let (config, warnings) = Config::load();
@@ -2242,6 +2255,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             crate::shared::app_language::apply(&state.draft.general);
             state.refresh_quick_text();
         }
+        Message::WidgetSize(size) => state.draft.general.widget_size = size,
         Message::SelectStyle(v) => state.draft.selection.style = v,
         Message::TextReader(v) => state.draft.selection.text_reader = v,
         Message::OpenLanguageSettings => open_language_settings(),

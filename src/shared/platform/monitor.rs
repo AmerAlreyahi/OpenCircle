@@ -67,6 +67,8 @@ pub fn places() -> Vec<Place> {
 /// one instead (`Windows::place_steps`, `update_card`). Every other caller goes
 /// through here so the next one has one place to fix.
 pub fn resize<T: Send + 'static>(id: window::Id, size: Size) -> Task<T> {
+    #[cfg(test)]
+    RESIZED.with(|r| r.borrow_mut().push((id, size)));
     // Wayland: our windows aren't resizable, which pins the compositor's min and
     // max size to the old one (xdg_toplevel), so a bigger buffer is clipped or
     // scaled back; the hints move to the new size first.
@@ -390,6 +392,13 @@ fn x11_work_area() -> Option<[i32; 4]> {
         .or_else(|| all.get(..4))?;
     let (x, y, width, height) = (w[0] as i32, w[1] as i32, w[2] as i32, w[3] as i32);
     (width > 0 && height > 0).then_some([x, y, x + width, y + height])
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: every `resize` asked (the window sized in place).
+    pub static RESIZED: std::cell::RefCell<Vec<(window::Id, Size)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 #[cfg(test)]

@@ -2,12 +2,13 @@
 //! what to do, one fix button, the system's own text folded) in a small floating
 //! window, for a capture or a step that could not be made. One at a time; a new
 //! failure replaces the open one; Esc or the fix closes it.
+use crate::shared::kit::scale::{half, len};
 use iced::widget::container;
 use iced::window::{self, Position};
 use iced::{Element, Fill, Size, Task};
 
 use super::host::{self, WidgetKind};
-use super::{Msg, Windows, appear, close, spoken};
+use super::{Msg, Windows, appear, close, spoken, spoken_as};
 use crate::shared::kit::error_card::{ErrorCard, error_card};
 use crate::shared::kit::text;
 use crate::shared::kit::themes::c;
@@ -40,14 +41,14 @@ pub struct Failure {
 impl Failure {
     /// The window's size with the details `open` or folded.
     pub fn size(&self, open: bool) -> Size {
-        let room = WIDTH - SIDE;
+        let room = len(WIDTH) - len(SIDE);
         let (note, face) = (text::size(Role::NOTE), text::font(Role::NOTE));
         let lines = |s: &str| text::lines(s, note, face, room).max(1) as f32;
-        let mut h = CHROME + lines(&self.hint) * LINE;
+        let mut h = len(CHROME) + lines(&self.hint) * len(LINE);
         if open && !self.detail.is_empty() {
-            h += lines(&self.detail) * LINE + 2.0 * 6.0 + 6.0;
+            h += lines(&self.detail) * len(LINE) + 2.0 * 6.0 + 6.0;
         }
-        Size::new(WIDTH, h.ceil())
+        Size::new(len(WIDTH), h.ceil())
     }
 
     fn view(&self, open: bool) -> Element<'_, Msg> {
@@ -55,7 +56,7 @@ impl Failure {
             headline: self.headline.clone(),
             hint: self.hint.clone(),
             detail: self.detail.clone(),
-            width: WIDTH,
+            width: len(WIDTH),
             open,
             on_details: Msg::FailureDetails,
             fix: self
@@ -158,7 +159,7 @@ impl Windows {
 
     fn show_failure(&mut self, failure: Failure, open: bool) -> Task<Msg> {
         let old = self.failure.take().map(|(id, ..)| close(id));
-        let size = spoken(|| failure.size(open));
+        let size = spoken_as(WidgetKind::Failure, || failure.size(open));
         let place = Spot::Centre.place_active(None, size, false);
         let (id, shown) = host::open(
             WidgetKind::Failure,
@@ -169,7 +170,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            RADIUS,
+            host::sized(WidgetKind::Failure, || half(RADIUS)),
             super::TOAST,
         );
         // (centred on the active screen, else by the desktop; shown once cut)
@@ -186,6 +187,48 @@ impl Windows {
     /// The failure card's content for its window (`Windows::view`).
     pub(super) fn failure_view(&self, window: window::Id) -> Option<Element<'_, Msg>> {
         let (_, failure, open) = self.failure.as_ref().filter(|(id, ..)| *id == window)?;
-        Some(spoken(|| failure.view(*open)))
+        Some(host::sized_view(WidgetKind::Failure, || {
+            spoken(|| failure.view(*open))
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::config::WidgetSize::{L, M, S, Xl};
+    use crate::shared::kit::testing::golden;
+    use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+    use crate::shared::widget::scale;
+
+    fn card() -> Failure {
+        Failure {
+            headline: "Couldn't save the picture".into(),
+            hint: "The folder is full or read-only. Pick another folder in Settings.".into(),
+            detail: String::new(),
+            fix: None,
+        }
+    }
+
+    /// W02-15: the failure card follows the Widget size: its window is as wide as the table's
+    /// 400 x f, and the card at S and XL matches its golden images (light, English).
+    #[test]
+    fn w02_15_the_failure_card_follows_the_widget_size() {
+        let f = card();
+        let at = |size| scale::with(size, || f.size(false));
+        for (size, w) in [(S, 340.0), (M, 400.0), (L, 460.0), (Xl, 520.0)] {
+            assert_eq!(at(size).width, w, "{size:?}");
+        }
+        assert!(at(S).height < at(M).height && at(M).height < at(Xl).height);
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for (size, tag) in [(S, "s"), (Xl, "xl")] {
+            let file = format!("w02-failure-card-{tag}-daylight");
+            failed.extend(golden::check("screens", &file, at(size), &[1.0], || {
+                scale::view(size, || f.view(false))
+            }));
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 }

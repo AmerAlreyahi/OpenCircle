@@ -15,15 +15,15 @@ use iced::widget::{column, container, row};
 use iced::{Center, Element, Fill, Size};
 
 use crate::features::ask_ai::screens::ai_chat::note;
-use crate::features::translate::screens::language_picker::{
-    self as picker, CHIP_HEIGHT, Picker, SPACING,
-};
+use crate::features::translate::screens::language_picker::{self as picker, Picker};
 use crate::shared::kit::button::{Kind, button, label};
 use crate::shared::kit::grip::{self, grip};
 use crate::shared::kit::progress;
+use crate::shared::kit::scale::len;
 use crate::shared::kit::surface::{Material, surface};
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, radius};
+use crate::shared::widget::scale;
 
 /// The window's corners (`rounded-2xl`) and the room inside its edge (`p-2`).
 pub const RADIUS: f32 = radius::WINDOW;
@@ -33,16 +33,26 @@ const CHIP_WIDTH: f32 = 76.0;
 const GRIP_WIDTH: f32 = grip::SIZE.width;
 /// What opens above the controls (the picker's list, the question): as wide
 /// as the controls without the grip.
-const LIST_WIDTH: f32 = picker::WIDTH + 3.0 * CHIP_WIDTH + 3.0 * SPACING;
 /// The minimised controller.
 const DOT: f32 = 28.0;
 /// The download question under the controls: two lines, then the buttons.
 const ASK_TEXT: f32 = 40.0;
-const ASK_HEIGHT: f32 = SPACING + ASK_TEXT + SPACING + CHIP_HEIGHT;
 /// The one-line notice (an error, the first-run note) above the controls.
 const NOTICE_HEIGHT: f32 = 24.0;
 /// Longest notice shown (one line).
 const NOTICE_CHARS: usize = 64;
+
+/// What opens above the controls, as wide as the controls without the grip, and the download
+/// question's height (both from the scaled parts).
+fn list_width() -> f32 {
+    picker::scaled::width() + 3.0 * len(CHIP_WIDTH) + 3.0 * picker::scaled::spacing()
+}
+fn ask_height() -> f32 {
+    picker::scaled::spacing()
+        + len(ASK_TEXT)
+        + picker::scaled::spacing()
+        + picker::scaled::chip().height
+}
 
 #[derive(Debug, Clone)]
 pub enum Msg {
@@ -149,30 +159,42 @@ impl Controller {
 
     /// The window's size for what it shows now (logical px).
     pub fn size(&self) -> Size {
+        scale::sized(|| self.size_sized())
+    }
+
+    fn size_sized(&self) -> Size {
         if self.minimised {
-            return Size::new(DOT, DOT);
+            return Size::new(len(DOT), len(DOT));
         }
-        let pad = 2.0 * PAD;
+        let pad = 2.0 * len(PAD);
         let mut below = match (&self.ask, self.picker.is_open()) {
-            (Some(_), _) => ASK_HEIGHT,
-            (None, true) => SPACING + picker::LIST.height,
+            (Some(_), _) => ask_height(),
+            (None, true) => picker::scaled::spacing() + picker::scaled::list().height,
             (None, false) => 0.0,
         };
         if self.notice.is_some() {
-            below += SPACING + NOTICE_HEIGHT;
+            below += picker::scaled::spacing() + len(NOTICE_HEIGHT);
         }
         Size::new(
-            GRIP_WIDTH + picker::WIDTH + 3.0 * CHIP_WIDTH + 4.0 * SPACING + pad,
-            CHIP_HEIGHT + below + pad,
+            len(GRIP_WIDTH)
+                + picker::scaled::width()
+                + 3.0 * len(CHIP_WIDTH)
+                + 4.0 * picker::scaled::spacing()
+                + pad,
+            picker::scaled::chip().height + below + pad,
         )
     }
 
     pub fn view<'a>(&'a self) -> Element<'a, Msg> {
+        scale::drawn(scale::sized(|| self.view_sized()))
+    }
+
+    fn view_sized<'a>(&'a self) -> Element<'a, Msg> {
         if self.minimised {
-            return crate::shared::kit::button::dot(DOT, Msg::Restore);
+            return crate::shared::kit::button::dot(len(DOT), Msg::Restore);
         }
         let controls = row![
-            container(grip(Msg::Drag)).center_y(CHIP_HEIGHT),
+            container(grip(Msg::Drag)).center_y(picker::scaled::chip().height),
             self.picker.chips().map(Msg::Picker),
             cell(
                 if self.paused {
@@ -185,14 +207,15 @@ impl Controller {
             cell(t!(lc_hide), Msg::Minimise),
             cell(t!(chat_stop), Msg::Stop),
         ]
-        .spacing(SPACING)
+        .spacing(picker::scaled::spacing())
         .align_y(Center);
         // The window grows upward from the controls (it sits at the bottom of
         // the screen), so what opens goes above them.
-        let mut body = column![].spacing(SPACING);
-        let width = LIST_WIDTH;
+        let mut body = column![].spacing(picker::scaled::spacing());
+        let width = list_width();
         let indent = |e: Element<'a, Msg>| {
-            container(e).padding(iced::Padding::ZERO.left(GRIP_WIDTH + SPACING))
+            container(e)
+                .padding(iced::Padding::ZERO.left(len(GRIP_WIDTH) + picker::scaled::spacing()))
         };
         if let Some(ask) = &self.ask {
             body = body.push(indent(ask_view(ask, width)));
@@ -201,7 +224,7 @@ impl Controller {
         }
         if let Some(notice) = &self.notice {
             let line = container(note(notice.clone()))
-                .center_y(NOTICE_HEIGHT)
+                .center_y(len(NOTICE_HEIGHT))
                 .width(width)
                 .clip(true);
             body = body.push(indent(line.into()));
@@ -209,18 +232,18 @@ impl Controller {
         let body = body.push(controls);
         let size = self.size();
         surface(Material::Tray, RADIUS, body)
-            .padding(PAD)
+            .padding(len(PAD))
             .width(size.width)
             .height(size.height)
             .into()
     }
 }
 
-/// A button (`.oc-btn`) centred in a `CHIP_WIDTH` cell.
+/// A button (`.oc-btn`) centred in a `len(CHIP_WIDTH)` cell.
 fn cell<'a>(name: &'a str, msg: Msg) -> Element<'a, Msg> {
     container(button(label(name), Kind::Elevated, Some(msg)))
-        .center_x(CHIP_WIDTH)
-        .center_y(CHIP_HEIGHT)
+        .center_x(len(CHIP_WIDTH))
+        .center_y(picker::scaled::chip().height)
         .into()
 }
 
@@ -232,16 +255,18 @@ fn ask_view(ask: &Ask, width: f32) -> Element<'static, Msg> {
         None => note(fmt(S::lc_needs, &[&ask.what])).into(),
     };
     let below: Element<'static, Msg> = match ask.progress {
-        Some(done) => container(progress::bar(done)).center_y(CHIP_HEIGHT).into(),
+        Some(done) => container(progress::bar(done))
+            .center_y(picker::scaled::chip().height)
+            .into(),
         None => row![
             cell(t!(md_download), Msg::Download),
             cell(t!(c_cancel), Msg::Stop)
         ]
-        .spacing(SPACING)
+        .spacing(picker::scaled::spacing())
         .into(),
     };
-    column![container(line).height(ASK_TEXT).width(Fill), below]
-        .spacing(SPACING)
+    column![container(line).height(len(ASK_TEXT)).width(Fill), below]
+        .spacing(picker::scaled::spacing())
         .width(width)
         .into()
 }

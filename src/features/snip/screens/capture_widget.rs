@@ -7,11 +7,13 @@ use iced::{Center, Element, Size};
 
 use crate::features::snip::screens::pick::Mode;
 use crate::shared::kit::icon::Icon;
+use crate::shared::kit::scale::len;
 use crate::shared::kit::surface::{Join, segment_row, tray};
 use crate::shared::kit::text;
 use crate::shared::kit::tokens::{Role, radius, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::kit::{button, dir, grip, icon_button, recording as parts, segmented};
+use crate::shared::widget::scale;
 use crate::t;
 
 /// Its parts' labels, in switch order.
@@ -39,20 +41,31 @@ fn slot() -> f32 {
         .into_iter()
         .map(|l| text::width(l, text::size(role), text::font(role)).ceil())
         .fold(0.0, f32::max);
-    widest + 2.0 * 14.0 + 8.0 + 7.0
+    widest + 2.0 * len(14.0) + len(8.0) + len(7.0)
 }
 
 /// The widget's size (logical px): the main bar's height and tray padding, its parts in raised
 /// segments like the bar's.
 pub fn size() -> Size {
-    let seg = 2.0 * widget_e::SEGMENT_PAD_X;
-    let lead =
-        seg + SIDE + segmented::keyed_width(&options()) + slot() + 2.0 * widget_e::SEGMENT_GAP;
-    let tail = seg + SIDE;
-    Size::new(
-        2.0 * widget_e::TRAY_PAD_X + grip::SIZE.width + lead + tail + 2.0 * space::GAP,
-        widget_e::PILL_H + 2.0 * widget_e::SEGMENT_PAD_Y + 2.0 * widget_e::TRAY_PAD_Y,
-    )
+    scale::sized(|| {
+        let seg = 2.0 * len(widget_e::SEGMENT_PAD_X);
+        let lead = seg
+            + len(SIDE)
+            + segmented::keyed_width(&options())
+            + slot()
+            + 2.0 * len(widget_e::SEGMENT_GAP);
+        let tail = seg + len(SIDE);
+        Size::new(
+            2.0 * len(widget_e::TRAY_PAD_X)
+                + len(grip::SIZE.width)
+                + lead
+                + tail
+                + 2.0 * len(space::GAP),
+            len(widget_e::PILL_H)
+                + 2.0 * len(widget_e::SEGMENT_PAD_Y)
+                + 2.0 * len(widget_e::TRAY_PAD_Y),
+        )
+    })
 }
 
 /// What the widget sends.
@@ -66,6 +79,14 @@ pub struct Send<M> {
 }
 
 pub fn view<'a, M: Clone + 'a>(
+    mode: Mode,
+    send: Send<M>,
+    on_mode: impl Fn(Mode) -> M + 'a,
+) -> Element<'a, M> {
+    scale::drawn(scale::sized(|| view_sized(mode, send, on_mode)))
+}
+
+fn view_sized<'a, M: Clone + 'a>(
     mode: Mode,
     send: Send<M>,
     on_mode: impl Fn(Mode) -> M + 'a,
@@ -101,11 +122,11 @@ pub fn view<'a, M: Clone + 'a>(
         end.into(),
     ]);
     let row = dir::row(vec![grip::grip(send.grab), lead, segment_row(vec![close])])
-        .spacing(space::GAP)
+        .spacing(len(space::GAP))
         .align_y(Center);
     let size = size();
     let tray = tray(false, radius::FULL, Join::None, row)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+        .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
         .width(size.width)
         .height(size.height);
     // a press on its padding drags it too, like the bar's

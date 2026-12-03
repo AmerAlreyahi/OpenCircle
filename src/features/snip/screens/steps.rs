@@ -11,6 +11,7 @@
 //! raw pixels) and a thumbnail of at most `THUMB` px (92 KB), so 12 steps of
 //! 1080p screens hold a few MB instead of 100.
 use crate::shared::kit::dir;
+use crate::shared::kit::scale::len;
 use crate::t;
 use std::sync::Arc;
 
@@ -28,7 +29,7 @@ use crate::shared::kit::tooltip::tip;
 use crate::shared::kit::{grip, scroll, toast};
 use crate::shared::picture::{Crop, encode_png, fit_long_edge};
 use crate::shared::platform::monitor::{self, Place};
-use crate::shared::widget::{screen, spot};
+use crate::shared::widget::{scale, screen, spot};
 
 /// Steps at most (open point 3: 12).
 pub const MAX: usize = crate::features::snip::annotate::STEPS_MAX;
@@ -45,14 +46,39 @@ const COPY: char = '\u{e0a2}';
 /// lucide "plus"
 const PLUS: char = '\u{e140}';
 /// The strip's foot: Copy all and Open in OpenCircle Studio, one under the other.
-const FOOT: f32 = 2.0 * widget_e::STRIP_BTN_H + PAD;
+fn foot() -> f32 {
+    2.0 * len(widget_e::STRIP_BTN_H) + pad()
+}
 /// The strip's padding and the gap between its parts (`.strip`), its header row.
-const PAD: f32 = widget_e::STRIP_PAD;
-const RIM: f32 = widget_e::STRIP_RIM;
-const TOP: f32 = widget_e::STRIP_TOP;
+fn pad() -> f32 {
+    len(widget_e::STRIP_PAD)
+}
+fn rim() -> f32 {
+    len(widget_e::STRIP_RIM)
+}
+fn top_h() -> f32 {
+    len(widget_e::STRIP_TOP)
+}
+/// The thumbnail's well at the Widget size.
+fn well() -> Size {
+    Size::new(len(STRIP_WELL.width), len(STRIP_WELL.height))
+}
+/// The strip's width: SPEC B's "Steps strip width" (the well and its two sides at M: 112), as
+/// a length of its own so S / L / XL read the table (95 / 129 / 146).
+fn width() -> f32 {
+    len(STRIP_WELL.width + 2.0 * (widget_e::STRIP_PAD + widget_e::STRIP_RIM))
+}
+/// What is left of `width` either side of the well.
+fn side() -> f32 {
+    (width() - well().width) / 2.0
+}
 /// Where the first thumbnail starts, and the pitch between two.
-const FIRST: f32 = PAD + TOP + PAD;
-const PITCH: f32 = STRIP_WELL.height + PAD;
+fn first() -> f32 {
+    pad() + top_h() + pad()
+}
+fn pitch() -> f32 {
+    well().height + pad()
+}
 /// "Steps cleared · Undo" stays this long, then the steps are gone.
 pub const UNDO_MS: u64 = 5000;
 
@@ -410,7 +436,9 @@ impl Strip {
                 self.pick.press(i);
                 self.focus = Some(i);
             }
-            Msg::Move(at) => self.pick.moved(at, FIRST, PITCH, self.steps.len()),
+            Msg::Move(at) => {
+                scale::sized(|| self.pick.moved(at, first(), pitch(), self.steps.len()))
+            }
             Msg::Release => match self.pick.release()? {
                 Released::Moved(from, to) => {
                     self.move_step(from, to);
@@ -487,20 +515,24 @@ impl Strip {
 
     /// The window's size (logical px): the strip, or the cleared pill.
     pub fn size(&self) -> Size {
+        scale::sized(|| self.sized_size())
+    }
+
+    fn sized_size(&self) -> Size {
         if self.cleared {
             let (label, action) = self.cleared_words();
             return toast::size_with_action(label, action);
         }
         let n = (self.steps.len() + usize::from(self.failed)).max(1) as f32;
-        let thumbs = n * STRIP_WELL.height + (n - 1.0) * PAD;
+        let thumbs = n * well().height + (n - 1.0) * pad();
         let room = self.work().height - 2.0 * MARGIN;
-        let h = FIRST + thumbs + PAD + FOOT + PAD + 2.0 * RIM;
-        Size::new(STRIP_WELL.width + 2.0 * (PAD + RIM), h.min(room))
+        let h = first() + thumbs + pad() + foot() + pad() + 2.0 * rim();
+        Size::new(width(), h.min(room))
     }
 
     /// The thumbnails' room (they scroll when the strip would not fit).
     fn thumbs_height(&self) -> f32 {
-        self.size().height - FIRST - 2.0 * PAD - FOOT - 2.0 * RIM
+        self.size().height - first() - 2.0 * pad() - foot() - 2.0 * rim()
     }
 
     /// Its monitor's work area, logical px from the monitor's origin.
@@ -614,7 +646,7 @@ impl Strip {
             ),
         ];
         let top = container(iced::widget::Row::with_children(dir::order(top)).align_y(Center))
-            .height(TOP);
+            .height(top_h());
         let thumbs = self.shown().into_iter().enumerate().map(|(place, i)| {
             let look = Look {
                 hover: self.hover == Some(i) && !self.pick.dragging(),
@@ -627,7 +659,10 @@ impl Strip {
                 place + 1,
                 look,
                 Some(Msg::Delete(i)),
-                thumb::strip_badge(self.monitor.px.1 as f32, self.monitor.scale),
+                len(thumb::strip_badge(
+                    self.monitor.px.1 as f32,
+                    self.monitor.scale,
+                )),
             );
             let step = mouse_area(picture)
                 .on_press(Msg::Press(i))
@@ -637,16 +672,16 @@ impl Strip {
             tip(step, self.words().step, Side::Bottom)
         });
         let lost = self.failed.then(|| {
-            let hole = mouse_area(thumb::failed(STRIP_WELL)).on_press(Msg::FailedSeen);
+            let hole = mouse_area(thumb::failed(well())).on_press(Msg::FailedSeen);
             tip(hole, t!(sn_step_failed), Side::Bottom)
         });
         let thumbs =
-            scroll::quiet(column(thumbs.chain(lost)).spacing(PAD)).height(self.thumbs_height());
+            scroll::quiet(column(thumbs.chain(lost)).spacing(pad())).height(self.thumbs_height());
         let words = self.words();
         let copy = button::strip_action(
             COPY,
             words.copy_all,
-            STRIP_WELL.width,
+            well().width,
             Kind::Accent,
             false,
             Some(Msg::CopyAll),
@@ -654,15 +689,20 @@ impl Strip {
         let studio = button::strip_action(
             Icon::Picture.glyph(),
             t!(sn_step_studio),
-            STRIP_WELL.width,
+            well().width,
             Kind::Quiet,
             false,
             Some(Msg::OpenStudio),
         );
         let studio = tip(studio, t!(sn_studio_btn), Side::Top);
-        let strip = column![top, thumbs, copy, studio].spacing(PAD);
+        let strip = column![top, thumbs, copy, studio].spacing(pad());
         let strip = surface(Material::Widget, corners, strip)
-            .padding(PAD + RIM)
+            .padding(iced::Padding {
+                top: pad() + rim(),
+                bottom: pad() + rim(),
+                left: side(),
+                right: side(),
+            })
             .width(Fill)
             .height(Fill);
         mouse_area(strip)
@@ -897,6 +937,7 @@ pub fn stack_numbered(crops: &[Crop], colours: [[u8; 4]; 3], rtl: bool) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shared::kit::scale::half;
     use crate::shared::kit::testing::golden;
 
     /// A taskbar of 40 px at the bottom.
@@ -1008,7 +1049,7 @@ mod tests {
     /// physical window is the logical size times the scale.
     #[test]
     fn copy_all_always_fits_the_window() {
-        let icon = FOOT;
+        let icon = foot();
         for k in [1.0, 1.25, 1.5, 2.0] {
             for n in 1..=MAX {
                 let mut s = strip(n);
@@ -1016,7 +1057,7 @@ mod tests {
                 s.monitor.px = ((1280.0 * k) as u32, (720.0 * k) as u32);
                 let h = s.size().height;
                 assert!(
-                    FIRST + s.thumbs_height() + PAD + icon + PAD + 2.0 * RIM <= h + 0.001,
+                    first() + s.thumbs_height() + pad() + icon + pad() + 2.0 * rim() <= h + 0.001,
                     "k {k} n {n}"
                 );
                 let p = s.place();
@@ -1093,12 +1134,12 @@ mod tests {
         assert_eq!(s.update(Msg::Edit(1)), Some(Do::Edit(1)));
         assert_eq!(s.update(Msg::Release), None);
         // a drag of step 3 to the top (past the 4 px threshold)
-        let y3 = FIRST + 2.0 * PITCH + 30.0;
+        let y3 = first() + 2.0 * pitch() + 30.0;
         s.update(Msg::Move(Point::new(50.0, y3)));
         s.update(Msg::Press(2));
         s.update(Msg::Move(Point::new(50.0, y3 - 2.0)));
         assert!(!s.pick.dragging(), "under the threshold: still a click");
-        s.update(Msg::Move(Point::new(50.0, FIRST + 10.0)));
+        s.update(Msg::Move(Point::new(50.0, first() + 10.0)));
         assert_eq!(s.pick.drag, Some((2, 0)));
         assert_eq!(s.shown(), vec![2, 0, 1], "renumbered live");
         assert_eq!(s.update(Msg::Release), None, "a drag copies nothing");
@@ -1263,18 +1304,26 @@ mod tests {
             let tray = crate::shared::kit::themes::c().widget.into_rgba8();
             let ok = |at| near(&px, 112, at, tray);
             assert!(
-                ok((9, FIRST as u32 + 1)),
+                ok((9, first() as u32 + 1)),
                 "{}: the corner shows the tray",
                 theme.id
             );
             assert!(
-                ok((104 - 2, FIRST as u32 + 1)),
+                ok((104 - 2, first() as u32 + 1)),
                 "{}: the end corner too",
                 theme.id
             );
-            assert!(ok((56, FIRST as u32 + 64 + 4)), "{}: an 8 px gap", theme.id);
-            assert!(!ok((56, FIRST as u32 + 32)), "{}: the picture", theme.id);
-            assert!(!ok((9, FIRST as u32 + 32)), "{}: fills the width", theme.id);
+            assert!(
+                ok((56, first() as u32 + 64 + 4)),
+                "{}: an 8 px gap",
+                theme.id
+            );
+            assert!(!ok((56, first() as u32 + 32)), "{}: the picture", theme.id);
+            assert!(
+                !ok((9, first() as u32 + 32)),
+                "{}: fills the width",
+                theme.id
+            );
         });
     }
 
@@ -1287,8 +1336,8 @@ mod tests {
         let badge = thumb::strip_badge(s.monitor.px.1 as f32, s.monitor.scale) as u32;
         let px = crate::shared::kit::testing::shot::render(s.view(RADIUS), 112, 202);
         let (x0, y) = (
-            (RIM + PAD) as u32,
-            (RIM) as u32 + FIRST as u32 + 5 + badge / 2,
+            (rim() + pad()) as u32,
+            (rim()) as u32 + first() as u32 + 5 + badge / 2,
         );
         assert!(near(&px, 112, (x0 + 5 + 2, y), c.accent.into_rgba8()));
         assert!(
@@ -1344,11 +1393,48 @@ mod tests {
         let width = (size.width * 2.0) as usize;
         let accent = crate::shared::kit::themes::c().accent.into_rgba8();
         // the row through the badge's middle: top-start corner, 5 px in, 2x
-        let y = ((RIM + FIRST + 5.0 + 10.0) * 2.0) as usize;
+        let y = ((rim() + first() + 5.0 + 10.0) * 2.0) as usize;
         let run = (0..width)
             .filter(|&x| px[(y * width + x) * 4..(y * width + x) * 4 + 4] == accent)
             .count();
         assert!((36..=40).contains(&run), "{run}");
+    }
+
+    /// W02-7: the strip's window is SPEC B's width at each Widget size (95 / 112 / 129 / 146), its
+    /// thumbnails follow, and the strip drawn at S and XL matches its golden images (light,
+    /// English and Arabic).
+    #[test]
+    fn w02_7_the_strip_follows_the_widget_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+        use crate::shared::widget::scale;
+        for (size, w, thumb) in [
+            (S, 95.0, (80.0, 54.0)),
+            (M, 112.0, (94.0, 64.0)),
+            (L, 129.0, (108.0, 74.0)),
+            (Xl, 146.0, (122.0, 83.0)),
+        ] {
+            let (got, well) = scale::with(size, || (strip(2).size().width, well()));
+            assert_eq!((got, (well.width, well.height)), (w, thumb), "{size:?}");
+        }
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for rtl in [false, true] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            let ar = if rtl { "-ar" } else { "" };
+            for (size, tag) in [(S, "s"), (Xl, "xl")] {
+                let mut s = strip(4);
+                s.rtl = rtl;
+                s.update(Msg::Hover(1, true));
+                let at = scale::with(size, || s.size());
+                let file = format!("w02-steps-four-{tag}{ar}-daylight");
+                failed.extend(golden::check("screens", &file, at, &[1.0], || {
+                    scale::view(size, || s.view(scale::with(size, || half(RADIUS))))
+                }));
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 
     #[test]
@@ -1366,7 +1452,7 @@ mod tests {
                 hover.update(Msg::Hover(1, true));
                 let mut lifted = make(4);
                 lifted.update(Msg::Press(3));
-                lifted.update(Msg::Move(Point::new(50.0, FIRST + 70.0)));
+                lifted.update(Msg::Move(Point::new(50.0, first() + 70.0)));
                 let mut focused = make(4);
                 focused.update(Msg::Key(Key::Down));
                 let mut cleared = make(2);

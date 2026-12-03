@@ -273,12 +273,12 @@ impl Icon {
 
 /// `icon` at `px`.
 pub fn icon<'a>(icon: Icon, px: f32) -> Text<'a> {
-    text(icon.glyph()).font(FONT).size(px)
+    text(icon.glyph()).font(FONT).size(super::scale::len(px))
 }
 
 /// A raw glyph of the icon font at `px` (a tool's icon).
 pub fn glyph<'a>(glyph: char, px: f32) -> Text<'a> {
-    text(glyph).font(FONT).size(px)
+    text(glyph).font(FONT).size(super::scale::len(px))
 }
 
 #[cfg(test)]

@@ -415,7 +415,9 @@ impl Live {
                 resizable: false,
                 ..window::Settings::default()
             },
-            live_controller::RADIUS,
+            windows::host::sized(windows::host::WidgetKind::LiveController, || {
+                crate::shared::kit::scale::half(live_controller::RADIUS)
+            }),
             windows::POPUP,
         );
         self.controller = Some(id);

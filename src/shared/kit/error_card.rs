@@ -2,6 +2,7 @@
 //! tone, a short plain headline, the cause small and muted (at most two lines;
 //! "Show details" for the rest), then one fix button and, where it helps,
 //! Retry. Only the icon is red; the text keeps the normal tokens.
+use super::scale::{half, len};
 use iced::widget::{column, container};
 use iced::{Border, Center, Element, Fill};
 
@@ -76,7 +77,7 @@ pub fn clamp(detail: &str, width: f32) -> Option<String> {
 
 /// The detail's width inside a card `width` px wide.
 fn detail_width(width: f32) -> f32 {
-    (width - 2.0 * PAD - size::ICON - ICON_GAP).max(1.0)
+    (width - 2.0 * len(PAD) - len(size::ICON) - len(ICON_GAP)).max(1.0)
 }
 
 /// The provider's own message, as received: its lines start where its own
@@ -94,7 +95,7 @@ fn detail_text<'a, M: 'a>(detail: String) -> Element<'a, M> {
 pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
     let headline = text::text(Role::ROW_TITLE, card.headline);
     let mut body = column![headline]
-        .spacing(STACK)
+        .spacing(len(STACK))
         .width(Fill)
         .align_x(super::dir::start());
     let folded = !card.hint.is_empty();
@@ -122,7 +123,9 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
             body = body.push(button(label(word), Kind::Quiet, Some(card.on_details)));
         }
     }
-    let mut actions = super::dir::row([]).spacing(ACTIONS_GAP).align_y(Center);
+    let mut actions = super::dir::row([])
+        .spacing(len(ACTIONS_GAP))
+        .align_y(Center);
     if let Some((name, msg)) = card.fix {
         actions = actions.push(regular(name, false, Some(msg)));
     }
@@ -132,7 +135,7 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
     if let Some(toggle) = toggle {
         actions = actions.push(toggle);
     }
-    body = body.push(container(actions).padding([4, 0]));
+    body = body.push(container(actions).padding([len(4.0), 0.0]));
     if folded && card.open && !card.detail.is_empty() {
         body = body.push(
             container(
@@ -141,24 +144,25 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
                     .color(c().text_muted)
                     .width(Fill),
             )
-            .padding([6, 8])
+            .padding([len(6.0), len(8.0)])
             .width(Fill)
             .style(|_| container::Style {
                 background: Some(c().track.into()),
-                border: Border::default().rounded(radius::TRACK),
+                border: Border::default().rounded(half(radius::TRACK)),
                 ..container::Style::default()
             }),
         );
     }
-    let mark = container(icon(Icon::Alert, size::ICON).color(fixed::DANGER)).padding([1, 0]);
-    container(crate::dir_row![mark, body].spacing(ICON_GAP))
-        .padding(PAD)
+    let mark =
+        container(icon(Icon::Alert, size::ICON).color(fixed::DANGER)).padding([len(1.0), 0.0]);
+    container(crate::dir_row![mark, body].spacing(len(ICON_GAP)))
+        .padding(len(PAD))
         .width(Fill)
         .style(|_| container::Style {
             background: Some(c().card_idle.into()),
             border: Border::default()
-                .rounded(radius::CARD)
-                .width(1)
+                .rounded(half(radius::CARD))
+                .width(len(1.0))
                 .color(c().divider),
             ..container::Style::default()
         })

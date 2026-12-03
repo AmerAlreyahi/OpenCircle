@@ -20,6 +20,7 @@ use crate::features::snip::screens::steps::{self, Strip};
 use crate::shared::kit::chip;
 use crate::shared::kit::header::{self as chrome, Caption};
 use crate::shared::kit::icon_button::{self, State};
+use crate::shared::kit::scale::{half, len};
 use crate::shared::kit::surface::{Material, surface};
 use crate::shared::kit::tokens::{radius, size, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
@@ -260,6 +261,10 @@ pub struct Windows {
     bar_scale: f32,
     /// Where the recording bar's window was last put (opened or moved by us).
     record_placed: Option<Point>,
+    /// The recording bar window's size as last put, and the screen and area it was shown for:
+    /// a new Widget size puts it again (`widget_size_changed`).
+    record_bar_size: Size,
+    record_bar_for: Option<(Rectangle, Option<Rectangle>)>,
     /// (tests) where the recording bar's window opened.
     #[cfg(test)]
     record_opened_at: Option<Point>,
@@ -456,7 +461,7 @@ const OPACITY_GLYPH: char = '\u{e5a0}'; // lucide "blend"
 const THROUGH: char = '\u{e1c2}'; // lucide "mouse-pointer-2" (the design's plain cursor, also while active)
 
 fn pin_view(pin: &Pin) -> Element<'_, PinMsg> {
-    pin_view_with(pin, dragout::SUPPORTED)
+    host::sized_view(WidgetKind::Pin, || pin_view_with(pin, dragout::SUPPORTED))
 }
 
 /// `pin_view`, with the drag-out chip on or off (it is Windows-only today).
@@ -470,8 +475,8 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
         .content_fit(ContentFit::Fill);
     let mut layers = stack![picture];
     let size = pin.size();
-    let room = PIN_BAR_ROOM.width + pin.live.as_ref().map_or(0.0, |_| LIVE_BAR_EXTRA);
-    if pin.hover && size.width >= room && size.height >= PIN_BAR_ROOM.height {
+    let room = len(PIN_BAR_ROOM.width) + pin.live.as_ref().map_or(0.0, |_| len(LIVE_BAR_EXTRA));
+    if pin.hover && size.width >= room && size.height >= len(PIN_BAR_ROOM.height) {
         // the editing toolbar's Copy, Save and Drag chip: one look for one action
         let button = |glyph, message, label, keys| {
             hint(
@@ -503,7 +508,7 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
                     l.through
                 ),
             ]
-            .spacing(widget_e::SEGMENT_GAP)
+            .spacing(len(widget_e::SEGMENT_GAP))
         });
         let actions = row![
             button(COPY, PinMsg::Copy, crate::t!(c_copy), "Ctrl+C"),
@@ -515,14 +520,14 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
                 Side::Bottom,
             ),
         ]
-        .spacing(widget_e::SEGMENT_GAP);
+        .spacing(len(widget_e::SEGMENT_GAP));
         // ONE style E tray: the icons sit straight on it (no raised segments)
         let controls = crate::dir_row![drag, live, actions]
-            .spacing(widget_e::SEGMENT_GAP)
+            .spacing(len(widget_e::SEGMENT_GAP))
             .align_y(iced::Center);
         let bar = surface(Material::Tray, radius::FULL, controls).padding(iced::Padding::from([
-            (widget_e::PIN_BAR_H - size::ICON_BUTTON) / 2.0,
-            widget_e::PIN_BAR_PAD_X,
+            (len(widget_e::PIN_BAR_H) - len(size::ICON_BUTTON)) / 2.0,
+            len(widget_e::PIN_BAR_PAD_X),
         ]));
         layers = layers.push(
             container(bar)
@@ -530,7 +535,7 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
                 .height(Fill)
                 .align_x(iced::alignment::Horizontal::Right)
                 .align_y(iced::alignment::Vertical::Top)
-                .padding(widget_e::PIN_BAR_INSET),
+                .padding(len(widget_e::PIN_BAR_INSET)),
         );
     }
     if let Some(live) = pin.live.as_ref().filter(|l| l.through && !pin.hover) {
@@ -550,7 +555,7 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
                 .height(Fill)
                 .align_x(iced::alignment::Horizontal::Right)
                 .align_y(iced::alignment::Vertical::Top)
-                .padding(widget_e::PIN_BAR_INSET),
+                .padding(len(widget_e::PIN_BAR_INSET)),
         );
         if live.hint {
             layers = layers.push(
@@ -559,7 +564,7 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
                     .height(Fill)
                     .center_x(Fill)
                     .align_y(iced::alignment::Vertical::Bottom)
-                    .padding(widget_e::PIN_BAR_INSET),
+                    .padding(len(widget_e::PIN_BAR_INSET)),
             );
         }
     }
@@ -974,7 +979,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            steps::RADIUS,
+            host::sized(WidgetKind::StepsStrip, || half(steps::RADIUS)),
             POPUP,
         );
         if let Some((window, _)) = &mut self.steps {
@@ -1377,7 +1382,9 @@ impl Windows {
         action: Option<&'static str>,
     ) -> Task<Msg> {
         let size = match action {
-            Some(a) => spoken(|| crate::shared::kit::toast::size_with_action(text, a)),
+            Some(a) => spoken_as(WidgetKind::Toast, || {
+                crate::shared::kit::toast::size_with_action(text, a)
+            }),
             None => toast_size(text),
         };
         self.toast_window(text, tone, at, ms, action, size).1
@@ -1394,7 +1401,7 @@ impl Windows {
             &[&name],
         );
         let old = self.exported.take().map(|(id, _)| close(id));
-        let size = spoken(|| {
+        let size = spoken_as(WidgetKind::Toast, || {
             crate::shared::kit::toast::size_with_actions(
                 &text,
                 &[t!(st_card_open), t!(st_show_folder)],
@@ -1442,7 +1449,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            toast::RADIUS,
+            host::sized(WidgetKind::Toast, || half(toast::RADIUS)),
             TOAST,
         );
         // At its exact place in physical px before it fades in (its rise moves
@@ -1516,7 +1523,7 @@ impl Windows {
             return focus::gain(host::behaviours(WidgetKind::WhatCard), *id);
         }
         let card = what_card::Card::new(&config::current());
-        let size = spoken(|| card.size());
+        let size = spoken_as(WidgetKind::WhatCard, || card.size());
         let place = Spot::Centre.place_active(None, size, false);
         let (id, open) = host::open(
             WidgetKind::WhatCard,
@@ -1527,7 +1534,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            what_card::RADIUS,
+            host::sized(WidgetKind::WhatCard, || half(what_card::RADIUS)),
             POPUP,
         );
         self.what_card = Some((id, card));
@@ -1549,13 +1556,14 @@ impl Windows {
 
     /// The update card (release notes) with `card`; replaces an open one's content.
     pub fn update_card(&mut self, card: update_card::Card) -> Task<Msg> {
-        let size = spoken(|| card.size());
+        let size = spoken_as(WidgetKind::UpdateCard, || card.size());
         let old = self.update_card.take().map(|(id, _)| id);
         // Wayland can't resize it in place (`monitor::resize`): a new window replaces it
         let reuse = old.filter(|_| platform::monitor::can_hide_windows());
         if let Some(id) = reuse {
             self.update_card = Some((id, card));
-            return platform::monitor::resize(id, size);
+            let radius = host::sized(WidgetKind::UpdateCard, || half(update_card::RADIUS));
+            return platform::monitor::resize(id, size).chain(platform::windows::cut(id, radius));
         }
         let place = Spot::Centre.place_active(None, size, false);
         let (id, open) = host::open(
@@ -1567,7 +1575,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            update_card::RADIUS,
+            host::sized(WidgetKind::UpdateCard, || half(update_card::RADIUS)),
             POPUP,
         );
         self.update_card = Some((id, card));
@@ -1587,18 +1595,8 @@ impl Windows {
         let Some(pill) = pill else {
             return old.unwrap_or_else(Task::none);
         };
-        let size = spoken(|| pill.size());
-        // the tray's corner: the main screen's bottom right, 16 px in and 12 px over the taskbar
-        let place = platform::monitor::places()
-            .into_iter()
-            .min_by_key(|m| (m.origin.0 != 0 || m.origin.1 != 0, m.origin))
-            .map(|m| {
-                Spot::Corner(Corner::BottomRight, 16.0, 12.0).place(
-                    screen::work_area(m),
-                    size,
-                    false,
-                )
-            });
+        let size = spoken_as(WidgetKind::UpdatePill, || pill.size());
+        let place = pill_place(size);
         let (id, open) = host::open(
             WidgetKind::UpdatePill,
             window::Settings {
@@ -1608,7 +1606,7 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            update_pill::RADIUS,
+            host::sized(WidgetKind::UpdatePill, || half(update_pill::RADIUS)),
             TOAST,
         );
         let open = spawn::placed(id, open, place, TOAST);
@@ -1905,214 +1903,17 @@ impl Windows {
                 }
             }
             Msg::Settings(msg) => {
-                // A landed write takes effect even if the window was closed meanwhile.
-                if let settings::Message::Written(done) = &msg
-                    && let Some((before, now)) = done.landed()
-                {
-                    apply_from(before, now.clone());
-                }
-                if matches!(msg, settings::Message::StudioWritten)
-                    && let Some((_, s)) = &mut self.studio
-                {
-                    s.prefs_reread();
-                }
-                if let Some((id, state)) = &mut self.settings {
-                    let id = *id;
-                    let outcome = settings::update(state, msg);
-                    let leaving = state.leaving();
-                    let extras = settings_extras(state);
-                    let keys = state.take_key_jobs();
-                    let keys = Task::batch(keys.into_iter().map(|(song, job)| {
-                        crate::app::background::background(move |tx| {
-                            let _ = tx.unbounded_send(job.run());
-                        })
-                        .map(move |k| {
-                            Msg::Settings(match song {
-                                true => settings::Message::SongKey(k),
-                                false => settings::Message::ApiKey(k),
-                            })
-                        })
-                    }));
-                    let keys = Task::batch([keys, extras]);
-                    match outcome {
-                        settings::Outcome::Saved(_) => {} // applied above, when the write landed
-                        settings::Outcome::Write(w) => {
-                            return Task::batch([
-                                keys,
-                                crate::app::background::background(move |tx| {
-                                    let _ = tx.unbounded_send(w.run());
-                                })
-                                .map(|d| Msg::Settings(settings::Message::Written(d))),
-                            ]);
-                        }
-                        settings::Outcome::Browse => return Task::batch([keys, pick_folder()]),
-                        // Settings > Studio's button: the Studio opens with its preferences dialog
-                        settings::Outcome::OpenWhatCard => {
-                            return Task::batch([keys, self.open_what_card()]);
-                        }
-                        settings::Outcome::ShowWelcome => {
-                            return Task::batch([keys, self.open(Kind::Onboarding)]);
-                        }
-                        // a Studio row: written like the Studio's own dialog, which reads it again
-                        settings::Outcome::StudioChanged => {
-                            // written off the UI thread (fsync); the Studio reads it on `StudioWritten`
-                            let Some(job) = state.studio_write() else {
-                                return keys;
-                            };
-                            return Task::batch([
-                                keys,
-                                crate::app::background::background(move |tx| {
-                                    let _ = tx.unbounded_send(job.run());
-                                })
-                                .map(Msg::Settings),
-                            ]);
-                        }
-                        settings::Outcome::OpenStudioPreferences => {
-                            return Task::batch([
-                                keys,
-                                self.open_studio(None),
-                                Task::done(Msg::Studio(
-                                    crate::features::snip::screens::studio::Msg::OpenPrefs,
-                                )),
-                            ]);
-                        }
-                        settings::Outcome::OpenLink(url) => open_url(&url),
-                        settings::Outcome::CopyDiagnostics => {
-                            let report = crate::shared::diagnostics::report(
-                                &crate::shared::config::current(),
-                            );
-                            let toast = match crate::features::circle::actions::copy::text(report) {
-                                Ok(()) => self.toast(t!(pill_diag), true, None, TOAST_MS),
-                                Err(e) => {
-                                    crate::log!("[opencircle] copy diagnostics failed: {e}");
-                                    self.toast(t!(pill_cant_copy), false, None, TOAST_MS)
-                                }
-                            };
-                            return Task::batch([keys, toast]);
-                        }
-                        settings::Outcome::CheckUpdate => crate::shared::update::check_now(),
-                        settings::Outcome::RestartToUpdate => {
-                            return Task::batch([
-                                keys,
-                                Task::done(Msg::Run(crate::Trigger::RestartToUpdate)),
-                            ]);
-                        }
-                        settings::Outcome::WhatsNew => {
-                            return Task::batch([keys, self.whats_next()]);
-                        }
-                        settings::Outcome::History(clear) => {
-                            let tidy = crate::app::background::background(move |tx| {
-                                let _ = tx.unbounded_send(crate::shared::history::tidy(&clear));
-                            });
-                            let kept = tidy.map(|k| Msg::Settings(settings::Message::Kept(k)));
-                            return Task::batch([keys, kept]);
-                        }
-                        settings::Outcome::Fetch(key, names) => {
-                            let fetch = crate::app::background::background(move |tx| {
-                                use settings::previews::online;
-                                let ok = online::files(&names)
-                                    .is_some_and(|f| online::fetch(&f).is_ok());
-                                let _ = tx.unbounded_send(ok);
-                            });
-                            let done = fetch
-                                .map(move |ok| Msg::Settings(settings::Message::Fetched(key, ok)));
-                            return Task::batch([keys, done]);
-                        }
-                        settings::Outcome::ScrollTo(y) => {
-                            let to = iced::widget::scrollable::RelativeOffset {
-                                x: Some(0.0),
-                                y: Some(y),
-                            };
-                            return Task::batch([
-                                keys,
-                                iced::widget::operation::snap_to(
-                                    crate::features::settings::search::PAGE,
-                                    to,
-                                ),
-                            ]);
-                        }
-                        settings::Outcome::Focus(field) => {
-                            return Task::batch([keys, iced::widget::operation::focus(field)]);
-                        }
-                        settings::Outcome::LoadModels(job) => {
-                            let load = crate::app::background::background(move |tx| {
-                                let _ = tx.unbounded_send(job.run());
-                            });
-                            let done = load.map(|(ai, n)| {
-                                Msg::Settings(settings::Message::ModelsLoaded(ai, n))
-                            });
-                            return Task::batch([keys, done]);
-                        }
-                        settings::Outcome::Glossaries(job) => {
-                            return Task::batch([
-                                keys,
-                                crate::app::background::background(move |tx| {
-                                    let _ = tx.unbounded_send(job.run());
-                                })
-                                .map(|m| Msg::Settings(settings::Message::Glossaries(m))),
-                            ]);
-                        }
-                        settings::Outcome::SignIn(job) => {
-                            let run = crate::app::background::background(move |tx| {
-                                let _ = tx.unbounded_send(job.run());
-                            });
-                            let done = run.map(|(id, got)| {
-                                Msg::Settings(settings::Message::SignedIn(id, got))
-                            });
-                            return Task::batch([keys, done]);
-                        }
-                        settings::Outcome::UpdateModels => {
-                            let update = crate::app::background::background(move |tx| {
-                                let (pairs, _) = crate::features::translate::mt::installed();
-                                let progress = |done: u64, total: u64| {
-                                    let _ = tx.unbounded_send(settings::Message::ModelsProgress(
-                                        done as f32 / total.max(1) as f32,
-                                    ));
-                                };
-                                let got = match crate::features::translate::mt::update(
-                                    &pairs, progress,
-                                ) {
-                                    // Cancel: not a failure (the row is counted again)
-                                    Err(crate::features::text_reading::OcrError::Stopped) => Ok(()),
-                                    got => got.map_err(|e| {
-                                        crate::features::text_reading::screens::model_download::why(
-                                            &e,
-                                        )
-                                    }),
-                                };
-                                let _ = tx.unbounded_send(settings::Message::ModelsUpdated(got));
-                            });
-                            return Task::batch([keys, update.map(Msg::Settings)]);
-                        }
-                        settings::Outcome::AddPair(at) => {
-                            let pair = &crate::features::translate::mt::PAIRS[at];
-                            let add = crate::app::background::background(move |tx| {
-                                let progress = |done: u64, total: u64| {
-                                    let _ = tx.unbounded_send(settings::Message::PairProgress(
-                                        done as f32 / total.max(1) as f32,
-                                    ));
-                                };
-                                let got = match crate::features::translate::mt::add(pair, progress)
-                                {
-                                    // Cancel: not a failure (the pair is simply not added)
-                                    Err(crate::features::text_reading::OcrError::Stopped) => Ok(()),
-                                    got => got.map_err(|e| {
-                                        crate::features::text_reading::screens::model_download::why(
-                                            &e,
-                                        )
-                                    }),
-                                };
-                                let _ = tx.unbounded_send(settings::Message::PairAdded(got));
-                            });
-                            return Task::batch([keys, add.map(Msg::Settings)]);
-                        }
-                        settings::Outcome::None => {}
+                // A new Widget size takes effect at once: the running config carries it (Settings
+                // saves it with the rest, through its own path below) and every open widget
+                // takes it now.
+                let early = match &msg {
+                    settings::Message::WidgetSize(size) => {
+                        config::set_widget_size(*size);
+                        self.widget_size_changed()
                     }
-                    if leaving {
-                        return Task::batch([keys, window::close(id)]);
-                    }
-                    return keys;
-                }
+                    _ => Task::none(),
+                };
+                return Task::batch([early, self.settings_message(msg)]);
             }
             // through Settings' own path, so its auto-save write runs
             Msg::Folder(dir) => return self.handle(Msg::Settings(settings::Message::Folder(dir))),
@@ -2627,23 +2428,38 @@ impl Windows {
             return Some(rec);
         }
         if let Some((_, strip)) = self.steps.as_ref().filter(|(w, _)| *w == Some(window)) {
-            return Some(strip.view(shape::radius(steps::RADIUS)).map(Msg::Steps));
+            let view = host::sized_view(WidgetKind::StepsStrip, || {
+                strip.view(shape::radius(half(steps::RADIUS)))
+            });
+            return Some(view.map(Msg::Steps));
         }
         if let Some(pin) = self.pins.iter().find(|p| p.id == window) {
             let id = pin.id;
             return Some(pin_view(pin).map(move |msg| Msg::Pin(id, msg)));
         }
         if let Some((_, card)) = self.what_card.as_ref().filter(|(c, _)| *c == window) {
-            return Some(spoken(|| what_card::view(card)).map(Msg::WhatCard));
+            return Some(
+                host::sized_view(WidgetKind::WhatCard, || spoken(|| what_card::view(card)))
+                    .map(Msg::WhatCard),
+            );
         }
         if let Some((_, card)) = self.update_card.as_ref().filter(|(c, _)| *c == window) {
-            let radius = shape::radius(update_card::RADIUS);
-            return Some(spoken(|| update_card::view(card, radius)).map(Msg::UpdateCard));
+            let radius = host::sized(WidgetKind::UpdateCard, || {
+                shape::radius(half(update_card::RADIUS))
+            });
+            let view = host::sized_view(WidgetKind::UpdateCard, || {
+                spoken(|| update_card::view(card, radius))
+            });
+            return Some(view.map(Msg::UpdateCard));
         }
         if let Some((_, pill, _)) = self.update_pill.as_ref().filter(|(p, ..)| *p == window) {
-            let radius = shape::radius(update_pill::RADIUS);
+            let radius = host::sized(WidgetKind::UpdatePill, || {
+                shape::radius(half(update_pill::RADIUS))
+            });
             let still = crate::shared::kit::motion::reduced();
-            let view = spoken(|| update_pill::view(pill, radius, self.pill_turn, still));
+            let view = host::sized_view(WidgetKind::UpdatePill, || {
+                spoken(|| update_pill::view(pill, radius, self.pill_turn, still))
+            });
             return Some(view.map(Msg::UpdatePill));
         }
         if let Some((_, menu)) = self.tray_menu.as_ref().filter(|(m, _)| *m == window) {
@@ -2657,22 +2473,24 @@ impl Windows {
             self.toasts.iter().find(|(t, ..)| *t == window),
         ) && *id == window
         {
-            let radius = shape::radius(toast::RADIUS);
-            return Some(spoken(|| {
-                crate::shared::kit::toast::with_actions(
-                    text,
-                    *tone,
-                    radius,
-                    vec![
-                        (t!(st_card_open), Msg::ExportedOpen),
-                        (t!(st_show_folder), Msg::ExportedShow),
-                    ],
-                )
+            let radius = host::sized(WidgetKind::Toast, || shape::radius(half(toast::RADIUS)));
+            return Some(host::sized_view(WidgetKind::Toast, || {
+                spoken(|| {
+                    crate::shared::kit::toast::with_actions(
+                        text,
+                        *tone,
+                        radius,
+                        vec![
+                            (t!(st_card_open), Msg::ExportedOpen),
+                            (t!(st_show_folder), Msg::ExportedShow),
+                        ],
+                    )
+                })
             }));
         }
         if let Some((_, text, tone, action)) = self.toasts.iter().find(|(t, ..)| *t == window) {
-            let radius = shape::radius(toast::RADIUS);
-            return Some(match action {
+            let radius = host::sized(WidgetKind::Toast, || shape::radius(half(toast::RADIUS)));
+            return Some(host::sized_view(WidgetKind::Toast, || match action {
                 Some(a) => spoken(|| {
                     let pill = crate::shared::kit::toast::with_action(
                         text,
@@ -2688,7 +2506,7 @@ impl Windows {
                         crate::shared::kit::toast::size_with_action(text, a).width - 2.0 * radius;
                     let line = container(iced::widget::Space::new())
                         .width((full * left).max(0.0))
-                        .height(TIMER_H)
+                        .height(len(TIMER_H))
                         .style(|_| {
                             container::Style::default()
                                 .background(crate::shared::kit::themes::c().accent)
@@ -2701,7 +2519,7 @@ impl Windows {
                     stack![pill, line].into()
                 }),
                 None => spoken(|| toast::view(text, *tone, radius)),
-            });
+            }));
         }
         if let Some((id, state)) = &self.settings
             && *id == window
@@ -3025,6 +2843,236 @@ fn apply_from(old: &Config, cfg: Config) {
     }
 }
 
+impl Windows {
+    /// A message of the Settings window: its own `update`, then what the outcome asks of us
+    /// (the auto-save write among them: it must always run, or the window saves nothing again).
+    fn settings_message(&mut self, msg: settings::Message) -> Task<Msg> {
+        // A landed write takes effect even if the window was closed meanwhile.
+        if let settings::Message::Written(done) = &msg
+            && let Some((before, now)) = done.landed()
+        {
+            apply_from(before, now.clone());
+        }
+        if matches!(msg, settings::Message::StudioWritten)
+            && let Some((_, s)) = &mut self.studio
+        {
+            s.prefs_reread();
+        }
+        if let Some((id, state)) = &mut self.settings {
+            let id = *id;
+            let outcome = settings::update(state, msg);
+            let leaving = state.leaving();
+            let extras = settings_extras(state);
+            let keys = state.take_key_jobs();
+            let keys = Task::batch(keys.into_iter().map(|(song, job)| {
+                crate::app::background::background(move |tx| {
+                    let _ = tx.unbounded_send(job.run());
+                })
+                .map(move |k| {
+                    Msg::Settings(match song {
+                        true => settings::Message::SongKey(k),
+                        false => settings::Message::ApiKey(k),
+                    })
+                })
+            }));
+            let keys = Task::batch([keys, extras]);
+            match outcome {
+                settings::Outcome::Saved(_) => {} // applied above, when the write landed
+                settings::Outcome::Write(w) => return Task::batch([keys, write_task(w)]),
+                settings::Outcome::Browse => return Task::batch([keys, pick_folder()]),
+                // Settings > Studio's button: the Studio opens with its preferences dialog
+                settings::Outcome::OpenWhatCard => {
+                    return Task::batch([keys, self.open_what_card()]);
+                }
+                settings::Outcome::ShowWelcome => {
+                    return Task::batch([keys, self.open(Kind::Onboarding)]);
+                }
+                // a Studio row: written like the Studio's own dialog, which reads it again
+                settings::Outcome::StudioChanged => {
+                    // written off the UI thread (fsync); the Studio reads it on `StudioWritten`
+                    let Some(job) = state.studio_write() else {
+                        return keys;
+                    };
+                    return Task::batch([
+                        keys,
+                        crate::app::background::background(move |tx| {
+                            let _ = tx.unbounded_send(job.run());
+                        })
+                        .map(Msg::Settings),
+                    ]);
+                }
+                settings::Outcome::OpenStudioPreferences => {
+                    return Task::batch([
+                        keys,
+                        self.open_studio(None),
+                        Task::done(Msg::Studio(
+                            crate::features::snip::screens::studio::Msg::OpenPrefs,
+                        )),
+                    ]);
+                }
+                settings::Outcome::OpenLink(url) => open_url(&url),
+                settings::Outcome::CopyDiagnostics => {
+                    let report =
+                        crate::shared::diagnostics::report(&crate::shared::config::current());
+                    let toast = match crate::features::circle::actions::copy::text(report) {
+                        Ok(()) => self.toast(t!(pill_diag), true, None, TOAST_MS),
+                        Err(e) => {
+                            crate::log!("[opencircle] copy diagnostics failed: {e}");
+                            self.toast(t!(pill_cant_copy), false, None, TOAST_MS)
+                        }
+                    };
+                    return Task::batch([keys, toast]);
+                }
+                settings::Outcome::CheckUpdate => crate::shared::update::check_now(),
+                settings::Outcome::RestartToUpdate => {
+                    return Task::batch([
+                        keys,
+                        Task::done(Msg::Run(crate::Trigger::RestartToUpdate)),
+                    ]);
+                }
+                settings::Outcome::WhatsNew => {
+                    return Task::batch([keys, self.whats_next()]);
+                }
+                settings::Outcome::History(clear) => {
+                    let tidy = crate::app::background::background(move |tx| {
+                        let _ = tx.unbounded_send(crate::shared::history::tidy(&clear));
+                    });
+                    let kept = tidy.map(|k| Msg::Settings(settings::Message::Kept(k)));
+                    return Task::batch([keys, kept]);
+                }
+                settings::Outcome::Fetch(key, names) => {
+                    let fetch = crate::app::background::background(move |tx| {
+                        use settings::previews::online;
+                        let ok = online::files(&names).is_some_and(|f| online::fetch(&f).is_ok());
+                        let _ = tx.unbounded_send(ok);
+                    });
+                    let done =
+                        fetch.map(move |ok| Msg::Settings(settings::Message::Fetched(key, ok)));
+                    return Task::batch([keys, done]);
+                }
+                settings::Outcome::ScrollTo(y) => {
+                    let to = iced::widget::scrollable::RelativeOffset {
+                        x: Some(0.0),
+                        y: Some(y),
+                    };
+                    return Task::batch([
+                        keys,
+                        iced::widget::operation::snap_to(
+                            crate::features::settings::search::PAGE,
+                            to,
+                        ),
+                    ]);
+                }
+                settings::Outcome::Focus(field) => {
+                    return Task::batch([keys, iced::widget::operation::focus(field)]);
+                }
+                settings::Outcome::LoadModels(job) => {
+                    let load = crate::app::background::background(move |tx| {
+                        let _ = tx.unbounded_send(job.run());
+                    });
+                    let done =
+                        load.map(|(ai, n)| Msg::Settings(settings::Message::ModelsLoaded(ai, n)));
+                    return Task::batch([keys, done]);
+                }
+                settings::Outcome::Glossaries(job) => {
+                    return Task::batch([
+                        keys,
+                        crate::app::background::background(move |tx| {
+                            let _ = tx.unbounded_send(job.run());
+                        })
+                        .map(|m| Msg::Settings(settings::Message::Glossaries(m))),
+                    ]);
+                }
+                settings::Outcome::SignIn(job) => {
+                    let run = crate::app::background::background(move |tx| {
+                        let _ = tx.unbounded_send(job.run());
+                    });
+                    let done =
+                        run.map(|(id, got)| Msg::Settings(settings::Message::SignedIn(id, got)));
+                    return Task::batch([keys, done]);
+                }
+                settings::Outcome::UpdateModels => {
+                    let update = crate::app::background::background(move |tx| {
+                        let (pairs, _) = crate::features::translate::mt::installed();
+                        let progress = |done: u64, total: u64| {
+                            let _ = tx.unbounded_send(settings::Message::ModelsProgress(
+                                done as f32 / total.max(1) as f32,
+                            ));
+                        };
+                        let got = match crate::features::translate::mt::update(&pairs, progress) {
+                            // Cancel: not a failure (the row is counted again)
+                            Err(crate::features::text_reading::OcrError::Stopped) => Ok(()),
+                            got => got.map_err(|e| {
+                                crate::features::text_reading::screens::model_download::why(&e)
+                            }),
+                        };
+                        let _ = tx.unbounded_send(settings::Message::ModelsUpdated(got));
+                    });
+                    return Task::batch([keys, update.map(Msg::Settings)]);
+                }
+                settings::Outcome::AddPair(at) => {
+                    let pair = &crate::features::translate::mt::PAIRS[at];
+                    let add = crate::app::background::background(move |tx| {
+                        let progress = |done: u64, total: u64| {
+                            let _ = tx.unbounded_send(settings::Message::PairProgress(
+                                done as f32 / total.max(1) as f32,
+                            ));
+                        };
+                        let got = match crate::features::translate::mt::add(pair, progress) {
+                            // Cancel: not a failure (the pair is simply not added)
+                            Err(crate::features::text_reading::OcrError::Stopped) => Ok(()),
+                            got => got.map_err(|e| {
+                                crate::features::text_reading::screens::model_download::why(&e)
+                            }),
+                        };
+                        let _ = tx.unbounded_send(settings::Message::PairAdded(got));
+                    });
+                    return Task::batch([keys, add.map(Msg::Settings)]);
+                }
+                settings::Outcome::None => {}
+            }
+            if leaving {
+                return Task::batch([keys, window::close(id)]);
+            }
+            return keys;
+        }
+        Task::none()
+    }
+}
+
+/// The update pill's place: the tray's corner, the main screen's bottom right, 16 px in and 12 px
+/// over the taskbar.
+fn pill_place(size: Size) -> Option<platform::monitor::Place> {
+    platform::monitor::places()
+        .into_iter()
+        .min_by_key(|m| (m.origin.0 != 0 || m.origin.1 != 0, m.origin))
+        .map(|m| {
+            Spot::Corner(Corner::BottomRight, 16.0, 12.0).place(screen::work_area(m), size, false)
+        })
+}
+
+/// Settings' write, off the UI thread (it answers `Message::Written`).
+#[cfg(not(test))]
+fn write_task(w: settings::Write) -> Task<Msg> {
+    crate::app::background::background(move |tx| {
+        let _ = tx.unbounded_send(w.run());
+    })
+    .map(|d| Msg::Settings(settings::Message::Written(d)))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the writes Settings asked for, run by the test (a task is not run in a test).
+    static PENDING_WRITES: std::cell::RefCell<Vec<settings::Write>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+fn write_task(w: settings::Write) -> Task<Msg> {
+    PENDING_WRITES.with(|p| p.borrow_mut().push(w));
+    Task::none()
+}
+
 // ---- the normal window; the others and `open` are in `platform::windows` (a test forbids any other opener) ----
 
 /// A normal window (Settings, Onboarding, the permission prompt): no OS title bar,
@@ -3195,7 +3243,7 @@ pub fn taken_notice(taken: &[String], told: &[String]) -> Option<String> {
 
 /// A toast's window size (logical px): the pill's (`screens::toast::size`).
 pub fn toast_size(text: &str) -> Size {
-    spoken(|| toast::size(text))
+    spoken_as(WidgetKind::Toast, || toast::size(text))
 }
 
 /// `build` with the layout direction of the app's language (the floating
@@ -3203,6 +3251,11 @@ pub fn toast_size(text: &str) -> Size {
 fn spoken<T>(build: impl FnOnce() -> T) -> T {
     let _dir = crate::shared::kit::dir::scope(crate::shared::app_language::rtl());
     build()
+}
+
+/// `spoken`, at the Widget size when `kind` is `sized` (its window size, measured as it is drawn).
+fn spoken_as<T>(kind: WidgetKind, build: impl FnOnce() -> T) -> T {
+    spoken(|| host::sized(kind, build))
 }
 
 /// One screenshot request on its own thread (Wayland), sent while the window asking

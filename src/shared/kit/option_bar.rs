@@ -3,6 +3,7 @@
 //! (the pills' radius, 2 px apart); groups are split by a 1 x 20 hairline.
 //! Colours, size dots, toggles, values and buttons are all cells; only the
 //! Done group is filled with the accent.
+use super::scale::{half, len};
 use iced::widget::{Space, button, container, text};
 use iced::{Border, Center, Color, Element, Fill, Length};
 
@@ -86,7 +87,7 @@ pub fn group<'a, Message: 'a>(
     cells: Vec<Element<'a, Message>>,
     accent: bool,
 ) -> Element<'a, Message> {
-    let row = dir::row(cells).spacing(GAP).align_y(Center);
+    let row = dir::row(cells).spacing(len(GAP)).align_y(Center);
     let raised = in_scope();
     let group = match (raised, accent) {
         // style E: a raised segment on the row's tray (the Done group stays `accent`)
@@ -94,23 +95,27 @@ pub fn group<'a, Message: 'a>(
         _ => container(row).style(move |_| container::Style {
             background: Some(if accent { c().accent } else { c().track }.into()),
             border: Border::default().rounded(if raised {
-                radius::CARD
+                half(radius::CARD)
             } else {
-                radius::CONTROL
+                half(radius::CONTROL)
             }),
             ..container::Style::default()
         }),
     };
-    group.padding(PAD).height(HEIGHT).center_y(HEIGHT).into()
+    group
+        .padding(len(PAD))
+        .height(len(HEIGHT))
+        .center_y(len(HEIGHT))
+        .into()
 }
 
 /// The hairline between two groups (hidden in style E floating rows where
 /// raised segments separate groups on their own).
 pub fn hairline<'a, Message: 'a>() -> Element<'a, Message> {
     if in_scope() {
-        return Space::new().width(0).height(0).into();
+        return Space::new().width(0.0).height(0.0).into();
     }
-    container(Space::new().width(1).height(HAIR_H))
+    container(Space::new().width(len(1.0)).height(len(HAIR_H)))
         .style(|_| container::Style {
             background: Some(c().divider.into()),
             ..container::Style::default()
@@ -129,14 +134,18 @@ fn cell<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let live = press.is_some();
     let raised = in_scope();
-    let cell_r = if raised { radius::TRACK } else { radius::PILL };
+    let cell_r = if raised {
+        half(radius::TRACK)
+    } else {
+        half(radius::PILL)
+    };
     let ring = press.as_ref().is_some_and(note);
-    let pad = if width.is_some() { 0.0 } else { WORDS_PAD };
+    let pad = if width.is_some() { 0.0 } else { len(WORDS_PAD) };
     let body = container(content).center_y(Fill).padding([0.0, pad]);
     let b = button(body)
-        .height(CELL)
+        .height(len(CELL))
         .width(width.map_or(Length::Shrink, Length::Fixed))
-        .padding(0)
+        .padding(0.0)
         .style(move |_, status| {
             let hot = live && matches!(status, button::Status::Hovered | button::Status::Pressed);
             let (fill, edge) = match () {
@@ -161,8 +170,14 @@ fn cell<'a, Message: Clone + 'static>(
                 background: fill.map(Into::into),
                 text_color: ink,
                 border: match ring {
-                    true => Border::default().rounded(cell_r).width(2).color(c().accent),
-                    false => Border::default().rounded(radius::PILL).width(1).color(edge),
+                    true => Border::default()
+                        .rounded(cell_r)
+                        .width(len(2.0))
+                        .color(c().accent),
+                    false => Border::default()
+                        .rounded(half(radius::PILL))
+                        .width(len(1.0))
+                        .color(edge),
                 },
                 ..button::Style::default()
             }
@@ -196,8 +211,8 @@ pub fn glyph_cell<'a, Message: Clone + 'static>(
 ) -> Element<'a, Message> {
     let g = text(glyph).font(super::icon::FONT).size(14);
     cell(
-        container(g).center_x(CELL).into(),
-        Some(CELL),
+        container(g).center_x(len(CELL)).into(),
+        Some(len(CELL)),
         on,
         false,
         press,
@@ -226,11 +241,11 @@ pub fn swatch<'a, Message: Clone + 'static>(
             ..colour
         },
     };
-    let dot =
-        container(Space::new().width(SWATCH).height(SWATCH)).style(move |_| container::Style {
+    let dot = container(Space::new().width(len(SWATCH)).height(len(SWATCH))).style(move |_| {
+        container::Style {
             background: Some(colour.into()),
             border: Border::default()
-                .rounded(radius::FULL)
+                .rounded(half(radius::FULL))
                 .width(if picked { 2.0 } else { 1.5 })
                 .color(if picked {
                     c().text
@@ -241,10 +256,11 @@ pub fn swatch<'a, Message: Clone + 'static>(
                     }
                 }),
             ..container::Style::default()
-        });
+        }
+    });
     cell(
-        container(dot).center_x(CELL).into(),
-        Some(CELL),
+        container(dot).center_x(len(CELL)).into(),
+        Some(len(CELL)),
         picked,
         false,
         press,
@@ -272,12 +288,12 @@ pub fn dot<'a, Message: Clone + 'static>(
     let d = DOTS[i.min(2)];
     let dot = container(Space::new().width(d).height(d)).style(move |_| container::Style {
         background: Some(if picked { c().text } else { c().text_sub }.into()),
-        border: Border::default().rounded(radius::FULL),
+        border: Border::default().rounded(half(radius::FULL)),
         ..container::Style::default()
     });
     cell(
-        container(dot).center_x(CELL).into(),
-        Some(CELL),
+        container(dot).center_x(len(CELL)).into(),
+        Some(len(CELL)),
         picked,
         false,
         press,
@@ -302,16 +318,19 @@ pub fn picture_cell<'a, Message: Clone + 'static>(
     press: Option<Message>,
 ) -> Element<'a, Message> {
     let shown = container(iced::widget::image(picture).content_fit(iced::ContentFit::Cover))
-        .width(24)
-        .height(16)
+        .width(len(24.0))
+        .height(len(16.0))
         .clip(true)
         .style(|_| container::Style {
-            border: Border::default().rounded(4).width(1).color(c().divider),
+            border: Border::default()
+                .rounded(half(4.0))
+                .width(len(1.0))
+                .color(c().divider),
             ..container::Style::default()
         });
     let cell = cell(
-        container(shown).center_x(PICTURE_CELL).into(),
-        Some(PICTURE_CELL),
+        container(shown).center_x(len(PICTURE_CELL)).into(),
+        Some(len(PICTURE_CELL)),
         on_,
         false,
         press,
@@ -328,7 +347,10 @@ pub fn value<'a, Message: 'a>(words: String) -> Element<'a, Message> {
         .size(11.5)
         .font(super::text::mono(iced::font::Weight::Medium))
         .color(c().text);
-    container(t).center_y(CELL).padding([0.0, 8.0]).into()
+    container(t)
+        .center_y(len(CELL))
+        .padding([0.0, len(8.0)])
+        .into()
 }
 
 /// A name inside a group ("Size"): muted, not pressable.
@@ -337,7 +359,10 @@ pub fn caption<'a, Message: 'a>(words: &'a str) -> Element<'a, Message> {
         .size(12)
         .font(super::text::font(Role::CONTROL))
         .color(c().text_sub);
-    container(t).center_y(CELL).padding([0.0, 6.0]).into()
+    container(t)
+        .center_y(len(CELL))
+        .padding([0.0, len(6.0)])
+        .into()
 }
 
 #[cfg(test)]

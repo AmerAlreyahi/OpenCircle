@@ -11,6 +11,7 @@
 //! the list first). Mirrored in a right-to-left view (`kit::dir`). From kit
 //! parts only (`option_list`).
 //! Picks last for the session and are remembered as recent (config).
+use crate::shared::kit::scale::len;
 use iced::widget::{Space, column, container, mouse_area, row};
 use iced::{Center, Element, Fill, Size, Vector};
 
@@ -31,7 +32,6 @@ use crate::t;
 
 /// A chip, and the gaps inside each style E segment (128 x 34 chips, 24 px arrow).
 pub const CHIP: Size = Size::new(128.0, size::ICON_BUTTON);
-pub const CHIP_HEIGHT: f32 = CHIP.height;
 pub const SPACING: f32 = widget_e::SEGMENT_GAP;
 const ARROW: f32 = 24.0;
 const PAD: f32 = widget_e::TRAY_PAD_X;
@@ -41,8 +41,10 @@ pub const WIDTH: f32 = 2.0 * CHIP.width + ARROW + 2.0 * SPACING;
 /// The chips segment width (chips + segment padding/border).
 const CHIPS_SEG: f32 = SEG_EXTRA + WIDTH;
 /// The tail segment width: Original, Snip, Glossary (34 px each) + quiet x (28 px).
+#[cfg(test)]
 pub const SLOT: f32 = SEG_EXTRA + 3.0 * size::ICON_BUTTON + widget_e::QUIET_X + 3.0 * SPACING;
 /// The pill: its size never changes (style E two-segment tray, 52 px tall).
+#[cfg(test)]
 pub const PILL: Size = Size::new(
     2.0 * PAD + CHIPS_SEG + space::GAP + SLOT,
     CHIP.height + 2.0 * widget_e::SEGMENT_PAD_Y_PILL + 2.0 * widget_e::TRAY_PAD_Y,
@@ -50,6 +52,45 @@ pub const PILL: Size = Size::new(
 /// The open list (fixed) and its gap under the pill.
 pub const LIST: Size = Size::new(widget_e::MENU_W_LANG, 350.0);
 pub const LIST_GAP: f32 = 6.0;
+/// The pill's and the list's numbers at the Widget size (the consts above are M's, the tokens
+/// the tests and the other screens read); every one is built from the scaled parts, so the
+/// pieces always add up to the whole.
+pub mod scaled {
+    use super::*;
+    pub fn chip() -> Size {
+        Size::new(len(CHIP.width), len(CHIP.height))
+    }
+    pub fn spacing() -> f32 {
+        len(SPACING)
+    }
+    pub fn pad() -> f32 {
+        len(PAD)
+    }
+    pub fn seg_extra() -> f32 {
+        2.0 * len(widget_e::SEGMENT_PAD_X)
+    }
+    pub fn width() -> f32 {
+        2.0 * chip().width + len(ARROW) + 2.0 * spacing()
+    }
+    pub fn slot() -> f32 {
+        seg_extra() + 3.0 * len(size::ICON_BUTTON) + len(widget_e::QUIET_X) + 3.0 * spacing()
+    }
+    pub fn pill() -> Size {
+        Size::new(
+            2.0 * pad() + seg_extra() + width() + len(space::GAP) + slot(),
+            chip().height
+                + 2.0 * len(widget_e::SEGMENT_PAD_Y_PILL)
+                + 2.0 * len(widget_e::TRAY_PAD_Y),
+        )
+    }
+    pub fn list() -> Size {
+        Size::new(len(LIST.width), len(LIST.height))
+    }
+    pub fn list_gap() -> f32 {
+        len(LIST_GAP)
+    }
+}
+
 /// Inside the list: its padding, the search field, the rows' room (300).
 const LIST_PAD: f32 = 6.0;
 const SEARCH_H: f32 = 32.0;
@@ -116,8 +157,8 @@ enum Item {
 impl Item {
     fn height(&self) -> f32 {
         match self {
-            Item::Group(..) => GROUP_H,
-            _ => ROW_H,
+            Item::Group(..) => len(GROUP_H),
+            _ => len(ROW_H),
         }
     }
 }
@@ -362,7 +403,7 @@ impl Picker {
 
     /// The rows' room: less the hint's foot while it shows.
     fn body_h(&self) -> f32 {
-        BODY_H - if self.hint() { FOOT_H } else { 0.0 }
+        len(BODY_H) - if self.hint() { len(FOOT_H) } else { 0.0 }
     }
 
     /// The last `top` that still fills the room.
@@ -446,7 +487,7 @@ impl Picker {
                     .unwrap_or_default(),
             };
             let open = self.open == Some(side);
-            let size = (CHIP.width, CHIP.height);
+            let size = (scaled::chip().width, scaled::chip().height);
             opener(
                 label.into(),
                 side == Side::Target,
@@ -460,13 +501,14 @@ impl Picker {
         } else {
             Icon::Forward
         };
-        let arrow = container(icon(glyph, size::ICON_SMALL).color(c().text_muted)).center_x(ARROW);
+        let arrow =
+            container(icon(glyph, size::ICON_SMALL).color(c().text_muted)).center_x(len(ARROW));
         dir::row([
             chip(Side::Source, &self.source),
             arrow.into(),
             chip(Side::Target, &self.target),
         ])
-        .spacing(SPACING)
+        .spacing(scaled::spacing())
         .align_y(Center)
         .into()
     }
@@ -479,13 +521,15 @@ impl Picker {
         tail: Element<'a, M>,
     ) -> Element<'a, M> {
         let chips: Element<'a, M> = crate::shared::kit::surface::segment_pad(
-            widget_e::SEGMENT_PAD_Y_PILL,
+            len(widget_e::SEGMENT_PAD_Y_PILL),
             self.chips().map(map),
         )
         .into();
-        let line = dir::row([chips, tail]).spacing(space::GAP).align_y(Center);
+        let line = dir::row([chips, tail])
+            .spacing(len(space::GAP))
+            .align_y(Center);
         tray(false, radius::FULL, Join::None, line)
-            .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
+            .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
             .into()
     }
 
@@ -496,14 +540,17 @@ impl Picker {
         let side = self.open?;
         let rtl = dir::rtl();
         let (start, end) = match rtl {
-            true => (PAD + SLOT + space::GAP, PILL.width - PAD),
-            false => (PAD, PAD + CHIPS_SEG),
+            true => (
+                scaled::pad() + scaled::slot() + len(space::GAP),
+                scaled::pill().width - scaled::pad(),
+            ),
+            false => (scaled::pad(), scaled::pad() + CHIPS_SEG),
         };
         let x = match (side == Side::Source) != rtl {
             true => start,
-            false => end - LIST.width,
+            false => end - scaled::list().width,
         };
-        Some(Vector::new(x, PILL.height + LIST_GAP))
+        Some(Vector::new(x, scaled::pill().height + scaled::list_gap()))
     }
 
     /// The open list, `LIST` big. Nothing when closed.
@@ -529,10 +576,12 @@ impl Picker {
             }
             used += item.height();
             let line: Element<'_, Msg> = match item {
-                Item::Group(key) => group(tr(*key), GROUP_H),
+                Item::Group(key) => group(tr(*key), len(GROUP_H)),
                 Item::Empty => {
                     let none = muted(Role::CONTROL, t!(pk_none));
-                    let none = container(none).center_y(ROW_H).padding([0.0, ROW_PAD]);
+                    let none = container(none)
+                        .center_y(len(ROW_H))
+                        .padding([0.0, len(ROW_PAD)]);
                     match rtl {
                         true => none.align_right(Fill).into(),
                         false => none.width(Fill).into(),
@@ -568,26 +617,26 @@ impl Picker {
                     let bold = (name.to_lowercase().len() == name.len() && !q.is_empty())
                         .then(|| name.to_lowercase().find(&q).map(|a| (a, a + q.len())))
                         .flatten();
-                    let row = choice(name, bold, look, ROWS_W, Msg::Pick(code.clone()));
+                    let row = choice(name, bold, look, len(ROWS_W), Msg::Pick(code.clone()));
                     let row = mouse_area(row)
                         .on_enter(Msg::Hover(Some(i)))
                         .on_exit(Msg::Hover(None));
-                    container(row).center_y(ROW_H).into()
+                    container(row).center_y(len(ROW_H)).into()
                 }
             };
             rows = rows.push(line);
         }
-        let rows = mouse_area(container(rows).width(ROWS_W).height(room)).on_scroll(|d| {
+        let rows = mouse_area(container(rows).width(len(ROWS_W)).height(room)).on_scroll(|d| {
             Msg::Wheel(match d {
                 iced::mouse::ScrollDelta::Lines { y, .. } => -3.0 * y,
-                iced::mouse::ScrollDelta::Pixels { y, .. } => -y / ROW_H,
+                iced::mouse::ScrollDelta::Pixels { y, .. } => -y / len(ROW_H),
             })
         });
         // the scroller, where there is more than the room shows
         let total: f32 = items.iter().map(Item::height).sum();
         let thumb: Element<'_, Msg> = match total > room {
             true => {
-                let len = (room * room / total).max(THUMB_MIN);
+                let len = (room * room / total).max(len(THUMB_MIN));
                 let before: f32 = items[..self.top].iter().map(Item::height).sum();
                 let y = (before / total * room).min(room - len);
                 column![Space::new().height(y), scroll::thumb(len)].into()
@@ -598,26 +647,26 @@ impl Picker {
         if rtl {
             body.reverse();
         }
-        let mut list = column![search, Space::new().height(LIST_PAD), row(body)];
+        let mut list = column![search, Space::new().height(len(LIST_PAD)), row(body)];
         if self.hint() {
             let hint = sub(Role::META, t!(pk_needs_ai));
             let line = container(
                 dir::row([needs_ai(true), hint.into()])
-                    .spacing(HINT_GAP)
+                    .spacing(len(HINT_GAP))
                     .align_y(Center),
             )
-            .center_y(ROW_H)
-            .padding([0.0, ROW_PAD]);
+            .center_y(len(ROW_H))
+            .padding([0.0, len(ROW_PAD)]);
             let line = match rtl {
                 true => line.align_right(Fill),
                 false => line.width(Fill),
             };
-            list = list.push(column![Space::new().height(FOOT_GAP), divider(), line]);
+            list = list.push(column![Space::new().height(len(FOOT_GAP)), divider(), line]);
         }
         let list = option_list::frame(list)
-            .padding(LIST_PAD)
-            .width(LIST.width)
-            .height(LIST.height);
+            .padding(len(LIST_PAD))
+            .width(scaled::list().width)
+            .height(scaled::list().height);
         Some(keyed(list, |key, _shift| {
             use iced::keyboard::key::Named;
             Some(match key {

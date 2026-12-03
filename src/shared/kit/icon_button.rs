@@ -4,6 +4,7 @@
 //! 2 px inset edge (no scale on the CPU renderer); Tab's focus an
 //! `accent_soft` fill (no ring); no `on_press` = dimmed,
 //! no hover. Every state keeps the same layout.
+use super::scale::{half, len};
 use iced::widget::{button, container, text};
 use iced::{Border, Color, Element, Fill};
 
@@ -133,7 +134,7 @@ pub fn quiet_small<'a, Message: Clone + 'a>(
         focused,
     };
     made(
-        text(glyph).font(FONT).size(size::ICON_SMALL),
+        text(glyph).font(FONT).size(len(size::ICON_SMALL)),
         look,
         state,
         on_press,
@@ -199,10 +200,10 @@ pub fn quiet_style(
 }
 
 fn glyph_text<'a>(glyph: char) -> iced::widget::Text<'a> {
-    text(glyph).font(FONT).size(size::ICON)
+    text(glyph).font(FONT).size(len(size::ICON))
 }
 
-/// How `made` draws a button: its corners and side; `accent` shows the active one
+/// How `made` draws a button (token values; `made` scales them): its corners and side; `accent` shows the active one
 /// as `accent_soft` + `accent` (not raised); `quiet` rests in `text_muted`.
 #[derive(Clone, Copy)]
 struct Look {
@@ -234,7 +235,7 @@ impl Look {
 /// one only add their fill.
 fn made_style(look: Look, state: State, live: bool, status: button::Status) -> button::Style {
     use button::Status;
-    let corner = look.corner;
+    let corner = half(look.corner);
     let tinted = state.active && look.accent;
     let veiled = state.active && look.veil;
     let rest = match () {
@@ -262,7 +263,7 @@ fn made_style(look: Look, state: State, live: bool, status: button::Status) -> b
             style.text_color = c().text;
         }
         if state.active && !(live && status == Status::Pressed) {
-            style.border = style.border.width(1.0).color(c().elevated_border);
+            style.border = style.border.width(len(1.0)).color(c().elevated_border);
         }
     }
     if !live {
@@ -278,11 +279,11 @@ fn made<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     let live = on_press.is_some();
-    let corner = look.corner;
+    let corner = half(look.corner);
     super::focus::press(
         button(container(content).center(Fill))
-            .width(look.side)
-            .height(look.side)
+            .width(len(look.side))
+            .height(len(look.side))
             .padding(0)
             .style(move |_, status| made_style(look, state, live, status)),
         corner,
@@ -325,7 +326,7 @@ pub fn group_mark<'a, Message: Clone + 'a>(button: Element<'a, Message>) -> Elem
     let mark = container(canvas(Mark).width(MARK).height(MARK))
         .width(Fill)
         .height(Fill)
-        .padding(5)
+        .padding(len(5.0))
         .align_x(if super::dir::rtl() {
             iced::alignment::Horizontal::Left
         } else {

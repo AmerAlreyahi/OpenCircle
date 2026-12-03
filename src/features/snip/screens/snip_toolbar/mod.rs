@@ -250,7 +250,7 @@ impl SnipToolbar {
     /// tool has no options.
     pub fn dock_size(&self) -> Size {
         let bar = self.bar_size();
-        Size::new(bar.width, bar.height + toolbar::ROW_ROOM)
+        Size::new(bar.width, bar.height + toolbar::row_room())
     }
 
     /// The canvas over its place and the toolbar with its top-left at
@@ -314,12 +314,12 @@ impl SnipToolbar {
                 toolbar::row_need(&self.annotator),
             );
             // (the row's tooltips open away from the toolbar: down under it, up above it)
-            let row_above_bar = row_above(at.y, size.height, toolbar::ROW_ROOM, screen.height);
+            let row_above_bar = row_above(at.y, size.height, toolbar::row_room(), screen.height);
             let join = Join::None; // (two separate widgets: both trays keep their round corners)
             let row =
                 toolbar::options_row_tips(&self.annotator, x1 - x0, row_tips(row_above_bar), join);
             let room = if row.is_some() {
-                toolbar::ROW_ROOM
+                toolbar::row_room()
             } else {
                 0.0
             };
@@ -394,8 +394,8 @@ fn row_above(bar_y: f32, bar_h: f32, room: f32, screen_h: f32) -> bool {
 /// The row's top: under the toolbar, or above it.
 fn row_y(bar_y: f32, bar_h: f32, above: bool) -> f32 {
     match above {
-        false => bar_y + bar_h + toolbar::ROW_GAP,
-        true => bar_y - toolbar::ROW_GAP - toolbar::ROW_H,
+        false => bar_y + bar_h + toolbar::row_gap(),
+        true => bar_y - toolbar::row_gap() - toolbar::row_h(),
     }
 }
 
@@ -425,7 +425,7 @@ fn toolbar_tips(
 /// most `max_zoom`): centred, scaled down to leave room for Snip's toolbar
 /// docked under it.
 fn fit(size: Size, screen: Size, max_zoom: f32) -> (Point, f32) {
-    let toolbar = toolbar::size().height + toolbar::ROW_ROOM;
+    let toolbar = toolbar::size().height + toolbar::row_room();
     let room = Size::new(
         screen.width - 2.0 * GAP,
         screen.height - 2.0 * GAP - BOTTOM_GAP - toolbar,

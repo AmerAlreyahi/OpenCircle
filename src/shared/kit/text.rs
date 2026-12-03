@@ -317,8 +317,8 @@ fn run<'a>(role: Role, s: impl IntoFragment<'a>, base: bool) -> Text<'a> {
 pub fn size(role: Role) -> f32 {
     zoom()
         * match role.mono {
-            true => role.size,
-            false => super::dir::size(role.size),
+            true => super::scale::half(role.size),
+            false => super::dir::size(super::scale::half(role.size)),
         }
 }
 

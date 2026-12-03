@@ -1,5 +1,6 @@
 //! `.oc-track` with `.oc-pills` and the gliding thumb: one choice of a few.
 //! An on/off setting is a `switch` (C7), not a segmented control.
+use super::scale::{half, len};
 use iced::widget::{Space, button, container, row, stack, text};
 use iced::{Border, Element, Fill, Size};
 
@@ -16,7 +17,7 @@ fn pill_width(label: &str) -> f32 {
         super::text::size(Role::CONTROL),
         super::text::font(Role::CONTROL),
     );
-    (24.0 + (7.0 * label.chars().count() as f32).max(drawn.ceil())).max(42.0)
+    (len(24.0) + (len(7.0) * label.chars().count() as f32).max(drawn.ceil())).max(len(42.0))
 }
 
 /// Radius 10 track (`track`, divider edge, 3 px inside), 7.5 px pills; the
@@ -33,9 +34,9 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
 ) -> Element<'a, Message> {
     let mut widths: Vec<f32> = options.iter().map(|&(_, l)| pill_width(l)).collect();
     let n = widths.len().max(1) as f32;
-    let room = size::CONTROL_COLUMN
-        - 2.0 * space::TRACK_PAD
-        - space::TRACK_GAP * (n - 1.0)
+    let room = len(size::CONTROL_COLUMN)
+        - 2.0 * len(space::TRACK_PAD)
+        - len(space::TRACK_GAP) * (n - 1.0)
         - widths.iter().sum::<f32>();
     for w in &mut widths {
         *w += (room / n).max(0.0);
@@ -97,7 +98,7 @@ pub fn inline_keyed<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
 
 fn keyed_widths<T>(options: &[(T, &str)]) -> Vec<f32> {
     (options.iter())
-        .map(|&(_, l)| pill_width(l) + MARK + 2.0 * MARK_GAP + KEY)
+        .map(|&(_, l)| pill_width(l) + len(MARK) + 2.0 * len(MARK_GAP) + len(KEY))
         .collect()
 }
 
@@ -105,8 +106,8 @@ fn keyed_widths<T>(options: &[(T, &str)]) -> Vec<f32> {
 pub fn keyed_width<T>(options: &[(T, &str)]) -> f32 {
     let n = options.len() as f32;
     keyed_widths(options).iter().sum::<f32>()
-        + space::TRACK_GAP * (n - 1.0).max(0.0)
-        + 2.0 * (space::TRACK_PAD + 1.0)
+        + len(space::TRACK_GAP) * (n - 1.0).max(0.0)
+        + 2.0 * (len(space::TRACK_PAD) + 1.0)
 }
 
 /// The full-width track (onboarding's steps, `oc-track w-full` with `flex-1`
@@ -131,13 +132,13 @@ pub fn spread<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
 /// every pill shrinks alike (`false`) and the text is cut rather than wrapped.
 pub fn spread_layout(width: f32, labels: &[&str]) -> (Vec<f32>, bool) {
     let n = labels.len().max(1) as f32;
-    let inner = width - 2.0 * (space::TRACK_PAD + 1.0) - space::TRACK_GAP * (n - 1.0);
+    let inner = width - 2.0 * (len(space::TRACK_PAD) + 1.0) - len(space::TRACK_GAP) * (n - 1.0);
     let role = Role::STEP;
     let need: Vec<f32> = labels
         .iter()
         .map(|l| {
             let drawn = super::text::width(l, super::text::size(role), super::text::font(role));
-            drawn.ceil() + 2.0 * SPREAD_PAD
+            drawn.ceil() + 2.0 * len(SPREAD_PAD)
         })
         .collect();
     let spare = inner - need.iter().sum::<f32>();
@@ -189,7 +190,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             if v == value {
                 return (x, w);
             }
-            x += w + GAP;
+            x += w + len(GAP);
         }
         (0.0, 0.0)
     };
@@ -198,17 +199,17 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     let (x, w) = (x0 + (x1 - x0) * glide, w0 + (w1 - w0) * glide);
     let thumb = row![
         Space::new().width(x),
-        container(Space::new().width(w).height(PILL)).style(|_| container::Style {
+        container(Space::new().width(w).height(len(PILL))).style(|_| container::Style {
             background: Some(c().elevated.into()),
             border: Border::default()
-                .rounded(radius::PILL)
-                .width(1)
+                .rounded(half(radius::PILL))
+                .width(len(1.0))
                 .color(c().elevated_border),
             ..container::Style::default()
         }),
     ]
     // the base layer of the stack sets its size: as wide as all the pills
-    .width(widths.iter().map(|w| w + GAP).sum::<f32>() - GAP);
+    .width(widths.iter().map(|w| w + len(GAP)).sum::<f32>() - len(GAP));
     let pills = options
         .iter()
         .zip(widths)
@@ -228,13 +229,13 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 .width(drawn.ceil());
             let face: Element<'a, Message> = match mark {
                 Some((glyph, key)) => {
-                    let cap = container(super::keycap::small(key)).width(KEY);
+                    let cap = container(super::keycap::small(key)).width(len(KEY));
                     super::dir::row(vec![
                         super::icon::icon(glyph, MARK).into(),
                         words.into(),
                         cap.into(),
                     ])
-                    .spacing(MARK_GAP)
+                    .spacing(len(MARK_GAP))
                     .align_y(iced::Center)
                     .into()
                 }
@@ -242,8 +243,8 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             };
             let pill = button(container(face).center_x(Fill))
                 .width(w)
-                .padding([6, 0])
-                .height(PILL)
+                .padding([len(6.0), 0.0])
+                .height(len(PILL))
                 .on_press(on(value)) // mouse only: the track is one focus stop (`choices`)
                 .style(move |_, status| {
                     let hovered =
@@ -255,7 +256,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                         } else {
                             c().text_sub
                         },
-                        border: Border::default().rounded(radius::PILL),
+                        border: Border::default().rounded(half(radius::PILL)),
                         ..button::Style::default()
                     }
                 });
@@ -269,14 +270,14 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 None => pill.into(),
             }
         });
-    let pills = row(pills).spacing(GAP).height(PILL);
+    let pills = row(pills).spacing(len(GAP)).height(len(PILL));
     let track = container(stack![thumb, pills])
-        .padding(space::TRACK_PAD)
+        .padding(len(space::TRACK_PAD))
         .style(|_| container::Style {
             background: Some(c().track.into()),
             border: Border::default()
-                .rounded(radius::TRACK)
-                .width(1)
+                .rounded(half(radius::TRACK))
+                .width(len(1.0))
                 .color(c().divider),
             ..container::Style::default()
         });
@@ -321,7 +322,7 @@ pub fn presets<'a, Message: Clone + 'a>(
                 .height(SIDE[i])
                 .style(move |_| container::Style {
                     background: Some(ink(false).into()),
-                    border: Border::default().rounded(radius::FULL),
+                    border: Border::default().rounded(half(radius::FULL)),
                     ..container::Style::default()
                 })
                 .into(),
@@ -329,7 +330,7 @@ pub fn presets<'a, Message: Clone + 'a>(
         button(container(mark).center(Fill))
             .width(CELL.width)
             .height(CELL.height)
-            .padding(0)
+            .padding(0.0)
             .on_press(on(i)) // mouse only: the track is one focus stop (`choices`)
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -341,7 +342,7 @@ pub fn presets<'a, Message: Clone + 'a>(
                     },
                     text_color: ink(hot),
                     border: Border::default()
-                        .rounded(radius::PILL)
+                        .rounded(half(radius::PILL))
                         .width(if active { 1 } else { 0 })
                         .color(c().elevated_border),
                     ..button::Style::default()
@@ -349,13 +350,13 @@ pub fn presets<'a, Message: Clone + 'a>(
             })
             .into()
     });
-    let track = container(row(cells).spacing(space::TRACK_GAP))
-        .padding(space::TRACK_PAD)
+    let track = container(row(cells).spacing(len(space::TRACK_GAP)))
+        .padding(len(space::TRACK_PAD))
         .style(|_| container::Style {
             background: Some(c().track.into()),
             border: Border::default()
-                .rounded(radius::TRACK)
-                .width(1)
+                .rounded(half(radius::TRACK))
+                .width(len(1.0))
                 .color(c().divider),
             ..container::Style::default()
         });
@@ -373,7 +374,7 @@ fn choices<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let pick = std::rc::Rc::new(pick);
     let press = (n > 0).then(|| pick(chosen.map_or(0, |i| (i + 1) % n)));
-    super::focus::stop(track, radius::TRACK, press)
+    super::focus::stop(track, half(radius::TRACK), press)
         .steps(move |s| {
             let to = match (s, chosen) {
                 (super::focus::Step::On, Some(i)) => i + 1,

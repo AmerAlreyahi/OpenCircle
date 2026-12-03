@@ -2,6 +2,7 @@
 //! the logo and title, two columns of feature tiles (icon, name, one line, the user's own
 //! keys as keycaps) and a footer ("Open this any time [F1] . tray menu", Don't show
 //! tips). Pressing the heading drags the window.
+use super::scale::{half, len};
 use iced::widget::{Space, column, container, image, mouse_area};
 use iced::{Border, Center, Element, Fill, Size};
 
@@ -48,20 +49,26 @@ pub struct Words<'a> {
 /// The card's window (logical px) for `tiles` tiles.
 pub fn size(tiles: usize) -> Size {
     let rows = tiles.div_ceil(2) as f32;
-    let grid = rows * TILE_H + (rows - 1.0).max(0.0) * GAP;
-    Size::new(WIDTH, 2.0 * PAD + HEAD_H + GAP + grid + GAP + FOOT_H + 2.0)
+    let grid = rows * len(TILE_H) + (rows - 1.0).max(0.0) * len(GAP);
+    Size::new(
+        len(WIDTH),
+        2.0 * len(PAD) + len(HEAD_H) + len(GAP) + grid + len(GAP) + len(FOOT_H) + 2.0,
+    )
 }
 
 fn badge<'a, Message: 'a>(mark: Mark) -> Element<'a, Message> {
     let inner: Element<'a, Message> = match mark {
         Mark::Glyph(g) => icon_glyph(g, 16.0).color(c().accent).into(),
-        Mark::Logo => image(super::logo::logo(16)).width(16).height(16).into(),
+        Mark::Logo => image(super::logo::logo(16))
+            .width(len(16.0))
+            .height(len(16.0))
+            .into(),
     };
     container(inner)
-        .center(BADGE)
+        .center(len(BADGE))
         .style(|_| container::Style {
             background: Some(c().accent_soft.into()),
-            border: Border::default().rounded(9),
+            border: Border::default().rounded(half(9.0)),
             ..container::Style::default()
         })
         .into()
@@ -74,7 +81,7 @@ fn keys<'a, Message: 'a>(keys: &[String]) -> Element<'a, Message> {
             container(cap(k.as_str())).width(cap_width(k)).into()
         }),
     )
-    .spacing(4)
+    .spacing(len(4.0))
     .into()
 }
 
@@ -88,7 +95,7 @@ fn tile<'a, Message: 'a>(t: &Tile<'a>) -> Element<'a, Message> {
         .align_x(dir::start())
         .into(),
     ])
-    .spacing(10)
+    .spacing(len(10.0))
     .align_y(Center);
     let desc = container(sub(Role::ROW_DESC, t.desc))
         .width(Fill)
@@ -99,12 +106,12 @@ fn tile<'a, Message: 'a>(t: &Tile<'a>) -> Element<'a, Message> {
         desc,
         container(keys(&t.keys)).width(Fill).align_x(dir::start())
     ]
-    .spacing(8)
+    .spacing(len(8.0))
     .width(Fill);
     segment_card(radius::DROPDOWN, body)
-        .padding([12.0, 14.0])
+        .padding([len(12.0), len(14.0)])
         .width(Fill)
-        .height(TILE_H)
+        .height(len(TILE_H))
         .into()
 }
 
@@ -118,28 +125,31 @@ pub fn view<'a, Message: Clone + 'a>(
     let head = mouse_area(
         container(
             dir::row([
-                image(super::logo::logo(18)).width(18).height(18).into(),
+                image(super::logo::logo(18))
+                    .width(len(18.0))
+                    .height(len(18.0))
+                    .into(),
                 container(text(Role::CARD_HEADING, words.title))
                     .width(Fill)
                     .align_x(dir::start())
                     .into(),
                 quiet_close(false, Some(close)),
             ])
-            .spacing(10)
+            .spacing(len(10.0))
             .align_y(Center),
         )
-        .height(HEAD_H)
-        .center_y(HEAD_H)
+        .height(len(HEAD_H))
+        .center_y(len(HEAD_H))
         .padding(dir::pad(iced::Padding::ZERO.left(10.0).right(2.0))),
     )
     .on_press(drag); // mouse only: drags the card
-    let mut grid = column![].spacing(GAP);
+    let mut grid = column![].spacing(len(GAP));
     for pair in tiles.chunks(2) {
         let second: Element<'a, Message> = match pair.get(1) {
             Some(t) => tile(t),
             None => Space::new().width(Fill).into(),
         };
-        grid = grid.push(dir::row([tile(&pair[0]), second]).spacing(GAP));
+        grid = grid.push(dir::row([tile(&pair[0]), second]).spacing(len(GAP)));
     }
     let foot = dir::row([
         container(
@@ -148,7 +158,7 @@ pub fn view<'a, Message: Clone + 'a>(
                 container(cap(words.key)).width(cap_width(words.key)).into(),
                 sub(Role::ROW_DESC, format!("\u{b7} {}", words.tray)).into(),
             ])
-            .spacing(6)
+            .spacing(len(6.0))
             .align_y(Center),
         )
         .width(Fill)
@@ -164,11 +174,16 @@ pub fn view<'a, Message: Clone + 'a>(
     .padding(dir::pad(iced::Padding::ZERO.left(12.0).right(10.0)));
     tray(
         false,
-        CORNER,
+        half(CORNER),
         Join::None,
-        column![head, grid, container(foot).height(FOOT_H).center_y(FOOT_H)].spacing(GAP),
+        column![
+            head,
+            grid,
+            container(foot).height(len(FOOT_H)).center_y(len(FOOT_H))
+        ]
+        .spacing(len(GAP)),
     )
-    .padding(PAD)
+    .padding(len(PAD))
     .width(Fill)
     .height(Fill)
     .into()

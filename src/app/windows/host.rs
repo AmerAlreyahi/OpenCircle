@@ -6,7 +6,7 @@ use iced::window;
 
 use crate::shared::platform::windows::Motion;
 use crate::shared::widget::{
-    Behaviours as B, Capture, Dock, Esc, Keys, OpenAt, Remember, dismiss, memory, spawn,
+    Behaviours as B, Capture, Dock, Esc, Keys, OpenAt, Remember, dismiss, memory, scale, spawn,
 };
 
 /// Every floating widget window of ours. (Normal windows and the Linux long-capture
@@ -43,6 +43,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             remember: Remember::Session,
             dock: Dock::BesideArea,
             keys: Keys::Never,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -55,6 +56,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             capture: Capture::In,
             keys: Keys::Never,
             dismiss: Some(dismiss::RESULT),
+            sized: true,
             ..B::BASE
         },
     ),
@@ -64,6 +66,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             open_at: OpenAt::Centre,
             esc: Esc::Ask,
             capture: Capture::In,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -98,6 +101,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             keys: Keys::OnClick,
             over_snip: true,
             after_hand_off: true,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -107,6 +111,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             drag: true,
             esc: Esc::Close,
             leaves_grab: true,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -117,6 +122,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             capture: Capture::In,
             leaves_grab: true,
             keys: Keys::Never,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -125,6 +131,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             open_at: OpenAt::Centre,
             esc: Esc::Close,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -134,6 +141,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             open_at: OpenAt::Centre,
             esc: Esc::Close,
             capture: Capture::In,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -142,6 +150,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             open_at: OpenAt::Centre,
             capture: Capture::In,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -151,6 +160,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             open_at: OpenAt::Corner,
             capture: Capture::In,
             keys: Keys::Never,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -171,6 +181,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             esc: Esc::Ignore,
             over_snip: true,
             after_hand_off: true,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -180,6 +191,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             open_at: OpenAt::Corner,
             drag: true,
             keys: Keys::Never,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -191,6 +203,26 @@ pub fn behaviours(kind: WidgetKind) -> &'static B {
         .iter()
         .find_map(|(k, b)| (*k == kind).then_some(b))
         .expect("listed")
+}
+
+/// `build` (a view's parts, or its window size) at the Widget size when `kind` is `sized`:
+/// the window and its view always read the same factor (`widget::scale`).
+pub fn sized<T>(kind: WidgetKind, build: impl FnOnce() -> T) -> T {
+    match behaviours(kind).sized {
+        true => scale::sized(build),
+        false => build(),
+    }
+}
+
+/// `build`'s view at the Widget size when `kind` is `sized`, drawn at it too.
+pub fn sized_view<'a, M: 'a>(
+    kind: WidgetKind,
+    build: impl FnOnce() -> iced::Element<'a, M>,
+) -> iced::Element<'a, M> {
+    match behaviours(kind).sized {
+        true => scale::sized_view(build),
+        false => build(),
+    }
 }
 
 /// Opens `kind`'s window (undecorated, on top, cut to `radius`, faded in by `how`):
@@ -336,6 +368,52 @@ mod tests {
         assert!(b.click_through);
         assert!(!b.drag && b.dismiss.is_none() && b.esc == Esc::Ignore);
         assert_eq!(b.remember, Remember::No);
+    }
+
+    /// W02-10: the widgets that follow the Widget size, and only those (the others are the next
+    /// kinds to take it; Settings, Studio and the overlay are no host widgets at all).
+    #[test]
+    fn w02_10_the_sized_widgets_are_listed() {
+        let sized: Vec<_> = WIDGETS
+            .iter()
+            .filter(|(_, b)| b.sized)
+            .map(|(k, _)| *k)
+            .collect();
+        // every floating widget but the tray menu (an OS-style menu: it keeps the system's size) and
+        // the zone outlines and the area border (a line and a 2 px ring, no chrome)
+        let all: Vec<_> = WIDGETS
+            .iter()
+            .filter(|(k, _)| {
+                !matches!(
+                    k,
+                    WidgetKind::TrayMenu | WidgetKind::ZoneOutline | WidgetKind::AreaBorder
+                )
+            })
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(sized, all);
+        assert!(!behaviours(WidgetKind::TrayMenu).sized);
+        assert!(
+            !behaviours(WidgetKind::AreaBorder).sized,
+            "a 2 px ring: nothing to size"
+        );
+        // `sized` reads the setting for a sized kind and leaves any other kind at M
+        let mut c = crate::shared::config::Config::default();
+        c.general.widget_size = crate::shared::config::WidgetSize::Xl;
+        crate::shared::config::with_test_config(c, || {
+            let len = |k| sized_len(k);
+            assert_eq!(len(WidgetKind::RecordBar), 44.0);
+            assert_eq!(len(WidgetKind::Toast), 44.0);
+            assert_eq!(
+                len(WidgetKind::TrayMenu),
+                34.0,
+                "the tray menu stays as it is"
+            );
+        });
+    }
+
+    fn sized_len(kind: WidgetKind) -> f32 {
+        sized(kind, || crate::shared::kit::scale::len(34.0))
     }
 
     /// K1-3: the windows Linux's `leave_frame` takes out of a grab.

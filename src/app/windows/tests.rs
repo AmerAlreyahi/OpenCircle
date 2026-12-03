@@ -1590,6 +1590,224 @@ fn u06_8_only_the_bar_and_outlines_stay_out_of_captures() {
     assert!(seen(w.toasts.last().unwrap().0), "a pill");
 }
 
+/// W02-9: a widget's window is as big as the Widget size says, and a new size resizes the open
+/// ones at once: the recording bar (SPEC B: 44 / 52 / 60 / 68 high) and the result widget (323 /
+/// 380 / 437 / 494 wide).
+#[test]
+fn w02_9_a_widgets_window_follows_the_setting_and_resizes_at_once() {
+    use crate::features::snip::screens::record_bar::Bar;
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::shared::config::WidgetSize::{self, L, M, S, Xl};
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0));
+    let secs = std::time::Duration::from_secs(5);
+    let with = |size: WidgetSize, body: &mut dyn FnMut()| {
+        let mut c = Config::default();
+        c.general.widget_size = size;
+        config::with_test_config(c, body);
+    };
+    let last = |id: window::Id| {
+        platform::monitor::PLACED
+            .with(|p| p.borrow().iter().rev().find(|(w, _)| *w == id).copied())
+            .map(|(_, place)| place.px)
+    };
+    for (size, bar_h, thumb_w) in [(S, 44, 323), (M, 52, 380), (L, 60, 437), (Xl, 68, 494)] {
+        with(size, &mut || {
+            let mut w = Windows::default();
+            let _ = w.show_record_bar(Bar::new(false), screen, None);
+            let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+            let bar = last(w.record_bar_window().unwrap()).unwrap();
+            let thumb = last(w.record_thumb_window().unwrap()).unwrap();
+            assert_eq!((bar.1, thumb.0), (bar_h, thumb_w), "{size:?}");
+        });
+    }
+    // a new size, picked in Settings, resizes what is open: no reopening, no waiting for a beat
+    let mut c = Config::default();
+    c.general.widget_size = M;
+    config::with_test_config(c, || {
+        let mut w = Windows::default();
+        let _ = w.show_record_bar(Bar::new(false), screen, None);
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let (bar, thumb) = (
+            w.record_bar_window().unwrap(),
+            w.record_thumb_window().unwrap(),
+        );
+        assert_eq!((last(bar).unwrap().1, last(thumb).unwrap().0), (52, 380));
+        let _ = w.update(Msg::Settings(settings::Message::WidgetSize(Xl)));
+        assert_eq!(config::widget_size(), Xl);
+        assert_eq!(last(bar).unwrap().1, 68);
+        // (the result widget's window is resized in place, which `place_window` does not record)
+        let now = host::sized(host::WidgetKind::ResultWidget, || {
+            w.record_thumb().unwrap().size()
+        });
+        assert_eq!(now.width, 494.0);
+        assert_eq!(w.record_bar_window(), Some(bar), "the same window");
+    });
+}
+
+/// W02-16: every other sized widget grows with the setting, S < M < L < XL, and M is today's:
+/// the capture widget, the trim player, the translate pill (and its list), the what card, the
+/// update pill and card, the toast. The tray menu keeps its size.
+#[test]
+fn w02_16_every_sized_widget_grows_with_the_setting() {
+    use crate::features::snip::screens::{capture_widget, trim_player::TrimPlayer};
+    use crate::features::translate::screens::language_picker::scaled;
+    use crate::shared::config::WidgetSize::{self, L, M, S, Xl};
+    use crate::shared::kit::scale;
+    let secs = std::time::Duration::from_secs(5);
+    let grows = |name: &str, measure: &dyn Fn() -> f32| {
+        let at = |size: WidgetSize| {
+            let mut c = Config::default();
+            c.general.widget_size = size;
+            let mut got = 0.0;
+            config::with_test_config(c, || got = measure());
+            got
+        };
+        let all = [S, M, L, Xl].map(at);
+        assert!(all.windows(2).all(|w| w[0] < w[1]), "{name}: {all:?}");
+        all
+    };
+    let m = |all: [f32; 4]| all[1];
+    assert_eq!(
+        m(grows("capture widget", &|| capture_widget::size().width)),
+        { capture_widget::size().width }
+    );
+    grows("trim player", &|| TrimPlayer::new(false, secs).size().width);
+    grows("translate pill", &|| {
+        scale::scoped(percent_now(), || scaled::pill().width)
+    });
+    grows("translate list", &|| {
+        scale::scoped(percent_now(), || scaled::list().height)
+    });
+    grows("what card", &|| {
+        host::sized(host::WidgetKind::WhatCard, || {
+            crate::app::screens::what_card::Card::new(&Config::default())
+                .size()
+                .width
+        })
+    });
+    grows("toast", &|| toast_size("Copied").width);
+    grows("update pill", &|| {
+        host::sized(host::WidgetKind::UpdatePill, || {
+            use crate::app::screens::update_pill::{Kind, Pill};
+            Pill::new(Kind::Updating).size().width
+        })
+    });
+    // the tray menu is not sized: the same at every setting
+    let menu = |size: WidgetSize| {
+        let mut c = Config::default();
+        c.general.widget_size = size;
+        let mut got = Size::ZERO;
+        config::with_test_config(c, || {
+            got = host::sized(host::WidgetKind::TrayMenu, || {
+                crate::app::screens::tray_menu::Menu::new(
+                    &crate::features::settings::labs::Labs::default(),
+                    &Config::default(),
+                    false,
+                )
+                .size()
+            });
+        });
+        got
+    };
+    assert_eq!(menu(S), menu(Xl));
+}
+
+/// The percent the setting asks for now (the test reads it where `sized` would).
+fn percent_now() -> u32 {
+    crate::shared::widget::scale::percent(config::widget_size())
+}
+
+/// W02-19: picking a Widget size in a REAL Settings window (auto-save on) is saved to config.toml,
+/// and a later change in the same window still saves (the pick used to drop Settings' write, so
+/// nothing was ever saved again from that window).
+#[test]
+fn w02_19_the_widget_size_is_saved_and_later_changes_still_save() {
+    use crate::shared::config::WidgetSize;
+    let dir = crate::shared::paths::test_dir("w02-widget-size-save");
+    let path = dir.join("config.toml");
+    let mut w = Windows {
+        settings: Some((window::Id::unique(), settings::State::open_at(path.clone()))),
+        ..Windows::default()
+    };
+    let land = |w: &mut Windows| {
+        let writes: Vec<_> = PENDING_WRITES.with(|p| p.borrow_mut().drain(..).collect());
+        assert_eq!(writes.len(), 1, "one write asked");
+        for write in writes {
+            let done = write.run();
+            let _ = w.update(Msg::Settings(settings::Message::Written(done)));
+        }
+    };
+    config::with_test_config(Config::default(), || {
+        let _ = w.update(Msg::Settings(settings::Message::WidgetSize(WidgetSize::Xl)));
+        land(&mut w);
+    });
+    assert_eq!(
+        Config::load_from(&path).0.general.widget_size,
+        WidgetSize::Xl
+    );
+    // a later change, same window
+    config::with_test_config(Config::default(), || {
+        let _ = w.update(Msg::Settings(settings::Message::AutoUpdate(true)));
+        land(&mut w);
+    });
+    let (saved, _) = Config::load_from(&path);
+    assert_eq!(saved.update.auto, Some(true));
+    assert_eq!(
+        saved.general.widget_size,
+        WidgetSize::Xl,
+        "and the size is still there"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// W02-20: a new Widget size resizes every open sized window from the one list, not only the bar,
+/// the result widget and the strip: here the result widget and the what card.
+#[test]
+fn w02_20_a_new_size_resizes_every_open_sized_window() {
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::shared::config::WidgetSize::{M, Xl};
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0));
+    let secs = std::time::Duration::from_secs(5);
+    let mut c = Config::default();
+    c.general.widget_size = M;
+    config::with_test_config(c, || {
+        let mut w = Windows::default();
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let _ = w.open_what_card();
+        let (thumb, card) = (w.record_thumb_window().unwrap(), w.what_card_id().unwrap());
+        platform::monitor::PLACED.with(|r| r.borrow_mut().clear());
+        let _ = w.update(Msg::Settings(settings::Message::WidgetSize(Xl)));
+        let got = |id| {
+            platform::monitor::PLACED.with(|r| {
+                r.borrow()
+                    .iter()
+                    .rev()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, p)| p.size())
+            })
+        };
+        // each is put back at its spot at its new size (a docked one grows from its corner)
+        assert_eq!(got(thumb).map(|s| s.width), Some(494.0));
+        let card_m = Size::new(540.0, crate::shared::kit::what_card::size(8).height);
+        let now = got(card).expect("the what card was resized");
+        assert!(
+            now.width > card_m.width && now.height > card_m.height,
+            "{now:?}"
+        );
+        let corner = |id| {
+            platform::monitor::PLACED.with(|r| {
+                r.borrow()
+                    .iter()
+                    .rev()
+                    .find(|(i, _)| *i == id)
+                    .map(|(_, p)| (p.origin.0 + p.px.0 as i32, p.origin.1 + p.px.1 as i32))
+            })
+        };
+        // the result widget's bottom-end corner is where it was (16 px in from the work area)
+        assert_eq!(corner(thumb), Some((1920 - 16, 1080 - 16)));
+    });
+}
+
 /// U-06 item 15: the trim player hides the result widget (never two widgets at once); closing
 /// it brings the widget back with what it holds now. Its header has no Esc keycap any more.
 #[test]

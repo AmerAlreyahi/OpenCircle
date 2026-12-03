@@ -1,6 +1,7 @@
 //! The toast pill (`.oc-toast`, design 11.2): an elevated pill, a dot and
 //! one 12 px line, padding 14x8. Exactly `size(label)` big: its window is the
 //! pill (cut to its corners, so nothing shows around it).
+use super::scale::{half, len};
 use iced::widget::{Space, container};
 use iced::{Border, Center, Element, Fill, Size};
 
@@ -36,8 +37,8 @@ const LINE: f32 = 16.0;
 pub fn size(label: &str) -> Size {
     let text = width(label, super::text::size(Role::NOTE), font(Role::NOTE));
     Size::new(
-        (PAD[1] + PAD_END + size::TOAST_DOT + GAP + text + 2.0).ceil(),
-        2.0 * PAD[0] + LINE + 2.0,
+        (len(PAD[1]) + len(PAD_END) + len(size::TOAST_DOT) + len(GAP) + text + 2.0).ceil(),
+        2.0 * len(PAD[0]) + len(LINE) + 2.0,
     )
 }
 
@@ -51,7 +52,7 @@ pub fn size_with_actions(label: &str, actions: &[&str]) -> Size {
     let pill = size(label);
     let more: f32 = actions
         .iter()
-        .map(|a| GAP + width(a, super::text::size(Role::NOTE), font(Role::CTA)))
+        .map(|a| len(GAP) + width(a, super::text::size(Role::NOTE), font(Role::CTA)))
         .sum();
     Size::new((pill.width + more).ceil(), pill.height)
 }
@@ -88,9 +89,9 @@ pub fn with_actions<'a, Message: Clone + 'a>(
         let word = button(
             super::text::text(Role::NOTE, action)
                 .font(font(Role::CTA))
-                .line_height(iced::Pixels(LINE)),
+                .line_height(iced::Pixels(len(LINE))),
         )
-        .padding(0)
+        .padding(0.0)
         .style(|_, status| button::Style {
             text_color: match status {
                 button::Status::Hovered | button::Status::Pressed => c().text,
@@ -115,25 +116,27 @@ fn made<'a, Message: 'a>(
         Tone::Error => fixed::DANGER,
         Tone::Neutral => c().accent,
     };
-    let dot =
-        container(Space::new().width(size::TOAST_DOT).height(size::TOAST_DOT)).style(move |_| {
-            container::Style {
-                background: Some(dot.into()),
-                border: Border::default().rounded(size::TOAST_DOT / 2.0),
-                ..container::Style::default()
-            }
-        });
+    let dot = container(
+        Space::new()
+            .width(len(size::TOAST_DOT))
+            .height(len(size::TOAST_DOT)),
+    )
+    .style(move |_| container::Style {
+        background: Some(dot.into()),
+        border: Border::default().rounded(len(size::TOAST_DOT) / 2.0),
+        ..container::Style::default()
+    });
     let line = super::text::text(Role::NOTE, label)
-        .line_height(iced::Pixels(LINE))
+        .line_height(iced::Pixels(len(LINE)))
         .wrapping(iced::widget::text::Wrapping::None);
     let lead: [Element<'a, Message>; 2] = [dot.into(), line.into()];
     let content = super::dir::row(lead.into_iter().chain(actions))
-        .spacing(GAP)
+        .spacing(len(GAP))
         .align_y(Center);
     let pad = super::dir::pad(
-        iced::Padding::from([PAD[0], 0.0])
-            .left(PAD[1])
-            .right(PAD_END),
+        iced::Padding::from([len(PAD[0]), 0.0])
+            .left(len(PAD[1]))
+            .right(len(PAD_END)),
     );
     material(container(content).padding(pad), radius, at)
 }
@@ -175,13 +178,18 @@ pub fn banner_size(title: &str, line: &str, actions: f32) -> Size {
         font(Role::ROW_DESC),
     ));
     let end = if actions > 0.0 {
-        BANNER_GAP + actions
+        len(BANNER_GAP) + actions
     } else {
         0.0
     };
     Size::new(
-        (BANNER_PAD[0] + LEAD + BANNER_GAP + text + end + BANNER_PAD[1] + 2.0).ceil(),
-        if actions > 0.0 { BANNER_H } else { BANNER_LOW },
+        (len(BANNER_PAD[0]) + len(LEAD) + len(BANNER_GAP) + text + end + len(BANNER_PAD[1]) + 2.0)
+            .ceil(),
+        if actions > 0.0 {
+            len(BANNER_H)
+        } else {
+            len(BANNER_LOW)
+        },
     )
 }
 
@@ -193,18 +201,20 @@ pub fn banner<'a, Message: 'a>(
     radius: f32,
     at: Size,
 ) -> Element<'a, Message> {
-    let lead = container(lead).center(LEAD).style(|_| container::Style {
-        background: Some(c().accent_soft.into()),
-        text_color: Some(c().accent),
-        border: Border::default().rounded(radius::TRACK),
-        ..container::Style::default()
-    });
+    let lead = container(lead)
+        .center(len(LEAD))
+        .style(|_| container::Style {
+            background: Some(c().accent_soft.into()),
+            text_color: Some(c().accent),
+            border: Border::default().rounded(half(radius::TRACK)),
+            ..container::Style::default()
+        });
     let none = iced::widget::text::Wrapping::None;
     let lines = iced::widget::column![
         super::text::text(Role::CTA, title).wrapping(none),
         super::text::sub(Role::ROW_DESC, line).wrapping(none),
     ]
-    .spacing(LINES_GAP)
+    .spacing(len(LINES_GAP))
     .align_x(super::dir::start())
     .width(Fill);
     let content = super::dir::row(
@@ -212,9 +222,13 @@ pub fn banner<'a, Message: 'a>(
             .into_iter()
             .flatten(),
     )
-    .spacing(BANNER_GAP)
+    .spacing(len(BANNER_GAP))
     .align_y(Center);
-    let pad = super::dir::pad(iced::Padding::ZERO.left(BANNER_PAD[0]).right(BANNER_PAD[1]));
+    let pad = super::dir::pad(
+        iced::Padding::ZERO
+            .left(len(BANNER_PAD[0]))
+            .right(len(BANNER_PAD[1])),
+    );
     material(container(content).padding(pad), radius, at)
 }
 

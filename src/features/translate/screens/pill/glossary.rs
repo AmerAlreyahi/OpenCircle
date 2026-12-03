@@ -5,6 +5,7 @@
 //! fixed: the button is always there. The user's pick is saved in
 //! `translate.glossary` (remembered; where the OS tells the focused
 //! window's title, a glossary's `windows` list picks it by itself first).
+use crate::shared::kit::scale::len;
 use iced::widget::tooltip::Position;
 use iced::widget::{column, container, stack};
 use iced::{Center, Element, Fill, Vector};
@@ -228,9 +229,12 @@ impl Menu {
         self.open.then(|| {
             let x = match dir::rtl() {
                 true => 0.0,
-                false => picker::PILL.width - MENU_W,
+                false => picker::scaled::pill().width - len(MENU_W),
             };
-            Vector::new(x, picker::PILL.height + picker::LIST_GAP)
+            Vector::new(
+                x,
+                picker::scaled::pill().height + picker::scaled::list_gap(),
+            )
         })
     }
 
@@ -297,7 +301,7 @@ impl Menu {
                     .into(),
                 chip::action(t!(gl_sug_save).to_string(), msg(GlossaryMsg::SaveAs)),
             ])
-            .spacing(space::GAP)
+            .spacing(len(space::GAP))
             .align_y(Center)
             .into(),
             _ => dir::row([
@@ -307,7 +311,7 @@ impl Menu {
                     msg(GlossaryMsg::Ask(name.into())),
                 ),
             ])
-            .spacing(space::GAP)
+            .spacing(len(space::GAP))
             .into(),
         };
         // (the name, and a small x at its end: never suggested again)
@@ -317,8 +321,8 @@ impl Menu {
             hint(reject, t!(gl_reject), Why::Icon, Position::Bottom),
         ])
         .align_y(Center);
-        container(column![title, answers].spacing(space::GAP))
-            .padding([4.0, 10.0])
+        container(column![title, answers].spacing(len(space::GAP)))
+            .padding([len(4.0), len(10.0)])
             .into()
     }
 }

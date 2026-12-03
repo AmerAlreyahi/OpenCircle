@@ -5,6 +5,8 @@
 //! button shows its last tool; the active tool's choices (its group's tools)
 //! and options are in the row under the bar (`options_row`), no panel, no second click.
 //! The quiet x at the end, and Esc, close.
+use crate::shared::kit::scale::len;
+use crate::shared::widget::scale;
 use iced::widget::{Space, column, container, tooltip};
 #[cfg(test)]
 use iced::widget::{Space as Gap, row};
@@ -67,44 +69,53 @@ pub const GLYPHS: &[char] = &[
 const PRIMARY_W: f32 = 128.0;
 
 /// Extra width added by one style E raised segment (padding + 1 px border each side).
-const SEG_EXTRA: f32 = 2.0 * widget_e::SEGMENT_PAD_X;
+fn seg_extra() -> f32 {
+    2.0 * len(widget_e::SEGMENT_PAD_X)
+}
 const SEG_GAP: f32 = widget_e::SEGMENT_GAP;
 
 /// The four raised segments' widths, and within each segment its items' widths,
 /// matching `build` so `size()` and `centred_on()` stay exact.
 fn group_widths(primary: bool) -> [Vec<f32>; 4] {
-    let g0 = vec![bar::HANDLE, CHIP_W];
-    let mut g1: Vec<f32> = Group::ALL.map(|_| CONTROL).to_vec();
-    g1.extend([CONTROL, CONTROL]); // Colour, Undo
-    let g2 = vec![CONTROL, CONTROL, CONTROL]; // Pin, Long capture, More
+    let g0 = vec![len(bar::HANDLE), len(CHIP_W)];
+    let mut g1: Vec<f32> = Group::ALL.map(|_| len(CONTROL)).to_vec();
+    g1.extend([len(CONTROL), len(CONTROL)]); // Colour, Undo
+    let g2 = vec![len(CONTROL), len(CONTROL), len(CONTROL)]; // Pin, Long capture, More
     let g3 = vec![
-        CONTROL,                                   // Open in Studio
-        if primary { PRIMARY_W } else { CONTROL }, // Copy / Add step N
-        CONTROL,                                   // Save
-        widget_e::QUIET_X,                         // quiet x
+        len(CONTROL), // Open in Studio
+        if primary {
+            len(PRIMARY_W)
+        } else {
+            len(CONTROL)
+        }, // Copy / Add step N
+        len(CONTROL), // Save
+        len(widget_e::QUIET_X), // quiet x
     ];
     [g0, g1, g2, g3]
 }
 
 fn seg_width(items: &[f32]) -> f32 {
-    SEG_EXTRA + items.iter().sum::<f32>() + SEG_GAP * items.len().saturating_sub(1) as f32
+    seg_extra() + items.iter().sum::<f32>() + len(SEG_GAP) * items.len().saturating_sub(1) as f32
 }
 
 /// The toolbar's size (one line, the same in every state)...
 pub fn size() -> Size {
-    sized(false)
+    scale::sized(|| sized(false))
 }
 
 /// ...and with the Steps strip open ("Add step N" in Copy's place).
 pub fn size_for(e: &Annotator) -> Size {
-    sized(steps_on(e))
+    scale::sized(|| sized(steps_on(e)))
 }
 
 fn sized(primary: bool) -> Size {
     let groups = group_widths(primary);
-    let line =
-        groups.iter().map(|g| seg_width(g)).sum::<f32>() + space::GAP * (groups.len() - 1) as f32;
-    Size::new(line + 2.0 * widget_e::TRAY_PAD_X, bar::SNIP_HEIGHT)
+    let line = groups.iter().map(|g| seg_width(g)).sum::<f32>()
+        + len(space::GAP) * (groups.len() - 1) as f32;
+    Size::new(
+        line + 2.0 * len(widget_e::TRAY_PAD_X),
+        len(bar::SNIP_HEIGHT),
+    )
 }
 
 /// The Steps strip is open, or one of its steps is edited.
@@ -418,7 +429,7 @@ fn pin_panel(e: &Annotator) -> Element<'_, Message> {
             }
         })
         .collect();
-    option_list::action_menu(PIN_W, items, None)
+    option_list::action_menu(len(PIN_W), items, None)
 }
 
 /// R-11: the area menu (style E floating menu: rows with their keys, a hairline before the text
@@ -428,7 +439,7 @@ pub fn area_menu(e: &Annotator) -> (Element<'_, Message>, Size) {
         floating_item_when, floating_menu, floating_menu_height, floating_separator,
     };
     let rows = area_rows(e);
-    let size = Size::new(widget_e::MENU_W, floating_menu_height(rows.len(), 1));
+    let size = Size::new(len(widget_e::MENU_W), floating_menu_height(rows.len(), 1));
     let mut items: Vec<Element<'_, Message>> = Vec::new();
     for (i, r) in rows.into_iter().enumerate() {
         if i == AREA_TEXT_AT {
@@ -475,7 +486,7 @@ pub fn view(e: &Annotator) -> Element<'_, Message> {
     match panel {
         None => bar,
         Some((panel, left)) => column![bar, row![Gap::new().width(left.max(0.0)), panel]]
-            .spacing(POPOVER_GAP)
+            .spacing(len(POPOVER_GAP))
             .into(),
     }
 }
@@ -491,14 +502,16 @@ pub fn view_at(
     tips: tooltip::Position,
     join: Join,
 ) -> (Element<'_, Message>, Option<Element<'_, Message>>) {
-    let (toolbar, panel) = build(e, tips, join);
+    let (toolbar, panel) = scale::sized(|| build(e, tips, join));
+    let toolbar = scale::drawn(toolbar);
     let above = side == tooltip::Position::Top;
     let panel = panel.map(|(panel, left)| {
+        let panel = scale::drawn(panel);
         iced::widget::float(panel)
             .translate(move |laid, screen| {
                 let y = match above {
-                    true => bar.y - POPOVER_GAP - laid.height,
-                    false => bar.y + bar.height + POPOVER_GAP,
+                    true => bar.y - len(POPOVER_GAP) - laid.height,
+                    false => bar.y + bar.height + len(POPOVER_GAP),
                 };
                 let at = Rectangle::new(Point::new(bar.x + left, y), laid.size());
                 at.position() - laid.position() + place_popover(at, bar.height, screen)
@@ -531,7 +544,7 @@ pub(crate) fn tip(t: &'static ToolInfo) -> &'static str {
 /// A line of items, mirrored right to left.
 fn line<'a>(items: Vec<Element<'a, Message>>) -> iced::widget::Row<'a, Message> {
     iced::widget::Row::with_children(dir::order(items))
-        .spacing(SPACING)
+        .spacing(len(SPACING))
         .align_y(iced::Center)
 }
 
@@ -589,10 +602,10 @@ fn build(
         false => chip::size_pill_static(label, e.area_held()),
     };
     let seg_lead = segment_row_pad(
-        widget_e::SEGMENT_PAD_Y_SNIP,
+        len(widget_e::SEGMENT_PAD_Y_SNIP),
         [
             hinted(grip::mover(Message::Grab), t!(sn_move), Why::Icon),
-            container(chip).center_x(CHIP_W).into(),
+            container(chip).center_x(len(CHIP_W)).into(),
         ],
     );
 
@@ -626,7 +639,7 @@ fn build(
         t!(sn_undo),
         Why::Keys("Ctrl+Z"),
     ));
-    let seg_tools = segment_row_pad(widget_e::SEGMENT_PAD_Y_SNIP, tools);
+    let seg_tools = segment_row_pad(len(widget_e::SEGMENT_PAD_Y_SNIP), tools);
 
     // Segment 2: Pin (one button: click = pin; where Live pin is offered a click opens the Pin
     // drop-down and its choice pins, nothing before it), Long capture, More
@@ -655,7 +668,7 @@ fn build(
     let s = state(e.menu == Some(Menu::More), &more);
     let more_at = (2usize, 2usize);
     let seg_more = segment_row_pad(
-        widget_e::SEGMENT_PAD_Y_SNIP,
+        len(widget_e::SEGMENT_PAD_Y_SNIP),
         [
             pin_btn,
             long_btn,
@@ -672,9 +685,9 @@ fn build(
         active: false,
         focused: focused(&Act::Studio.message()),
     };
-    let studio_logo = iced::widget::image(crate::shared::kit::logo::logo(size::ICON as u32))
-        .width(size::ICON)
-        .height(size::ICON)
+    let studio_logo = iced::widget::image(crate::shared::kit::logo::logo(len(size::ICON) as u32))
+        .width(len(size::ICON))
+        .height(len(size::ICON))
         .opacity(if idle { 1.0 } else { 0.45_f32 });
     let save = icon_button::tool_icon(
         SAVE,
@@ -686,7 +699,7 @@ fn build(
     );
     let close = Message::Close;
     let seg_actions = segment_row_pad(
-        widget_e::SEGMENT_PAD_Y_SNIP,
+        len(widget_e::SEGMENT_PAD_Y_SNIP),
         [
             hinted(
                 icon_button::tool_option(
@@ -708,33 +721,43 @@ fn build(
     );
 
     let segments = dir::row([seg_lead, seg_tools, seg_more, seg_actions])
-        .spacing(space::GAP)
+        .spacing(len(space::GAP))
         .align_y(iced::Center);
     let toolbar = tray(e.held, radius::FULL, join, segments)
-        .padding([widget_e::TRAY_PAD_Y, widget_e::TRAY_PAD_X])
-        .height(bar::SNIP_HEIGHT);
+        .padding([
+            surface::centred_pad_y(
+                len(bar::SNIP_HEIGHT),
+                len(CONTROL) + 2.0 * len(widget_e::SEGMENT_PAD_Y_SNIP),
+            ),
+            len(widget_e::TRAY_PAD_X),
+        ])
+        .height(len(bar::SNIP_HEIGHT));
     let Some(menu) = e.menu else {
         // the first Snip ever: a one-time hint by the Studio button (seg 3, item 0)
         let hint = (e.studio_hint && idle).then(|| {
-            let (_, left) = centred_on(e, (3, 0), STUDIO_HINT_W);
+            let (_, left) = centred_on(e, (3, 0), len(STUDIO_HINT_W));
             (studio_hint(), left)
         });
         return (toolbar.into(), hint);
     };
     let (panel, width, target) = match menu {
         Menu::Colour => (colour_panel(e), colour::PICKER_W, colour_at),
-        Menu::Undo => (undo_panel(e), size::PANEL, undo_at),
+        Menu::Undo => (undo_panel(e), len(size::PANEL), undo_at),
         Menu::More => (
             more_panel(e),
-            if dir::rtl() { MORE_W_AR } else { MORE_W },
+            if dir::rtl() {
+                len(MORE_W_AR)
+            } else {
+                len(MORE_W)
+            },
             more_at,
         ),
         // the Pin drop-down hangs from the button's start edge (D-08)
         Menu::Pin => {
             let btn = group_widths(steps_on(e))[2][0];
-            let (centre, _) = centred_on(e, (2, 0), PIN_W);
+            let (centre, _) = centred_on(e, (2, 0), len(PIN_W));
             let left = match dir::rtl() {
-                true => centre + btn / 2.0 - PIN_W,
+                true => centre + btn / 2.0 - len(PIN_W),
                 false => centre - btn / 2.0,
             };
             return (toolbar.into(), Some((pin_panel(e), left)));
@@ -754,9 +777,9 @@ fn studio_hint<'a>() -> Element<'a, Message> {
         false,
         radius::WINDOW,
         Join::None,
-        container(caption(Role::ROW_TITLE, t!(sn_studio_hint))).padding(space::PANEL),
+        container(caption(Role::ROW_TITLE, t!(sn_studio_hint))).padding(len(space::PANEL)),
     )
-    .width(STUDIO_HINT_W)
+    .width(len(STUDIO_HINT_W))
     .into()
 }
 
@@ -764,13 +787,13 @@ fn studio_hint<'a>() -> Element<'a, Message> {
 /// to sit centred on it (mirrored right to left).
 fn centred_on(e: &Annotator, (seg, item): (usize, usize), width: f32) -> (f32, f32) {
     let groups = group_widths(steps_on(e));
-    let mut x = widget_e::TRAY_PAD_X;
+    let mut x = len(widget_e::TRAY_PAD_X);
     for g in &groups[..seg] {
-        x += seg_width(g) + space::GAP;
+        x += seg_width(g) + len(space::GAP);
     }
-    x += widget_e::SEGMENT_PAD_X;
+    x += len(widget_e::SEGMENT_PAD_X);
     let items = &groups[seg];
-    x += items[..item].iter().map(|w| w + SEG_GAP).sum::<f32>();
+    x += items[..item].iter().map(|w| w + len(SEG_GAP)).sum::<f32>();
     if dir::rtl() {
         x = size_for(e).width - x - items[item];
     }
@@ -786,9 +809,13 @@ pub fn text_size_option<'a>(size: f32) -> Element<'a, Message> {
     let presets = segmented::presets(chosen, Some("A"), false, |i| {
         Message::TextSize(TEXT_PRESETS[i])
     });
-    let slider = slider::bare(crate::shared::config::TEXT_SIZE, px, SLIDER_W, false, |v| {
-        Message::TextSize(f32::from(v))
-    });
+    let slider = slider::bare(
+        crate::shared::config::TEXT_SIZE,
+        px,
+        len(SLIDER_W),
+        false,
+        |v| Message::TextSize(f32::from(v)),
+    );
     sizes(t!(sn_font_size), format!("{px} px"), presets, Some(slider))
 }
 
@@ -842,7 +869,7 @@ fn sizes<'a>(
     let mut controls = vec![presets];
     controls.extend(slider);
     column![option(name, None, Some(value), None), line(controls)]
-        .spacing(SPACING)
+        .spacing(len(SPACING))
         .into()
 }
 
@@ -854,8 +881,21 @@ const SLIDER_W: f32 = size::PANEL - 2.0 * space::PANEL - 102.0 - SPACING;
 pub const ROW_GAP: f32 = widget_e::WIDGET_GAP;
 /// The row's side padding (the design's `.orow`: 10 px + the rim).
 const ROW_PAD_X: f32 = 11.0;
+#[cfg(test)]
 pub const ROW_H: f32 = crate::shared::kit::option_bar::HEIGHT + 2.0 * widget_e::TRAY_PAD_Y;
+#[cfg(test)]
 pub const ROW_ROOM: f32 = ROW_GAP + ROW_H;
+
+/// `ROW_GAP`, `ROW_H` and `ROW_ROOM` at the Widget size.
+pub fn row_gap() -> f32 {
+    scale::sized(|| len(ROW_GAP))
+}
+pub fn row_h() -> f32 {
+    scale::sized(|| len(crate::shared::kit::option_bar::HEIGHT) + 2.0 * len(widget_e::TRAY_PAD_Y))
+}
+pub fn row_room() -> f32 {
+    row_gap() + row_h()
+}
 
 /// The widest an options row is meant to get (Hide's, at 100 %): the room the host keeps for it.
 pub const ROW_WIDE: f32 = 1250.0;
@@ -902,6 +942,15 @@ pub fn options_row_tips(
     tips: tooltip::Position,
     join: Join,
 ) -> Option<Element<'_, Message>> {
+    scale::sized(|| options_row_built(e, max_w, tips, join)).map(scale::drawn)
+}
+
+fn options_row_built(
+    e: &Annotator,
+    max_w: f32,
+    tips: tooltip::Position,
+    join: Join,
+) -> Option<Element<'_, Message>> {
     if e.capturing {
         return None;
     }
@@ -917,8 +966,8 @@ pub fn options_row_tips(
             join.facing(),
             crate::shared::kit::scroll::across(row),
         )
-        .padding([widget_e::TRAY_PAD_Y, ROW_PAD_X])
-        .height(ROW_H)
+        .padding([len(widget_e::TRAY_PAD_Y), len(ROW_PAD_X)])
+        .height(row_h())
         .max_width(max_w)
         .align_y(iced::Center)
         .into(),
@@ -975,7 +1024,7 @@ fn primary<'a>(e: &Annotator, focused: bool) -> Element<'a, Message> {
         ),
     };
     let on = e.adds_step().then_some(Message::AddStep);
-    let add = button::labelled(LIST_PLUS, label, PRIMARY_W, accent, focused, on);
+    let add = button::labelled(LIST_PLUS, label, len(PRIMARY_W), accent, focused, on);
     hinted(add, tip, why)
 }
 
@@ -1023,7 +1072,7 @@ fn more_panel(e: &Annotator) -> Element<'_, Message> {
         });
     }
     let foot = snip_more::foot(&e.more, e.capturing).map(|words| option_list::foot(tr(words)));
-    option_list::action_menu(if rtl { MORE_W_AR } else { MORE_W }, items, foot)
+    option_list::action_menu(if rtl { len(MORE_W_AR) } else { len(MORE_W) }, items, foot)
 }
 
 /// Between the toolbar and its panel.
@@ -1034,7 +1083,7 @@ const POPOVER_GAP: f32 = 8.0;
 /// off the screen there; always kept inside `screen`. Returns the shift.
 pub fn place_popover(at: Rectangle, bar_height: f32, screen: Rectangle) -> Vector {
     let mut p = at.position();
-    let flip = at.height + bar_height + 2.0 * POPOVER_GAP;
+    let flip = at.height + bar_height + 2.0 * len(POPOVER_GAP);
     if p.y + at.height > screen.y + screen.height {
         p.y -= flip;
     } else if p.y < screen.y {
@@ -1225,6 +1274,62 @@ mod tests {
                     let at = Size::new(size_for(&e).width, height);
                     failed.extend(golden::check("screens", &file, at, &[1.0], || view(&e)));
                 }
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// W02-8: the Snip toolbar follows the Widget size: its bar is 44 / 52 / 60 / 68 high, its
+    /// width goes with it, its options row too, and the bar at S and XL matches its golden images
+    /// (light, English and Arabic; M is the goldens above).
+    #[test]
+    fn w02_8_the_toolbar_follows_the_widget_size() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::widget::scale;
+        let e = editor();
+        let widths: Vec<f32> = [S, M, L, Xl]
+            .map(|size| scale::with(size, || size_for(&e)).width)
+            .to_vec();
+        assert!(widths.windows(2).all(|w| w[0] < w[1]), "{widths:?}");
+        assert_eq!(widths[1], size_for(&e).width, "M is today's");
+        for (size, h, row) in [
+            (S, 44.0, 37.0),
+            (M, 52.0, 44.0),
+            (L, 60.0, 51.0),
+            (Xl, 68.0, 58.0),
+        ] {
+            let got = scale::with(size, || (size_for(&e).height, row_h()));
+            assert_eq!(got, (h, row), "{size:?}");
+        }
+        // the size chip hugs its segment at every size, as at M (it did not at XL: its parts did
+        // not scale with the segment that holds it)
+        let share = |size| {
+            let at = scale::with(size, || size_for(&e));
+            let spots =
+                crate::shared::kit::testing::shot::texts_at(scale::view(size, || view(&e)), at);
+            let label = spots.iter().find(|(_, w)| w.contains('×')).unwrap().0;
+            label.width / scale::with(size, || len(CHIP_W))
+        };
+        let m = share(M);
+        for size in [S, L, Xl] {
+            assert!(
+                (share(size) - m).abs() < 0.06,
+                "{size:?}: {} vs {m}",
+                share(size)
+            );
+        }
+        themes::set(&DAYLIGHT);
+        let mut failed = Vec::new();
+        for rtl in [false, true] {
+            let _ar = rtl.then(crate::shared::kit::testing::arabic);
+            let dir = if rtl { "-ar" } else { "" };
+            for (size, tag) in [(S, "s"), (Xl, "xl")] {
+                let at = scale::with(size, || Size::new(size_for(&e).width, size_for(&e).height));
+                let file = format!("w02-snip-toolbar-bar-{tag}{dir}-daylight");
+                failed.extend(golden::check("screens", &file, at, &[1.0], || {
+                    scale::view(size, || view(&e))
+                }));
             }
         }
         themes::set(&SAPPHIRE);
