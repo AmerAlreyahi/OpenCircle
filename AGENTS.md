@@ -2263,3 +2263,6 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   recordings fall back to ~/Videos/OpenCircle (~/Music/OpenCircle), never discarded silently.
 - U-D on Windows too (lead 2026-12-03): the error card is never a Snip pick on any OS and stays out of Snip's frozen picture; it
   floats live above the overlay like the Steps strip.
+- Release notes shape (lead 2026-12-04, found in the v0.6.2 gate): the in-app What's new card reads only a bold first line,
+  `## Highlights` (first 6 shown, the rest counted), `## Fixes`/`## Fixed` and `## Upgrade notes`; any other heading (e.g.
+  "New", "Better") is NOT shown in the card. Put every new feature or improvement under `## Highlights`.
