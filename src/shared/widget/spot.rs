@@ -113,9 +113,21 @@ pub fn inside(at: Point, size: Size, area: Rectangle) -> Point {
 }
 
 /// `at` (a window's physical rectangle) moved the least that puts it clear of every `blocked`
-/// rectangle (a widget it must not cover), inside `work`, a `GAP` (scaled) from the blocker; where
-/// no such spot exists, or nothing is in the way, `at` itself (W-G).
+/// rectangle (a widget it must not cover), inside `work`, a `GAP` (scaled) from the blocker. Where
+/// no spot clears them all, the last blockers are given up one by one (`blocked` is in order of
+/// importance: the Steps strip before a toast, W-G2); where none exists, or nothing is in the
+/// way, `at` itself (W-G).
 pub fn clear_of(at: Rectangle, work: Rectangle, scale: f32, blocked: &[Rectangle]) -> Rectangle {
+    (1..=blocked.len())
+        .rev()
+        .find_map(|n| {
+            let (kept, to) = (&blocked[..n], clear_of_all(at, work, scale, &blocked[..n]));
+            kept.iter().all(|b| !b.intersects(&to)).then_some(to)
+        })
+        .unwrap_or(at)
+}
+
+fn clear_of_all(at: Rectangle, work: Rectangle, scale: f32, blocked: &[Rectangle]) -> Rectangle {
     let gap = GAP * scale;
     let free = |r: &Rectangle| blocked.iter().all(|b| !b.intersects(r));
     if free(&at) {
@@ -294,5 +306,20 @@ mod tests {
         // nowhere to go: unchanged
         let all = Rectangle::new(Point::ORIGIN, Size::new(956.0, 835.0));
         assert_eq!(clear_of(widget, work, 1.0, &[all]), widget);
+    }
+
+    /// W-G2 (Windows VM, XL on 956 x 835): the "Saved" toast sits where the widget would go left
+    /// of the strip, so no spot clears both: the strip, the more important, is still cleared.
+    #[test]
+    fn w_g2_the_strip_is_cleared_although_a_toast_is_in_the_way() {
+        let work = Rectangle::new(Point::ORIGIN, Size::new(956.0, 795.0));
+        let strip = Rectangle::new(Point::new(798.0, 288.0), Size::new(146.0, 260.0));
+        let toast = Rectangle::new(Point::new(351.0, 374.0), Size::new(253.0, 47.0));
+        let widget = Rectangle::new(Point::new(446.0, 395.0), Size::new(494.0, 384.0));
+        let to = clear_of(widget, work, 1.0, &[strip, toast]);
+        assert!(!to.intersects(&strip), "{to:?}");
+        assert!(
+            to.x >= 0.0 && to.y >= 0.0 && to.x + to.width <= 956.0 && to.y + to.height <= 795.0
+        );
     }
 }
