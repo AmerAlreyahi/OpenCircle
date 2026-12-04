@@ -86,6 +86,8 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             capture: Capture::Out,
             keys: Keys::Never,
             click_through: true,
+            // its DirectComposition window drew nothing on Windows (W-F2): a cut window shows
+            composed: false,
             ..B::BASE
         },
     ),
@@ -359,6 +361,45 @@ mod tests {
         assert!(b.click_through);
         assert!(!b.drag && b.dismiss.is_none() && b.esc == Esc::Ignore);
         assert_eq!(b.remember, Remember::No);
+    }
+
+    /// W-F2 (VM retest): the ring is a plain cut window, never DirectComposition (on Windows its
+    /// DirectComposition window drew nothing); every other widget keeps DirectComposition.
+    #[test]
+    fn w_f2_only_the_area_border_opts_out_of_direct_composition() {
+        let plain: Vec<_> = WIDGETS
+            .iter()
+            .filter(|(_, b)| !b.composed)
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(plain, [WidgetKind::AreaBorder]);
+    }
+
+    /// W-F2: the choice is per window: the bar and the ring opened in one update (before any of
+    /// them is created) are not decided together by one global flag.
+    #[test]
+    fn w_f2_a_bar_and_a_ring_opened_together_are_decided_each() {
+        use crate::shared::platform::windows::plain;
+        let s = || iced::window::Settings::default();
+        let (bar, _) = open(
+            WidgetKind::RecordBar,
+            s(),
+            0.0,
+            crate::shared::platform::windows::POPUP,
+        );
+        let (ring, _) = open(
+            WidgetKind::AreaBorder,
+            s(),
+            0.0,
+            crate::shared::platform::windows::POPUP,
+        );
+        let (zone, _) = open(
+            WidgetKind::ZoneOutline,
+            s(),
+            0.0,
+            crate::shared::platform::windows::POPUP,
+        );
+        assert!(!plain(bar) && plain(ring) && !plain(zone));
     }
 
     /// W02-10: the widgets that follow the Widget size, and only those (the others are the next

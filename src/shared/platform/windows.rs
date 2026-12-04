@@ -70,6 +70,7 @@ pub fn floating_as(
     seen: bool,
     unpicked: bool,
     never_activated: bool,
+    composed: bool,
 ) -> (window::Id, Task<window::Id>) {
     let fades = settings.visible && super::shape::can_fade();
     let settings = window::Settings {
@@ -82,10 +83,14 @@ pub fn floating_as(
         ..settings
     };
     // ponytail: Linux cannot hide a window from the taskbar through iced.
+    // `drag_and_drop` (never used by a floating widget) is the per-window mark of a plain cut
+    // window: the vendored window shell gives no redirection bitmap to the others only
+    // (W-F2: decided per window, not by the global flag the last `prepare` left).
     #[cfg(windows)]
     let settings = window::Settings {
         platform_specific: window::settings::PlatformSpecific {
             skip_taskbar: true,
+            drag_and_drop: composed,
             ..Default::default()
         },
         ..settings
@@ -97,6 +102,9 @@ pub fn floating_as(
     super::shape::recheck_compositor();
     let (id, open) = open(settings);
     FLOATING.lock().unwrap().push((id, radius, how));
+    if !composed {
+        PLAIN.lock().unwrap().push(id);
+    }
     if seen {
         SEEN.lock().unwrap().push(id);
     }
@@ -470,6 +478,15 @@ pub fn in_captures(id: window::Id) -> bool {
     SEEN.lock().unwrap().contains(&id)
 }
 
+/// The floating windows that are plain cut windows, never DirectComposition (`Behaviours::composed`).
+pub(crate) static PLAIN: Mutex<Vec<window::Id>> = Mutex::new(Vec::new());
+
+/// Tests: the window `id` opened as a plain cut window.
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn plain(id: window::Id) -> bool {
+    PLAIN.lock().unwrap().contains(&id)
+}
+
 /// The floating windows Snip never lifts into its grab nor picks (`floating_unpicked`).
 pub(crate) static UNPICKED: Mutex<Vec<window::Id>> = Mutex::new(Vec::new());
 
@@ -494,6 +511,7 @@ fn unfloat(id: window::Id) {
 fn forget_floating(id: window::Id) {
     SEEN.lock().unwrap().retain(|f| *f != id);
     UNPICKED.lock().unwrap().retain(|f| *f != id);
+    PLAIN.lock().unwrap().retain(|f| *f != id);
     FLOATING.lock().unwrap().retain(|(f, ..)| *f != id);
 }
 

@@ -106,6 +106,8 @@ pub fn window_attributes(
         attributes = attributes.with_no_redirection_bitmap(
             settings.transparent
                 && settings.platform_specific.skip_taskbar
+                // (a plain cut window is marked per window: no drag and drop)
+                && settings.platform_specific.drag_and_drop
                 && crate::NO_REDIRECTION
                     .load(std::sync::atomic::Ordering::Relaxed),
         );

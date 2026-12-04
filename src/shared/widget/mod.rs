@@ -80,6 +80,9 @@ pub struct Behaviours {
     pub after_hand_off: bool,
     pub dismiss: Option<Dismiss>,
     pub click_through: bool,
+    /// Windows: drawn through DirectComposition (per-pixel alpha). `false`: a plain window cut
+    /// to its shape (the area ring, W-F2).
+    pub composed: bool,
     /// Follows the W-02 widget size.
     pub sized: bool,
 }
@@ -108,6 +111,7 @@ impl Behaviours {
         after_hand_off: false,
         dismiss: None,
         click_through: false,
+        composed: true,
         sized: false,
     };
 }

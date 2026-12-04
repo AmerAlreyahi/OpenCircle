@@ -21,6 +21,7 @@ pub fn open(
         b.capture.seen(),
         b.capture.unpicked(),
         super::focus::never_activated(b),
+        b.composed,
     )
 }
 
