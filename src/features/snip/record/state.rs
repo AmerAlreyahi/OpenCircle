@@ -210,7 +210,10 @@ impl State {
             (S::Idle, E::Offer { audio_only }) => (S::Result { audio_only }, None),
             (S::Result { .. }, E::Dismiss | E::Esc) => (S::Idle, None),
             // the error card (a fault before recording: nothing was kept) closed
-            (S::Error(_), E::Dismiss | E::Esc) => (S::Idle, Some(Effect::DeleteTemp)),
+            // (Stop and the bin end it too: a card nothing can clear is a frozen bar, U-A)
+            (S::Error(_), E::Dismiss | E::Esc | E::Stop | E::Discard) => {
+                (S::Idle, Some(Effect::DeleteTemp))
+            }
             // faults
             (S::Recording { .. }, E::StartFailed(f)) => (S::Error(f), None),
             // the source gave no frame at all: no file to keep (deleted), the card or nothing
@@ -244,6 +247,18 @@ mod tests {
     const PAU: S = S::Paused { audio_only: false };
     const AUDIO: S = S::Recording { audio_only: true };
     const STOPPING: S = S::Stopping { audio_only: false };
+
+    /// U-A: an error card is cleared by Stop, the bin and Esc alike (nothing may stay frozen).
+    #[test]
+    fn u_a_every_exit_leaves_the_error_card() {
+        for ev in [E::Stop, E::Discard, E::Esc, E::Dismiss] {
+            assert_eq!(
+                S::Error(Fault::Refused).on(ev),
+                (S::Idle, Some(F::DeleteTemp)),
+                "{ev:?}"
+            );
+        }
+    }
 
     /// Every arrow of R-01's diagram, one row each: from, event, to, effect.
     #[test]

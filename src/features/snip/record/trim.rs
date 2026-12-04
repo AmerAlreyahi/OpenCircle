@@ -145,28 +145,6 @@ impl TrimRange {
     }
 }
 
-/// Picks a free copy path beside `original`: `<stem>-trimmed.<ext>`, `<stem>-trimmed-2.<ext>`, ...
-/// Never overwrites an existing file.
-pub fn copy_name(original: &Path) -> PathBuf {
-    let dir = original.parent().unwrap_or_else(|| Path::new("."));
-    let stem = original
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "recording".to_string());
-    let ext = original
-        .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
-        .unwrap_or_default();
-    let first = dir.join(format!("{stem}-trimmed{ext}"));
-    if !first.exists() {
-        return first;
-    }
-    (2u32..)
-        .map(|n| dir.join(format!("{stem}-trimmed-{n}{ext}")))
-        .find(|p| !p.exists())
-        .expect("a free trimmed copy name")
-}
-
 /// Creates a unique temp file path in the SAME folder as `target`, keeping `target`'s extension
 /// so the encoder picks the same container/muxer.
 pub fn temp_beside(target: &Path) -> PathBuf {
@@ -341,24 +319,6 @@ mod tests {
         // time_at mirrors in RTL
         assert_eq!(r.time_at(0.25, false), Duration::from_millis(7500));
         assert_eq!(r.time_at(0.25, true), Duration::from_millis(22500));
-    }
-
-    #[test]
-    fn copy_name_appends_trimmed_and_never_overwrites() {
-        let d = test_dir("trim-copy-name");
-        let orig = d.join("rec-1.mp4");
-        std::fs::write(&orig, b"orig").unwrap();
-
-        let c1 = copy_name(&orig);
-        assert_eq!(c1, d.join("rec-1-trimmed.mp4"));
-        std::fs::write(&c1, b"first").unwrap();
-
-        let c2 = copy_name(&orig);
-        assert_eq!(c2, d.join("rec-1-trimmed-2.mp4"));
-        std::fs::write(&c2, b"second").unwrap();
-
-        let c3 = copy_name(&orig);
-        assert_eq!(c3, d.join("rec-1-trimmed-3.mp4"));
     }
 
     /// Stop after the encoding finished but before the commit: nothing is replaced.

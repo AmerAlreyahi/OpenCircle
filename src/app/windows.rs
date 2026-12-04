@@ -209,6 +209,8 @@ pub struct Windows {
     /// Every toast's count (it goes when it runs out, on the app's beat); an action toast
     /// also draws it as a timer line (F5).
     toast_clock: Vec<(window::Id, Countdown)>,
+    /// Where each toast opened (physical px): the result widget keeps off them (W-G).
+    toast_at: Vec<(window::Id, Rectangle)>,
     /// The Steps strip's Undo after Clear all: which clear, and its count.
     strip_undo: Option<(u32, Countdown)>,
     /// The "Exported" card (a toast window with two actions): its window and what it made.
@@ -278,6 +280,10 @@ pub struct Windows {
     thumb_away: bool,
     /// The screen the result widget was shown on (where it comes back to).
     thumb_screen: Rectangle,
+    /// Where the result widget opened (physical px): a toast keeps off it (W-G).
+    thumb_at: Option<Rectangle>,
+    /// The Steps strip's window is hidden because Snip's toolbar sits over it (W-G).
+    strip_covered: bool,
     /// The outlines of the zones hidden in the recording (R-06), one window each, and the area
     /// (logical px) each shows.
     zone_outlines: Vec<(window::Id, platform::monitor::Place)>,
@@ -1028,11 +1034,39 @@ impl Windows {
     /// is handed back from the strip, `refocus_from_strip`.)
     pub fn overlay_up(&mut self, up: bool) -> Task<Msg> {
         self.overlay_up = up;
+        if !up {
+            let back = self.cover_strip(false);
+            return back.chain(self.overlay_up_locks(up));
+        }
+        self.overlay_up_locks(up)
+    }
+
+    fn overlay_up_locks(&self, up: bool) -> Task<Msg> {
         match (self.steps_window(), self.overlay) {
             (Some(id), Some(_)) if up => focus::lock(id),
             (Some(id), Some(_)) => focus::unlock(id),
             _ => Task::none(),
         }
+    }
+
+    /// W-G: Snip's toolbar is (`over`) the shown Steps strip: the toolbar wins, as it must stay
+    /// reachable (the strip is owned by the overlay, always above it), so the strip's window steps
+    /// aside while they overlap and is shown again when they do not.
+    pub fn cover_strip(&mut self, over: bool) -> Task<Msg> {
+        let Some(id) = self.steps_window().filter(|_| over != self.strip_covered) else {
+            return Task::none();
+        };
+        self.strip_covered = over;
+        match over {
+            true => window::set_mode(id, window::Mode::Hidden),
+            false => show(id, window::Mode::Windowed),
+        }
+    }
+
+    /// The strip's window is hidden under Snip's toolbar (`cover_strip`).
+    #[cfg(test)]
+    pub fn strip_covered(&self) -> bool {
+        self.strip_covered
     }
 
     /// Whether the strip takes `key` from the overlay's dispatcher: it is open and a step is
@@ -1462,8 +1496,25 @@ impl Windows {
         action: Option<&'static str>,
         size: Size,
     ) -> (window::Id, Task<Msg>) {
-        // none asked: centred on the active screen (owner, 2026-11-29)
-        let at = at.or_else(|| Spot::Centre.place_active(None, size, false));
+        // none asked: centred on the active screen (owner, 2026-11-29), off the Steps strip and
+        // the result widget (W-G)
+        let at = at.or_else(|| {
+            let centred = Spot::Centre.place_active(None, size, false)?;
+            let work = screen::work_area(screen::active(None)?).rect();
+            let blocked: Vec<Rectangle> = (self.steps_rect().into_iter())
+                .chain(self.thumb_at.filter(|_| self.record_thumb.is_some()))
+                .collect();
+            let to = crate::shared::widget::spot::clear_of(
+                centred.rect(),
+                work,
+                centred.scale,
+                &blocked,
+            );
+            Some(platform::monitor::Place {
+                origin: (to.x.round() as i32, to.y.round() as i32),
+                ..centred
+            })
+        });
         let (id, open) = host::open(
             WidgetKind::Toast,
             window::Settings {
@@ -1481,6 +1532,9 @@ impl Windows {
         // from there): iced places a new window in logical px at the scale of
         // the monitor it opens on, not the one it goes to (#149).
         let open = spawn::placed(id, open, at, TOAST);
+        self.toast_at
+            .retain(|(t, _)| self.toasts.iter().any(|(i, ..)| i == t));
+        self.toast_at.extend(at.map(|p| (id, p.rect())));
         self.toasts
             .push((id, text.to_string(), tone.into(), action));
         // gone after `ms` (on the beat, `expire`): fades out
@@ -2263,6 +2317,7 @@ impl Windows {
                 self.pins.retain(|p| p.id != id); // the OS closed it: free the pixels
                 self.watch.remove(id); // and never read its handle again
                 if self.steps_window() == Some(id) {
+                    self.strip_covered = false;
                     match self.studio {
                         // the Studio holds the steps now: only the strip's window goes
                         Some(_) => self.steps.iter_mut().for_each(|(w, _)| *w = None),

@@ -112,6 +112,38 @@ pub fn inside(at: Point, size: Size, area: Rectangle) -> Point {
     )
 }
 
+/// `at` (a window's physical rectangle) moved the least that puts it clear of every `blocked`
+/// rectangle (a widget it must not cover), inside `work`, a `GAP` (scaled) from the blocker; where
+/// no such spot exists, or nothing is in the way, `at` itself (W-G).
+pub fn clear_of(at: Rectangle, work: Rectangle, scale: f32, blocked: &[Rectangle]) -> Rectangle {
+    let gap = GAP * scale;
+    let free = |r: &Rectangle| blocked.iter().all(|b| !b.intersects(r));
+    if free(&at) {
+        return at;
+    }
+    let mut tries = Vec::new();
+    for b in blocked.iter().filter(|b| b.intersects(&at)) {
+        let (cx, cy) = (at.x, at.y);
+        for (x, y) in [
+            (b.x - gap - at.width, cy),
+            (b.x + b.width + gap, cy),
+            (cx, b.y - gap - at.height),
+            (cx, b.y + b.height + gap),
+        ] {
+            let p = inside(Point::new(x, y), Size::new(at.width, at.height), work);
+            tries.push(Rectangle::new(p, at.size()));
+        }
+    }
+    let from = Point::new(at.x, at.y);
+    (tries.into_iter().filter(free))
+        .min_by(|a, b| {
+            Point::new(a.x, a.y)
+                .distance(from)
+                .total_cmp(&Point::new(b.x, b.y).distance(from))
+        })
+        .unwrap_or(at)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,5 +273,26 @@ mod tests {
             inside(Point::new(200.0, 100.0), s, area),
             Point::new(200.0, 100.0)
         );
+    }
+
+    /// W-G: a window over a blocker moves the least that clears it, inside the work area; nothing
+    /// in the way, or nowhere to go: it stays.
+    #[test]
+    fn w_g_clear_of_moves_the_least_and_stays_inside() {
+        let work = Rectangle::new(Point::ORIGIN, Size::new(956.0, 835.0));
+        let strip = Rectangle::new(Point::new(798.0, 268.0), Size::new(146.0, 260.0));
+        // the XL result widget (494 x 384) at the bottom-end corner, over the strip's lower half
+        let widget = Rectangle::new(Point::new(446.0, 435.0), Size::new(494.0, 384.0));
+        assert!(widget.intersects(&strip), "set up");
+        let to = clear_of(widget, work, 1.0, &[strip]);
+        assert!(!to.intersects(&strip), "{to:?}");
+        assert!(work.contains(Point::new(to.x, to.y)) && to.x + to.width <= 956.0);
+        assert!(to.y + to.height <= 835.0 && to.y >= 0.0);
+        // not in the way: unchanged
+        let far = Rectangle::new(Point::new(10.0, 10.0), Size::new(100.0, 50.0));
+        assert_eq!(clear_of(far, work, 1.0, &[strip]), far);
+        // nowhere to go: unchanged
+        let all = Rectangle::new(Point::ORIGIN, Size::new(956.0, 835.0));
+        assert_eq!(clear_of(widget, work, 1.0, &[all]), widget);
     }
 }

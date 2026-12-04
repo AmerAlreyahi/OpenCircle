@@ -1728,6 +1728,46 @@ fn k4_2_snips_toolbar_keeps_off_the_steps_strip() {
     assert_eq!(app.bar_target(), free, "no strip: today's spot");
 }
 
+/// W-G: Snip's toolbar (940 px wide at XL on a 956 x 835 screen) left over the shown Steps strip
+/// (no side of the area clears a toolbar that wide): it stays reachable, the strip's window steps
+/// aside while they overlap, and the strip is back when Snip's overlay goes.
+#[test]
+fn w_g_the_xl_toolbar_never_hides_under_the_steps_strip() {
+    let mut c = config::Config::default();
+    c.general.widget_size = config::WidgetSize::Xl;
+    config::with_test_config(c, || {
+        let area = Rectangle::new(Point::new(200.0, 140.0), Size::new(400.0, 300.0));
+        let mut app = snipping_on(956, 835, area);
+        let crop = Crop {
+            width: 400,
+            height: 300,
+            rgba: vec![200; 400 * 300 * 4],
+        };
+        let _ = app.on_snip(pick::Msg::Loaded(Ok(crop)));
+        let (_, _, size) = app.snip_dock().expect("its toolbar docks");
+        assert!(size.width > 900.0, "XL: {size:?}");
+        let monitor = app.place();
+        app.windows.show_steps_at(monitor, Point::new(798.0, 300.0));
+        let strip = app.windows.steps_rect().expect("the strip is up");
+        let (over, clear) = (Point::new(16.0, 280.0), Point::new(16.0, 40.0));
+        (app.o.bar_left, app.o.bar_now) = (Some(over), Some(over));
+        assert!(Rectangle::new(app.bar_target(), size).intersects(&strip));
+        let _ = app.update(Message::Frame(Instant::now()));
+        assert!(app.windows.strip_covered(), "the strip steps aside");
+        (app.o.bar_left, app.o.bar_now) = (Some(clear), Some(clear));
+        let _ = app.update(Message::Frame(Instant::now()));
+        assert!(
+            !app.windows.strip_covered(),
+            "clear of it: the strip is back"
+        );
+        (app.o.bar_left, app.o.bar_now) = (Some(over), Some(over));
+        let _ = app.update(Message::Frame(Instant::now()));
+        assert!(app.windows.strip_covered());
+        let _ = app.windows.overlay_up(false);
+        assert!(!app.windows.strip_covered(), "and with the overlay gone");
+    });
+}
+
 #[test]
 fn after_a_drag_out_the_snip_toolbar_is_still_there_or_the_overlay_closes_whole() {
     let area = Rectangle::new(Point::new(100.0, 80.0), Size::new(300.0, 200.0));
@@ -7285,4 +7325,35 @@ fn p09_the_focus_hand_back_is_armed_and_decides_narrowly() {
     assert_eq!(refocus_step(true, false), Refocus::Wait, "our other window");
     assert_eq!(refocus_step(false, false), Refocus::Stop, "another app");
     assert_eq!(refocus_step(false, true), Refocus::Stop);
+}
+
+/// W-H: after a recording's pick the keyboard goes back to the app the user was in.
+#[test]
+fn w_h_a_recordings_pick_hands_the_keys_back_to_the_users_app() {
+    // W-H: a recording's pick hands the keys back to the user's app, on Windows only
+    use crate::app::capture::refocus_after_pick_armed as after_pick;
+    assert!(after_pick(true, true));
+    assert!(!after_pick(false, true), "not a recording's pick");
+    assert!(!after_pick(true, false), "not Windows");
+    // any window of ours holding the keys gives them back; another app's ends the watch
+    use crate::shared::platform::capture::window_rect::{Front::*, watch_pick};
+    // the foreground, look by look (a fake clock: one look is one beat)
+    let run = |seq: &[crate::shared::platform::capture::window_rect::Front]| {
+        let (mut at, mut gave) = (0, 0);
+        watch_pick(
+            seq.len() as u32,
+            &mut || {
+                at += 1;
+                seq[at - 1]
+            },
+            &mut || gave += 1,
+        );
+        (at, gave)
+    };
+    // the bar took the keys after the user's app held them a while: taken back, watch goes on
+    assert_eq!(run(&[Prior, Prior, Widget, Prior, Prior]), (5, 1));
+    // another window of ours (a dialog, an overlay the user opened) is never taken from
+    assert_eq!(run(&[Ours, Ours, Ours]), (3, 0));
+    // a different app in front ends the watch at once
+    assert_eq!(run(&[Prior, Other, Widget, Widget]), (2, 0));
 }

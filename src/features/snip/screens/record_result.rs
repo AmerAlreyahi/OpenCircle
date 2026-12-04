@@ -413,6 +413,7 @@ mod tests {
                 let cases = [
                     ("video", video()),
                     ("video-hover", v_unsaved),
+                    ("video-trimmed", trimmed()),
                     ("audio", audio()),
                     ("audio-hover", a_playing),
                 ];
@@ -855,5 +856,33 @@ mod tests {
             is_cyan(w - 4, 55),
             "poster must fill right inner edge (no empty band)"
         );
+    }
+    /// The frame of a recording that is not 16:9 (800x660), as the poster after a trim is made.
+    fn trimmed() -> Thumb {
+        let mut t = video();
+        let rgba: Vec<u8> = (0..800 * 660).flat_map(|_| [250, 20, 200, 255]).collect();
+        let (w, h, px) = crate::features::snip::record::session::downscale_poster(&rgba, 800, 660);
+        t.poster = Some(image::Handle::from_rgba(w, h, px));
+        t
+    }
+
+    /// VM W-D: the widget after a trim of a recording that is not 16:9 keeps its picture inside
+    /// the poster box: the buttons row is never covered.
+    #[test]
+    fn w_d_the_widget_after_a_trim_keeps_its_poster_in_the_box() {
+        let t = trimmed();
+        let size = t.size();
+        let px = shot::render(t.view(RADIUS), size.width as u32, size.height as u32);
+        let w = size.width as usize;
+        let is_pink = |x: usize, y: usize| {
+            let i = (y * w + x) * 4;
+            px[i] > 200 && px[i + 1] < 70 && px[i + 2] > 150
+        };
+        assert!(is_pink(3, 55), "the poster fills its box");
+        let below = (POSTER_H as usize + 2..size.height as usize)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| is_pink(x, y))
+            .count();
+        assert_eq!(below, 0, "no poster under its box");
     }
 }

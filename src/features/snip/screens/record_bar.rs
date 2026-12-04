@@ -8,6 +8,7 @@
 //! under it. Placed through `windows::floating`, out of captures like every
 //! floating widget of ours.
 use crate::shared::kit::scale::len;
+use crate::shared::platform::capture::NO_ANSWER;
 use std::time::Duration;
 
 use iced::widget::{column, mouse_area};
@@ -325,6 +326,8 @@ impl Bar {
             _ => {
                 let paused = matches!(self.phase, Phase::Paused | Phase::Error(_));
                 let live = matches!(self.phase, Phase::Recording | Phase::Paused);
+                // Stop and the bin also clear an error card (U-A: nothing may be stuck)
+                let ends = live || matches!(self.phase, Phase::Error(_));
                 let status = vec![
                     parts::dot(paused),
                     parts::timer(&clock::format(self.elapsed)),
@@ -350,12 +353,12 @@ impl Bar {
                             below,
                         ),
                     },
-                    tip(parts::stop(live.then_some(Msg::Stop)), t!(rec_stop), below),
+                    tip(parts::stop(ends.then_some(Msg::Stop)), t!(rec_stop), below),
                     tip(
                         icon_button::tool_icon(
                             Icon::Trash.glyph(),
                             icon_button::State::default(),
-                            live.then_some(Msg::Discard),
+                            ends.then_some(Msg::Discard),
                         ),
                         t!(rec_discard),
                         below,
@@ -563,6 +566,8 @@ impl Bar {
     /// A source that failed before its first frame says why, under the translated hint.
     pub fn with_reason(&self, fault: Fault, hint: &str) -> String {
         match (fault, self.note.is_empty()) {
+            // (its headline already says it)
+            (Fault::Refused, false) if self.note.contains(NO_ANSWER) => hint.into(),
             (Fault::Refused, false) => format!("{hint}\n{}", self.note),
             _ => hint.into(),
         }
@@ -584,6 +589,9 @@ impl Bar {
                 None,
             ),
             Fault::WriteFailed => (t!(rec_err_write), t!(rec_err_write_d), None),
+            Fault::Refused if self.note.contains(NO_ANSWER) => {
+                (t!(rec_err_noanswer), t!(rec_err_noanswer_d), None)
+            }
             _ => (t!(rec_err_refused), t!(rec_err_refused_d), None),
         };
         let hint = self.with_reason(fault, hint);
@@ -845,6 +853,22 @@ mod tests {
             .flat_map(|x| hit(&ready, x as f32))
             .collect();
         assert!(all.contains(&Msg::Record) && all.contains(&Msg::Cancel));
+    }
+
+    /// U-A: on the error card the bar's Stop and bin are enabled (they were greyed: nothing on
+    /// the bar could clear a card left by a share nobody answered).
+    #[test]
+    fn u_a_stop_and_the_bin_work_on_the_error_card() {
+        let card = bar(Phase::Error(Fault::Refused), false);
+        let hit = |b: &Bar, x: f32| shot::click(b.view(RADIUS), b.size(), Point::new(x, 26.0));
+        let all: Vec<Msg> = (0..card.size().width as u32)
+            .step_by(3)
+            .flat_map(|x| hit(&card, x as f32))
+            .collect();
+        for want in [Msg::Stop, Msg::Discard] {
+            assert!(all.contains(&want), "{want:?} not enabled: {all:?}");
+        }
+        assert!(!all.contains(&Msg::Pause), "Pause stays off");
     }
 
     /// R02-3: the bar starts at the top centre of the recorded screen, and a

@@ -179,7 +179,8 @@ impl TrimPlayer {
                 self.menu = false;
                 Action::None
             }
-            Msg::Export(Item::Mp4) => self.update(Msg::SaveTrimmed),
+            // (the row is off with nothing trimmed; a stray one does nothing)
+            Msg::Export(Item::Mp4) if self.range.is_full() => Action::None,
             Msg::Export(Item::Exact) => self.update(Msg::SaveExact),
             Msg::Export(item) => {
                 self.menu = false;
@@ -498,7 +499,7 @@ mod tests {
     }
 
     /// R-18: the Save area opens the one menu (video only); Esc closes the menu before it asks
-    /// anything; a row closes it and starts its save: MP4 is Save trimmed, Exact cut is R-16's,
+    /// anything; a row closes it and starts its save: MP4 is an export of the range (stays open), Exact cut is R-16's,
     /// the rest are exports with the progress row ("Saving…") and Stop.
     #[test]
     fn r18_the_menu_opens_from_the_save_area_and_its_rows_start_their_saves() {
@@ -511,8 +512,11 @@ mod tests {
             "Esc closes the menu first, asks nothing"
         );
         let _ = p.update(Msg::OpenMenu);
-        assert_eq!(p.update(Msg::Export(Item::Mp4)), Action::SaveTrimmed);
-        assert!(!p.menu && p.is_saving() && !p.exporting);
+        assert_eq!(p.update(Msg::Export(Item::Mp4)), Action::Export(Item::Mp4));
+        assert!(
+            !p.menu && p.is_saving() && p.exporting,
+            "Save as MP4 is an export: the view stays open"
+        );
         let mut p = video_ready();
         assert_eq!(p.update(Msg::Export(Item::Exact)), Action::SaveExact);
         for item in [Item::NoSound, Item::Gif, Item::SoundOnly] {

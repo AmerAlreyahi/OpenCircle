@@ -129,6 +129,8 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             open_at: OpenAt::Centre,
             esc: Esc::Close,
+            // a transient message nobody snips: never in Snip's frozen picture either (U-D)
+            capture: Capture::OutUnpicked,
             sized: true,
             ..B::BASE
         },
@@ -281,15 +283,7 @@ mod tests {
     #[test]
     fn k1_2_capture_is_todays_per_kind() {
         use WidgetKind::*;
-        for k in [
-            Pin,
-            Failure,
-            TrayMenu,
-            AiChat,
-            LiveController,
-            RecordBar,
-            AreaBorder,
-        ] {
+        for k in [Pin, TrayMenu, AiChat, LiveController, RecordBar, AreaBorder] {
             assert_eq!(behaviours(k).capture, Capture::Out, "{k:?}");
         }
         for k in [
@@ -302,7 +296,7 @@ mod tests {
         ] {
             assert_eq!(behaviours(k).capture, Capture::In, "{k:?}");
         }
-        for k in [StepsStrip, ZoneOutline] {
+        for k in [StepsStrip, ZoneOutline, Failure] {
             assert_eq!(behaviours(k).capture, Capture::OutUnpicked, "{k:?}");
         }
     }
@@ -432,7 +426,8 @@ mod tests {
         }
         use WidgetKind::*;
         assert!(list(false).contains(&Failure), "G10");
-        assert!(!list(true).contains(&Failure) && !list(true).contains(&Toast));
-        assert_eq!(list(true), [ZoneOutline, StepsStrip]);
+        // U-D: the error card is out of Snip's frozen picture too
+        assert!(list(true).contains(&Failure) && !list(true).contains(&Toast));
+        assert_eq!(list(true), [ZoneOutline, StepsStrip, Failure]);
     }
 }

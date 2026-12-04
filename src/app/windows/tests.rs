@@ -303,7 +303,7 @@ fn k7_4_a_new_failure_card_survives_the_grab_end() {
 }
 
 /// K7-3 (G11): Snip's grab has the Steps strip out of its picture (it is never a pick),
-/// the pins and toasts stay in (it may pick a pin); once the grab is over the rest leave,
+/// the error card leaves too (U-D), the pins and toasts stay in (it may pick a pin); once the grab is over the rest leave,
 /// and the strip stays out for the whole Snip (P-09).
 #[test]
 fn k7_3_snips_grab_drops_the_strip_and_keeps_the_pickable() {
@@ -317,7 +317,12 @@ fn k7_3_snips_grab_drops_the_strip_and_keeps_the_pickable() {
         assert!(!out.hidden.contains(&pin) && out.pins.is_empty(), "pin in");
         assert_eq!(w.pins.len(), 1);
         assert_eq!(w.toasts.len(), 1, "toast in");
-        assert!(w.failure.is_some(), "an Out widget Snip may pick stays in");
+        // U-D: the error card is out of Snip's picture too (closed where windows cannot hide)
+        assert_eq!(
+            w.failure.is_some(),
+            can_hide,
+            "error card out of Snip's grab"
+        );
         // the grab is over: the others leave, the strip is not taken twice
         assert!(w.leave_frame_as(1, can_hide, false).is_some());
         assert!(w.toasts.is_empty() && w.failure.is_none() != can_hide);
@@ -2188,6 +2193,70 @@ mod p09_strip {
     }
 }
 
+/// VM W-A: the trim view (860x624) opens fully inside the work area of the ACTIVE screen, whatever
+/// screen the recording was made on; a screen smaller than the view shrinks it; mixed DPI keeps
+/// the view on the screen it opens on, at that screen's scale.
+#[test]
+fn w_a_the_trim_view_opens_inside_the_active_screen() {
+    use crate::features::snip::screens::trim_player::TrimPlayer;
+    use crate::shared::platform::monitor::{PLACED, Place};
+    use crate::shared::widget::screen::test_screens;
+    let secs = std::time::Duration::from_secs(5);
+    let small = Place {
+        origin: (0, 0),
+        px: (956, 835),
+        scale: 1.0,
+    };
+    let tiny = Place {
+        origin: (0, 0),
+        px: (700, 500),
+        scale: 1.0,
+    };
+    let right = Place {
+        origin: (1920, 0),
+        px: (2880, 1620),
+        scale: 1.5,
+    };
+    let left = Place {
+        origin: (0, 0),
+        px: (1920, 1080),
+        scale: 1.0,
+    };
+    // (screens, pointer, the screen the recording thinks it was on)
+    let stale = Rectangle::new(Point::ORIGIN, Size::new(1920.0, 1080.0));
+    for (screens, pointer, on) in [
+        (vec![small], Some((100, 100)), small),
+        (vec![tiny], Some((100, 100)), tiny),
+        (vec![left, right], Some((2500, 300)), right),
+        (vec![left, right], Some((100, 100)), left),
+    ] {
+        test_screens(screens, pointer);
+        PLACED.with(|p| p.borrow_mut().clear());
+        let mut w = Windows::default();
+        let _ = w.show_trim_player(TrimPlayer::new(false, secs), stale);
+        let id = w.trim_player_window().unwrap();
+        let at = PLACED.with(|p| {
+            p.borrow()
+                .iter()
+                .rev()
+                .find(|(i, _)| *i == id)
+                .map(|(_, p)| *p)
+        });
+        let at = at.expect("placed");
+        let work = crate::shared::widget::screen::work_area(on);
+        assert_eq!(at.scale, on.scale, "{on:?}");
+        let (x, y) = at.origin;
+        assert!(
+            x >= work.origin.0
+                && y >= work.origin.1
+                && x + at.px.0 as i32 <= work.origin.0 + work.px.0 as i32
+                && y + at.px.1 as i32 <= work.origin.1 + work.px.1 as i32,
+            "{on:?}: the view {at:?} is inside {work:?}"
+        );
+    }
+    test_screens(vec![], None);
+}
+
 /// W-01 K2 (G9, G3): every widget opens on the ACTIVE screen, in physical px at that screen's
 /// own scale. Two screens, 1.0 and 1.5; the pointer (the action) is on the second.
 mod k2_active_screen {
@@ -2437,4 +2506,63 @@ mod k3_drag_and_memory {
         assert!(p.origin.0 + (p.px.0 as i32) <= 1920 + 2880, "{p:?}");
         assert!(p.origin.1 + (p.px.1 as i32) <= 1620, "{p:?}");
     }
+}
+
+/// W-G: at XL on a 956 x 835 screen the result widget opens clear of the shown Steps strip (it
+/// opened over its lower half and over the "Saved" toast), inside the screen.
+#[test]
+fn w_g_the_result_widget_keeps_off_the_steps_strip_at_xl() {
+    use crate::features::snip::screens::record_result::Thumb;
+    use crate::shared::config::WidgetSize::Xl;
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(956.0, 835.0));
+    let monitor = platform::monitor::Place {
+        origin: (0, 0),
+        px: (956, 835),
+        scale: 1.0,
+    };
+    let secs = std::time::Duration::from_secs(5);
+    let mut c = Config::default();
+    c.general.widget_size = Xl;
+    config::with_test_config(c, || {
+        let mut w = Windows {
+            record_place: monitor,
+            ..Windows::default()
+        };
+        w.show_steps_at(monitor, Point::new(798.0, 268.0));
+        let strip = w.steps_rect().expect("the strip is up");
+        platform::monitor::PLACED.with(|r| r.borrow_mut().clear());
+        let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
+        let id = w.record_thumb_window().unwrap();
+        let at = platform::monitor::PLACED.with(|r| {
+            r.borrow()
+                .iter()
+                .rev()
+                .find(|(i, _)| *i == id)
+                .map(|(_, p)| p.rect())
+        });
+        let at = at.expect("the widget was placed");
+        assert_eq!(at.width, 494.0, "XL");
+        assert!(!at.intersects(&strip), "{at:?} over {strip:?}");
+        assert!(
+            at.x >= 0.0 && at.y >= 0.0 && at.x + at.width <= 956.0 && at.y + at.height <= 835.0
+        );
+    });
+}
+
+/// W-G: the strip's window closing while it is hidden under the toolbar clears that state (a
+/// strip opened again is not born hidden).
+#[test]
+fn w_g_a_closed_strip_is_no_longer_covered() {
+    let monitor = platform::monitor::Place {
+        origin: (0, 0),
+        px: (956, 835),
+        scale: 1.0,
+    };
+    let mut w = Windows::default();
+    w.show_steps_at(monitor, Point::new(798.0, 268.0));
+    let _ = w.cover_strip(true);
+    assert!(w.strip_covered());
+    let id = w.steps_window().unwrap();
+    let _ = w.update(Msg::Closed(id));
+    assert!(!w.strip_covered());
 }

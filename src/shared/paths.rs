@@ -10,14 +10,26 @@ const LOWER: &str = "opencircle";
 
 /// Default OS folder for saved recordings by kind:
 /// video -> Videos/OpenCircle, audio -> Music/OpenCircle (Windows Known Folders / Linux XDG user dirs),
-/// falling back to Pictures/OpenCircle/Recordings when the OS has no Videos/Music dir.
+/// falling back to Pictures/OpenCircle/Recordings when the OS has no Videos/Music dir, and to
+/// ~/Videos/OpenCircle (~/Music/OpenCircle) when it has no user folders at all (made on demand).
 pub fn recordings_folder(audio_only: bool) -> Option<PathBuf> {
     let base = match audio_only {
         true => dirs::audio_dir(),
         false => dirs::video_dir(),
     };
+    recordings_in(audio_only, base, dirs::picture_dir(), dirs::home_dir())
+}
+
+fn recordings_in(
+    audio_only: bool,
+    base: Option<PathBuf>,
+    pictures: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Option<PathBuf> {
+    let own = if audio_only { "Music" } else { "Videos" };
     base.map(|d| d.join("OpenCircle"))
-        .or_else(|| dirs::picture_dir().map(|d| d.join("OpenCircle").join("Recordings")))
+        .or_else(|| pictures.map(|d| d.join("OpenCircle").join("Recordings")))
+        .or_else(|| home.map(|h| h.join(own).join("OpenCircle")))
 }
 
 /// Where saves go when no folder is set: the Pictures folder + `OpenCircle`.
@@ -121,6 +133,21 @@ pub fn test_dir(tag: &str) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    /// U-B: with no user folders at all, recordings fall back to ~/Videos (~/Music for sound).
+    #[test]
+    fn u_b_recordings_fall_back_to_the_home_folder() {
+        let home = Some(PathBuf::from("/home/me"));
+        assert_eq!(
+            super::recordings_in(false, None, None, home.clone()),
+            Some(PathBuf::from("/home/me/Videos/OpenCircle"))
+        );
+        assert_eq!(
+            super::recordings_in(true, None, None, home),
+            Some(PathBuf::from("/home/me/Music/OpenCircle"))
+        );
+        assert_eq!(super::recordings_in(false, None, None, None), None);
+    }
+
     use super::*;
 
     /// Today's names, relative to the data / config root: the table is the contract

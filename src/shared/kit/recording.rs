@@ -132,24 +132,41 @@ pub fn zone_outline<'a, M: 'a>(corners: f32) -> Element<'a, M> {
         .into()
 }
 
-/// R-19: the recorded area's ring (the window is cut to it, so it is opaque): the theme's accent
-/// while recording; while paused the accent mixed 40 % into the surface tone (dimmed, not darker;
-/// its cut is dashed as well).
-pub fn area_border<'a, M: 'a>(paused: bool) -> Element<'a, M> {
+/// R-19: the recorded area's ring: only its `pieces` (window px at `scale`) are painted, the
+/// rest of the window stays clear (per-pixel alpha), so the ring shows whether or not the window
+/// is also cut to it. The theme's accent while recording; while paused the accent mixed 40 % into
+/// the surface tone (dimmed, not darker; its pieces are dashes as well).
+pub fn area_border<'a, M: 'a>(
+    paused: bool,
+    pieces: &[(i32, i32, u32, u32)],
+    scale: f32,
+) -> Element<'a, M> {
     let accent = current().c.accent;
     let colour = if paused {
         super::colour::mix(c().bg, accent, 0.4)
     } else {
         accent
     };
-    container(Space::new())
-        .width(Fill)
-        .height(Fill)
-        .style(move |_| container::Style {
-            background: Some(colour.into()),
-            ..container::Style::default()
-        })
-        .into()
+    let s = scale.max(0.01);
+    let layers = pieces.iter().map(|&(x, y, w, h)| {
+        let piece = container(Space::new())
+            .width(w as f32 / s)
+            .height(h as f32 / s)
+            .style(move |_| container::Style {
+                background: Some(colour.into()),
+                ..container::Style::default()
+            });
+        container(piece)
+            .padding(iced::Padding {
+                top: y as f32 / s,
+                left: x as f32 / s,
+                ..iced::Padding::ZERO
+            })
+            .width(Fill)
+            .height(Fill)
+            .into()
+    });
+    stack(layers).width(Fill).height(Fill).into()
 }
 
 /// A group heading of the device list.
@@ -2111,5 +2128,28 @@ mod audio_card_tests {
         let (lo, hi) = (*rows.first().unwrap(), *rows.last().unwrap());
         let mid = (lo + hi) as f32 / 2.0;
         assert!((mid - h as f32 / 2.0).abs() <= 1.5);
+    }
+}
+
+#[cfg(test)]
+mod ring_tests {
+    use super::*;
+    use crate::shared::kit::testing::shot;
+
+    /// W-F: the ring view paints only its pieces (a 2 px band round a 40 x 30 window); inside it
+    /// the window stays clear, so a DirectComposition window needs no cut to show a ring.
+    #[test]
+    fn w_f_the_ring_paints_its_pieces_and_nothing_inside() {
+        let pieces = [(0, 0, 40, 2), (0, 2, 2, 26), (38, 2, 2, 26), (0, 28, 40, 2)];
+        let px = shot::render(area_border::<()>(false, &pieces, 1.0), 40, 30);
+        let at = |x: usize, y: usize| px[(y * 40 + x) * 4..][..4].to_vec();
+        let accent = current().c.accent;
+        let want = [accent.r, accent.g, accent.b].map(|v| (v * 255.0).round() as u8);
+        for (x, y) in [(10, 0), (0, 15), (39, 15), (20, 29)] {
+            assert_eq!(at(x, y)[..3], want);
+        }
+        let inside = at(20, 15);
+        assert_ne!(inside[..3], want);
+        assert_eq!(inside, at(10, 10));
     }
 }

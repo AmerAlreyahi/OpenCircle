@@ -3120,6 +3120,10 @@ strings! {
         | "رفض سطح المكتب الطلب";
     rec_err_refused_d: "Nothing was recorded. Try again and allow screen sharing when the desktop asks."
         | "لم يُسجَّل شيء. حاول مرة أخرى واسمح بمشاركة الشاشة عندما يسأل سطح المكتب.";
+    rec_err_noanswer: "The desktop did not answer the screen share"
+        | "لم يردّ سطح المكتب على مشاركة الشاشة";
+    rec_err_noanswer_d: "Nothing was recorded. Try again and answer the desktop's sharing dialog sooner."
+        | "لم يُسجَّل شيء. حاول مرة أخرى وأجب عن نافذة المشاركة في سطح المكتب أسرع.";
     rec_copy: "Copy"
         | "نسخ";
     rec_save: "Save"

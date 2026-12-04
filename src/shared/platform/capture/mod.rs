@@ -27,6 +27,8 @@ pub(crate) mod win;
 use win as platform;
 /// What the portal's response 1 says (the user closed its dialog): `CaptureError::is_cancel`.
 pub const CANCELLED: &str = "cancelled by the user";
+/// The words of a portal request the desktop never answered (its dialog was left open).
+pub const NO_ANSWER: &str = "no answer from the desktop (timed out)";
 /// The words of a screen cast the user cancelled in the desktop's dialog (the recording's
 /// session reads them to end quietly).
 pub const CAST_CANCELLED: &str = "Wayland screen cast: cancelled in the dialog";

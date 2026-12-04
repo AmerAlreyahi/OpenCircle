@@ -582,15 +582,27 @@ impl App {
         let back = self.windows.back_in_frame(None).map(Message::Windows);
         // Windows: the focus Windows gave the (never activated) Steps strip goes back to the
         // user's app, once the overlay is hidden (P-09)
-        let snip_foreground = match &opening.purpose {
-            Purpose::Snip(snip) => Some(snip.foreground),
-            _ => None,
+        let (snip_foreground, picked_record) = match &opening.purpose {
+            Purpose::Snip(snip) => (Some(snip.foreground), snip.record),
+            _ => (None, false),
         };
         let refocus = match snip_foreground {
-            Some(prior) if refocus_armed(true, self.windows.steps().is_some(), cfg!(windows)) => {
+            Some(prior)
+                if !picked_record
+                    && refocus_armed(true, self.windows.steps().is_some(), cfg!(windows)) =>
+            {
                 background(move |tx| {
                     std::thread::sleep(Duration::from_millis(250));
                     capture::window_rect::refocus_from_strip(prior);
+                    let _ = tx.unbounded_send(());
+                })
+                .discard()
+            }
+            // a recording's pick: the keyboard goes back to the app the user was in (W-H)
+            Some(prior) if refocus_after_pick_armed(picked_record, cfg!(windows)) => {
+                background(move |tx| {
+                    std::thread::sleep(Duration::from_millis(250));
+                    capture::window_rect::refocus_after_pick(prior);
                     let _ = tx.unbounded_send(());
                 })
                 .discard()
@@ -645,6 +657,12 @@ pub(crate) fn refocus_armed(snip: bool, steps: bool, windows: bool) -> bool {
     snip && steps && windows
 }
 
+/// Closing the overlay of a recording's pick arms the focus hand-back (`window_rect::refocus_after_pick`)
+/// on Windows: the recording's own windows open as it hides, and the system gives one of them the keys.
+pub(crate) fn refocus_after_pick_armed(record: bool, windows: bool) -> bool {
+    record && windows
+}
+
 pub(crate) fn grab_wait(left: bool, gone: Option<Instant>, now: Instant) -> Duration {
     match (left, gone) {
         (true, _) => LEAVE_FRAME,
@@ -679,7 +697,12 @@ pub(crate) fn overlay_window(shown: Option<Size>) -> window::Settings {
         visible: shown.is_some(),
         fullscreen: shown.is_some(),
         decorations: false,
-        resizable: false,
+        // Every non-Windows system (X11 and Wayland alike): a window with fixed size hints
+        // (min = max = its first size, 1024x768) cannot be made full-screen by a window
+        // manager such as GNOME's on X11: it sat 1024x768 under the top bar, 29 px low (U-E).
+        // Without the hints full-screen and `place_window` cover the whole monitor at its
+        // origin. Windows keeps its frame-less fixed window.
+        resizable: cfg!(not(windows)),
         level: Level::AlwaysOnTop,
         exit_on_close_request: false,
         ..window::Settings::default()
@@ -696,5 +719,19 @@ pub(crate) fn save_test_shot(shot: &window::Screenshot) {
     let result = picture::write_png(path.as_ref(), shot.size.width, shot.size.height, &shot.rgba);
     if let Err(e) = result {
         crate::log!("test shot failed: {e}");
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    /// U-E: the overlay window (every non-Windows system) carries no fixed-size hints (min = max = 1024x768 kept GNOME's
+    /// X11 window manager from making it full-screen: it sat 29 px low, off the monitor).
+    #[test]
+    fn u_e_the_overlay_can_be_made_full_screen_by_the_window_manager() {
+        let shown = overlay_window(Some(Size::new(956.0, 835.0)));
+        assert!(shown.fullscreen);
+        assert_eq!(shown.resizable, cfg!(not(windows)));
     }
 }

@@ -492,6 +492,70 @@ pub fn refocus_step(ours: bool, no_activate: bool) -> Refocus {
     }
 }
 
+/// What the foreground is, for the watch after a recording's pick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Front {
+    /// The user's app from before the pick.
+    Prior,
+    /// One of the recording's own floating widgets (a tool window: bar, ring, outline).
+    Widget,
+    /// Another window of ours (a dialog, an overlay the user opened): never taken from.
+    Ours,
+    /// A different app: the user went elsewhere.
+    Other,
+}
+
+/// The watch after a recording's pick (`refocus_after_pick`), over `ticks` looks: a recording
+/// widget holding the keys gives them back (`give`); the user's app in front is watched on (a
+/// widget may still open and take them); another window of ours is waited out, never taken from;
+/// a different app ends the watch. `look` samples the foreground and waits one beat.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn watch_pick(ticks: u32, look: &mut dyn FnMut() -> Front, give: &mut dyn FnMut()) {
+    for _ in 0..ticks {
+        match look() {
+            Front::Widget => give(),
+            Front::Prior | Front::Ours => {}
+            Front::Other => break,
+        }
+    }
+}
+
+/// Windows: the overlay of a recording's pick just closed and one of the recording's windows (the
+/// bar, the ring, a zone outline) may be given the keys: they go back to the user's app `prior`
+/// (the foreground when the capture started), so typing goes on there while it records (K5: the
+/// widgets never take the keyboard). Only a recording widget (a tool window of ours) is taken
+/// from; a different app in front ends the watch.
+pub fn refocus_after_pick(prior: Option<isize>) {
+    #[cfg(windows)]
+    // SAFETY: plain queries on handles; a stale one just fails.
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_EXSTYLE, GetForegroundWindow, GetWindowLongW, GetWindowThreadProcessId,
+            WS_EX_TOOLWINDOW,
+        };
+        // the recording's windows open a moment after the overlay hides: watch for 1.5 s
+        let mut look = || {
+            let now = GetForegroundWindow();
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(now, Some(&raw mut pid));
+            let front = match (pid == std::process::id(), Some(now.0 as isize) == prior) {
+                (_, true) => Front::Prior,
+                (true, _) if GetWindowLongW(now, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0 => {
+                    Front::Widget
+                }
+                (true, _) => Front::Ours,
+                _ => Front::Other,
+            };
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            front
+        };
+        watch_pick(15, &mut look, &mut || activate(prior));
+    }
+    #[cfg(not(windows))]
+    let _ = prior;
+}
+
 /// Windows: the overlay just closed and Windows gave the focus to the Steps strip (a never-activated
 /// window of ours, P-09): it goes back to the user's app `prior` (the foreground when the capture
 /// started), so typing goes on there. Only the strip is ever taken from: any other window of ours

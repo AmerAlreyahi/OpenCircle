@@ -125,6 +125,52 @@ impl Real {
         }
     }
 
+    /// Tests: a session whose screen source never answers (the desktop's dialog is left open).
+    #[cfg(test)]
+    pub fn with_silent_source() -> Real {
+        struct Null;
+        impl encode::Sink for Null {
+            fn video(&mut self, _: &[u8], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn audio(&mut self, _: &[f32], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+            fn abandon(self: Box<Self>) {}
+        }
+        struct Never;
+        impl FrameSource for Never {
+            fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+                Ok(None)
+            }
+            fn fast(&self) -> bool {
+                false
+            }
+        }
+        let open: OpenSource = Box::new(|| {
+            std::thread::sleep(Duration::from_secs(3));
+            Box::new(Never)
+        });
+        let session = Session::start(
+            Config::new(30, Box::new(|| None)),
+            Some(open),
+            Vec::new(),
+            Box::new(Null),
+        );
+        let path = std::env::temp_dir().join(format!("oc-u-a-{}.mp4", std::process::id()));
+        Real {
+            live: Some(Live {
+                session,
+                path: path.clone(),
+            }),
+            session: Some(path),
+            ..Real::default()
+        }
+    }
+
     /// Tests: a live session (no source, no sound) that has already raised `fault`.
     #[cfg(test)]
     pub fn with_fault(fault: Fault, why: &str) -> Real {
@@ -297,6 +343,12 @@ impl Real {
     /// Why the input ended, if it did (disk low, stream ended, microphone gone, write failed).
     pub fn fault(&self) -> Option<Fault> {
         self.live.as_ref().and_then(|l| l.session.fault())
+    }
+
+    /// The session runs but its screen source has not answered yet (the desktop's share dialog
+    /// is still up): nothing is recorded, so Esc may end the attempt.
+    pub fn waiting(&self) -> bool {
+        self.live.as_ref().is_some_and(|l| !l.session.is_live())
     }
 
     /// Why the source failed before its first frame (after `Fault::NoFrames`).

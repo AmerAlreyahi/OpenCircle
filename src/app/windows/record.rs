@@ -263,8 +263,7 @@ impl Windows {
         if let Some((id, p)) = &self.trim_player {
             let k = WidgetKind::TrimPlayer;
             let radius = host::sized(k, || half(trim_player::RADIUS));
-            let size = host::sized(k, || p.size());
-            let place = Spot::Centre.place(physical(self.thumb_screen, scale), size, false);
+            let (_, place) = self.trim_fit(host::sized(k, || p.size()), self.thumb_screen);
             all.push((*id, place, radius));
         }
         if let Some((id, c)) = &self.what_card {
@@ -431,7 +430,20 @@ impl Windows {
             }
             None => Spot::Corner(Corner::BottomEnd, CORNER, CORNER),
         };
-        spot.place(work, size, crate::shared::kit::dir::rtl())
+        let place = spot.place(work, size, crate::shared::kit::dir::rtl());
+        // off the Steps strip and any toast (W-G)
+        let blocked: Vec<Rectangle> = (self.steps_rect().into_iter())
+            .chain(
+                (self.toast_at.iter())
+                    .filter(|(t, _)| self.toasts.iter().any(|(i, ..)| i == t))
+                    .map(|(_, r)| *r),
+            )
+            .collect();
+        let to = spot::clear_of(place.rect(), work.rect(), scale, &blocked);
+        platform::monitor::Place {
+            origin: (to.x.round() as i32, to.y.round() as i32),
+            ..place
+        }
     }
 
     pub fn show_record_thumb(&mut self, thumb: Thumb, screen: Rectangle) -> Task<Msg> {
@@ -453,6 +465,7 @@ impl Windows {
             POPUP,
         );
         self.record_thumb = Some((id, thumb));
+        self.thumb_at = Some(place.rect());
         Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
 
@@ -611,7 +624,11 @@ impl Windows {
 
     pub(super) fn record_bar_view(&self, window: window::Id) -> Option<iced::Element<'_, Msg>> {
         if let Some((_, ring)) = self.area_border.as_ref().filter(|(w, _)| *w == window) {
-            return Some(crate::shared::kit::recording::area_border(ring.paused));
+            return Some(crate::shared::kit::recording::area_border(
+                ring.paused,
+                &ring.pieces,
+                ring.at.scale,
+            ));
         }
         if self.zone_outlines.iter().any(|(w, _)| *w == window) {
             return Some(crate::shared::kit::recording::zone_outline(shape::radius(
@@ -649,18 +666,23 @@ impl Windows {
         self.trim_player.as_ref().map(|(id, _)| *id)
     }
 
-    /// Opens the simple trim player centred on `screen` (replacing any open one).
+    /// The trim view of `size` (logical px): centred in the work area of the ACTIVE screen (else
+    /// of `screen`, where the desktop cannot say), and shrunk to it (less a margin) when that
+    /// screen holds less than the view.
+    fn trim_fit(&self, size: Size, screen: Rectangle) -> (Size, platform::monitor::Place) {
+        let work = (screen::active(None).map(screen::work_area))
+            .unwrap_or_else(|| physical(screen, self.record_place.scale));
+        let room = work.size();
+        let size = Size::new(
+            size.width.min(room.width - 2.0 * spot::GAP),
+            size.height.min(room.height - 2.0 * spot::GAP),
+        );
+        (size, Spot::Centre.place(work, size, false))
+    }
+
+    /// Opens the simple trim player centred on the active screen (replacing any open one).
     pub fn show_trim_player(&mut self, player: TrimPlayer, screen: Rectangle) -> Task<Msg> {
-        let mut size = player.size();
-        if crate::shared::config::widget_size() != crate::shared::config::WidgetSize::M {
-            // a bigger Widget size never makes the player bigger than the screen holds
-            size = Size::new(
-                size.width.min(screen.width - 48.0),
-                size.height.min(screen.height - 48.0),
-            );
-        }
-        let scale = self.record_place.scale;
-        let place = Spot::Centre.place(physical(screen, scale), size, false);
+        let (size, place) = self.trim_fit(player.size(), screen);
         let gone = self.close_trim_player();
         // the result widget steps aside: one widget at a time
         let aside = match (&self.record_thumb, self.thumb_away) {

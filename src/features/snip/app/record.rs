@@ -131,11 +131,14 @@ impl From<Cut> for Write {
     }
 }
 
-/// An export (not a cut) that runs: the folder it writes into (named in the "Saved" words) and
-/// whether the result widget started it (else the trim player did).
+/// A save into the save folder that runs (an export, or the trim view's "Save as copy"): the
+/// folder it writes into (named in the "Saved" words), whether the result widget started it
+/// (else the trim player did), and whether it is a copy (the player closes after it; an export
+/// leaves it open).
 struct ExportInfo {
     folder: String,
     widget: bool,
+    copy: bool,
 }
 
 struct TrimJob {
@@ -581,9 +584,15 @@ impl App {
         }
     }
 
-    /// Esc: cancels a pick or the countdown; while recording or paused it does nothing.
+    /// Esc: cancels a pick, the countdown or an error card; while recording or paused it does nothing
+    /// (but ends a recording still waiting for the desktop's screen share).
     pub(crate) fn record_esc(&mut self) -> Task<Message> {
-        self.record_event(Event::Esc, Instant::now())
+        // Before the screen source's first frame (the desktop's share dialog still up) nothing is
+        // recorded, so Esc ends the attempt (U-A); once pictures flow it stays inert.
+        let waiting =
+            self.rec.state.is_live() && self.rec.real.as_ref().is_some_and(|r| r.waiting());
+        let ev = if waiting { Event::Discard } else { Event::Esc };
+        self.record_event(ev, Instant::now())
     }
 
     /// One event into the machine, its effect into the fake, the answer back in; then the screen.
@@ -715,18 +724,12 @@ impl App {
         let audio_only = self.rec.bar.audio_only;
         if rc.save_on_stop
             && let Some(temp) = self.rec.file.clone()
-            && let Some(dir) = files::save_folder(audio_only, &rc)
         {
-            let ext = temp
-                .extension()
-                .map_or("mp4".into(), |e| e.to_string_lossy());
-            let name = format!("{}.{ext}", crate::features::circle::stamped_name(""));
-            match std::fs::create_dir_all(&dir)
-                .and_then(|()| files::save_as(&temp, &files::free_name(&dir, &name)))
-            {
+            let dir = files::save_folder(audio_only, &rc);
+            match save_on_stop(&temp, dir.as_deref()) {
                 Ok(saved) => {
                     crate::log!("[opencircle] recording saved on Stop: {}", saved.display());
-                    let label = folder_short_label(&dir);
+                    let label = folder_short_label(saved.parent().unwrap_or(&saved));
                     self.rec.file = Some(saved);
                     self.rec.in_use = true;
                     self.rec.saved_label = Some(label.clone());
@@ -737,7 +740,15 @@ impl App {
                         .map(Message::Windows);
                 }
                 Err(e) => {
+                    // never dropped quietly: the thumbnail says "Not saved . Save" and the
+                    // file stays (the slide-away must not settle it), U-B
                     crate::log!("[opencircle] recording auto-save failed: {e}");
+                    files::unmark_offered(&temp);
+                    self.rec.in_use = true;
+                    // the same words as a failed manual Save
+                    notice = (self.windows)
+                        .toast(t!(rec_save_failed), Tone::Error, None, 6000)
+                        .map(Message::Windows);
                 }
             }
         }
@@ -1747,6 +1758,18 @@ impl App {
     }
 }
 
+/// Save on Stop: the recording moves into `dir` (made on demand, never over a file). No folder
+/// at all is an error like any other, so the caller keeps the recording.
+fn save_on_stop(temp: &Path, dir: Option<&Path>) -> std::io::Result<PathBuf> {
+    let dir = dir.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+    let ext = temp
+        .extension()
+        .map_or("mp4".into(), |e| e.to_string_lossy());
+    let name = format!("{}.{ext}", crate::features::circle::stamped_name(""));
+    std::fs::create_dir_all(dir)?;
+    files::save_as(temp, &files::free_name(dir, &name))
+}
+
 /// "Recording discarded . Undo" shows this long (then the file goes).
 const DISCARD_MS: u64 = 6000;
 
@@ -1993,7 +2016,19 @@ impl App {
                 }
             },
             Write::Cut(_) if replace_original => src.clone(),
-            Write::Cut(_) => trim::copy_name(&src),
+            // a copy goes where the user finds it: the save folder, not the hidden temp one
+            Write::Cut(_) => match copy_target(&src) {
+                Some(path) => path,
+                None => {
+                    crate::log!("[opencircle] copy: there is no folder to save into");
+                    if let Some(tp) = self.windows.trim_player_mut() {
+                        tp.saving = None;
+                    }
+                    return (self.windows)
+                        .toast(t!(trim_failed), Tone::Error, None, 6000)
+                        .map(Message::Windows);
+                }
+            },
         };
         let target_dir = target.parent().map(Path::to_path_buf);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -2035,6 +2070,18 @@ impl App {
                                     &cancel_worker,
                                     &mut report,
                                 ),
+                                // "Save as MP4": the range as a new MP4, streams copied
+                                None if item == Item::Mp4 => platform::encode::save_cut(
+                                    Cut::Copy,
+                                    whole,
+                                    &src,
+                                    tmp,
+                                    start,
+                                    end,
+                                    audio_only,
+                                    &cancel_worker,
+                                    &mut report,
+                                ),
                                 None => Err(trim::WORKER_STOPPED.into()),
                             },
                         }
@@ -2049,12 +2096,13 @@ impl App {
             done: drx,
             replace_original,
             kept_duration: range.keeping(),
-            export: match how {
-                Write::Export(_) => Some(ExportInfo {
+            export: match (how, replace_original) {
+                (Write::Cut(_), true) => None,
+                (how, _) => Some(ExportInfo {
                     folder: folder_short_label(target_dir.as_deref().unwrap_or(Path::new(""))),
                     widget: self.windows.trim_player().is_none(),
+                    copy: matches!(how, Write::Cut(_)),
                 }),
-                Write::Cut(_) => None,
             },
         });
         Task::none()
@@ -2155,7 +2203,7 @@ impl App {
         }
         // 4. Poll background trim save job
         let mut finished_job = None;
-        let mut finished_export: Option<String> = None;
+        let mut finished_export: Option<(String, bool)> = None;
         if let Some(job) = &self.rec.trim_job {
             let mut latest_p = None;
             while let Ok(p) = job.progress.try_recv() {
@@ -2174,7 +2222,7 @@ impl App {
             match job.done.try_recv() {
                 Ok(res) => {
                     finished_job = Some((res, job.replace_original, job.kept_duration));
-                    finished_export = job.export.as_ref().map(|e| e.folder.clone());
+                    finished_export = job.export.as_ref().map(|e| (e.folder.clone(), e.copy));
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
@@ -2183,7 +2231,7 @@ impl App {
                         job.replace_original,
                         job.kept_duration,
                     ));
-                    finished_export = job.export.as_ref().map(|e| e.folder.clone());
+                    finished_export = job.export.as_ref().map(|e| (e.folder.clone(), e.copy));
                 }
             }
         }
@@ -2191,7 +2239,8 @@ impl App {
             self.rec.trim_job = None;
             // an export ends where it started: the player stays open (a second export works),
             // the widget's status line goes back; the words name the folder, or say it failed
-            if let Some(folder) = finished_export {
+            let copy_in = finished_export.as_ref().filter(|(_, copy)| *copy).cloned();
+            if let Some((folder, false)) = finished_export {
                 if let Some(tp) = self.windows.trim_player_mut() {
                     tp.saving = None;
                     tp.exporting = false;
@@ -2243,10 +2292,15 @@ impl App {
                         }
                     }
                     self.stop_trim_session();
+                    // a copy names the folder it landed in
+                    let (said, ms) = match copy_in {
+                        Some((folder, _)) => (t!(rec_saved_in).replace("{}", &folder), 4000),
+                        None => (t!(trim_saved).to_string(), 2200),
+                    };
                     return Task::batch([
                         self.windows.close_trim_player().map(Message::Windows),
                         self.windows
-                            .toast(t!(trim_saved), Tone::Neutral, None, 2200)
+                            .toast(&said, Tone::Neutral, None, ms)
                             .map(Message::Windows),
                     ]);
                 }
@@ -2289,6 +2343,9 @@ impl App {
 
     /// The result widget's poster, now (and for the next time it is shown).
     fn set_poster(&mut self, w: u32, h: u32, rgba: Vec<u8>) {
+        // cover-cropped to the poster box like the first one: a frame of another shape
+        // (an 800x660 recording) would else be drawn over the widget's buttons
+        let (w, h, rgba) = crate::features::snip::record::session::downscale_poster(&rgba, w, h);
         self.rec.poster_probe = None;
         if let Some(t) = self.windows.record_thumb_mut() {
             t.poster = Some(iced::widget::image::Handle::from_rgba(w, h, rgba.clone()));
@@ -2330,11 +2387,27 @@ impl App {
 /// Where an export of `src` is written: the save folder of the recordings (where Save puts a
 /// recording), under the stamped name with the row's suffix, never over a file.
 fn export_target(src: &Path, item: Item) -> Option<PathBuf> {
+    let name = export_menu::file_name(&crate::features::circle::stamped_name(""), item, src);
+    save_slot(&name)
+}
+
+/// Where the trim view's "Save as copy" of `src` is written: the same folder, `<stamp>-trimmed.<ext>`.
+fn copy_target(src: &Path) -> Option<PathBuf> {
+    let ext = src
+        .extension()
+        .map_or("mp4".into(), |e| e.to_string_lossy());
+    save_slot(&format!(
+        "{}-trimmed.{ext}",
+        crate::features::circle::stamped_name("")
+    ))
+}
+
+/// A free path called `name` (or a numbered one) in the save folder of the recordings.
+fn save_slot(name: &str) -> Option<PathBuf> {
     let rc = crate::shared::config::current().snip.recording;
     let dir = files::save_folder(false, &rc).or_else(tools::save_folder)?;
     std::fs::create_dir_all(&dir).ok()?;
-    let name = export_menu::file_name(&crate::features::circle::stamped_name(""), item, src);
-    Some(files::free_name(&dir, &name))
+    Some(files::free_name(&dir, name))
 }
 
 /// What a failed trim says: the decoder hint when no H.264 decoder is installed, else the plain
@@ -2455,6 +2528,45 @@ mod tests {
         assert_eq!(app.rec.state, State::Idle);
         assert!(app.windows.record_bar().is_none() && app.windows.record_thumb().is_none());
         assert_eq!(app.rec.fake.log.last(), Some(&Effect::DeleteTemp));
+    }
+
+    /// U-A: a share the desktop never answered ends the attempt on the error card; Stop, the bin
+    /// and Esc each clear that card (the bar was frozen at 02:00 with nothing to press), and the
+    /// card says the desktop did not answer.
+    #[test]
+    fn u_a_an_unanswered_share_ends_cleanly_and_every_exit_clears_it() {
+        use crate::shared::platform::capture::NO_ANSWER;
+        for exit in [0, 1, 2] {
+            let mut a = app();
+            recording(&mut a);
+            a.rec.real = Some(Real::with_fault(
+                Fault::NoFrames,
+                &format!("Wayland screen cast: {NO_ANSWER}"),
+            ));
+            let _ = a.on_record_tick(Instant::now());
+            assert_eq!(a.rec.state, State::Error(Fault::Refused));
+            assert!(a.rec.bar.note.contains(NO_ANSWER));
+            let _ = match exit {
+                0 => a.on_record_bar(B::Stop),
+                1 => a.on_record_bar(B::Discard),
+                _ => a.record_esc(),
+            };
+            assert_eq!(a.rec.state, State::Idle, "exit {exit}");
+            assert!(a.windows.record_bar().is_none(), "exit {exit}: bar closed");
+        }
+    }
+
+    /// U-A: Esc (and the bin) end a recording still waiting for the desktop's share dialog: a
+    /// source that never answers must not hold the bar.
+    #[test]
+    fn u_a_esc_ends_a_recording_the_desktop_has_not_answered() {
+        let mut a = app();
+        recording(&mut a);
+        a.rec.real = Some(Real::with_silent_source());
+        assert!(a.rec.real.as_ref().unwrap().waiting());
+        let _ = a.record_esc();
+        assert_eq!(a.rec.state, State::Idle);
+        assert!(a.windows.record_bar().is_none());
     }
 
     /// R02-16: no microphone: the error card; "Record without microphone" starts again with it off.
@@ -3070,6 +3182,84 @@ mod tests {
             Instant::now(),
         );
         assert_eq!(ok.rec.state, State::Result { audio_only: false });
+    }
+
+    /// U-B: Save on Stop with nowhere to save (no folder, or one that cannot be made) never
+    /// drops the recording: it stays, pinned, and the thumbnail offers "Not saved . Save"; a
+    /// folder that does not exist yet is made.
+    #[test]
+    fn u_b_save_on_stop_never_discards_silently() {
+        let dir = crate::shared::paths::test_dir("rec-u-b");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let temp = dir.join("rec-1.mp4");
+        std::fs::write(&temp, b"film").unwrap();
+        assert!(save_on_stop(&temp, None).is_err(), "no folder at all");
+        // made on demand
+        let made = save_on_stop(&temp, Some(&dir.join("Videos").join("OpenCircle"))).unwrap();
+        assert!(made.exists() && !temp.exists());
+        // a folder that cannot be made (its parent is a file): the app keeps the recording
+        let blocker = dir.join("blocker");
+        std::fs::write(&blocker, b"x").unwrap();
+        std::fs::write(&temp, b"film").unwrap();
+        // five older leftovers beside it: the keep-5 cap will want the oldest of the six gone
+        for n in 0..5 {
+            let old = dir.join(format!("rec-old{n}.mp4"));
+            std::fs::write(&old, b"x").unwrap();
+            let f = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
+            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600 + n))
+                .unwrap();
+        }
+        let mut app = app();
+        let _ = app.record_start_on(false, Target::Area, true);
+        let _ = app.on_record_bar(B::Record);
+        app.rec.state = State::Stopping { audio_only: false };
+        let mut config = crate::shared::config::Config::default();
+        config.snip.history = false; // Recent off: an unsaved one would be deleted
+        config.snip.recording.save_on_stop = true;
+        config.snip.recording.video_folder = blocker.join("sub").display().to_string();
+        crate::shared::config::with_test_config(config, || {
+            let done = Flushed {
+                poster: None,
+                wave: Vec::new(),
+                file: Some(temp.clone()),
+                error: None,
+                nothing: false,
+            };
+            let _ = app.record_flushed(done, Instant::now());
+            assert_eq!(app.rec.state, State::Result { audio_only: false });
+            assert!(app.rec.saved_label.is_none(), "says Not saved");
+            assert!(app.rec.in_use, "pinned");
+            assert!(
+                (app.windows.toasts().iter()).any(|(t, _)| t == t!(rec_save_failed)),
+                "the same error pill as a failed Save: {:?}",
+                app.windows.toasts()
+            );
+            let t0 = Instant::now();
+            app.rec.last_beat = t0;
+            let _ = app.on_record_tick(t0 + thumb::SLIDE * 4);
+        });
+        assert!(temp.exists(), "the slide-away did not delete it");
+        // Recent off: the next start's keep-5 cap takes the oldest, never this newest one
+        files::cap_leftovers(&dir, LEFTOVERS_KEPT);
+        assert!(temp.exists(), "the cap kept it");
+        assert!(
+            !dir.join("rec-old4.mp4").exists(),
+            "the cap took the oldest instead"
+        );
+    }
+
+    /// U-A: Esc through the app's own update reaches the error card and clears it (it was
+    /// routed only while counting or recording, so the card could not be left by key).
+    #[test]
+    fn u_a_esc_through_update_clears_the_error_card() {
+        let mut a = app();
+        recording(&mut a);
+        let _ = a.record_fault(Fault::NoFrames);
+        assert_eq!(a.rec.state, State::Error(Fault::Refused));
+        let _ = a.update(Message::Escape);
+        assert_eq!(a.rec.state, State::Idle);
+        assert!(a.windows.record_bar().is_none());
     }
 
     /// R04-56: boot offers the NEWEST leftover on the thumbnail (older ones go to Recent, a
@@ -4282,50 +4472,54 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("u05b4.mp4");
         std::fs::write(&file, b"not-a-real-mp4").unwrap();
-        let mut app = app();
-        recording(&mut app);
-        let _ = app.on_record_bar(B::Stop);
-        app.rec.file = Some(file);
-        let _ = app.on_record_result(thumb::Msg::Play);
-        assert!(app.rec.trim_video.is_some());
-        let range = trim::TrimRange::full(Duration::from_secs(5));
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.video_folder = dir.join("saved").to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(file);
+            let _ = app.on_record_result(thumb::Msg::Play);
+            assert!(app.rec.trim_video.is_some());
+            let range = trim::TrimRange::full(Duration::from_secs(5));
 
-        let _ = app.start_trim_save(false, range, false, Cut::Copy);
-        assert!(app.rec.trim_video.is_some(), "a copy keeps the player");
-        app.rec
-            .trim_job
-            .take()
-            .unwrap()
-            .cancel
-            .store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = app.start_trim_save(false, range, false, Cut::Copy);
+            assert!(app.rec.trim_video.is_some(), "a copy keeps the player");
+            app.rec
+                .trim_job
+                .take()
+                .unwrap()
+                .cancel
+                .store(true, std::sync::atomic::Ordering::Relaxed);
 
-        let _ = app.start_trim_save(true, range, false, Cut::Copy);
-        assert!(
-            app.rec.trim_video.is_none(),
-            "Save trimmed releases the file"
-        );
-        let _ = app.on_trim_player(trim_player::Msg::StopSaving);
-        assert!(app.rec.trim_video.is_some(), "Stop gives Play back");
+            let _ = app.start_trim_save(true, range, false, Cut::Copy);
+            assert!(
+                app.rec.trim_video.is_none(),
+                "Save trimmed releases the file"
+            );
+            let _ = app.on_trim_player(trim_player::Msg::StopSaving);
+            assert!(app.rec.trim_video.is_some(), "Stop gives Play back");
 
-        // a failed save (the file is no recording; a cut, as a whole range is only copied): the same
-        let mut cut = range;
-        cut.set_start(Duration::from_secs(1));
-        let _ = app.start_trim_save(true, cut, false, Cut::Copy);
-        assert!(app.rec.trim_video.is_none());
-        let mut at = app.rec.last_beat;
-        for _ in 0..200 {
-            at += Duration::from_millis(50);
-            let _ = app.on_record_tick(at);
-            if app.rec.trim_job.is_none() {
-                break;
+            // a failed save (the file is no recording; a cut, as a whole range is only copied): the same
+            let mut cut = range;
+            cut.set_start(Duration::from_secs(1));
+            let _ = app.start_trim_save(true, cut, false, Cut::Copy);
+            assert!(app.rec.trim_video.is_none());
+            let mut at = app.rec.last_beat;
+            for _ in 0..200 {
+                at += Duration::from_millis(50);
+                let _ = app.on_record_tick(at);
+                if app.rec.trim_job.is_none() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert!(app.rec.trim_job.is_none(), "the save ended");
-        assert!(
-            app.rec.trim_video.is_some(),
-            "a failed save gives Play back"
-        );
+            assert!(app.rec.trim_job.is_none(), "the save ended");
+            assert!(
+                app.rec.trim_video.is_some(),
+                "a failed save gives Play back"
+            );
+        });
     }
 
     /// U05B-6 (changed by U-06 item 8): the real capture start (`App::capture`) leaves an open
@@ -4370,7 +4564,9 @@ mod tests {
         // the frame arrives
         app.set_poster(2, 1, vec![9; 8]);
         assert!(app.rec.poster_probe.is_none());
-        assert_eq!(app.rec.poster, Some((2, 1, vec![9; 8])));
+        // W-D: fitted to the poster box (760x428 = 2x), not the frame's own shape
+        let (w, h, px) = app.rec.poster.clone().expect("the poster");
+        assert_eq!((w, h, px.len()), (760, 428, 760 * 428 * 4));
         assert!(app.windows.record_thumb().unwrap().poster.is_some());
     }
 
@@ -4586,23 +4782,8 @@ mod tests {
         assert!(app.rec.trim_job.is_some(), "a trimmed range is saved");
     }
 
-    /// R-16: the save runs off the UI thread: the progress moves to 100 % and the job ends, all
-    /// polled by the UI's tick (a plain copy of a whole recording; no encoder).
-    #[test]
-    fn r16_a_save_as_copy_of_the_whole_recording_runs_in_the_background_to_the_end() {
-        let dir = crate::shared::paths::test_dir("r16-copy");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("r16.mp4");
-        std::fs::write(&file, vec![7u8; 3_000_000]).unwrap();
-        let mut app = app();
-        recording(&mut app);
-        let _ = app.on_record_bar(B::Stop);
-        app.rec.file = Some(file.clone());
-        let _ = app.on_record_result(thumb::Msg::Play);
-        let range = trim::TrimRange::full(Duration::from_secs(5));
-        let _ = app.start_trim_save(false, range, false, Cut::Copy);
-        assert!(app.rec.trim_job.is_some());
+    /// Runs the save job to its end by the UI's tick (a deadline, never a sleep).
+    fn finish_save(app: &mut App) {
         let mut at = app.rec.last_beat;
         let deadline = Instant::now() + Duration::from_secs(20);
         while app.rec.trim_job.is_some() && Instant::now() < deadline {
@@ -4611,11 +4792,117 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(app.rec.trim_job.is_none(), "the save ended");
-        assert_eq!(
-            std::fs::read(dir.join("r16-trimmed.mp4")).unwrap().len(),
-            3_000_000
-        );
     }
+
+    /// The files in `dir`, by name.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut all: Vec<String> = std::fs::read_dir(dir)
+            .map(|d| {
+                (d.flatten())
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        all.sort();
+        all
+    }
+
+    /// R-16 + VM W-B: "Save as copy" runs off the UI thread to its end (a plain copy of a whole
+    /// recording; no encoder) and lands in the SAVE FOLDER as `<stamp>-trimmed.mp4`, never beside
+    /// the temp recording; the words name the folder and the player closes.
+    #[test]
+    fn w_b_save_as_copy_lands_in_the_save_folder_and_names_it() {
+        let dir = crate::shared::paths::test_dir("w-b-copy");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("r16.mp4");
+        std::fs::write(&file, vec![7u8; 3_000_000]).unwrap();
+        let save = dir.join("saved");
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.video_folder = save.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(file.clone());
+            let _ = app.on_record_result(thumb::Msg::Play);
+            let range = trim::TrimRange::full(Duration::from_secs(5));
+            let _ = app.start_trim_save(false, range, false, Cut::Copy);
+            assert!(app.rec.trim_job.is_some());
+            finish_save(&mut app);
+            let made = names(&save);
+            assert_eq!(made.len(), 1, "{made:?}");
+            assert!(made[0].ends_with("-trimmed.mp4"), "{made:?}");
+            assert_eq!(std::fs::read(save.join(&made[0])).unwrap().len(), 3_000_000);
+            assert_eq!(
+                names(&dir),
+                ["r16.mp4", "saved"],
+                "nothing beside the temp file"
+            );
+            assert!(app.windows.trim_player().is_none(), "the player closes");
+            let want = t!(rec_saved_in).replace("{}", &folder_short_label(&save));
+            assert!(
+                app.windows.toasts().iter().any(|(w, _)| *w == want),
+                "{want}: {:?}",
+                app.windows.toasts()
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// VM W-C: the trim view's "Save as MP4" is an EXPORT of the range as a new MP4 in the save
+    /// folder: the recording is never replaced, the view stays open, the words name the folder.
+    #[test]
+    fn w_c_save_as_mp4_in_the_trim_view_exports_and_never_replaces() {
+        let dir = crate::shared::paths::test_dir("w-c-mp4");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("w-c.mp4");
+        std::fs::write(&file, vec![7u8; 1_000_000]).unwrap();
+        let save = dir.join("saved");
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.snip.recording.video_folder = save.to_string_lossy().into_owned();
+        crate::shared::config::with_test_config(cfg, || {
+            let mut app = app();
+            recording(&mut app);
+            let _ = app.on_record_bar(B::Stop);
+            app.rec.file = Some(file.clone());
+            let _ = app.on_record_result(thumb::Msg::Play);
+            let range = &mut app.windows.trim_player_mut().unwrap().range;
+            (range.duration, range.end) = (Duration::from_secs(60), Duration::from_secs(60));
+            range.set_end(Duration::from_secs(30));
+            let _ = app.on_trim_player(trim_player::Msg::Export(Item::Mp4));
+            let job = app.rec.trim_job.as_ref().expect("a save job");
+            assert!(!job.replace_original, "never replaces the recording");
+            assert!(job.export.as_ref().is_some_and(|e| !e.copy));
+            finish_save(&mut app);
+            // (this file is no recording, so the cut fails here: the point is where it goes)
+            assert_eq!(std::fs::read(&file).unwrap().len(), 1_000_000, "untouched");
+            assert_eq!(app.rec.file, Some(file.clone()));
+            assert!(app.windows.trim_player().is_some(), "the view stays open");
+            // a whole-range export is a plain copy: it lands, named like the other rows
+            let whole = trim::TrimRange::full(Duration::from_secs(5));
+            let _ = app.start_trim_save(false, whole, false, Write::Export(Item::Mp4));
+            finish_save(&mut app);
+            let made = names(&save);
+            assert_eq!(made.len(), 1, "{made:?}");
+            assert!(
+                made[0].starts_with("OpenCircle-") && made[0].ends_with(".mp4"),
+                "{made:?}"
+            );
+            assert!(!made[0].contains("trimmed"), "{made:?}");
+            assert_eq!(std::fs::read(save.join(&made[0])).unwrap().len(), 1_000_000);
+            assert!(app.windows.trim_player().is_some(), "the view stays open");
+            let want = t!(rec_saved_in).replace("{}", &folder_short_label(&save));
+            assert!(
+                app.windows.toasts().iter().any(|(w, _)| *w == want),
+                "{:?}",
+                app.windows.toasts()
+            );
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// R-18: an export from the trim view runs off the UI thread with the progress row; it ends
     /// within a deadline (here the file is not a recording: the failure is shown, nothing is left
     /// in the folder, the player is usable again); Stop ends it and its flag is raised.
@@ -4765,6 +5052,7 @@ mod tests {
             export: Some(ExportInfo {
                 folder: "Videos/OpenCircle".into(),
                 widget: false,
+                copy: false,
             }),
         });
         {

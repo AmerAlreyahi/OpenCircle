@@ -781,7 +781,7 @@ pub const POSTER_H: f32 = 214.0;
 
 /// Nearest-neighbour "cover" crop of an RGBA frame to the poster box (2x), so the widget draws
 /// it at exactly its size and nothing can spill over the rim.
-fn downscale_poster(rgba: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
+pub fn downscale_poster(rgba: &[u8], w: u32, h: u32) -> (u32, u32, Vec<u8>) {
     let (ow, oh) = ((POSTER_W * 2.0) as u32, (POSTER_H * 2.0) as u32);
     if w == 0 || h == 0 {
         return (0, 0, Vec::new());

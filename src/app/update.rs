@@ -181,9 +181,16 @@ impl App {
                     false => cancelled,
                 }
             }
-            // Esc while recording or paused does nothing (a pick over it still takes its Esc)
+            // Esc while recording or paused does nothing (a pick over it still takes its Esc); it
+            // closes an error card and ends a recording still waiting for the desktop
             Message::Escape
-                if self.rec.state.is_live() && self.capturing.is_none() && self.o.is_none() =>
+                if (self.rec.state.is_live()
+                    || matches!(
+                        self.rec.state,
+                        crate::features::snip::record::state::State::Error(_)
+                    ))
+                    && self.capturing.is_none()
+                    && self.o.is_none() =>
             {
                 self.record_esc()
             }
@@ -792,6 +799,18 @@ impl App {
                         self.o.bar_glide = None;
                     }
                 }
+                // Snip's toolbar where no side clears the Steps strip (a wide one at XL): it
+                // stays reachable, the strip steps aside while they overlap (W-G)
+                let over = self.snip_dock().is_some_and(|_| {
+                    let bar = Rectangle::new(self.bar_at(), self.dock_size());
+                    (self.windows.steps_place()).is_some_and(|p| {
+                        bar.intersects(&crate::app::monitors::area_of(self.o.place(), p))
+                    })
+                });
+                revealed = Task::batch([
+                    revealed,
+                    self.windows.cover_strip(over).map(Message::Windows),
+                ]);
                 // The glide's own frames: none from before it (the idle time
                 // since the last one, e.g. between keyboard nudges, is no frame).
                 match (gliding, self.o.bar_glide.is_some()) {

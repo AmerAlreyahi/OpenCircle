@@ -472,7 +472,7 @@ pub fn request(
                 .map_err(|e| format!("{interface} unavailable ({e})"))
         })
         .map_err(|e| e.to_string())??
-        .ok_or("no answer from the desktop (timed out)")?;
+        .ok_or(super::NO_ANSWER)?;
 
     let (code, results) = answer
         .get::<(u32, VariantDict)>()

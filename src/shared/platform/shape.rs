@@ -318,6 +318,12 @@ pub fn hole(handle: RawWindowHandle, hole: Px, keep: &[Px]) -> Result<(), String
 pub fn pieces(handle: RawWindowHandle, pieces: &[Px]) -> Result<(), String> {
     match handle {
         #[cfg(windows)]
+        // a DirectComposition window draws only the pieces (`kit::recording::area_border`) and is
+        // not cut: DWM showed nothing of one cut to a region (W-F)
+        RawWindowHandle::Win32(h) if super::dcomp::is_dcomp(h.hwnd.get()) => {
+            win::clear(h.hwnd.get())
+        }
+        #[cfg(windows)]
         RawWindowHandle::Win32(h) => win::rects(h.hwnd.get(), |_, _| pieces.to_vec()),
         #[cfg(target_os = "linux")]
         RawWindowHandle::Xlib(h) => x11::rects(h.window as u32, |_, _| pieces.to_vec()),

@@ -21,6 +21,21 @@ pub const MAX_LEN: Duration = Duration::from_secs(60);
 const STEP: Duration = Duration::from_millis(1000 / FPS as u64);
 /// Pictures the colour table is trained on.
 const SAMPLES: usize = 24;
+/// The palette index written for a pixel that did not change (the GIF's transparent colour).
+const CLEAR: u8 = 255;
+
+/// The rectangle `(left, top, width, height)` where `now` differs from `before` (same size), or
+/// `None` when they are equal.
+fn changed(before: &[u8], now: &[u8], w: usize) -> Option<(usize, usize, usize, usize)> {
+    let rows = now.len() / w;
+    let differs = |y: usize| before[y * w..(y + 1) * w] != now[y * w..(y + 1) * w];
+    let top = (0..rows).find(|&y| differs(y))?;
+    let bottom = (top..rows).rfind(|&y| differs(y))?;
+    let col = |x: usize| (top..=bottom).any(|y| before[y * w + x] != now[y * w + x]);
+    let left = (0..w).find(|&x| col(x))?;
+    let right = (left..w).rfind(|&x| col(x))?;
+    Some((left, top, right - left + 1, bottom - top + 1))
+}
 
 /// The size a `w` x `h` picture is written at: at most `MAX_WIDTH` wide, the ratio kept.
 pub fn size(w: u32, h: u32) -> (u32, u32) {
@@ -122,7 +137,8 @@ fn write_with(
         return Err("the recording gave no picture".into());
     }
     // (speed 10: the same quality / time trade-off as the Studio's GIF)
-    let table = color_quant::NeuQuant::new(10, 256, &trained);
+    // (255 colours: index `CLEAR` is kept free for "unchanged since the last picture")
+    let table = color_quant::NeuQuant::new(10, usize::from(CLEAR), &trained);
     drop(trained);
     let mut palette = table.color_map_rgb();
     palette.resize(256 * 3, 0);
@@ -132,6 +148,7 @@ fn write_with(
         std::fs::File::create(dst).map_err(|e| format!("could not write the GIF: {e}"))?,
     ));
     let mut enc: Option<gif::Encoder<_>> = None;
+    let mut previous: Option<Vec<u8>> = None;
     let (mut due, mut written) = (Duration::ZERO, 0usize);
     pictures(&mut |rgba, w, h, at| {
         check()?;
@@ -157,7 +174,32 @@ fn write_with(
             .iter()
             .map(|p| table.index_of(p) as u8)
             .collect();
-        let mut frame = gif::Frame::from_indexed_pixels(w16, h16, indexed, None);
+        // only the changed rectangle is stored; its unchanged pixels are transparent and the
+        // frame is kept (not erased) under the next one; an identical picture is one pixel
+        // (a picture of another size than the last: a whole frame)
+        let mut frame = match previous.as_deref().filter(|b| b.len() == indexed.len()) {
+            None => gif::Frame::from_indexed_pixels(w16, h16, indexed.as_slice(), None),
+            Some(before) => {
+                let (l, t, rw, rh) =
+                    changed(before, &indexed, to.0 as usize).unwrap_or((0, 0, 1, 1));
+                let mut part = Vec::with_capacity(rw * rh);
+                for y in t..t + rh {
+                    let row = y * to.0 as usize;
+                    part.extend(
+                        (l..l + rw).map(|x| match before[row + x] == indexed[row + x] {
+                            true => CLEAR,
+                            false => indexed[row + x],
+                        }),
+                    );
+                }
+                let mut f =
+                    gif::Frame::from_indexed_pixels(rw as u16, rh as u16, part, Some(CLEAR));
+                (f.left, f.top) = (l as u16, t as u16);
+                f
+            }
+        };
+        frame.dispose = gif::DisposalMethod::Keep;
+        previous = Some(indexed);
         frame.delay = (100 / FPS) as u16;
         enc.as_mut()
             .expect("opened above")
@@ -255,6 +297,80 @@ mod tests {
         let at = |x: usize| &px[(225 * 800 + x) * 4..(225 * 800 + x) * 4 + 3];
         assert!(at(100)[0] > 150 && at(100)[2] < 100, "red {:?}", at(100));
         assert!(at(700)[2] > 150 && at(700)[0] < 100, "blue {:?}", at(700));
+        let _ = std::fs::remove_file(dst);
+    }
+
+    /// W-E: two pictures that differ only in a small box: the second GIF frame is that box (with
+    /// the rest transparent), an identical third one is a single pixel.
+    #[test]
+    fn w_e_a_frame_stores_only_the_changed_box() {
+        let dst = temp("delta");
+        let stop = AtomicBool::new(false);
+        let (w, h) = (400u32, 300u32);
+        let pic = |bx: Option<(u32, u32)>| {
+            let mut px = vec![255u8; (w * h * 4) as usize];
+            for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                let on =
+                    bx.is_some_and(|(bx, by)| x >= bx && x < bx + 20 && y >= by && y < by + 10);
+                p[..3].copy_from_slice(&if on { [30, 200, 30] } else { [220, 30, 30] });
+            }
+            px
+        };
+        let (a, b) = (pic(None), pic(Some((100, 50))));
+        let pictures = |each: Each| {
+            each(&a, w, h, Duration::ZERO)?;
+            each(&b, w, h, Duration::from_millis(100))?;
+            each(&b, w, h, Duration::from_millis(200))
+        };
+        write_with(
+            &pictures,
+            &dst,
+            Duration::from_millis(300),
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap();
+        let mut r = gif::DecodeOptions::new()
+            .read_info(std::fs::File::open(&dst).unwrap())
+            .unwrap();
+        let mut rects = Vec::new();
+        while let Some(f) = r.read_next_frame().unwrap() {
+            rects.push((f.left, f.top, f.width, f.height, f.transparent));
+        }
+        assert_eq!(rects[0], (0, 0, 400, 300, None));
+        assert_eq!(rects[1], (100, 50, 20, 10, Some(CLEAR)));
+        assert_eq!((rects[2].2, rects[2].3), (1, 1));
+        let _ = std::fs::remove_file(dst);
+    }
+
+    /// W-E: a picture of another size than the one before is written whole (no panic).
+    #[test]
+    fn w_e_a_picture_of_another_size_is_a_whole_frame() {
+        let dst = temp("resize");
+        let stop = AtomicBool::new(false);
+        let pic = |w: u32, h: u32| vec![200u8; (w * h * 4) as usize];
+        let (a, b) = (pic(400, 300), pic(200, 100));
+        let pictures = |each: Each| {
+            each(&a, 400, 300, Duration::ZERO)?;
+            each(&b, 200, 100, Duration::from_millis(100))
+        };
+        write_with(
+            &pictures,
+            &dst,
+            Duration::from_millis(200),
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap();
+        let mut r = gif::DecodeOptions::new()
+            .read_info(std::fs::File::open(&dst).unwrap())
+            .unwrap();
+        let mut sizes = Vec::new();
+        while let Some(f) = r.read_next_frame().unwrap() {
+            sizes.push((f.left, f.top, f.width, f.height));
+        }
+        assert_eq!(sizes, [(0, 0, 400, 300), (0, 0, 200, 100)]);
         let _ = std::fs::remove_file(dst);
     }
 

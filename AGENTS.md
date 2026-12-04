@@ -1134,7 +1134,8 @@ production systems.
   Video | Audio switch at the top while picking, already on Picture; after picking in Video the SAME widget turns into the record
   bar (picture tools gone), no second widget; direct keys Alt+Shift+R = record video (pick an area,
   window or screen, 3-2-1, record), Alt+Shift+M = record audio (starts at once, no pick). The same key again = stop and save;
-  the record bar's Stop too; Esc while recording = stop and ask Keep / Discard. Also in the tray menu; NOT on the main
+  the record bar's Stop too; (SUPERSEDED 2026-11-28 by the owner: Esc does nothing while recording; it only ends a pick or a
+  start that is still waiting.) Also in the tray menu; NOT on the main
   Ctrl+Shift+Space bar (it acts on a frozen screen; lead recommendation 2026-11-24). The Picture | Video | Audio switch is a small
   pill at the top of the PICK screen only (gone once you pick; then the Snip widget appears as today), not part of the widget.
   Win+Shift+R (Snipping Tool) and Win+Alt+R (Game Bar) stay Windows'. Keys rebindable in Settings > Shortcuts.
@@ -2253,3 +2254,12 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
 - R-18 export flow (lead default 2026-12-03, owner may reverse): the result widget exports DIRECTLY (progress + Stop in its own
   status line); the trim player keeps its own menu and stays open after an export. The chevron button beside Save is APPROVED as
   it is (owner, 2026-12-03, "Yes" to "keep it as it is?").
+- VM-pass fixes (lead default 2026-12-03, owner may reverse): trim "Save as copy" and the menu's "Save as MP4" write a NEW file
+  into the save folder (the toast names the folder), never only into the hidden temp folder and never replacing the recording;
+  "Save trimmed" stays the in-place action. The trim view always opens fully on its screen (shrinks on a small screen).
+- VM-pass round 2 decisions (lead default 2026-12-03, owner may reverse): the error card leaves Snip's frozen picture on Linux
+  too; GIFs store only the changed rectangle per frame (a few MB for 20 s of slides); the Snip toolbar never hides under the Steps
+  strip (another side, else above it); after a record pick the keyboard goes back to the window that had it; with no XDG folders,
+  recordings fall back to ~/Videos/OpenCircle (~/Music/OpenCircle), never discarded silently.
+- U-D on Windows too (lead 2026-12-03): the error card is never a Snip pick on any OS and stays out of Snip's frozen picture; it
+  floats live above the overlay like the Steps strip.
