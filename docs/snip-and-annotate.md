@@ -286,7 +286,7 @@ capture widget, then a click on **Record**, runs the same 3, 2, 1 first.
   (it is followed when it moves). Covered pixels are painted out in every frame
   before the encoder sees them, so the file never holds them. **Show everything
   again** clears them. An app's dialogs and other windows are not followed. And
-  the size and frame rate, with **Recording options** (frame rate 24, 30 or 60,
+  the size and frame rate, with **Recording options** (frame rate 15, 30 or 60,
   show the mouse cursor, and the 3-2-1 countdown: Off, 3, 5 or 10 seconds);
 - in **audio**: level bars instead. Audio has no Hide, size or frame rate.
 
@@ -300,6 +300,15 @@ recorded, the bar would be in the picture, so Pause, Resume, Stop, Discard and
 the microphone are in the tray menu instead, and the tray icon shows a red dot
 and the time.
 
+**The border.** An area recording shows a thin line just outside the area, so you
+can see what is recorded; it is dashed while paused. It is never in the file and
+clicks pass through it. GNOME on Wayland does not allow it, so it is not shown
+there.
+
+**Quality.** **Settings > Capture > Video** sets **Resolution** (Original, 1080p or
+720p; a smaller size shrinks the whole recording, nothing is cut off), **Frame
+rate** (15, 30 or 60) and **Quality** (Small, Standard or High).
+
 **After Stop** a small result widget appears. For a video it shows the first
 frame with its length, **Play**, **Copy**, **Show in folder** (**Save** when it
 is not saved yet), **Open with** (your system's own chooser) and **Delete**. Drag
@@ -310,12 +319,20 @@ is playing. Once you drag it, it stays until you close it.
 
 **Trim.** **Play** on a video, or the expand button on the audio chip, opens the
 trim player. Set **Start** and **End**, then **Save trimmed** (replaces the file)
-or **Save as copy**. `Esc` never closes it: with a changed range it asks "Discard
+or **Save as copy** (a new file in your save folder). Both cut without re-encoding, so
+they take seconds even on a long recording; the cut starts on the nearest key
+picture before **Start**. `Esc` never closes it: with a changed range it asks "Discard
 the trim?"; use Cancel or the close button.
+
+**More ways to save.** The arrow beside **Save**, in the result widget and the trim
+player, offers **Save as MP4**, **Save without sound**, **Save as GIF** (clips up to
+60 seconds; 10 frames a second, at most 800 pixels wide), **Save sound only** and
+**Exact cut (slower)**, which re-encodes so the cut starts exactly on **Start**. Each
+writes a new file into your save folder and says where.
 
 **Where it is saved.** With **Settings > Capture > Saving > Save recordings when they
 stop** on (the default), Stop saves a video to `Videos/OpenCircle` and audio to
-`Music/OpenCircle` by default (your system's Videos and Music folders; you can change both under Saving). The widget then
+`Music/OpenCircle` by default (your system's Videos and Music folders, or `~/Videos/OpenCircle` and `~/Music/OpenCircle` on Linux when there are none; you can change both under Saving). The widget then
 shows a "Saved to ..." link that opens the folder. With the setting off, it says
 **Not saved** and **Save** writes the file. A recording you close without saving
 goes to Recent captures when **Recent captures** is on (Settings > Privacy &

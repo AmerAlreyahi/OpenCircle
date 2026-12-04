@@ -53,6 +53,10 @@ pick English or العربية yourself. In Arabic the whole layout is mirrored,
 to left. Other languages you pick at the first start set the translate target
 only.
 
+**Settings > General > Widget size** (S, M, L or XL) sets how big the floating
+bars, toolbars and cards are: the recording bar, the Snip toolbar, the Steps strip
+and messages. M is the usual size.
+
 ## Circle something
 
 1. Press `Ctrl+Shift+Space`, or choose **Circle to search** in the tray menu.
