@@ -107,21 +107,102 @@ fn c01_2_every_pick_starts_on_picture() {
     assert_eq!(keyed.mode(), Mode::Video);
 }
 
-/// C01-3: Video, then the pick itself starts the recording: 3-2-1 with the recording bar
-/// already up (no Ready step with a Record press).
+/// C01-3 (A4, owner's call 2026-12-04): Video, then the pick opens the bar READY: nothing runs,
+/// no countdown; Record starts the 3-2-1.
 #[test]
-fn c01_3_video_then_pick_counts_down_at_once() {
+fn c01_3_video_then_pick_opens_the_ready_bar_and_record_counts_down() {
     let mut app = app();
     let _ = app.on_pick_mode(Mode::Video);
     assert!(snip(&app).record);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert_eq!(
+        app.rec.state,
+        State::Picking,
+        "ready: not started by the pick"
+    );
+    let bar = app.windows.record_bar().expect("the bar is up");
+    assert_eq!(bar.count, None);
+    assert_eq!(bar.elapsed, std::time::Duration::ZERO);
+    let _ = app.on_record_bar(crate::features::snip::screens::record_bar::Msg::Record);
     assert!(
         matches!(app.rec.state, State::Countdown(3)),
         "{:?}",
         app.rec.state
     );
-    let bar = app.windows.record_bar().expect("the bar is up");
-    assert_eq!(bar.count, Some(3));
+    assert_eq!(app.windows.record_bar().expect("bar").count, Some(3));
+}
+
+/// A4: in Ready the Hide pick opens and ends without starting, pausing or counting anything.
+#[test]
+fn a4_hide_in_ready_does_not_start_the_recording() {
+    use crate::features::snip::screens::record_bar::Msg as B;
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let _ = app.on_record_bar(B::HideArea);
+    assert_eq!(app.rec.state, State::Picking, "{:?}", app.rec.state);
+    let _ = app.update(Message::Escape); // the hide pick is cancelled
+    assert_eq!(app.rec.state, State::Picking);
+    assert_eq!(
+        app.windows.record_bar().expect("bar").elapsed,
+        std::time::Duration::ZERO
+    );
+}
+
+/// A3: a Hide pick opened during the countdown holds it: no tick, Record or skip starts the
+/// recording under the pick's frozen overlay (it recorded as one dark grey picture); the
+/// countdown goes on when the pick ends.
+#[test]
+fn a3_a_hide_pick_during_the_countdown_holds_it() {
+    use crate::features::snip::screens::record_bar::Msg as B;
+    let later = |s: u64| std::time::Instant::now() + std::time::Duration::from_secs(s);
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let _ = app.on_record_bar(B::Record);
+    assert!(matches!(app.rec.state, State::Countdown(3)));
+    let _ = app.on_record_bar(B::HideArea);
+    assert!(app.capturing.is_some() || app.o.is_some(), "the pick is up");
+    for s in [2, 4, 6] {
+        let _ = app.on_record_tick(later(s));
+    }
+    let _ = app.on_record_bar(B::Record); // a press on Record (or the key) under the pick
+    let _ = app.record_key(false, later(7));
+    assert!(
+        matches!(app.rec.state, State::Countdown(3)),
+        "held while the pick is up: {:?}",
+        app.rec.state
+    );
+    app.capturing = None;
+    app.o = Default::default(); // the pick ended
+    let _ = app.on_record_tick(later(9));
+    let _ = app.on_record_tick(later(11));
+    assert!(
+        matches!(app.rec.state, State::Countdown(2 | 1)),
+        "counting again: {:?}",
+        app.rec.state
+    );
+}
+
+/// A4: Esc in ANOTHER window of ours (the trim player, Settings) does not cancel Ready or the
+/// countdown; Esc in the bar's own window does.
+#[test]
+fn a4_esc_in_an_unrelated_window_leaves_ready_alone() {
+    let mut app = app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert_eq!(app.rec.state, State::Picking);
+    let _ = app.update(Message::RecordEscape(iced::window::Id::unique()));
+    assert_eq!(app.rec.state, State::Picking, "an unrelated window's Esc");
+    let _ = app.on_record_bar(crate::features::snip::screens::record_bar::Msg::Record);
+    let _ = app.update(Message::RecordEscape(iced::window::Id::unique()));
+    assert!(
+        matches!(app.rec.state, State::Countdown(_)),
+        "not the countdown either"
+    );
+    let bar = app.windows.record_bar_window().expect("the bar's window");
+    let _ = app.update(Message::RecordEscape(bar));
+    assert_eq!(app.rec.state, State::Idle, "the bar's own Esc cancels");
 }
 
 /// C01-4: Audio only selects it and shows Record; the widget never grows; Record (or Enter)
@@ -372,8 +453,8 @@ fn u06_10_the_end_slot_always_has_a_start_button() {
     let _ = video.on_pick_mode(Mode::Video);
     let _ = video.on_pick_record();
     assert!(
-        matches!(video.rec.state, State::Countdown(_)),
-        "Record: a whole-screen video counts 3-2-1: {:?}",
+        video.rec.state == State::Picking,
+        "Record: a whole-screen video opens Ready (Record counts 3-2-1): {:?}",
         video.rec.state
     );
 }
@@ -517,11 +598,11 @@ fn u06_esc_steps_back_one_level_and_keeps_the_widget() {
         open_with_widget(&a),
         "picked area, Esc: the select mode with the widget"
     );
-    // Alt+A, V, drag an area (3-2-1), Esc: the select mode again (a new pick opens), no recording
+    // Alt+A, V, drag an area (Ready), Esc: the select mode again (a new pick opens), no recording
     let mut a = app();
     overlay_key(&mut a, "v");
     let _ = a.snip_next(Some(Next::Edit(AREA)));
-    assert!(matches!(a.rec.state, State::Countdown(_)));
+    assert_eq!(a.rec.state, State::Picking);
     esc(&mut a);
     assert_eq!(a.rec.state, State::Idle, "nothing recorded");
     assert!(
@@ -607,21 +688,31 @@ fn u06_esc_in_the_middle_of_a_drag_returns_to_select_mode_with_the_widget() {
     assert!(a.o.selection.is_none(), "nothing is selected");
 }
 
-/// C01-12: during 3-2-1 Esc cancels (nothing recorded) and the same key skips it; the audio
-/// 3-2-1 works the same way.
+/// C01-12: in Ready and during 3-2-1 Esc cancels (nothing recorded); in Ready the video key is
+/// Record, during 3-2-1 it skips; the audio 3-2-1 works the same way.
 #[test]
 fn c01_12_esc_cancels_and_the_same_key_skips_the_countdown() {
     let mut app = app();
     let _ = app.on_pick_mode(Mode::Video);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
+    assert_eq!(app.rec.state, State::Picking, "Ready");
+    let _ = app.update(Message::Escape);
+    assert_eq!(app.rec.state, State::Idle, "Esc cancelled Ready");
+    assert!(app.windows.record_bar().is_none(), "the bar is gone");
+    // Record, then Esc in the countdown
+    let mut app = self::app();
+    let _ = app.on_pick_mode(Mode::Video);
+    let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let _ = app.record_key(false, std::time::Instant::now()); // the record key in Ready = Record
     assert!(matches!(app.rec.state, State::Countdown(_)));
     let _ = app.update(Message::Escape);
-    assert_eq!(app.rec.state, State::Idle, "Esc cancelled it");
-    assert!(app.windows.record_bar().is_none(), "the bar is gone");
+    assert_eq!(app.rec.state, State::Idle, "Esc cancelled the countdown");
     // the video key skips
     let mut app = self::app();
     let _ = app.on_pick_mode(Mode::Video);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
+    let _ = app.record_key(false, std::time::Instant::now());
+    assert!(matches!(app.rec.state, State::Countdown(_)));
     let _ = app.record_key(false, std::time::Instant::now());
     assert!(
         matches!(
@@ -773,7 +864,7 @@ fn c01_18_an_audio_start_forgets_the_last_videos_area() {
     let _ = app.on_pick_mode(Mode::Video);
     let _ = app.snip_next(Some(Next::Edit(AREA)));
     assert!(app.rec.area.is_some());
-    let _ = app.update(Message::Escape); // 3-2-1 cancelled
+    let _ = app.update(Message::Escape); // Ready cancelled
     let _ = app.windows.close_record_bar();
     let _ = app.record_key(true, std::time::Instant::now()); // Alt+Shift+M / the tray
     assert!(app.rec.area.is_none(), "no area for audio");
@@ -812,14 +903,17 @@ fn u07_a_dragged_area_then_esc_shows_the_widget_at_once() {
     assert!(a.o.is_none(), "the next Esc closes");
 }
 
-/// VM A4: with the overlay gone, the 3, 2, 1 window still hears Esc (it was not listened for).
+/// VM A4: with the overlay gone, the Ready bar and the 3, 2, 1 still hear Esc.
 #[test]
 fn u07_esc_is_heard_during_the_countdown_without_an_overlay() {
     let mut a = app();
     let _ = a.on_pick_mode(Mode::Video);
     let _ = a.snip_next(Some(Next::Edit(AREA)));
-    assert!(matches!(a.rec.state, State::Countdown(_)));
+    assert_eq!(a.rec.state, State::Picking);
     assert!(a.o.is_none() && a.hears_escape_without_overlay());
+    let _ = a.record_key(false, std::time::Instant::now());
+    assert!(matches!(a.rec.state, State::Countdown(_)));
+    assert!(a.hears_escape_without_overlay());
     let idle = App::idle(iced::window::Id::unique());
     assert!(!idle.hears_escape_without_overlay());
 }

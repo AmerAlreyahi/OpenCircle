@@ -60,6 +60,9 @@ pub(crate) enum Message {
     PointerOn(window::Id),
     /// Esc, wherever the focus is.
     Escape,
+    /// Esc in the window with this id while the recording bar waits (Ready) or counts down: only the
+    /// bar's own window cancels it, never Esc in another window of ours (the trim player, Settings).
+    RecordEscape(window::Id),
     /// Esc that a widget took (a field let go of the focus; the editor): it
     /// only closes what the widget does not own.
     EscapeTaken,

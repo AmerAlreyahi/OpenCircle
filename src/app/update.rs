@@ -163,15 +163,29 @@ impl App {
             {
                 self.record_key(qa.action == QuickId::RecordAudio, at)
             }
-            // Esc during 3, 2, 1 cancels it (nothing is saved); a pick open over it takes its
+            // Esc in another window of ours leaves Ready / 3, 2, 1 alone
+            Message::RecordEscape(id)
+                if self
+                    .windows
+                    .record_bar_window()
+                    .is_some_and(|bar| bar != id) =>
+            {
+                Task::none()
+            }
+            Message::RecordEscape(_) => self.update(Message::Escape),
+            // Esc in Ready or during 3, 2, 1 cancels it (nothing is saved); a pick open over it takes its
             // own Esc first. A video that was started from a pick goes one step back: the select
             // mode again, with the widget (Esc steps back ONE level)
             Message::Escape
-                if self.rec.state.is_counting() && self.capturing.is_none() && self.o.is_none() =>
+                if (self.rec.state.is_counting() || self.rec.state.is_ready())
+                    && self.capturing.is_none()
+                    && self.o.is_none() =>
             {
                 let from_pick = matches!(
                     self.rec.state,
                     crate::features::snip::record::state::State::Countdown(_)
+                        | crate::features::snip::record::state::State::Picking
+                        | crate::features::snip::record::state::State::Asking
                 ) && self.rec.picked_video();
                 let cancelled = self.record_esc();
                 match from_pick {
@@ -1034,6 +1048,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::Chosen(..)
             | Message::CaptureTimedOut(_)
             | Message::Escape
+            | Message::RecordEscape(_)
             | Message::EscapeTaken
             | Message::AiChat(..)
             | Message::ChatMoved(..)

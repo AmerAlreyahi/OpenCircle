@@ -57,7 +57,7 @@ All tool keys are in [Snip and annotate](../snip-and-annotate.md).
 
 ## Record video and audio
 
-- Press `Alt+Shift+R` (or **Record video** in the tray) to pick an area, window or full screen, the pick starts a 3-2-1 countdown (Off / 3 / 5 / 10 s in Settings > Capture). Press `Alt+Shift+M` (or **Record audio**) to record audio right away. In the capture widget (**Picture | Video | Audio**), `V` and `A` choose the mode.
+- Press `Alt+Shift+R` (or **Record video** in the tray) to pick an area, window or full screen; the bar opens ready, and Record starts a 3-2-1 countdown (Off / 3 / 5 / 10 s in Settings > Capture). Press `Alt+Shift+M` (or **Record audio**) to record audio right away. In the capture widget (**Picture | Video | Audio**), `V` and `A` choose the mode.
 - The draggable bar at the top centre has the timer, **Pause / Resume**, **Stop**, **Discard**, the microphone (on / off, device list), PC sound (off until you turn it on). A video also has **Hide**, which covers an area or an app's window in the recording, and the size and frame rate; audio has level bars instead. On Linux, when the whole screen is recorded, the controls move to the tray.
 - After **Stop**, a small widget shows the first frame (or an audio waveform) with **Play**, **Copy**, **Show in folder** (or **Save**), **Open with** (video) and **Delete**. Drag a video out of it into another app.
 - **Play** on a video (or the audio chip's expand button) opens the trim player: Start / End, **Save trimmed**, **Save as copy**.

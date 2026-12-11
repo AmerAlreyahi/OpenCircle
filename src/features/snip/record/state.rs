@@ -135,6 +135,11 @@ impl State {
         matches!(self, State::Countdown(_) | State::AudioCountdown(_))
     }
 
+    /// Ready: the pick is done, the bar waits for Record (nothing is recorded, no timer runs).
+    pub fn is_ready(self) -> bool {
+        matches!(self, State::Picking | State::Asking)
+    }
+
     /// Recording or paused: a bar is on screen.
     pub fn is_live(self) -> bool {
         matches!(self, State::Recording { .. } | State::Paused { .. })

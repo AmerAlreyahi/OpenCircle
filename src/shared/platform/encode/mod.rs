@@ -491,6 +491,15 @@ impl FileSink {
 /// Where frames and sound go. `pts` is the time into the recording, pauses not counted.
 pub trait Sink: Send {
     fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String>;
+    /// `video` for a picture that is already B, G, R, x (what Windows' encoder takes: no swap).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
+        let mut rgba = bgrx.to_vec();
+        for px in rgba.as_chunks_mut::<4>().0 {
+            px.swap(0, 2);
+        }
+        self.video(&rgba, pts)
+    }
     fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String>;
     /// The recording is paused (`true`) or goes on (nothing is pushed in between).
     fn pause(&mut self, _paused: bool) {}
@@ -507,6 +516,10 @@ pub trait Sink: Send {
 impl Sink for FileSink {
     fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
         self.0.video(rgba, pts)
+    }
+    #[cfg(windows)]
+    fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
+        self.0.video_bgrx(bgrx, pts)
     }
     fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String> {
         self.0.audio(pcm, pts)
@@ -1004,6 +1017,168 @@ mod tests {
             "R16 wrote {frames} frames to {out} in {:.1} s",
             began.elapsed().as_secs_f64()
         );
+    }
+
+    /// A1, run by hand on the VMs: `OC_GIF_W=2880 OC_GIF_H=1800 OC_GIF_SECONDS=3 cargo test
+    /// a1_vm_export_speed -- --ignored --nocapture` records a screen-like clip with sound (a flat
+    /// picture, a gradient box, a moving bar, a tone) with this OS's recorder encoder, then times
+    /// every export of the trim view against the clip's length.
+    /// `OC_A1_KEEP=<file>` only writes the clip; `OC_A1_SRC=<file>` times that clip; `OC_A1_ONLY=<name>`
+    /// times one export (a separate process gives that export's own peak memory).
+    #[test]
+    #[ignore = "a manual timing (see the doc)"]
+    fn a1_vm_export_speed() {
+        let env = |k: &str, d: u32| {
+            std::env::var(k)
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(d)
+        };
+        let (w, h, secs) = (
+            env("OC_GIF_W", 2880),
+            env("OC_GIF_H", 1800),
+            env("OC_GIF_SECONDS", 3),
+        );
+        let dir = std::env::temp_dir().join(format!("oc-a1-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let given = std::env::var("OC_A1_SRC")
+            .ok()
+            .map(std::path::PathBuf::from);
+        let keep = std::env::var("OC_A1_KEEP")
+            .ok()
+            .map(std::path::PathBuf::from);
+        let src = given
+            .clone()
+            .or_else(|| keep.clone())
+            .unwrap_or_else(|| dir.join("clip.mp4"));
+        let (wu, hu) = (w as usize & !1, h as usize & !1);
+        let began = std::time::Instant::now();
+        let mut sink = given.is_none().then(|| {
+            FileSink::open(&src, Some(VideoFmt::of(wu as u32, hu as u32, 30)), true).unwrap()
+        });
+        let mut base = vec![255u8; if sink.is_some() { wu * hu * 4 } else { 0 }];
+        for (i, px) in base.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i % wu, i / wu);
+            *px = match (x < wu / 3 && y < hu / 3, y < hu / 8) {
+                (true, _) => [(x * 255 / wu) as u8, (y * 255 / hu) as u8, 120, 255],
+                (_, true) => [40, 44, 52, 255],
+                _ => [245, 245, 247, 255],
+            };
+        }
+        let mut frame = base.clone();
+        let mut tone = 0u64;
+        for n in 0..if sink.is_some() { secs * 30 } else { 0 } {
+            let sink = sink.as_mut().unwrap();
+            frame.copy_from_slice(&base);
+            let x = (n as usize * 11) % (wu - 200);
+            for y in hu / 2..hu / 2 + 200 {
+                for px in frame[(y * wu + x) * 4..(y * wu + x + 160) * 4]
+                    .as_chunks_mut::<4>()
+                    .0
+                {
+                    *px = [40, 160, (n % 200) as u8, 255];
+                }
+            }
+            let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
+            sink.video(&frame, pts).unwrap();
+            let mut pcm = Vec::with_capacity(3200);
+            for _ in 0..1600 {
+                let v = (tone as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
+                pcm.extend([v, v]);
+                tone += 1;
+            }
+            sink.audio(&pcm, pts).unwrap();
+        }
+        if let Some(sink) = sink {
+            sink.finish().unwrap();
+            eprintln!(
+                "A1 {w}x{h} {secs} s clip made in {:.2} s",
+                began.elapsed().as_secs_f64()
+            );
+        }
+        if keep.is_some() {
+            return;
+        }
+        let only = std::env::var("OC_A1_ONLY").unwrap_or_default();
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let (a, b) = (
+            Duration::from_millis(500),
+            Duration::from_secs(u64::from(secs)) - Duration::from_millis(500),
+        );
+        let time = |name: &str, run: &dyn Fn(&Path) -> Result<(), String>| {
+            if !only.is_empty() && !name.contains(only.as_str()) {
+                return;
+            }
+            let out = dir.join(format!("out-{}.mp4", name.replace(' ', "_")));
+            let began = std::time::Instant::now();
+            let done = run(&out);
+            let kb = [
+                out.clone(),
+                out.with_extension("gif"),
+                out.with_extension("m4a"),
+                out.with_extension("ogg"),
+            ]
+            .iter()
+            .filter_map(|f| std::fs::metadata(f).ok())
+            .map(|m| m.len() / 1024)
+            .max()
+            .unwrap_or(0);
+            eprintln!(
+                "A1 {name:<14} {:>6.2} s  ({:.2}x the {secs} s clip) {kb} KB {done:?}",
+                began.elapsed().as_secs_f64(),
+                began.elapsed().as_secs_f64() / f64::from(secs),
+            );
+        };
+        let cut = |how, whole| {
+            move |o: &Path| {
+                save_cut(
+                    how,
+                    whole,
+                    &dir_src(),
+                    o,
+                    a,
+                    b,
+                    false,
+                    &std::sync::atomic::AtomicBool::new(false),
+                    &mut |_| {},
+                )
+            }
+        };
+        fn dir_src() -> std::path::PathBuf {
+            std::path::PathBuf::from(std::env::var("OC_A1_SRC").unwrap())
+        }
+        // SAFETY: a single-threaded test sets its own variable before any reader.
+        unsafe { std::env::set_var("OC_A1_SRC", &src) };
+        time("save as copy", &cut(Cut::Copy, true));
+        time("save as MP4", &cut(Cut::Copy, false));
+        time("exact cut", &cut(Cut::Exact, false));
+        time("without sound", &|o| {
+            export(Export::NoSound, &src, o, a, b, &stop, &mut |_| {})
+        });
+        time("sound only", &|o| {
+            export(
+                Export::SoundOnly,
+                &src,
+                o.with_extension(if cfg!(windows) { "m4a" } else { "ogg" })
+                    .as_path(),
+                a,
+                b,
+                &stop,
+                &mut |_| {},
+            )
+        });
+        time("gif", &|o| {
+            export(
+                Export::Gif,
+                &src,
+                o.with_extension("gif").as_path(),
+                a,
+                b,
+                &stop,
+                &mut |_| {},
+            )
+        });
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// R-16, run by hand on the VMs: `OC_R16_SRC=<file> OC_R16_FROM=<s> OC_R16_TO=<s>

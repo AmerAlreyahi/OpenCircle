@@ -21,20 +21,92 @@ pub const MAX_LEN: Duration = Duration::from_secs(60);
 const STEP: Duration = Duration::from_millis(1000 / FPS as u64);
 /// Pictures the colour table is trained on.
 const SAMPLES: usize = 24;
+/// The most the first pass may keep of the clip (the boxes that changed from one picture to the
+/// next, so a screen recording takes little): a clip that fits is decoded ONCE; one that does not
+/// (a long, busy one) is decoded a second time. This is the peak of the pictures held.
+const KEEP_BYTES: usize = 64 << 20;
 /// The palette index written for a pixel that did not change (the GIF's transparent colour).
 const CLEAR: u8 = 255;
 
-/// The rectangle `(left, top, width, height)` where `now` differs from `before` (same size), or
-/// `None` when they are equal.
-fn changed(before: &[u8], now: &[u8], w: usize) -> Option<(usize, usize, usize, usize)> {
+/// The rectangle `(left, top, width, height)` where `now` differs from `before` (same size, `w`
+/// items a row), or `None` when they are equal. Rows are compared as slices and only the rows that
+/// differ are scanned for their first and last difference.
+fn changed<T: PartialEq>(
+    before: &[T],
+    now: &[T],
+    w: usize,
+) -> Option<(usize, usize, usize, usize)> {
     let rows = now.len() / w;
-    let differs = |y: usize| before[y * w..(y + 1) * w] != now[y * w..(y + 1) * w];
+    let row = |y: usize| (&before[y * w..(y + 1) * w], &now[y * w..(y + 1) * w]);
+    let differs = |y: usize| row(y).0 != row(y).1;
     let top = (0..rows).find(|&y| differs(y))?;
     let bottom = (top..rows).rfind(|&y| differs(y))?;
-    let col = |x: usize| (top..=bottom).any(|y| before[y * w + x] != now[y * w + x]);
-    let left = (0..w).find(|&x| col(x))?;
-    let right = (left..w).rfind(|&x| col(x))?;
+    let (mut left, mut right) = (w, 0);
+    for y in top..=bottom {
+        let (a, b) = row(y);
+        if a == b {
+            continue;
+        }
+        left = left.min(a.iter().zip(b).position(|(p, q)| p != q)?);
+        right = right.max(
+            w - 1
+                - a.iter()
+                    .rev()
+                    .zip(b.iter().rev())
+                    .position(|(p, q)| p != q)?,
+        );
+    }
     Some((left, top, right - left + 1, bottom - top + 1))
+}
+
+/// What is kept of one small picture: the box that differs from the one before it (the whole
+/// picture for the first, or one of another size), as RGBA rows; `rect: None` = identical.
+struct Delta {
+    to: (u32, u32),
+    whole: bool,
+    rect: Option<(usize, usize, usize, usize)>,
+    rgba: Vec<u8>,
+}
+
+/// Cuts pictures into `Delta`s against the one before.
+#[derive(Default)]
+struct Differ {
+    last: Vec<u8>,
+    to: (u32, u32),
+}
+
+impl Differ {
+    fn push(&mut self, small: &[u8], to: (u32, u32)) -> Delta {
+        let w = to.0 as usize;
+        if self.to != to || self.last.len() != small.len() {
+            self.to = to;
+            self.last.clear();
+            self.last.extend_from_slice(small);
+            let rect = Some((0, 0, w, to.1 as usize));
+            return Delta {
+                to,
+                whole: true,
+                rect,
+                rgba: small.to_vec(),
+            };
+        }
+        let rect = changed(self.last.as_chunks::<4>().0, small.as_chunks::<4>().0, w);
+        let mut rgba = Vec::new();
+        if let Some((l, t, rw, rh)) = rect {
+            rgba.reserve(rw * rh * 4);
+            for y in t..t + rh {
+                let at = (y * w + l) * 4;
+                rgba.extend_from_slice(&small[at..at + rw * 4]);
+                self.last[at..at + rw * 4].copy_from_slice(&small[at..at + rw * 4]);
+            }
+        }
+        Delta {
+            to,
+            whole: false,
+            rect,
+            rgba,
+        }
+    }
 }
 
 /// The size a `w` x `h` picture is written at: at most `MAX_WIDTH` wide, the ratio kept.
@@ -48,8 +120,9 @@ pub fn size(w: u32, h: u32) -> (u32, u32) {
     }
 }
 
-/// The picture `rgba` (`w` x `h`) scaled to `to` (the image crate's triangle filter): the same
-/// bytes when it is already that size, else one new small picture. The source is wrapped, not copied.
+/// The picture `rgba` (`w` x `h`) scaled to `to` (the image crate's `thumbnail`, an averaging
+/// filter several times faster than its triangle resize): the same bytes when it is already
+/// that size, else one new small picture. The source is wrapped, not copied.
 fn scale<'a>(
     rgba: &'a [u8],
     (w, h): (u32, u32),
@@ -60,9 +133,7 @@ fn scale<'a>(
         .ok_or("a picture of the recording could not be read")?;
     Ok(match (w, h) == (tw, th) {
         true => Cow::Borrowed(rgba),
-        false => Cow::Owned(
-            image::imageops::resize(&img, tw, th, image::imageops::FilterType::Triangle).into_raw(),
-        ),
+        false => Cow::Owned(image::imageops::thumbnail(&img, tw, th).into_raw()),
     })
 }
 
@@ -115,106 +186,220 @@ fn write_with(
     let every = (total / SAMPLES).max(1);
     progress(0.0);
 
-    // pass 1: pixels of pictures spread over the clip
+    let begun = std::time::Instant::now();
+    // pass 1: pixels of pictures spread over the clip; where the clip's boxes that changed fit
+    // `KEEP_BYTES` they are kept too (no second decode)
     let mut trained: Vec<u8> = Vec::new();
+    let mut store: Option<Vec<Delta>> = Some(Vec::new());
+    let (mut held, mut differ) = (0usize, Differ::default());
     let (mut due, mut n) = (Duration::ZERO, 0usize);
     pictures(&mut |rgba, w, h, at| {
         check()?;
         if kept(&mut due, at) {
-            if n % every == 0 {
-                // every 4th pixel is enough to train the table (a few MB for all pictures)
-                let small = scale(rgba, (w, h), size(w, h))?;
-                for px in small.as_chunks::<4>().0.iter().step_by(4) {
-                    trained.extend(px);
+            let to = size(w, h);
+            let sample = n % every == 0;
+            if sample || store.is_some() {
+                let small = scale(rgba, (w, h), to)?;
+                if sample {
+                    // every 4th pixel is enough to train the table (a few MB for all pictures)
+                    for px in small.as_chunks::<4>().0.iter().step_by(4) {
+                        trained.extend(px);
+                    }
+                }
+                if let Some(all) = store.as_mut() {
+                    let delta = differ.push(&small, to);
+                    held += delta.rgba.len();
+                    match held > KEEP_BYTES {
+                        true => store = None, // too busy to keep: decoded again below
+                        false => all.push(delta),
+                    }
                 }
             }
             n += 1;
         }
-        progress((at.as_secs_f64() / span_s * 0.3).clamp(0.0, 0.3) as f32);
+        progress((at.as_secs_f64() / span_s * 0.45).clamp(0.0, 0.45) as f32);
         Ok(())
     })?;
     if trained.is_empty() {
         return Err("the recording gave no picture".into());
     }
+    let first = begun.elapsed();
     // (speed 10: the same quality / time trade-off as the Studio's GIF)
     // (255 colours: index `CLEAR` is kept free for "unchanged since the last picture")
     let table = color_quant::NeuQuant::new(10, usize::from(CLEAR), &trained);
     drop(trained);
     let mut palette = table.color_map_rgb();
     palette.resize(256 * 3, 0);
+    let trained_at = begun.elapsed();
 
     // pass 2: every kept picture through the table into the file
-    let mut file = Some(std::io::BufWriter::new(
-        std::fs::File::create(dst).map_err(|e| format!("could not write the GIF: {e}"))?,
-    ));
-    let mut enc: Option<gif::Encoder<_>> = None;
-    let mut previous: Option<Vec<u8>> = None;
-    let (mut due, mut written) = (Duration::ZERO, 0usize);
-    pictures(&mut |rgba, w, h, at| {
-        check()?;
-        if !kept(&mut due, at) {
-            return Ok(());
-        }
-        let to = size(w, h);
-        let small = scale(rgba, (w, h), to)?;
-        let (w16, h16) = (
-            u16::try_from(to.0).map_err(|_| "too wide for a GIF")?,
-            u16::try_from(to.1).map_err(|_| "too tall for a GIF")?,
-        );
-        if enc.is_none() {
-            let out = file.take().expect("the file is taken once");
-            let mut e = gif::Encoder::new(out, w16, h16, &palette).map_err(|e| e.to_string())?;
-            e.set_repeat(gif::Repeat::Infinite)
-                .map_err(|e| e.to_string())?;
-            enc = Some(e);
-        }
-        let indexed: Vec<u8> = small
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| table.index_of(p) as u8)
-            .collect();
-        // only the changed rectangle is stored; its unchanged pixels are transparent and the
-        // frame is kept (not erased) under the next one; an identical picture is one pixel
-        // (a picture of another size than the last: a whole frame)
-        let mut frame = match previous.as_deref().filter(|b| b.len() == indexed.len()) {
-            None => gif::Frame::from_indexed_pixels(w16, h16, indexed.as_slice(), None),
-            Some(before) => {
-                let (l, t, rw, rh) =
-                    changed(before, &indexed, to.0 as usize).unwrap_or((0, 0, 1, 1));
-                let mut part = Vec::with_capacity(rw * rh);
-                for y in t..t + rh {
-                    let row = y * to.0 as usize;
-                    part.extend(
-                        (l..l + rw).map(|x| match before[row + x] == indexed[row + x] {
-                            true => CLEAR,
-                            false => indexed[row + x],
-                        }),
-                    );
-                }
-                let mut f =
-                    gif::Frame::from_indexed_pixels(rw as u16, rh as u16, part, Some(CLEAR));
-                (f.left, f.top) = (l as u16, t as u16);
-                f
+    let mut out = Out {
+        file: Some(std::io::BufWriter::new(
+            std::fs::File::create(dst).map_err(|e| format!("could not write the GIF: {e}"))?,
+        )),
+        enc: None,
+        palette: &palette,
+        table: &table,
+        canvas: Vec::new(),
+        cores: std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(8),
+    };
+    let mut written = 0usize;
+    match store {
+        Some(all) => {
+            let count = all.len();
+            for (i, delta) in all.into_iter().enumerate() {
+                check()?;
+                out.put(delta)?;
+                written += 1;
+                progress((0.45 + 0.54 * (i + 1) as f64 / count as f64) as f32);
             }
-        };
-        frame.dispose = gif::DisposalMethod::Keep;
-        previous = Some(indexed);
-        frame.delay = (100 / FPS) as u16;
-        enc.as_mut()
-            .expect("opened above")
-            .write_frame(&frame)
-            .map_err(|e| e.to_string())?;
-        written += 1;
-        progress((0.3 + at.as_secs_f64() / span_s * 0.69).clamp(0.3, 0.99) as f32);
-        Ok(())
-    })?;
+        }
+        None => {
+            let (mut due, mut differ) = (Duration::ZERO, Differ::default());
+            pictures(&mut |rgba, w, h, at| {
+                check()?;
+                if !kept(&mut due, at) {
+                    return Ok(());
+                }
+                let to = size(w, h);
+                let small = scale(rgba, (w, h), to)?;
+                out.put(differ.push(&small, to))?;
+                written += 1;
+                progress((0.45 + at.as_secs_f64() / span_s * 0.54).clamp(0.45, 0.99) as f32);
+                Ok(())
+            })?;
+        }
+    }
     if written == 0 {
         return Err("the recording gave no picture".into());
     }
-    drop(enc); // writes the trailer
+    drop(out); // writes the trailer
+    crate::log!(
+        "[opencircle] gif: {written} pictures; decode+scale {:?}, palette {:?}, index+write {:?}",
+        first,
+        trained_at - first,
+        begun.elapsed() - trained_at
+    );
     progress(1.0);
     Ok(())
+}
+
+/// The GIF being written: the palette, the picture on screen so far (as indexes) and the encoder.
+struct Out<'a> {
+    file: Option<std::io::BufWriter<std::fs::File>>,
+    enc: Option<gif::Encoder<std::io::BufWriter<std::fs::File>>>,
+    palette: &'a [u8],
+    table: &'a color_quant::NeuQuant,
+    canvas: Vec<u8>,
+    cores: usize,
+}
+
+impl Out<'_> {
+    /// The palette index of every pixel of `rgba`; screens have few colours, so the last answers
+    /// are kept (the table's search is slow), and a big box is split over the cores.
+    fn index(&self, rgba: &[u8]) -> Vec<u8> {
+        let px = rgba.as_chunks::<4>().0;
+        let mut out = vec![0u8; px.len()];
+        let table = self.table;
+        let one = |src: &[[u8; 4]], dst: &mut [u8]| {
+            let mut seen = [None::<(u32, u8)>; 4096];
+            for (p, o) in src.iter().zip(dst) {
+                let key = u32::from_le_bytes(*p);
+                let slot = &mut seen[(key.wrapping_mul(0x9E37_79B1) >> 20) as usize];
+                *o = match *slot {
+                    Some((k, ix)) if k == key => ix,
+                    _ => {
+                        let ix = table.index_of(p) as u8;
+                        *slot = Some((key, ix));
+                        ix
+                    }
+                };
+            }
+        };
+        match px.len() < 150_000 || self.cores < 2 {
+            true => one(px, &mut out),
+            false => {
+                let chunk = px.len().div_ceil(self.cores);
+                std::thread::scope(|s| {
+                    for (src, dst) in px.chunks(chunk).zip(out.chunks_mut(chunk)) {
+                        s.spawn(move || one(src, dst));
+                    }
+                });
+            }
+        }
+        out
+    }
+
+    /// Writes one picture: only the changed rectangle is stored; its unchanged pixels are
+    /// transparent and the frame is kept (not erased) under the next one; an identical picture is
+    /// one pixel (a picture of another size than the last: a whole frame).
+    fn put(&mut self, d: Delta) -> Result<(), String> {
+        let (w16, h16) = (
+            u16::try_from(d.to.0).map_err(|_| "too wide for a GIF")?,
+            u16::try_from(d.to.1).map_err(|_| "too tall for a GIF")?,
+        );
+        if self.enc.is_none() {
+            let out = self.file.take().expect("the file is taken once");
+            let mut e =
+                gif::Encoder::new(out, w16, h16, self.palette).map_err(|e| e.to_string())?;
+            e.set_repeat(gif::Repeat::Infinite)
+                .map_err(|e| e.to_string())?;
+            self.enc = Some(e);
+        }
+        let w = d.to.0 as usize;
+        let one_pixel = || gif::Frame::from_indexed_pixels(1, 1, vec![CLEAR], Some(CLEAR));
+        let mut frame = match d.rect {
+            None => one_pixel(),
+            Some((l, t, rw, rh)) => {
+                let new = self.index(&d.rgba);
+                if d.whole {
+                    let f = gif::Frame::from_indexed_pixels(w16, h16, new.as_slice(), None);
+                    self.canvas = new;
+                    f
+                } else {
+                    let rows = |y: usize| (y * w + l)..(y * w + l + rw);
+                    let old: Vec<u8> = (t..t + rh)
+                        .flat_map(|y| self.canvas[rows(y)].iter().copied())
+                        .collect();
+                    for (k, y) in (t..t + rh).enumerate() {
+                        self.canvas[rows(y)].copy_from_slice(&new[k * rw..(k + 1) * rw]);
+                    }
+                    match changed(&old, &new, rw) {
+                        None => one_pixel(),
+                        Some((cl, ct, cw, ch)) => {
+                            let mut part = Vec::with_capacity(cw * ch);
+                            for y in ct..ct + ch {
+                                part.extend((cl..cl + cw).map(|x| {
+                                    let i = y * rw + x;
+                                    match old[i] == new[i] {
+                                        true => CLEAR,
+                                        false => new[i],
+                                    }
+                                }));
+                            }
+                            let mut f = gif::Frame::from_indexed_pixels(
+                                cw as u16,
+                                ch as u16,
+                                part,
+                                Some(CLEAR),
+                            );
+                            (f.left, f.top) = ((l + cl) as u16, (t + ct) as u16);
+                            f
+                        }
+                    }
+                }
+            }
+        };
+        frame.dispose = gif::DisposalMethod::Keep;
+        frame.delay = (100 / FPS) as u16;
+        self.enc
+            .as_mut()
+            .expect("opened above")
+            .write_frame(&frame)
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -372,6 +557,54 @@ mod tests {
         }
         assert_eq!(sizes, [(0, 0, 400, 300), (0, 0, 200, 100)]);
         let _ = std::fs::remove_file(dst);
+    }
+
+    /// A1: a clip whose changes fit the memory cap is decoded ONCE; a busy one (every picture
+    /// all new) is decoded a second time, as before. Both write the same frame count.
+    #[test]
+    fn a1_a_clip_that_fits_is_decoded_once() {
+        let stop = AtomicBool::new(false);
+        let busy = |each: Each| {
+            let (w, h) = (1600u32, 900u32);
+            for n in 0..180u32 {
+                let mut px = vec![255u8; (w * h * 4) as usize];
+                for (i, p) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let v = ((i as u32 % w) / 6 + n * 7) as u8;
+                    p[..3].copy_from_slice(&[v, v.wrapping_mul(3), 255 - v]);
+                }
+                each(&px, w, h, Duration::from_millis(u64::from(n) * 1000 / 30))?;
+            }
+            Ok(())
+        };
+        let quiet = feed(6);
+        let run = |source: &dyn Fn(Each) -> Result<(), String>, tag: &str| {
+            let calls = std::cell::Cell::new(0);
+            let pictures = |each: Each| {
+                calls.set(calls.get() + 1);
+                source(each)
+            };
+            let dst = temp(tag);
+            write_with(&pictures, &dst, Duration::from_secs(6), &stop, &mut |_| {}).unwrap();
+            let mut r = gif::DecodeOptions::new()
+                .read_info(std::fs::File::open(&dst).unwrap())
+                .unwrap();
+            let mut frames = 0;
+            while r.read_next_frame().unwrap().is_some() {
+                frames += 1;
+            }
+            let _ = std::fs::remove_file(dst);
+            (calls.get(), frames)
+        };
+        assert_eq!(
+            run(&quiet, "quiet"),
+            (1, 60),
+            "a still screen: decoded once"
+        );
+        assert_eq!(
+            run(&busy, "busy"),
+            (2, 60),
+            "all new every picture: over the cap"
+        );
     }
 
     /// R-18: a stop is seen at once ("cancelled"); a clip over 60 s is refused before any

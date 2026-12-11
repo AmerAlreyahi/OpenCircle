@@ -2270,3 +2270,9 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   function as fast as possible ... everything should be super fast"): every heavy operation (export, decode, save, OCR,
   translate) has a measured time target in its brief and a before -> after on real-size input; use all cores and the OS's
   hardware paths where they help; reviewers treat an unmeasured or slow heavy path as FIX-FIRST.
+- Recording start (lead default for the owner, 2026-12-04, SUPERSEDES "A pick starts the recording" of 2026-11-24/0.6.0; the owner may
+  reverse it): a video pick (area, window or screen; also via Alt+Shift+R / tray) no longer starts the recording. The bar opens
+  READY: nothing is recorded and no timer runs; Hide an area / Hide an app, microphone + device, PC sound and size/fps/options can be
+  set first. Record (the bar's button, the tray's Record row, or the same record key) runs the countdown (Off/3/5/10 s) and starts;
+  Esc / Cancel in Ready keeps nothing. Audio (Alt+Shift+M) still starts at once. A Hide pick during an ACTIVE recording still
+  auto-pauses and resumes.

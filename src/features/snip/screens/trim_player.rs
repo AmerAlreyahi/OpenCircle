@@ -40,6 +40,8 @@ pub enum Msg {
     DragEnd,
     FocusHandle(Handle),
     Cancel,
+    /// The header's empty space was pressed: the window moves (the App starts the drag).
+    Drag,
     SaveCopy,
     SaveTrimmed,
     /// Save trimmed with a frame-exact re-encode (slower): the export menu's "Exact cut".
@@ -169,6 +171,7 @@ impl TrimPlayer {
                     Action::Cancel
                 }
             }
+            Msg::Drag => Action::None,
             Msg::StopSaving => Action::StopSaving,
             _ if locked => Action::None,
             Msg::OpenMenu => {
@@ -298,6 +301,7 @@ impl TrimPlayer {
             },
             self.subtitle(),
             Msg::Cancel,
+            Msg::Drag,
         );
 
         let bubble = self.dragging.map(|target| {
@@ -593,6 +597,31 @@ mod tests {
         assert!(!open.contains(&Msg::Export(Item::Exact)), "no handle moved");
         assert!(!open.contains(&Msg::Export(Item::Mp4)), "Save stays off");
         assert!(open.contains(&Msg::Export(Item::Gif)));
+    }
+
+    /// A2: the header's empty space is the window's grip (Drag), the close button still closes.
+    #[test]
+    fn a2_the_header_is_a_grip_and_close_still_works() {
+        let p = video_ready();
+        let size = p.size();
+        let mut all = Vec::new();
+        for x in (0..size.width as u32).step_by(6) {
+            for y in (0..60u32).step_by(6) {
+                all.extend(shot::click(
+                    p.view(RADIUS),
+                    size,
+                    iced::Point::new(x as f32, y as f32),
+                ));
+            }
+        }
+        assert!(all.contains(&Msg::Drag), "{all:?}");
+        assert!(all.contains(&Msg::Cancel), "{all:?}");
+        let mid = shot::click(
+            p.view(RADIUS),
+            size,
+            iced::Point::new(size.width / 2.0, 40.0),
+        );
+        assert_eq!(mid, [Msg::Drag], "empty header space");
     }
 
     #[test]

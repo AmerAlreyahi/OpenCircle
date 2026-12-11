@@ -487,6 +487,18 @@ fn demuxer_of(ext: &str) -> Result<&'static str, String> {
     }
 }
 
+/// Why a file with extension `ext` cannot be written with a picture, or `Ok`: only the
+/// containers the pipelines below have an encoder for (MP4 with H.264, WebM with VP8); any other
+/// name used to get an Ogg muxer a picture could not be muxed into, which stalled the export.
+fn writable_with_picture(ext: &str, video: bool) -> Result<(), String> {
+    match (video, ext) {
+        (true, "mp4" | "webm") | (false, _) => Ok(()),
+        (true, _) => Err(format!(
+            "a .{ext} file cannot hold a picture: use .mp4 or .webm"
+        )),
+    }
+}
+
 /// Names the plugins of `needs` that `has` does not know.
 fn need(has: &impl Fn(&str) -> bool, needs: &[&str]) -> Result<(), String> {
     let missing: Vec<&str> = needs.iter().copied().filter(|n| !has(n)).collect();
@@ -837,6 +849,10 @@ fn source_names(video: bool, audio: bool) -> &'static [&'static str] {
 
 impl Imp {
     pub(super) fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Result<Imp, String> {
+        writable_with_picture(
+            path.extension().and_then(|e| e.to_str()).unwrap_or(""),
+            video.is_some(),
+        )?;
         let gst = Gst::get().ok_or("Recording needs GStreamer (your system's video plugins)")?;
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(4)) as u32;
         let is_mp4 = video.is_some() && path.extension().and_then(|e| e.to_str()) == Some("mp4");
@@ -1157,6 +1173,18 @@ impl Imp {
 
 #[cfg(test)]
 mod tests {
+    /// A picture is never written into a container without an encoder for it (the export hung
+    /// on a name without an extension): refused at once, before any pipeline is built.
+    #[test]
+    fn a1_a_picture_needs_a_container_that_holds_it() {
+        assert!(super::writable_with_picture("mp4", true).is_ok());
+        assert!(super::writable_with_picture("webm", true).is_ok());
+        assert!(super::writable_with_picture("ogg", false).is_ok());
+        for ext in ["", "ogg", "m4a", "bin"] {
+            assert!(super::writable_with_picture(ext, true).is_err(), "{ext:?}");
+        }
+    }
+
     use super::*;
 
     fn hd() -> VideoFmt {

@@ -95,7 +95,7 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
   [Snip and annotate](docs/snip-and-annotate.md).
 - **Record video and audio.** Press `Alt+Shift+R` (or choose **Record video** in
   the tray, or **Video** in the capture widget) to pick an area, a window
-  or the full screen; the pick starts a 3-2-1 countdown (Off / 3 / 5 / 10 s in
+  or the full screen; the bar opens ready, and Record starts a 3-2-1 countdown (Off / 3 / 5 / 10 s in
   Settings > Capture). Press `Alt+Shift+M` (**Record audio**)
   to record sound right away. A draggable bar at the top centre has the timer,
   Pause / Resume, Stop, Discard, the microphone (on / off, device list, level

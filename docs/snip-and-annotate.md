@@ -268,8 +268,11 @@ and **Record audio** rows of the tray menu, or the **Video** and **Audio** choic
 of the capture widget. Change the keys in Settings > Shortcuts.
 
 **Video.** The pick screen opens: choose an area, a window or the full screen
-(`Enter`). The pick itself starts the recording: a 3, 2, 1 countdown runs, then
-the bar at the top centre records. The countdown is **Off / 3 / 5 / 10 s** in
+(`Enter`). The pick does not start the recording: the bar opens **ready**, with
+nothing recorded and the time standing still. Set up what you need (**Hide**, the
+microphone, PC sound, size and frame rate), then press **Record** (or the record
+key again): a 3, 2, 1 countdown runs and the bar records. `Esc` or the cross
+cancels and keeps nothing. The countdown is **Off / 3 / 5 / 10 s** in
 **Settings > Capture > Video**.
 
 **Audio.** `Alt+Shift+M` starts at once, with nothing to pick. **Audio** in the

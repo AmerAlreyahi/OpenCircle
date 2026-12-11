@@ -465,7 +465,7 @@ impl App {
     /// Esc is heard with no overlay up: a pending capture, or the 3, 2, 1 after a pick (its own
     /// window has the focus; Esc there cancels it, back to the pick).
     pub(crate) fn hears_escape_without_overlay(&self) -> bool {
-        self.capturing.is_some() || self.rec.state.is_counting()
+        self.capturing.is_some() || self.rec.state.is_counting() || self.rec.state.is_ready()
     }
 
     pub(crate) fn subscription(&self) -> Subscription<Message> {
@@ -556,9 +556,26 @@ impl App {
         };
         // Esc in any of our windows cancels a pending capture.
         // ... and the 3, 2, 1 after a pick (its own window has the focus, the overlay is gone).
-        let triggers = match self.hears_escape_without_overlay() {
-            true => Subscription::batch([triggers, escape()]),
-            false => triggers,
+        // (the recording's Ready / 3, 2, 1 hear Esc by window: only the bar's own cancels)
+        let triggers = match (
+            self.capturing.is_some(),
+            self.hears_escape_without_overlay(),
+        ) {
+            (true, _) => Subscription::batch([triggers, escape()]),
+            (false, true) => Subscription::batch([
+                triggers,
+                iced::event::listen_with(|event, status, id| match (event, status) {
+                    (
+                        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                            key: keyboard::Key::Named(Named::Escape),
+                            ..
+                        }),
+                        iced::event::Status::Ignored,
+                    ) => Some(Message::RecordEscape(id)),
+                    _ => None,
+                }),
+            ]),
+            (false, false) => triggers,
         };
         if self.o.is_some() {
             let escape = escape();

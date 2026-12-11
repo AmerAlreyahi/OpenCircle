@@ -318,7 +318,7 @@ impl App {
     }
 
     /// Starts a recording of `target` (audio only: no pick): the machine's start event and the
-    /// bar in its Ready phase (a video's pick starts its 3, 2, 1 through `record_go`).
+    /// bar in its Ready phase (a video's Record starts its 3, 2, 1 through `record_go`).
     /// Its callers are R-04's start keys (and the tests).
     pub(crate) fn record_start(&mut self, audio_only: bool, target: Target) -> Task<Message> {
         self.record_start_on(audio_only, target, CAN_KEEP_WINDOWS_OUT_OF_CAPTURE)
@@ -398,6 +398,7 @@ impl App {
         rec.mic_silent_dismissed = false;
         rec.t0 = Instant::now();
         rec.last_beat = rec.t0;
+        rec.clock = Clock::default(); // Ready: the timer stands at 00:00
         let ev = match (audio_only, std::mem::take(&mut self.rec.count_audio)) {
             (true, true) => Event::StartAudioCounted,
             (true, false) => Event::StartAudio,
@@ -432,6 +433,8 @@ impl App {
             {
                 self.record_event(Event::Key, at)
             }
+            // the record key in Ready is Record: 3, 2, 1 (owner, 2026-12-04)
+            State::Picking | State::Asking if !audio => self.record_go(at),
             // the same key during 3, 2, 1 skips it (C-01)
             State::Countdown(_) if !audio => self.record_skip(at),
             State::AudioCountdown(_) if audio => self.record_skip(at),
@@ -439,8 +442,8 @@ impl App {
         }
     }
 
-    /// The pick is done: the overlay closes and the bar opens beside the area, counting 3, 2, 1
-    /// (`record_go`) and then recording.
+    /// The pick is done: the overlay closes and the bar opens beside the area, Ready (nothing is
+    /// recorded, the timer stands at 00:00) until Record (`record_go`).
     pub(crate) fn record_picked(&mut self, area: Rectangle) -> Task<Message> {
         let Some((on, region)) = self.pin_place(area) else {
             return self.close();
@@ -465,9 +468,9 @@ impl App {
         });
         self.rec.pick = Some((on.place, area));
         let begun = self.record_begin(false, target, Some(region));
-        // the pick itself starts the recording: 3, 2, 1 with the bar already up
-        let go = self.record_go(Instant::now());
-        Task::batch([closed, begun, self.record_show(Instant::now()), go])
+        // the pick does NOT start it (owner's call, 2026-12-04): the bar is Ready (timer still,
+        // Hide / mic / sound / options to set up); Record, or the record key, starts the countdown
+        Task::batch([closed, begun, self.record_show(Instant::now())])
     }
 
     /// The widget's Audio (or A): 3, 2, 1, then the audio recording; the same flow as the
@@ -489,15 +492,27 @@ impl App {
         Task::batch([began, self.record_show(at), go])
     }
 
+    /// A pick is open over the screen (a Hide pick, started from the bar): nothing may start
+    /// under it, or the recording would be of its dimmed, frozen overlay (A3).
+    fn hide_pick_up(&self) -> bool {
+        self.capturing.is_some() || self.o.is_some()
+    }
+
     /// Skips the 3, 2, 1: the recording starts now.
     fn record_skip(&mut self, at: Instant) -> Task<Message> {
+        if self.hide_pick_up() {
+            return Task::none();
+        }
         self.rec.count_at = at;
         self.record_event(Event::Skip, at)
     }
 
     /// Record: 3, 2, 1 (a press during the countdown skips it); the fake recorder (the bar's
-    /// own tests) starts at once. A pick starts it by itself (`record_picked`).
+    /// own tests) starts at once. A pick does not start it: it opens the Ready bar (`record_picked`).
     fn record_go(&mut self, at: Instant) -> Task<Message> {
+        if self.hide_pick_up() {
+            return Task::none();
+        }
         let ready = matches!(self.rec.state, State::Picking | State::Asking);
         let picked = match ready {
             true => self.record_event(
@@ -1691,6 +1706,12 @@ impl App {
                 }
             }
             // 3, 2, 1: one step a second
+            // (it waits while a Hide pick is up: the pick's frozen overlay must never be what
+            // the recording starts on, A3)
+            s if s.is_counting() && self.rec.real.is_some() && self.hide_pick_up() => {
+                self.rec.count_at = at;
+                Task::none()
+            }
             s if s.is_counting() && self.rec.real.is_some() => {
                 match at.saturating_duration_since(self.rec.count_at) >= Duration::from_secs(1) {
                     true => {
@@ -1892,6 +1913,12 @@ impl App {
 
     /// Handles UI and keyboard messages from the simple trim player.
     pub(crate) fn on_trim_player(&mut self, msg: trim_player::Msg) -> Task<Message> {
+        if msg == trim_player::Msg::Drag {
+            return match self.windows.trim_player_window() {
+                Some(id) => crate::shared::widget::drag::start(id),
+                None => Task::none(),
+            };
+        }
         let Some(tp) = self.windows.trim_player_mut() else {
             return Task::none();
         };

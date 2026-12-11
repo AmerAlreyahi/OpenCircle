@@ -509,16 +509,21 @@ impl Imp {
     }
 
     pub(super) fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
-        let Some((index, v)) = self.video else {
-            return Ok(());
-        };
-        let at = (pts.as_nanos() / 100) as i64;
-        let len = HNS / i64::from(v.fps);
         // RGB32 is B, G, R, x in memory: the capture's R, G, B, A with red and blue swapped
         let mut bgra = rgba.to_vec();
         for px in bgra.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
+        self.video_bgrx(&bgra, pts)
+    }
+
+    /// `video` for a picture that is B, G, R, x already (a trim's decoded pictures are).
+    pub(super) fn video_bgrx(&mut self, bgra: &[u8], pts: Duration) -> Result<(), String> {
+        let Some((index, v)) = self.video else {
+            return Ok(());
+        };
+        let at = (pts.as_nanos() / 100) as i64;
+        let len = HNS / i64::from(v.fps);
         if self.force_gop_fallback {
             let gop = u64::from(keyframe_interval(v.fps));
             if self.video_frames > 0
@@ -531,7 +536,7 @@ impl Imp {
                 let _ = unsafe { api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &force) };
             }
         }
-        let s = sample(&bgra, at, len).map_err(why)?;
+        let s = sample(bgra, at, len).map_err(why)?;
         // SAFETY: a live writer and sample.
         let write_res = unsafe {
             self.writer
@@ -655,18 +660,42 @@ impl Imp {
     }
 }
 
-/// A source reader for `path` that can hand out RGB32 pictures: an H.264 file only converts its
-/// colours to RGB32 when the reader's own video processing is on (without it
-/// `SetCurrentMediaType(RGB32)` fails, and a trim that took that failure for "no video" wrote
-/// the sound alone).
-fn video_reader(path: &Path) -> Hr<IMFSourceReader> {
+/// A reader lent to the decoding thread of a trim. Media Foundation's source reader is free-threaded
+/// (it may be called from any thread of the multithreaded apartment); the other thread never touches
+/// it while it is lent, so one thread uses it at a time.
+struct Lent<'a>(&'a IMFSourceReader);
+// SAFETY: see above: a single user at a time, and the lender waits for the thread (a scope).
+unsafe impl Send for Lent<'_> {}
+impl Lent<'_> {
+    fn get(&self) -> &IMFSourceReader {
+        self.0
+    }
+}
+
+/// The fast reader (advanced video processing); a PC that refuses it gets the plain one, and the
+/// caller scales in Rust (what the picture's size says, as ever).
+fn reader_fast(path: &Path) -> Hr<IMFSourceReader> {
+    reader_of(path, true).or_else(|e| {
+        crate::log!("[opencircle] advanced video processing refused ({e}), the plain reader");
+        reader_of(path, false)
+    })
+}
+
+/// A reader of `path` with video processing (RGB32 out); `resizing`: the reader's advanced video processing, which can also scale the
+/// picture it delivers (the GIF asks for its small size, so no full-size picture is ever copied).
+fn reader_of(path: &Path, resizing: bool) -> Hr<IMFSourceReader> {
     let url = HSTRING::from(path.as_os_str());
     let mut attrs = None;
     // SAFETY: plain Media Foundation calls on objects this function owns.
     unsafe {
-        MFCreateAttributes(&mut attrs, 1)?;
+        MFCreateAttributes(&mut attrs, 2)?;
         let attrs = attrs.ok_or_else(windows::core::Error::empty)?;
-        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?;
+        // no frames held back for reordering beyond what the decoder needs
+        let _ = attrs.SetUINT32(&MF_LOW_LATENCY, 1);
+        match resizing {
+            true => attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?,
+            false => attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1)?,
+        }
         MFCreateSourceReaderFromURL(&url, &attrs)
     }
 }
@@ -685,12 +714,37 @@ fn seek_to(reader: &IMFSourceReader, at: i64) {
 /// own size with the stride the reader REALLY delivers (negative: its rows run bottom-up, see
 /// `rgba_rows`).
 fn rgb_picture(reader: &IMFSourceReader) -> Result<(VideoFmt, (usize, usize, i32)), String> {
+    rgb_picture_at(reader, None)
+}
+
+/// `rgb_picture`, asking the reader for the picture at `size` (w, h) when it can scale; a reader
+/// that refuses delivers the picture's own size (what comes back says which).
+fn rgb_picture_at(
+    reader: &IMFSourceReader,
+    size: Option<(u32, u32)>,
+) -> Result<(VideoFmt, (usize, usize, i32)), String> {
     let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     let vtype = media(true).map_err(why)?;
     guid(&vtype, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
     // only the subtype is asked for (more attributes on the requested type are refused by
     // some readers); the stride the reader REALLY delivers is read back below
-    let set = unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) };
+    let mut set = Err(windows::core::Error::empty());
+    if let Some((w, h)) = size {
+        let sized = media(true).map_err(why)?;
+        guid(&sized, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).map_err(why)?;
+        // SAFETY: a live media type; the frame size is two u32 packed in one u64.
+        let packed =
+            unsafe { sized.SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(w) << 32) | u64::from(h)) };
+        if packed.is_ok() {
+            set = unsafe { reader.SetCurrentMediaType(video_idx, None, &sized) };
+        }
+        if set.is_err() {
+            crate::log!("[opencircle] gif: the reader does not scale to {w}x{h}: {set:?}");
+        }
+    }
+    if set.is_err() {
+        set = unsafe { reader.SetCurrentMediaType(video_idx, None, &vtype) };
+    }
     let got = unsafe { reader.GetCurrentMediaType(video_idx) };
     match (&set, &got) {
         (Ok(()), Ok(actual)) => {
@@ -757,9 +811,14 @@ pub(super) fn frames(
     }
     let _guard = MfGuard;
 
-    let reader: IMFSourceReader = video_reader(src).map_err(why)?;
     let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-    let (_, (pw, ph, stride)) = rgb_picture(&reader)?;
+    // the picture at the size the GIF is written at (never enlarged), scaled by the reader
+    let reader: IMFSourceReader = reader_fast(src).map_err(why)?;
+    let own = unsafe { reader.GetNativeMediaType(video_idx, 0) }
+        .ok()
+        .and_then(|t| unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }.ok())
+        .map(|p| super::gif_clip::size((p >> 32) as u32, (p & 0xFFFF_FFFF) as u32));
+    let (_, (pw, ph, stride)) = rgb_picture_at(&reader, own)?;
     let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
     let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
     let (start_hns, end_hns) = (
@@ -834,7 +893,12 @@ pub(super) fn trim_file(
     let _guard = MfGuard;
 
     let url = HSTRING::from(src.as_os_str());
-    let reader: IMFSourceReader = video_reader(src).map_err(why)?;
+    // (the advanced processing converts the picture to RGB32 far faster than the plain reader)
+    let reader: IMFSourceReader = match audio_only {
+        true => reader_of(src, false),
+        false => reader_fast(src),
+    }
+    .map_err(why)?;
 
     let video_idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
     let audio_idx = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
@@ -1011,73 +1075,115 @@ pub(super) fn trim_file(
         }
         let expected_bytes = vf.frame_bytes();
         let mut written = 0u32;
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                sink.abandon();
-                return Err("cancelled".into());
-            }
-            let mut flags: u32 = 0;
-            let mut ts: i64 = 0;
-            let mut samp: Option<IMFSample> = None;
-            unsafe {
-                reader.ReadSample(
-                    video_idx,
-                    0,
-                    None,
-                    Some(&mut flags),
-                    Some(&mut ts),
-                    Some(&mut samp),
-                )
-            }
-            .map_err(why)?;
-            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
-                break;
-            }
-            if ts >= end_hns {
-                break;
-            }
-            let Some(samp) = samp else {
-                continue;
-            };
-            if ts < start_hns {
-                continue;
-            }
-            let (pw, ph, stride) = video_px;
-            // a frame that cannot be read fails the trim: never a file with frames missing
-            let Some(whole) =
-                crate::shared::platform::audio::player::sample_rgba(&samp, pw, ph, stride)
-            else {
-                sink.abandon();
-                return Err("a picture of the recording could not be read".into());
-            };
-            // (an odd size is cut to the even one the file is written at)
-            let rgba = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
-                (true, true) => whole,
-                _ => (0..vf.from.1 as usize)
-                    .flat_map(|y| {
-                        whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
-                            .iter()
-                            .copied()
-                    })
-                    .collect(),
-            };
-            if rgba.len() == expected_bytes {
-                let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
-                match pump_audio(&mut *sink, progress, ts, false) {
-                    // the sound ended long before the picture: the writer is told, else it waits
-                    Ok(true) if audio_info.is_some() => sink.lane_ended(true, pts),
-                    Ok(_) => {}
-                    Err(e) => {
-                        sink.abandon();
-                        return Err(e);
+        let (pw, ph, stride) = video_px;
+        // Two threads (the decode + convert, and the encoder with the sound) joined by a
+        // channel of at most 3 pictures (3 x 20 MB at 2880x1800: the peak held): neither waits
+        // for the other, so a trim takes the longer of the two, not their sum.
+        type Picture = Result<(Vec<u8>, i64), String>;
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Picture>(3);
+        let times = std::thread::scope(|scope| -> Result<(Duration, Duration, Duration), String> {
+            let reader = Lent(&reader);
+            let producer = scope.spawn(move || {
+                thread_init();
+                let (mut t_read, mut t_conv) = (Duration::ZERO, Duration::ZERO);
+                let sent = (|| -> Result<(), String> {
+                    loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Err("cancelled".into());
+                        }
+                        let mut flags: u32 = 0;
+                        let mut ts: i64 = 0;
+                        let mut samp: Option<IMFSample> = None;
+                        let began = std::time::Instant::now();
+                        unsafe {
+                            reader.get().ReadSample(
+                                video_idx,
+                                0,
+                                None,
+                                Some(&mut flags),
+                                Some(&mut ts),
+                                Some(&mut samp),
+                            )
+                        }
+                        .map_err(why)?;
+                        t_read += began.elapsed();
+                        if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 || ts >= end_hns {
+                            return Ok(());
+                        }
+                        let Some(samp) = samp else {
+                            continue;
+                        };
+                        if ts < start_hns {
+                            continue;
+                        }
+                        let began = std::time::Instant::now();
+                        // a frame that cannot be read fails the trim: never a file with frames missing
+                        let Some(whole) = crate::shared::platform::audio::player::sample_bgrx(
+                            &samp, pw, ph, stride,
+                        ) else {
+                            return Err("a picture of the recording could not be read".into());
+                        };
+                        // (an odd size is cut to the even one the file is written at)
+                        let bgrx = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
+                            (true, true) => whole,
+                            _ => (0..vf.from.1 as usize)
+                                .flat_map(|y| {
+                                    whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
+                                        .iter()
+                                        .copied()
+                                })
+                                .collect(),
+                        };
+                        t_conv += began.elapsed();
+                        // (a closed channel: the writer gave up, its error is the answer)
+                        if tx.send(Ok((bgrx, ts))).is_err() {
+                            return Ok(());
+                        }
                     }
+                })();
+                if let Err(e) = sent {
+                    let _ = tx.send(Err(e));
                 }
-                sink.video(&rgba, pts)?;
-                written += 1;
+                (t_read, t_conv)
+            });
+            let mut t_enc = Duration::ZERO;
+            let mut consumed = || -> Result<(), String> {
+                for picture in &rx {
+                    let (bgrx, ts) = picture?;
+                    if cancel.load(Ordering::Relaxed) {
+                        return Err("cancelled".into());
+                    }
+                    if bgrx.len() == expected_bytes {
+                        let began = std::time::Instant::now();
+                        let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
+                        // the sound ended long before the picture: the writer is told, else it waits
+                        if pump_audio(&mut *sink, progress, ts, false)? && audio_info.is_some() {
+                            sink.lane_ended(true, pts);
+                        }
+                        sink.video_bgrx(&bgrx, pts)?;
+                        t_enc += began.elapsed();
+                        written += 1;
+                    }
+                    let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
+                    progress(p);
+                }
+                Ok(())
+            };
+            let done = consumed();
+            drop(rx); // a failed writer stops the decoder
+            let (t_read, t_conv) = producer.join().map_err(|_| "the decoder stopped")?;
+            done.map(|()| (t_read, t_conv, t_enc))
+        });
+        let (t_read, t_conv, t_enc) = match times {
+            Ok(t) => t,
+            Err(e) => {
+                sink.abandon();
+                return Err(e);
             }
-            let p = ((ts - start_hns).max(0) as f64 / span_hns).clamp(0.0, 0.85) as f32;
-            progress(p);
-        }
+        };
+        crate::log!(
+            "[opencircle] trim: {written} pictures; decode {t_read:?}, convert {t_conv:?}, encoder {t_enc:?} (two threads)"
+        );
         // every picture refused: an error, never a trim of the sound alone (the original stays)
         if written == 0 {
             sink.abandon();
@@ -1539,7 +1645,7 @@ mod tests {
         // SAFETY: plain Media Foundation calls, shut down below.
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
         let seen = (|| {
-            let reader = video_reader(path).ok()?;
+            let reader = reader_of(path, false).ok()?;
             let idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
             let t = media(true).ok()?;
             guid(&t, &MF_MT_SUBTYPE, &MFVideoFormat_RGB32).ok()?;

@@ -75,6 +75,29 @@ pub(crate) fn sample_rgba(
     h: usize,
     stride: i32,
 ) -> Option<Vec<u8>> {
+    sample_rows(samp, w, h, stride, true)
+}
+
+/// `sample_rgba` without the red / blue swap: top-down B, G, R, x rows (what an RGB32 encoder
+/// takes, so a trim does not swap twice).
+#[cfg(windows)]
+pub(crate) fn sample_bgrx(
+    samp: &windows::Win32::Media::MediaFoundation::IMFSample,
+    w: usize,
+    h: usize,
+    stride: i32,
+) -> Option<Vec<u8>> {
+    sample_rows(samp, w, h, stride, false)
+}
+
+#[cfg(windows)]
+fn sample_rows(
+    samp: &windows::Win32::Media::MediaFoundation::IMFSample,
+    w: usize,
+    h: usize,
+    stride: i32,
+    swap: bool,
+) -> Option<Vec<u8>> {
     use windows::Win32::Media::MediaFoundation::IMF2DBuffer;
     use windows::core::Interface;
     let buf = unsafe { samp.ConvertToContiguousBuffer() }.ok()?;
@@ -88,7 +111,7 @@ pub(crate) fn sample_rgba(
                     // SAFETY: Lock2D holds `total` bytes around `p` until Unlock2D, and
                     // `off..off + len` lies inside them (checked against `total`).
                     let rows = unsafe { std::slice::from_raw_parts(p.offset(off), len) };
-                    rgba_rows(rows, pitch, w, h)
+                    pixel_rows(rows, pitch, w, h, swap)
                 });
             let _ = unsafe { b2.Unlock2D() };
             if rgba.is_some() {
@@ -101,11 +124,12 @@ pub(crate) fn sample_rgba(
     let rgba = (!ptr.is_null())
         .then(|| {
             // SAFETY: the locked buffer holds `len` bytes until `Unlock`.
-            rgba_rows(
+            pixel_rows(
                 unsafe { std::slice::from_raw_parts(ptr, len as usize) },
                 resolve_stride(stride, len as usize, w, h),
                 w,
                 h,
+                swap,
             )
         })
         .flatten();
@@ -116,8 +140,14 @@ pub(crate) fn sample_rgba(
 /// One RGB32 sample as top-down RGBA rows of `w` x `h` px, opaque, cut from the reader's
 /// `stride`-wide rows (a negative `stride` = a bottom-up picture, as the video processor gives
 /// by default; 0 = tightly packed). `None`: the sample is too short.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(test)]
 pub(crate) fn rgba_rows(src: &[u8], stride: i32, w: usize, h: usize) -> Option<Vec<u8>> {
+    pixel_rows(src, stride, w, h, true)
+}
+
+/// `rgba_rows`; `swap` false leaves the rows B, G, R, x.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn pixel_rows(src: &[u8], stride: i32, w: usize, h: usize, swap: bool) -> Option<Vec<u8>> {
     if h == 0 {
         return None;
     }
@@ -140,7 +170,9 @@ pub(crate) fn rgba_rows(src: &[u8], stride: i32, w: usize, h: usize) -> Option<V
         let at = if stride < 0 { rows - 1 - y } else { y };
         out.extend_from_slice(&src[at * row..at * row + w * 4]);
     }
-    bgrx_to_rgba(&mut out);
+    if swap {
+        bgrx_to_rgba(&mut out);
+    }
     Some(out)
 }
 

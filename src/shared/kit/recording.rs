@@ -1172,6 +1172,7 @@ pub fn trim_header<'a, M: Clone + 'a>(
     title: &'a str,
     subtitle: String,
     on_close: M,
+    on_drag: M,
 ) -> Element<'a, M> {
     let rtl = dir::rtl();
     let eye_text = if rtl {
@@ -1225,11 +1226,15 @@ pub fn trim_header<'a, M: Clone + 'a>(
         Some(on_close),
     );
 
-    // Title bars are never mirrored: close stays on the right.
-    row![title_col, close_btn]
-        .spacing(len(12.0))
-        .align_y(iced::Alignment::Start)
-        .into()
+    // Title bars are never mirrored: close stays on the right. The empty space of the header is
+    // the window's grip (mouse only, like the update card's heading); the close button keeps its press.
+    iced::widget::mouse_area(
+        row![title_col, close_btn]
+            .spacing(len(12.0))
+            .align_y(iced::Alignment::Start),
+    )
+    .on_press(on_drag) // mouse only: drags the window
+    .into()
 }
 
 /// Video viewport (340 px tall, 14 px rounded) with centred 64x64 translucent Play button when paused.
