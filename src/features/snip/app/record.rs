@@ -4673,7 +4673,10 @@ mod tests {
             assert!(app.windows.wants_moves(), "the bar's moves are heard");
             let id = app.windows.record_bar_window().expect("bar open");
             let _ = app.on_record_bar(B::Grab);
-            let dragged = iced::Point::new(412.0, 233.0);
+            // (a spot well inside any screen: a bar dragged so that its widest phase (618 px with the
+            // end padding) passes the work area's right edge is pulled back inside, on purpose; the
+            // CI runner's 1024 px wide Windows screen did that to x = 412)
+            let dragged = iced::Point::new(212.0, 233.0);
             let _ = app.update(Message::Windows(crate::app::windows::Msg::Moved(
                 id, dragged,
             )));
