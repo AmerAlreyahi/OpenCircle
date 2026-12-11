@@ -775,6 +775,9 @@ pub fn stage_width(avail: f32, win_h: f32, scale: f32) -> f32 {
     w.min(avail).round()
 }
 
+/// The narrowest stage width (px) the decoder is asked for (B1).
+const MIN_DECODE_PX: u32 = 64;
+
 struct Media {
     frame: Option<Handle>,
     width: Arc<AtomicU32>,
@@ -825,7 +828,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
             }
         };
         let px = (w * self.scale).round().max(1.0) as u32;
-        self.width.store(px, Ordering::Relaxed);
+        // B1: a minimised window lays the stage out a pixel wide: keep the last real width, or
+        // the decoder makes 1 px frames that the renderer then places a clip off
+        if px >= MIN_DECODE_PX {
+            self.width.store(px, Ordering::Relaxed);
+        }
         layout::Node::new(Size::new(w, h))
     }
 
@@ -843,6 +850,14 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Media {
             return;
         };
         let bounds = layout.bounds();
+        // B1: not a 1 to 3 px frame (decoded for the stage a minimised window laid out); the
+        // renderer places a picture by whole picture pixels, so it landed a clip off, over
+        // the title bar, and stayed (the next frames repaint only the clip's own place)
+        if let Handle::Rgba { width, height, .. } = frame
+            && (*width < 4 || *height < 4)
+        {
+            return;
+        }
         // cover: the clip fills its rounded block, no letterbox bars (owner, F-01f); the
         // maximised panel is 16:9 (AspectFit), so a 16:9 clip is never cropped there
         let rounded = super::thumb::round_handle(frame, bounds.size(), self.radius, self.cover);
@@ -1058,6 +1073,134 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Player<'_, Messag
             })
             .collect();
         (!found.is_empty()).then(|| overlay::Group::with_children(found).overlay())
+    }
+}
+
+#[cfg(test)]
+mod b1_tests {
+    use super::*;
+    use iced::widget::Space;
+    use iced::widget::column as col;
+
+    fn page(top: f32, frame: Handle) -> Element<'static, ()> {
+        page_with(top, frame, Arc::new(AtomicU32::new(0)))
+    }
+
+    fn page_with(top: f32, frame: Handle, wide: Arc<AtomicU32>) -> Element<'static, ()> {
+        let h = hero(Hero {
+            title: "Ask AI",
+            desc: "Ask a question.",
+            lab: false,
+            keys: vec!["Ctrl".into(), "E".into()],
+            shown: true,
+            toggle: Some(()),
+            play: None,
+            bigger: None,
+            beside: false,
+            note: None,
+            frame: Some(frame),
+            width: (wide, 1.0, 800.0),
+            pager: None,
+            words: Words::default(),
+        });
+        col![Space::new().height(top), h].into()
+    }
+
+    /// B1: a one pixel frame (decoded for the stage a minimised window laid out) is not drawn. The renderer places a picture by whole picture pixels, so a
+    /// one pixel frame stretched over the clip landed a clip's width right and a whole clip up
+    /// (over the title bar), and the next frames never painted there again.
+    #[test]
+    fn b1_a_one_pixel_frame_is_not_drawn() {
+        use iced::advanced::{graphics::Viewport, mouse, renderer};
+        use iced_runtime::user_interface::{Cache, UserInterface};
+        let logical = Size::new(1280.0, 680.0);
+        let (w, h) = (2560u32, 1360u32);
+        let ink = |frame: Handle| {
+            let mut r = crate::shared::kit::testing::shot::renderer();
+            let mut ui =
+                UserInterface::build(page(150.0, frame), logical, Cache::default(), &mut r);
+            let style = renderer::Style {
+                text_color: iced::Color::WHITE,
+            };
+            ui.draw(
+                &mut r,
+                &iced::Theme::Dark,
+                &style,
+                mouse::Cursor::Unavailable,
+            );
+            let mut pixmap = tiny_skia::Pixmap::new(w, h).unwrap();
+            let mut mask = tiny_skia::Mask::new(w, h).unwrap();
+            let viewport = Viewport::with_physical_size(Size::new(w, h), 2.0);
+            let bg = crate::shared::kit::themes::c().bg;
+            r.draw(
+                &mut pixmap.as_mut(),
+                &mut mask,
+                &viewport,
+                &[Rectangle::with_size(logical)],
+                bg,
+            );
+            // the rows above the clip's card: only the window's own pixels
+            let top = &pixmap.data()[..(300 * w as usize) * 4];
+            top.as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[..3] == [251, 250, 250])
+                .count()
+        };
+        let px = |n: u32| {
+            let mut data = Vec::new();
+            for _ in 0..n * n {
+                data.extend_from_slice(&[250, 250, 251, 255]);
+            }
+            Handle::from_rgba(n, n, data)
+        };
+        assert_eq!(ink(px(1)), 0, "a one pixel frame is left out");
+        assert_eq!(ink(px(3)), 0, "so is a three pixel one");
+    }
+
+    /// B1: a minimised window's one pixel wide stage does not become the width the decoder is asked
+    /// for: the last real one stays.
+    #[test]
+    fn b1_a_minimised_stage_keeps_the_last_real_width() {
+        let wide = Arc::new(AtomicU32::new(0));
+        let px = Handle::from_rgba(2, 2, vec![9; 16]);
+        let mut seen = Vec::new();
+        for size in [900.0, 20.0, 900.0] {
+            let _ = crate::shared::kit::testing::shot::render(
+                page_with(0.0, px.clone(), wide.clone()),
+                size as u32,
+                700,
+            );
+            seen.push(wide.load(Ordering::Relaxed));
+        }
+        assert!(seen[0] >= MIN_DECODE_PX, "{seen:?}");
+        assert_eq!(seen[1], seen[0], "the tiny layout left it: {seen:?}");
+    }
+
+    /// B1: the clip's frame is drawn at one place per frame, and what a page that moved (the new
+    /// page's first frame was laid out under the old scroll offset) leaves behind is redrawn:
+    /// the second frame's damage covers the first frame's picture AND the second's.
+    #[test]
+    fn b1_a_moved_clip_damages_where_it_was_and_where_it_is() {
+        let px = |c: u8| Handle::from_rgba(2, 2, vec![c; 16]);
+        let size = Size::new(900.0, 700.0);
+        let frames = [page(0.0, px(255)), page(245.0, px(40))];
+        let mut frames = frames.into_iter();
+        let all = crate::shared::kit::testing::shot::damage(|_| frames.next(), size);
+        let second = &all[1];
+        let covers = |at: f32| {
+            second
+                .iter()
+                .any(|r| r.y <= at + 24.0 && r.y + r.height >= at + settings::DEMO_H)
+        };
+        assert!(
+            covers(settings::DEMO_PAD + 0.0),
+            "the old picture is redrawn: {second:?}"
+        );
+        assert!(
+            covers(245.0 + settings::DEMO_PAD),
+            "the new picture is drawn: {second:?}"
+        );
     }
 }
 

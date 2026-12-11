@@ -2266,3 +2266,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
 - Release notes shape (lead 2026-12-04, found in the v0.6.2 gate): the in-app What's new card reads only a bold first line,
   `## Highlights` (first 6 shown, the rest counted), `## Fixes`/`## Fixed` and `## Upgrade notes`; any other heading (e.g.
   "New", "Better") is NOT shown in the card. Put every new feature or improvement under `## Highlights`.
+- Super fast, always (owner, 2026-12-04, after a 3 s GIF took 30 s on his 2880x1800 laptop: "I chose Rust to make every
+  function as fast as possible ... everything should be super fast"): every heavy operation (export, decode, save, OCR,
+  translate) has a measured time target in its brief and a before -> after on real-size input; use all cores and the OS's
+  hardware paths where they help; reviewers treat an unmeasured or slow heavy path as FIX-FIRST.

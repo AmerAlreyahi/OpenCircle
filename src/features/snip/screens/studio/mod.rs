@@ -120,7 +120,8 @@ enum After {
     Close,
     /// Quit (the tray, `opencircle quit`): the app goes after it.
     Quit,
-    Open(Picture),
+    /// A picture to open, and the step it is the read of (it shows selected).
+    Open(Picture, Option<usize>),
 }
 
 /// A picture of at least this many pixels (1 MP) is prepared on a thread.
@@ -544,6 +545,10 @@ pub struct Studio {
     /// The Steps list: a press or drag, and the step under the pointer.
     pub(super) pick: Reorder,
     pub(super) step_hover: Option<usize>,
+    /// The step on the canvas (shown selected in the Steps list); cleared when the list changes.
+    pub(super) step_open: Option<usize>,
+    /// The next `open` is that step's own read (it keeps `step_open`; any other picture clears it).
+    step_read: Option<usize>,
     /// The export bar's choices, and whether it shows.
     pub(super) export: export::Picture,
     pub(super) exporting: bool,
@@ -646,6 +651,8 @@ impl Studio {
             restore_failed: false,
             pick: Reorder::default(),
             step_hover: None,
+            step_open: None,
+            step_read: None,
             export: export_defaults(),
             exporting: false,
             walk: Walk {
@@ -680,9 +687,10 @@ impl Studio {
     /// the window shows a spinner: the UI thread only starts it (`poll_open` finishes it).
     pub fn open(&mut self, picture: Picture) {
         if self.asks() {
-            self.asking = Some(After::Open(picture));
+            self.asking = Some(After::Open(picture, self.step_read.take()));
             return;
         }
+        self.step_open = self.step_read.take();
         match picture {
             Picture::Crop(crop) if crop.width * crop.height >= BIG_PICTURE => {
                 let slot: OpenSlot = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -891,6 +899,42 @@ impl Studio {
             // (a panel that slides over the canvas is not reopened by itself)
             self.closed_for_empty = self.panels.pinned;
         }
+    }
+
+    /// The step being read onto the canvas (by the app or a click): it shows selected once the
+    /// picture opens (after the unsaved-changes question, if it asks).
+    pub fn mark_step(&mut self, i: usize) {
+        self.step_read = Some(i);
+    }
+
+    /// The step's read failed: the next picture is not that step's.
+    pub fn step_read_failed(&mut self) {
+        self.step_read = None;
+    }
+
+    /// The step shown selected in the Steps list.
+    #[cfg(test)]
+    pub fn step_selected(&self) -> Option<usize> {
+        self.step_open
+    }
+
+    /// The Steps list lost step `i`: the selection follows its step, or goes with it.
+    fn step_removed(&mut self, i: usize) {
+        self.step_open = match self.step_open {
+            Some(o) if o == i => None,
+            Some(o) if o > i => Some(o - 1),
+            o => o,
+        };
+    }
+
+    /// The Steps list moved step `from` to place `to`: the selection follows its step.
+    fn step_moved(&mut self, from: usize, to: usize) {
+        self.step_open = self.step_open.map(|o| match o {
+            o if o == from => to,
+            o if from < to && o > from && o <= to => o - 1,
+            o if to < from && o >= to && o < from => o + 1,
+            o => o,
+        });
     }
 
     pub fn moving(&self) -> bool {
@@ -1276,9 +1320,10 @@ impl Studio {
                 self.saved = self.editor.as_ref().map(|e| e.doc.state()); // nothing left to ask
                 Outcome::Quit
             }
-            Some(After::Open(picture)) => {
+            Some(After::Open(picture, step)) => {
                 self.drop_copy();
                 self.saved = self.editor.as_ref().map(|e| e.doc.state());
+                self.step_read = step;
                 self.open(picture);
                 Outcome::None
             }
@@ -1828,7 +1873,7 @@ impl Studio {
                 if !closed {
                     match self.asking.take() {
                         // the restore that waited on the question: the copy stays
-                        Some(After::Open(_)) => {
+                        Some(After::Open(..)) => {
                             if let Some(r) = self.restoring.take() {
                                 self.restorable = Some(r);
                             }
@@ -2063,8 +2108,14 @@ impl Studio {
                 Outcome::None
             }
             Msg::StepRelease => match self.pick.release() {
-                Some(Released::Moved(from, to)) => Outcome::Steps(steps::Msg::Reorder(from, to)),
-                Some(Released::Click(i)) => Outcome::OpenStep(i),
+                Some(Released::Moved(from, to)) => {
+                    self.step_moved(from, to);
+                    Outcome::Steps(steps::Msg::Reorder(from, to))
+                }
+                Some(Released::Click(i)) => {
+                    self.mark_step(i);
+                    Outcome::OpenStep(i)
+                }
                 None => Outcome::None,
             },
             Msg::StepHover(i, on) => {
@@ -2077,6 +2128,7 @@ impl Studio {
             Msg::StepDelete(i) => {
                 self.pick.cancel();
                 self.step_hover = None;
+                self.step_removed(i);
                 Outcome::Steps(steps::Msg::Delete(i))
             }
             Msg::CopyAllSteps => Outcome::Steps(steps::Msg::CopyAll),

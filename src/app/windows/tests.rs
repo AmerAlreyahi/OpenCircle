@@ -1318,6 +1318,24 @@ mod studio_steps {
         (w, strip)
     }
 
+    /// B2: the tray's Studio (`open_studio_file(None)`) opens step 1 too: its batch holds the
+    /// step's read, one more task than the same opening with a picture given.
+    #[test]
+    fn b2_the_trays_studio_reads_step_one() {
+        use crate::features::snip::screens::studio as st;
+        let (mut w, _) = with_steps(2);
+        let tray = w.open_studio_file(None).units();
+        let (mut w, _) = with_steps(2);
+        let given = w
+            .open_studio(Some(st::Picture::Crop(super::picture(4, 4))))
+            .units();
+        assert_eq!(tray, given + 1, "tray {tray}, with a picture {given}");
+        let (mut w, _) = with_steps(2);
+        let _ = w.open_studio_file(None);
+        let _ = w.studio_read(Ok(super::picture(4, 4))); // step 1's read arrives
+        assert_eq!(w.studio.as_ref().unwrap().1.step_selected(), Some(0));
+    }
+
     fn held(w: &Windows) -> usize {
         w.steps.as_ref().map_or(0, |(_, s)| s.steps().len())
     }

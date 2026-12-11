@@ -394,6 +394,9 @@ pub mod widget_e {
     /// Outer tray padding, rim included (design: `.ws` 1 px border + 5 px margin).
     pub const TRAY_PAD_X: f32 = 6.0;
     pub const TRAY_PAD_Y: f32 = 6.0;
+    /// A floating bar's end: the room from its edge to its last (or first) element, the same on
+    /// both ends (its grip's own room makes the start's); a pill never rests against the curve.
+    pub const END_PAD: f32 = 14.0;
     /// Raised segment (`.gp`) inner padding and item gap.
     pub const SEGMENT_PAD_X: f32 = 5.0;
     /// The bar's (36 px pills in a 56 px tray); the Snip toolbar's is 3 (34 px buttons, 52 px tray),

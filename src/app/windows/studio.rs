@@ -42,6 +42,26 @@ impl Windows {
     /// Opens the Studio (empty, or on `picture`), or brings the open one forward
     /// and opens `picture` there (unsaved drawings ask first).
     pub fn open_studio(&mut self, picture: Option<Picture>) -> Task<Msg> {
+        self.open_studio_with(picture, true)
+    }
+
+    /// Reads the `i`th step's picture into the Studio (a click on the sidebar's step).
+    fn read_step(&self, i: usize) -> Task<Msg> {
+        let Some(step) = self
+            .steps
+            .as_ref()
+            .and_then(|(_, s)| s.steps().get(i).cloned())
+        else {
+            return Task::none();
+        };
+        background(move |tx| {
+            let _ = tx.unbounded_send(step.crop().ok_or_else(|| crate::t!(st_unreadable).into()));
+        })
+        .map(Msg::StudioRead)
+    }
+
+    /// `first_step`: a Studio that opens empty beside waiting steps shows the first one.
+    fn open_studio_with(&mut self, picture: Option<Picture>, first_step: bool) -> Task<Msg> {
         if let Some((id, s)) = &mut self.studio {
             let id = *id;
             let scroll = match picture {
@@ -74,6 +94,12 @@ impl Windows {
                 .as_ref()
                 .map_or(0, |(_, strip)| strip.steps().len()),
         );
+        let n = self.steps.as_ref().map_or(0, |(_, s)| s.steps().len());
+        let first = first_step_to_open(picture.is_some(), first_step, n);
+        if let Some(i) = first {
+            s.mark_step(i);
+        }
+        let first = first.map(|i| self.read_step(i));
         if let Some(picture) = picture {
             s.open(picture);
             let _ = s.take_scroll();
@@ -104,12 +130,13 @@ impl Windows {
             size,
             recent,
             strip,
+            first.unwrap_or_else(Task::none),
         ])
     }
 
     /// The tray's Studio or `opencircle studio [file]`: the Studio, then the file read into it.
     pub fn open_studio_file(&mut self, file: Option<std::path::PathBuf>) -> Task<Msg> {
-        let open = self.open_studio(None);
+        let open = self.open_studio_with(None, file.is_none());
         let Some(path) = file else {
             return open;
         };
@@ -212,7 +239,10 @@ impl Windows {
                 })
             }
             (Ok(_), None) => Task::none(),
-            (Err(e), _) => {
+            (Err(e), studio) => {
+                if let Some((_, s)) = studio {
+                    s.step_read_failed();
+                }
                 crate::log!("[opencircle] studio: {e}");
                 self.toast(crate::t!(st_unreadable), false, None, TOAST_MS)
             }
@@ -404,20 +434,7 @@ impl Windows {
                 self.open(super::Kind::Settings),
             ]),
             Outcome::Steps(m) => self.on_steps(m),
-            Outcome::OpenStep(i) => {
-                let Some(step) = self
-                    .steps
-                    .as_ref()
-                    .and_then(|(_, s)| s.steps().get(i).cloned())
-                else {
-                    return Task::none();
-                };
-                background(move |tx| {
-                    let _ = tx
-                        .unbounded_send(step.crop().ok_or_else(|| crate::t!(st_unreadable).into()));
-                })
-                .map(Msg::StudioRead)
-            }
+            Outcome::OpenStep(i) => self.read_step(i),
             Outcome::ExportSteps(how) => {
                 let steps: Vec<_> =
                     (self.steps.as_ref()).map_or(Vec::new(), |(_, s)| s.steps().to_vec());
@@ -1463,5 +1480,25 @@ mod theme_tests {
             iced::mouse::Cursor::Unavailable,
         );
         assert_eq!(seen.get(), SAPPHIRE.id);
+    }
+}
+
+/// A Studio that opens with no picture but steps waiting shows step 1 on its canvas
+/// (never "No picture open" beside a full Steps panel).
+fn first_step_to_open(has_picture: bool, wanted: bool, steps: usize) -> Option<usize> {
+    (!has_picture && wanted && steps > 0).then_some(0)
+}
+
+#[cfg(test)]
+mod first_step_tests {
+    use super::first_step_to_open as f;
+
+    /// AC B2: opened with steps and no picture -> step 1; otherwise nothing is opened.
+    #[test]
+    fn b2_opens_step_one_only_when_there_is_no_picture() {
+        assert_eq!(f(false, true, 2), Some(0));
+        assert_eq!(f(true, true, 2), None, "a picture was given");
+        assert_eq!(f(false, false, 2), None, "a file is coming");
+        assert_eq!(f(false, true, 0), None, "no steps");
     }
 }

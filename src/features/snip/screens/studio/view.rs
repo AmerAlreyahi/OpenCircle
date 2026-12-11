@@ -100,7 +100,7 @@ fn build<'a>(s: &'a Studio, steps: &'a [Arc<Step>], maximised: bool) -> Element<
                 .into()
         }
         None => {
-            let parts = iced::widget::row![super::start::view(s)].height(Fill);
+            let parts = iced::widget::row![super::start::view(s, steps.len())].height(Fill);
             column![
                 super::options_bar::empty(s),
                 divider::divider(),

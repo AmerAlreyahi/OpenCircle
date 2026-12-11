@@ -202,7 +202,7 @@ impl Bar {
             (Phase::Ready, false) => len(W_READY),
             (_, false) => len(W_VIDEO),
         };
-        base + self.room()
+        base + self.room() + len(parts::END_EXTRA)
     }
 
     /// What the bar needs on top of its table width: a longer "fps" (Arabic's) must fit its pill
@@ -217,7 +217,9 @@ impl Bar {
         };
         // (only where the readout is drawn tight: the live bar; the ready bar's has room at M)
         let tight = !self.audio_only && (self.phase != Phase::Ready || rounding > 0.0);
-        (if tight { longer.max(0.0).ceil() } else { 0.0 }) + rounding
+        (if tight { longer.max(0.0).ceil() } else { 0.0 })
+            + rounding
+            + parts::hide_count_width(self.zones).ceil()
     }
 
     fn menu_rows(&self) -> (usize, usize) {
@@ -705,7 +707,8 @@ mod tests {
             // their rounding needs)
             assert_eq!(got.height, h, "{size:?}");
             assert!(
-                got.width >= w && (size != M || got.width == w),
+                got.width >= w + parts::END_EXTRA
+                    && (size != M || got.width == w + parts::END_EXTRA),
                 "{size:?} {got:?}"
             );
         }
@@ -734,6 +737,52 @@ mod tests {
         }
         themes::set(&SAPPHIRE);
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// B3 (owner shot 2026-12-04): the last element keeps the same room to the bar's end as the
+    /// first has (the kit's END_PAD, at every Widget size, both directions), also with a 4-digit
+    /// size and a hidden-zone count in the bar (the count squeezed the pill against the end).
+    #[test]
+    fn b3_the_bars_last_element_keeps_the_end_padding() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::kit::tokens::widget_e;
+        use crate::shared::widget::scale;
+        for rtl in [false, true] {
+            let _ar = rtl.then(arabic);
+            for size in [S, M, L, Xl] {
+                for phase in [Phase::Recording, Phase::Paused] {
+                    let mut b = bar(phase, false);
+                    b.size = (2880, 1800);
+                    b.zones = 1;
+                    let at = scale::with(size, || b.size());
+                    let spots = scale::with(size, || {
+                        shot::texts_at(scale::view(size, || b.view(half(RADIUS))), at)
+                    });
+                    let words: Vec<_> = spots
+                        .iter()
+                        .filter(|(_, w)| {
+                            !w.is_empty()
+                                && !w.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c))
+                        })
+                        .collect();
+                    let end = match rtl {
+                        false => words
+                            .iter()
+                            .map(|(r, _)| at.width - (r.x + r.width))
+                            .fold(f32::MAX, f32::min),
+                        true => words.iter().map(|(r, _)| r.x).fold(f32::MAX, f32::min),
+                    };
+                    // tray edge + the bar's end room + the pill's own padding (5 + 10)
+                    let want = scale::with(size, || {
+                        len(widget_e::END_PAD + widget_e::SEGMENT_PAD_X + 10.0)
+                    });
+                    assert!(
+                        end + 0.5 >= want,
+                        "{size:?} rtl={rtl} {phase:?}: {end} of {want}"
+                    );
+                }
+            }
+        }
     }
 
     /// W02-6b: at every Widget size, in both directions, every text of the bar sits inside it with

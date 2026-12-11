@@ -182,7 +182,7 @@ fn steps_list<'a>(s: &'a Studio, steps: &'a [Arc<Step>]) -> Element<'a, Msg> {
             let look = thumb::Look {
                 hover: s.step_hover == Some(i) && !s.pick.dragging(),
                 lifted: s.pick.lifted() == Some(i),
-                focused: false,
+                focused: s.step_open == Some(i),
                 rtl: dir::rtl(),
             };
             let shot = thumb::cell(

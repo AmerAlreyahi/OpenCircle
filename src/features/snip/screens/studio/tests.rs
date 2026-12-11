@@ -1149,6 +1149,12 @@ fn the_steps_list_opens_reorders_and_deletes_the_strips_own_steps() {
     let _ = s.update(Msg::StepMove(at(5.0), 3));
     let _ = s.update(Msg::StepPress(1));
     assert!(matches!(s.update(Msg::StepRelease), Outcome::OpenStep(1)));
+    s.open(Picture::Crop(crop(20, 20))); // the step's read arrives
+    assert_eq!(
+        s.step_open,
+        Some(1),
+        "the opened step shows selected in the list"
+    );
     // a drag of the first to the third cell: the strip reorders (no copy here)
     let _ = s.update(Msg::StepMove(at(5.0), 3));
     let _ = s.update(Msg::StepPress(0));
@@ -2304,7 +2310,7 @@ fn v3_the_shortcuts_sheet_fits_a_small_window() {
 fn v3_the_start_screen_lists_recent_pictures() {
     use crate::shared::kit::testing::shot;
     let mut s = Studio::new(docked());
-    let words = |s: &Studio| shot::texts(start::view(s).map(|_| ()));
+    let words = |s: &Studio| shot::texts(start::view(s, 0).map(|_| ()));
     assert!(
         !words(&s)
             .iter()
@@ -2322,6 +2328,21 @@ fn v3_the_start_screen_lists_recent_pictures() {
         "{got:?}"
     );
     assert!(got.iter().any(|t| t == "holiday.png"), "{got:?}");
+}
+
+/// AC B2: with steps but no picture the empty state says where the steps are.
+#[test]
+fn b2_empty_state_with_steps_points_to_them() {
+    use crate::shared::kit::testing::shot;
+    let s = Studio::new(docked());
+    let has = |n, w: &str| {
+        shot::texts(start::view(&s, n).map(|_| ()))
+            .iter()
+            .any(|t| t.contains(w))
+    };
+    assert!(has(2, "Your steps are on the right"));
+    assert!(!has(0, "Your steps are on the right"));
+    assert!(has(0, "Drop a picture here"));
 }
 
 // ---- Studio v3.1: the window, popovers, the Steps sidebar, input ----
@@ -4787,4 +4808,72 @@ fn f04_the_studio_canvas_takes_the_designs_tint() {
         assert_eq!(px[i..i + 4], want, "{}", theme.id);
     }
     themes::set(&SAPPHIRE);
+}
+
+/// B2: the selection follows its step through a list change, and any other picture clears it.
+#[test]
+fn b2_the_selected_step_follows_the_list_and_other_pictures_clear_it() {
+    let mut s = studio_on(40, 30);
+    s.mark_step(1);
+    s.open(Picture::Crop(crop(20, 20))); // that step's own read
+    assert_eq!(s.step_selected(), Some(1));
+    s.step_removed(0);
+    assert_eq!(
+        s.step_selected(),
+        Some(0),
+        "an earlier step went: shifts up"
+    );
+    s.step_moved(0, 2);
+    assert_eq!(s.step_selected(), Some(2), "moved with its step");
+    s.step_moved(0, 2);
+    assert_eq!(s.step_selected(), Some(1), "another step passed it");
+    s.step_moved(2, 0);
+    assert_eq!(s.step_selected(), Some(2), "passed the other way");
+    s.step_removed(2);
+    assert_eq!(s.step_selected(), None, "its own step went");
+    s.mark_step(1);
+    s.open(Picture::Crop(crop(20, 20)));
+    s.open(Picture::Crop(crop(30, 30))); // Open, Paste, Recent or a drop
+    assert_eq!(s.step_selected(), None);
+}
+
+/// B2: the Steps list draws the selected step differently from the others.
+#[test]
+fn b2_the_steps_list_shows_the_selected_step() {
+    use crate::shared::kit::testing::shot;
+    let steps: Vec<std::sync::Arc<Step>> = (0..2)
+        .map(|_| std::sync::Arc::new(Step::new(&crop(60, 40)).unwrap()))
+        .collect();
+    let mut s = studio_on(200, 100);
+    s.panels.library = true;
+    let draw = |s: &Studio| shot::render(view(s, &steps, false), 1100, 700);
+    let plain = draw(&s);
+    s.mark_step(0);
+    s.open(Picture::Crop(crop(20, 20)));
+    assert_ne!(plain, draw(&s), "step 1 looks selected");
+}
+
+/// B2: a clicked step over unsaved drawings: selected once it opens (Don't save), the old
+/// selection stays on Cancel, and a failed read leaves nothing for the next picture.
+#[test]
+fn b2_the_selection_waits_for_the_unsaved_changes_question() {
+    let mut s = studio_on(300, 200);
+    s.mark_step(0);
+    s.open(Picture::Crop(crop(20, 20)));
+    assert_eq!(s.step_selected(), Some(0));
+    draw(&mut s);
+    s.mark_step(1);
+    s.open(Picture::Crop(crop(30, 30)));
+    assert!(s.asking());
+    assert_eq!(s.step_selected(), Some(0), "not before the answer");
+    let _ = s.update(Msg::Cancel);
+    assert_eq!(s.step_selected(), Some(0), "cancelled: the old one stays");
+    s.mark_step(1);
+    s.open(Picture::Crop(crop(30, 30)));
+    let _ = s.update(Msg::DontSave);
+    assert_eq!(s.step_selected(), Some(1), "proceeded: the clicked step");
+    s.mark_step(0);
+    s.step_read_failed();
+    s.open(Picture::Crop(crop(40, 40)));
+    assert_eq!(s.step_selected(), None, "a failed read is not inherited");
 }

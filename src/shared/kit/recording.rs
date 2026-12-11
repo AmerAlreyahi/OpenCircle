@@ -32,6 +32,9 @@ pub fn amber() -> Color {
 /// The bar's height and the buttons' side (`.rec` 52, `.ib` 34).
 pub const BAR_H: f32 = 52.0;
 pub const SIDE: f32 = 34.0;
+/// What `bar` adds past its tray padding at the end, so the last element keeps `END_PAD` (as the
+/// first does) -- the callers' window is this much wider.
+pub const END_EXTRA: f32 = widget_e::END_PAD - widget_e::TRAY_PAD_X;
 /// The gap between the bar and what hangs under it.
 pub const GAP: f32 = 8.0;
 
@@ -53,6 +56,20 @@ pub fn meta_width(words: &str) -> f32 {
     text::width(words, text::size(role), text::font(role))
 }
 
+/// The Hide button's zone count: its face and the gap after the icon (`hide_button` draws them,
+/// `hide_count_width` measures them).
+const HIDE_COUNT: Role = mono(11.0, Weight::Semibold);
+const HIDE_COUNT_GAP: f32 = 4.0;
+
+/// What a hidden-zone count adds to the Hide button (its gap and the digits).
+pub fn hide_count_width(zones: usize) -> f32 {
+    if zones == 0 {
+        return 0.0;
+    }
+    let role = HIDE_COUNT;
+    len(HIDE_COUNT_GAP) + text::width(&zones.to_string(), text::size(role), text::font(role))
+}
+
 /// The bar: a pill `width` wide of `items` (in the reading direction), 4 px apart.
 pub fn bar<'a, M: 'a>(
     corners: f32,
@@ -70,6 +87,8 @@ pub fn bar<'a, M: 'a>(
             parts.push(segment_row_pad(len(widget_e::SEGMENT_PAD_Y_SNIP), group));
         }
     }
+    // the end keeps the room the start has (the grip's): one kit token, both ends
+    parts.push(Space::new().width(len(END_EXTRA - space::GAP)).into());
     let content = dir::row(parts).spacing(len(space::GAP)).align_y(Center);
     tray(held, corners, Join::None, content)
         .padding([
@@ -1018,12 +1037,14 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
         vec![icon(Icon::Shield, size::ICON_SMALL).color(ink).into()];
     if zones > 0 {
         parts_row.push(
-            text::text(mono(11.0, Weight::Semibold), zones.to_string())
+            text::text(HIDE_COUNT, zones.to_string())
                 .color(c().accent)
                 .into(),
         );
     }
-    let face = dir::row(parts_row).spacing(len(4.0)).align_y(Center);
+    let face = dir::row(parts_row)
+        .spacing(len(HIDE_COUNT_GAP))
+        .align_y(Center);
     focus::press(
         button(container(face).center_y(Fill))
             .height(len(SIDE))

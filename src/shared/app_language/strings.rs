@@ -1953,6 +1953,8 @@ strings! {
         | "لا توجد صورة مفتوحة";
     st_empty_hint: "Drop a picture here, open one or paste one."
         | "أفلت صورة هنا، أو افتح صورة أو الصقها.";
+    st_empty_steps_hint: "Your steps are on the right. Click one to open it."
+        | "خطواتك في اللوحة الجانبية. اضغط على خطوة لفتحها.";
     st_open: "Open…"
         | "فتح…";
     st_paste: "Paste"

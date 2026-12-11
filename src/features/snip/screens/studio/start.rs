@@ -78,8 +78,9 @@ fn labelled_quiet(words: &'static str, m: Msg) -> Element<'static, Msg> {
     button::labelled(super::view::OPEN, words, w, Kind::Elevated, false, Some(m))
 }
 
-/// Opened alone: recent pictures, Open, Paste, or drop a picture.
-pub fn view(s: &Studio) -> Element<'_, Msg> {
+/// Opened alone: recent pictures, Open, Paste, or drop a picture. With `steps` waiting on the
+/// sidebar the hint says where they are.
+pub fn view(s: &Studio, steps: usize) -> Element<'_, Msg> {
     let labelled = |glyph, words: &'static str, kind, m| {
         let w = button::labelled_width(words);
         button::labelled(glyph, words, w, kind, false, Some(m))
@@ -104,7 +105,14 @@ pub fn view(s: &Studio) -> Element<'_, Msg> {
     let mut card = column![
         chip::emblem(Icon::Picture),
         text(Role::CARD_HEADING, t!(st_empty_title)),
-        sub(Role::ROW_DESC, t!(st_empty_hint)),
+        sub(
+            Role::ROW_DESC,
+            if steps > 0 {
+                t!(st_empty_steps_hint)
+            } else {
+                t!(st_empty_hint)
+            }
+        ),
     ]
     .spacing(space::PAGE[0])
     .align_x(Center);
