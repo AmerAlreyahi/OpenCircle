@@ -231,6 +231,43 @@ fn finish_writes_the_picked_config() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// L12: Finish writes only what onboarding changed, on the file as it is now: a hint seen
+/// while it was open stays, and the pending flag of the first run is cleared.
+#[test]
+fn finish_keeps_what_was_written_meanwhile_and_ends_the_first_run() {
+    let path = tmp("onboarding-meanwhile");
+    let mut pending = Config::default();
+    pending.general.onboarding_pending = true;
+    let mut s = State::new(
+        pending.clone(),
+        Some(path.clone()),
+        Box::new(MemoryStore::default()),
+    );
+    // a background write while onboarding is open (the first run's flag, then a hint)
+    crate::shared::config::update_at(Some(&path), |c| {
+        c.general.onboarding_pending = true;
+        c.general.ctrl_hint_seen = true;
+    })
+    .unwrap();
+    assert!(!pending.onboarded(true), "still the first run");
+    next(&mut s, 3);
+    row(&mut s, settings::Message::Provider(Provider::Anthropic));
+    next(&mut s, 2);
+    let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
+        panic!("{:?}", s.error)
+    };
+    let (back, _) = Config::load_from(&path);
+    assert_eq!(back, cfg);
+    assert!(
+        back.general.ctrl_hint_seen,
+        "the hint written meanwhile stays"
+    );
+    assert!(!back.general.onboarding_pending);
+    assert!(back.onboarded(true));
+    assert_eq!(back.ai.provider, Provider::Anthropic);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
 /// Your language comes first, the OS language preselected (English in tests:
 /// `config::os_language`); a pick from the list (search, Enter) is the
 /// translate target and the app language, Finish writes it, and the list stays.

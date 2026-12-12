@@ -6,6 +6,8 @@ pub(crate) mod audio;
 pub(crate) mod autostart;
 pub(crate) mod capture;
 pub(crate) mod dcomp;
+#[cfg(unix)]
+pub(crate) mod desktop_entry;
 pub(crate) mod encode;
 #[cfg(target_os = "linux")]
 pub(crate) mod gst;

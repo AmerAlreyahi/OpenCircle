@@ -164,6 +164,19 @@ impl Windows {
         Some(window::minimize(id, false).chain(window::gain_focus(id)))
     }
 
+    /// Restart now with unsaved drawings: the Studio asks the same question as for a quit
+    /// and the restart waits for the answer (`take_restart`); `None` = nothing to ask.
+    pub fn restart_studio(&mut self) -> Option<Task<Msg>> {
+        let ask = self.quit_studio()?;
+        self.restart_after_asking = true;
+        Some(ask)
+    }
+
+    /// The Studio's question is answered (it sent Quit): was it a Restart now's?
+    pub fn take_restart(&mut self) -> bool {
+        std::mem::take(&mut self.restart_after_asking)
+    }
+
     /// The Studio's window (for asking its monitor).
     pub fn studio_id(&self) -> Option<window::Id> {
         self.studio_window()
@@ -305,7 +318,12 @@ impl Windows {
 
     /// A Save for the Studio landed: on success what is shown is saved, and
     /// (`then`) what waited on the question goes on.
-    pub(super) fn studio_saved(&mut self, saved: Result<String, String>, then: bool) -> Task<Msg> {
+    pub(super) fn studio_saved(
+        &mut self,
+        saved: Result<String, String>,
+        mark: studio::Mark,
+        then: bool,
+    ) -> Task<Msg> {
         let ok = saved.is_ok();
         let text = saved.unwrap_or_else(|e| e);
         let toast = self.toast(&text, ok, None, TOAST_MS);
@@ -315,7 +333,9 @@ impl Windows {
         if !ok {
             return toast;
         }
-        s.saved();
+        if !s.saved(mark) {
+            return toast; // (another picture's Save: the file is written, nothing here is saved)
+        }
         let next = match then {
             true => s.proceed(),
             false => Outcome::None,
@@ -330,6 +350,10 @@ impl Windows {
             .map_or_else(Task::none, |to| {
                 iced::widget::operation::scroll_to(studio::CANVAS, to)
             });
+        // (a question answered with Cancel ends the restart that waited on it)
+        if !matches!(outcome, Outcome::Quit) && !self.studio().is_some_and(Studio::asking) {
+            self.restart_after_asking = false;
+        }
         let task = self.studio_outcome_inner(outcome);
         Task::batch([task, scroll])
     }
@@ -434,8 +458,8 @@ impl Windows {
                 let _ = tx.unbounded_send(run(&copy::ACTION, crop));
             })
             .map(Msg::StudioToast),
-            Outcome::Save(crop) => studio_save(crop, false),
-            Outcome::SaveThen(crop) => studio_save(crop, true),
+            Outcome::Save(crop, mark) => studio_save(crop, mark, false),
+            Outcome::SaveThen(crop, mark) => studio_save(crop, mark, true),
             Outcome::Pin(crop) => self.pin(crop, None, 1.0),
             Outcome::ScrollTo(to) => iced::widget::operation::scroll_to(studio::CANVAS, to),
             Outcome::Act(row) => Task::done(Msg::StudioAct(row)),
@@ -637,9 +661,7 @@ fn save_to(
     let (path, confirmed) = match prefs.ask_where {
         true => {
             let picked = ask(&folder, &format!("{stem}.{ext}"), how)?;
-            let named = export::with_ext(picked.clone(), how.format);
-            let same = named == picked;
-            (named, same)
+            picked_as(picked, |p| export::with_ext(p, how.format))
         }
         false => (folder.join(format!("{stem}.{ext}")), false),
     };
@@ -655,6 +677,19 @@ fn save_to(
     }
     let shown = written.parent().unwrap_or(&written);
     Some(Ok(fmt(S::pill_saved, &[&save::short_path(shown)])))
+}
+
+/// What the user picked in a save dialog, named as the format needs it (`named`: the
+/// extension added or changed), and whether that is the very file the dialog's overwrite
+/// question was about. Only then may it be written over (`write_file`'s `confirmed`): a
+/// file the user did not confirm is never replaced, it gets `-2`, `-3` (every Save and Export).
+fn picked_as(
+    picked: std::path::PathBuf,
+    named: impl FnOnce(std::path::PathBuf) -> std::path::PathBuf,
+) -> (std::path::PathBuf, bool) {
+    let path = named(picked.clone());
+    let confirmed = path == picked;
+    (path, confirmed)
 }
 
 /// The file name (no extension) Studio preferences' pattern gives now.
@@ -730,14 +765,14 @@ fn write_file_with(
 }
 
 /// Save off the UI thread (encoding a big picture takes a while): `Msg::StudioSaved`.
-fn studio_save(crop: Crop, then: bool) -> Task<Msg> {
+fn studio_save(crop: Crop, mark: studio::Mark, then: bool) -> Task<Msg> {
     background(move |tx| {
         // (a cancelled Save dialog says nothing)
         if let Some(saved) = save_file(crop) {
             let _ = tx.unbounded_send(saved);
         }
     })
-    .map(move |saved| Msg::StudioSaved(saved, then))
+    .map(move |saved| Msg::StudioSaved(saved, mark, then))
 }
 
 /// Blocking: where to put the exported picture (the save dialog, in Save's
@@ -766,11 +801,11 @@ fn export_picture(crop: Crop, how: export::Picture) -> Option<Result<std::path::
     {
         dialog = dialog.set_directory(folder);
     }
-    let path = export::with_ext(dialog.save_file()?, how.format);
+    let (path, confirmed) = picked_as(dialog.save_file()?, |p| export::with_ext(p, how.format));
     let written = export::encode(crop, how)
-        .and_then(|bytes| std::fs::write(&path, bytes).map_err(|e| e.to_string()));
+        .and_then(|bytes| write_file(&path, &bytes, confirmed).map_err(|e| e.to_string()));
     Some(match written {
-        Ok(()) => Ok(path),
+        Ok(went) => Ok(went),
         Err(e) => {
             crate::log!("[opencircle] export failed: {e}");
             Err(crate::t!(pill_not_saved).to_string())
@@ -797,7 +832,7 @@ fn export_walkthrough(
     if let Some(folder) = save::start_folder(&config.general.save_folder) {
         dialog = dialog.set_directory(folder);
     }
-    let path = dialog.save_file()?.with_extension(ext);
+    let (path, confirmed) = picked_as(dialog.save_file()?, |p| p.with_extension(ext));
     let frames: Vec<Crop> = match frames {
         studio::Frames::Steps => steps.iter().filter_map(|s| s.crop()).collect(),
         studio::Frames::Edits(mut doc) => export::edit_frames(&mut doc, how),
@@ -809,13 +844,13 @@ fn export_walkthrough(
     // stopped (the Cancel, or the Studio closed) while it ran: no file
     let written = match encoded {
         Ok(Some(bytes)) if !cancel.load(Ordering::Relaxed) => {
-            std::fs::write(&path, bytes).map_err(|e| e.to_string())
+            write_file(&path, &bytes, confirmed).map_err(|e| e.to_string())
         }
         Ok(_) => return None,
         Err(e) => Err(e),
     };
     Some(match written {
-        Ok(()) => Ok(path),
+        Ok(went) => Ok(went),
         Err(e) => {
             crate::log!("[opencircle] walkthrough export failed: {e}");
             Err(crate::t!(pill_not_saved).to_string())
@@ -1213,6 +1248,38 @@ mod tests {
         for p in &paths {
             assert_eq!(reads.iter().filter(|r| *r == p).count(), 1, "{p:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// M6: an Export that changes the typed name's extension never writes over a file the
+    /// user did not confirm (the dialog asked about "shot", not "shot.png"): `-2`, like Save.
+    #[test]
+    fn an_export_never_overwrites_a_file_the_dialog_did_not_ask_about() {
+        let dir = crate::shared::paths::test_dir("m6-export-names");
+        use crate::features::snip::export::{Format, with_ext};
+        let png = |p: std::path::PathBuf| with_ext(p, Format::Png);
+        std::fs::write(dir.join("shot.png"), b"the first").unwrap();
+        // typed "shot": the dialog saw no file of that name; shot.png is not confirmed
+        let (path, confirmed) = super::picked_as(dir.join("shot"), png);
+        assert_eq!(
+            (path.file_name().unwrap(), confirmed),
+            ("shot.png".as_ref(), false)
+        );
+        let went = super::write_file(&path, b"new", confirmed).unwrap();
+        assert_eq!(went.file_name().unwrap(), "shot-2.png");
+        assert_eq!(std::fs::read(dir.join("shot.png")).unwrap(), b"the first");
+        // typed "shot.png": the dialog asked about exactly that file; the user said yes
+        let (path, confirmed) = super::picked_as(dir.join("shot.png"), png);
+        assert!(confirmed);
+        super::write_file(&path, b"replaced", confirmed).unwrap();
+        assert_eq!(std::fs::read(dir.join("shot.png")).unwrap(), b"replaced");
+        // a walkthrough's name too: "demo.final" is written as demo.mp4, not confirmed
+        let (path, confirmed) =
+            super::picked_as(dir.join("demo.final"), |p| p.with_extension("mp4"));
+        assert_eq!(
+            (path.file_name().unwrap(), confirmed),
+            ("demo.mp4".as_ref(), false)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

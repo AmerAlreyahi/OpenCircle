@@ -15,7 +15,9 @@ mod quick_id;
 mod socket;
 
 pub use quick_id::QuickId;
-pub use socket::{Command, forward, forward_or_start, is_older, listen, running, running_version};
+pub use socket::{
+    Command, forward, forward_or_start, is_older, listen, quit_older, running, running_version,
+};
 
 use std::cell::RefCell;
 #[cfg(not(test))]

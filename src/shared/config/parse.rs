@@ -48,7 +48,7 @@ impl Config {
             parse_shortcut(s).map(drop)
         });
         // The file's schema (missing = 1): older ones are carried forward below.
-        let file_version = root.get("version").map_or(Some(1), Value::as_integer);
+        let file_version = schema_of(&root);
 
         if let Some(t) = section(&root, "appearance", &mut w) {
             let (p, d) = ("appearance.", &d.appearance);
@@ -124,6 +124,7 @@ impl Config {
                 get(t, "general.", "shortcuts_taken_shown", vec![], &mut w);
             c.general.pin_hint_seen = get(t, "general.", "pin_hint_seen", false, &mut w);
             c.general.ctrl_hint_seen = get(t, "general.", "ctrl_hint_seen", false, &mut w);
+            c.general.onboarding_pending = get(t, "general.", "onboarding_pending", false, &mut w);
             c.general.folder_note = get(t, "general.", "folder_note", String::new(), &mut w);
         }
         // `[results]` (schema 1-2: the web view card's side and size) is ignored.
@@ -771,4 +772,15 @@ pub(super) fn parse_quick_actions(v: &Value, w: &mut Vec<String>) -> Vec<QuickAc
         });
     }
     out
+}
+
+/// The schema a file says it has (missing = 1). A version that is no number from 1 is
+/// unknown: read as the current schema, so no migration runs over values the user chose
+/// (`load_from` keeps a copy of the file).
+fn schema_of(root: &Table) -> Option<i64> {
+    match root.get("version").map(Value::as_integer) {
+        None => Some(1),
+        Some(Some(n)) if n >= 1 => Some(n),
+        Some(_) => Some(VERSION as i64),
+    }
 }

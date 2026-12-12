@@ -62,6 +62,30 @@ impl Drop for Imp {
 // SAFETY: the Sink Writer is free-threaded; the session uses it from one thread at a time.
 unsafe impl Send for Imp {}
 
+/// The length of a file whose header does not say it, from Media Foundation's own reader
+/// (`MF_PD_DURATION`). A file it cannot read either gives `None`: its export covers the whole
+/// file and its trim view keeps the handles locked (`TrimPlayer::unknown`).
+pub(super) fn length_of(path: &Path) -> Option<Duration> {
+    thread_init();
+    // SAFETY: plain Media Foundation calls, shut down below.
+    unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
+    let len = (|| {
+        let url = HSTRING::from(path.as_os_str());
+        let reader: IMFSourceReader = unsafe { MFCreateSourceReaderFromURL(&url, None) }.ok()?;
+        let v = unsafe {
+            reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)
+        }
+        .ok()?;
+        let hns = u64::try_from(&v).ok()?;
+        // (a missing length never becomes 0; a corrupt one never overflows)
+        hns.checked_mul(100)
+            .map(Duration::from_nanos)
+            .filter(|d| !d.is_zero())
+    })();
+    let _ = unsafe { MFShutdown() };
+    len
+}
+
 /// COM for the thread that writes (the Sink Writer is free-threaded: the multithreaded apartment).
 pub(super) fn thread_init() {
     // SAFETY: plain COM init; "already initialised in another mode" is fine.
@@ -1561,29 +1585,6 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-
-    /// A file's length from Media Foundation's own reader.
-    fn length_of(path: &Path) -> Option<Duration> {
-        thread_init();
-        // SAFETY: plain Media Foundation calls, shut down below.
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
-        let len = (|| {
-            let url = HSTRING::from(path.as_os_str());
-            let reader: IMFSourceReader =
-                unsafe { MFCreateSourceReaderFromURL(&url, None) }.ok()?;
-            let v = unsafe {
-                reader.GetPresentationAttribute(
-                    MF_SOURCE_READER_MEDIASOURCE.0 as u32,
-                    &MF_PD_DURATION,
-                )
-            }
-            .ok()?;
-            let hns = u64::try_from(&v).ok()?;
-            Some(Duration::from_nanos(hns * 100))
-        })();
-        let _ = unsafe { MFShutdown() };
-        len
-    }
 
     /// The last end time (100 ns to s) of the picture stream and of the sound stream of a file,
     /// each read alone from its own reader: how long each of the two really is.

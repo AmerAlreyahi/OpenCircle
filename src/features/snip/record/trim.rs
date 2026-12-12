@@ -161,6 +161,51 @@ pub fn temp_beside(target: &Path) -> PathBuf {
     }
 }
 
+/// True when `name` is exactly what `temp_beside` makes: `.trim-<pid>-<n>.<ext>`, and nothing
+/// else (the user's own files are never taken for one).
+pub fn is_trim_temp(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix(".trim-") else {
+        return false;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let Some((pid, rest)) = rest.split_once('-') else {
+        return false;
+    };
+    let Some((n, ext)) = rest.split_once('.') else {
+        return false;
+    };
+    digits(pid)
+        && digits(n)
+        && (1..=5).contains(&ext.len())
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric())
+}
+
+/// A save's temp file untouched this long belongs to a process that is gone.
+const STALE: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// At start: the `.trim-<pid>-<n>.<ext>` files a quit, a crash or a power cut left in `dir` (a
+/// save folder or the temp folder) are deleted (logged). Only files of exactly that name, and
+/// only ones nobody has written for `STALE` (one app runs at a time; an older one that is still
+/// leaving is not touched).
+pub fn sweep_stale(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let old = e
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= STALE);
+        if old && is_trim_temp(&e.file_name().to_string_lossy()) {
+            crate::log!(
+                "[opencircle] an unfinished save was left over: deleting {}",
+                e.path().display()
+            );
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 /// Replaces `target` with `tmp` ONLY after `tmp` has been fully written.
 /// Uses `rename_fn` (injectable for tests). On failure, removes `tmp` and leaves `target` intact.
 pub fn commit_replace_with<F>(tmp: &Path, target: &Path, mut rename_fn: F) -> io::Result<()>
@@ -244,6 +289,60 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// M8: only the exact name a save's temp file has is swept, and only when it is old.
+    #[test]
+    fn m8_stale_save_temp_files_are_swept_by_their_exact_name() {
+        for yes in [
+            ".trim-734409-3.mp4",
+            ".trim-1-0.webm",
+            ".trim-42-17.gif",
+            ".trim-9-9.ogg",
+        ] {
+            assert!(is_trim_temp(yes), "{yes}");
+        }
+        for no in [
+            ".trim-",
+            ".trim-1-2",
+            ".trim-a-2.mp4",
+            ".trim-1-b.mp4",
+            ".trim-1-2.",
+            ".trim-1-2.mp4.part",
+            "trim-1-2.mp4",
+            ".trim--2.mp4",
+            ".trim-1-2.toolongext",
+            "x.trim-1-2.mp4",
+            ".trim-1-2-3.mp4",
+        ] {
+            assert!(!is_trim_temp(no), "{no}");
+        }
+        let d = test_dir("m8-sweep");
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        let make = |name: &str, age: Option<std::time::SystemTime>| {
+            std::fs::write(d.join(name), b"x").unwrap();
+            if let Some(t) = age {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(d.join(name))
+                    .unwrap()
+                    .set_modified(t)
+                    .unwrap();
+            }
+        };
+        make(".trim-5-1.mp4", Some(old)); // left by a dead process
+        make(".trim-5-2.mp4", None); // written just now: not touched
+        make("holiday.mp4", Some(old));
+        make(".trim-keep.mp4", Some(old));
+        sweep_stale(&d);
+        assert!(!d.join(".trim-5-1.mp4").exists(), "swept");
+        assert!(d.join(".trim-5-2.mp4").exists(), "too young");
+        assert!(
+            d.join("holiday.mp4").exists() && d.join(".trim-keep.mp4").exists(),
+            "not ours"
+        );
+        sweep_stale(&d.join("missing")); // no folder: nothing happens
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

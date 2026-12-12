@@ -9,7 +9,10 @@
 //! instance think one is already running) nor send it commands:
 //! - Unix: a socket file in `$XDG_RUNTIME_DIR` (0700 by spec), else in a 0700
 //!   `opencircle-<uid>` dir we own under the temp dir; peers must have our uid.
-//! - Windows: a pipe named after the user whose DACL admits only its owner.
+//! - Windows: a pipe named after the user's SID (unique per account, whatever the
+//!   name's letters) whose DACL admits only its owner. A copy older than that
+//!   listens on the pipe named after `%USERNAME%`: only `quit_older` ever opens it (an
+//!   update asks it to quit), and only after its server proved to run as us.
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::time::{Duration, Instant};
 
@@ -254,7 +257,7 @@ pub fn forward(command: &str) -> io::Result<()> {
     );
     #[cfg(not(target_os = "linux"))]
     let token: Option<String> = None;
-    let mut stream = LocalSocketStream::connect(endpoint()?)?;
+    let mut stream = connect()?;
     stream.write_all(wire(command, token.as_deref()).as_bytes())
 }
 
@@ -269,7 +272,7 @@ fn wire(command: &str, token: Option<&str>) -> String {
 /// The version a running instance answers: `Ok(None)` = one runs but gives no
 /// answer (v0.1.x, or hung), `Err` = none runs.
 pub fn running_version() -> io::Result<Option<String>> {
-    let mut stream = LocalSocketStream::connect(endpoint()?)?;
+    let mut stream = connect()?;
     stream.write_all(b"version\n")?;
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -295,7 +298,58 @@ pub fn is_older(answer: Option<&str>, ours: &str) -> bool {
 
 /// Is an instance running? Connects and sends nothing (the listener drops it).
 pub fn running() -> bool {
-    endpoint().and_then(LocalSocketStream::connect).is_ok()
+    connect().is_ok()
+}
+
+/// A connection to the running instance.
+fn connect() -> io::Result<LocalSocketStream> {
+    LocalSocketStream::connect(endpoint()?)
+}
+
+/// An update over an older copy (Windows): the copy that still listens on the pipe named
+/// after `%USERNAME%` is asked to quit and waited for, so two copies never run. `true` =
+/// none is left (none was there, or it quit); `false` = it did not quit in time (an
+/// unsaved-work question of its own, say): the caller must not start another. Never a
+/// start/no-start decision, and the pipe is trusted only when its server runs as us
+/// (another user or process could have created the old name first): opened with
+/// identification-only impersonation, then the server's token user must be ours.
+#[cfg(windows)]
+pub fn quit_older() -> bool {
+    let Some(mut pipe) = open_older() else {
+        return true;
+    };
+    if pipe.write_all(b"quit\n").is_err() {
+        return false;
+    }
+    drop(pipe);
+    for _ in 0..50 {
+        if open_older().is_none() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+#[cfg(unix)]
+pub fn quit_older() -> bool {
+    true
+}
+
+#[cfg(windows)]
+fn open_older() -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // SECURITY_IDENTIFICATION (with SQOS_PRESENT, which std adds): the server may learn who
+    // we are, never act as us
+    const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+    let user = std::env::var("USERNAME").unwrap_or_default();
+    let pipe = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .security_qos_flags(SECURITY_IDENTIFICATION)
+        .open(format!(r"\\.\pipe\{}", legacy_pipe_name(&user)))
+        .ok()?;
+    crate::shared::platform::sys::serve_once::pipe_server_is_ours(&pipe).then_some(pipe)
 }
 
 /// How long `forward_or_start` waits for a freshly started instance.
@@ -332,6 +386,8 @@ fn retry_forward(
 
 /// Becomes the running instance: serves commands from later launches on a thread.
 pub fn listen(tx: Triggers) -> io::Result<()> {
+    #[cfg(unix)]
+    hold_instance_lock()?;
     let listener = listener_options(endpoint()?)?.create_sync()?;
     std::thread::spawn(move || {
         for conn in listener.incoming().filter_map(Result::ok) {
@@ -366,6 +422,14 @@ pub fn listen(tx: Triggers) -> io::Result<()> {
 #[cfg(unix)]
 fn endpoint() -> io::Result<Name<'static>> {
     use interprocess::local_socket::GenericFilePath;
+    private_dir()?
+        .join("opencircle.sock")
+        .to_fs_name::<GenericFilePath>()
+}
+
+/// The folder of the socket and the lock (see `socket_dir`), checked to be ours alone.
+#[cfg(unix)]
+fn private_dir() -> io::Result<std::path::PathBuf> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 
     let uid = current_uid();
@@ -389,7 +453,42 @@ fn endpoint() -> io::Result<Name<'static>> {
             ));
         }
     }
-    dir.join("opencircle.sock").to_fs_name::<GenericFilePath>()
+    Ok(dir)
+}
+
+/// The single-instance lock: an exclusive `flock` on `opencircle.lock` beside the socket,
+/// held until the process ends (the OS drops it with a crash too). Only its holder may
+/// listen, so two launches at the same moment cannot both become "the" instance (the
+/// second one would delete the first one's socket file). `AddrInUse` = another copy has it.
+#[cfg(unix)]
+fn hold_instance_lock() -> io::Result<()> {
+    static HELD: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+    if HELD.get().is_some() {
+        return Ok(());
+    }
+    let file = lock_file(&private_dir()?.join("opencircle.lock"))?;
+    let _ = HELD.set(file);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn lock_file(path: &std::path::Path) -> io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)?;
+    // SAFETY: flock on a descriptor we own; it only takes or refuses the lock.
+    match unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } {
+        0 => Ok(file),
+        _ => match io::Error::last_os_error() {
+            e if e.kind() == io::ErrorKind::WouldBlock => Err(io::ErrorKind::AddrInUse.into()),
+            e => Err(e),
+        },
+    }
 }
 
 /// Where the socket lives: the runtime dir, else a per-uid dir under `temp`.
@@ -429,12 +528,21 @@ fn peer_is_us(conn: &LocalSocketStream) -> bool {
 #[cfg(windows)]
 fn endpoint() -> io::Result<Name<'static>> {
     use interprocess::local_socket::GenericNamespaced;
-    pipe_name(&std::env::var("USERNAME").unwrap_or_default()).to_ns_name::<GenericNamespaced>()
+    let sid =
+        crate::shared::platform::sys::serve_once::own_sid_string().map_err(io::Error::other)?;
+    pipe_name(&sid).to_ns_name::<GenericNamespaced>()
 }
 
-/// Per-user pipe name; characters outside `[A-Za-z0-9_-]` become `_`.
+/// The user's pipe: named after the SID text ("S-1-5-21-..."), which is unique per
+/// account (a name's letters are not: "أحمد" and "محمد" read the same once cut to ASCII).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn pipe_name(user: &str) -> String {
+fn pipe_name(sid: &str) -> String {
+    format!("opencircle-{sid}")
+}
+
+/// The pipe of the copies before the SID name: `%USERNAME%` cut to `[A-Za-z0-9_-]`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn legacy_pipe_name(user: &str) -> String {
     let user: String = user
         .chars()
         .map(|c| {
@@ -734,6 +842,24 @@ mod tests {
         ));
     }
 
+    /// M5: only one process holds the single-instance lock; it frees when it ends.
+    #[cfg(unix)]
+    #[test]
+    fn the_instance_lock_has_one_holder_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("oc-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("opencircle.lock");
+        let first = lock_file(&path).unwrap();
+        let second = lock_file(&path);
+        assert_eq!(second.unwrap_err().kind(), io::ErrorKind::AddrInUse);
+        drop(first);
+        assert!(
+            lock_file(&path).is_ok(),
+            "the lock frees when its holder ends"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_live_listener_answers_version_at_once_and_forwards_with_a_token() {
@@ -876,10 +1002,28 @@ mod tests {
         assert_eq!(r.unwrap_err().to_string(), "no exe");
     }
 
+    /// M3: the pipe is named after the account's SID, so two accounts never share one;
+    /// the old name (cut to ASCII) is only what an older copy listens on.
     #[test]
-    fn pipe_name_is_per_user_and_sanitised() {
-        assert_eq!(pipe_name("amer"), "opencircle-amer");
-        assert_eq!(pipe_name(r"DOMAIN\Amer Z"), "opencircle-DOMAIN_Amer_Z");
-        assert_ne!(pipe_name("alice"), pipe_name("bob"));
+    fn pipe_name_is_per_account_not_per_letters() {
+        let (ahmad, mohammad) = ("أحمد", "محمد");
+        assert_eq!(
+            legacy_pipe_name(ahmad),
+            legacy_pipe_name(mohammad),
+            "the old name could not tell them apart"
+        );
+        assert_ne!(
+            pipe_name("S-1-5-21-1-2-3-1001"),
+            pipe_name("S-1-5-21-1-2-3-1002")
+        );
+        assert_eq!(
+            pipe_name("S-1-5-21-1-2-3-1001"),
+            "opencircle-S-1-5-21-1-2-3-1001"
+        );
+        assert_eq!(legacy_pipe_name("amer"), "opencircle-amer");
+        assert_eq!(
+            legacy_pipe_name(r"DOMAIN\Amer Z"),
+            "opencircle-DOMAIN_Amer_Z"
+        );
     }
 }

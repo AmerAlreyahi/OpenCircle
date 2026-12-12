@@ -601,8 +601,10 @@ pub struct Installed {
 /// then be replaced or removed). `true` = none is running any more.
 pub fn quit_running_app() -> bool {
     use crate::shared::platform::hotkey;
+    // (a copy from before the SID-named pipe listens elsewhere: asked first)
+    let older = hotkey::quit_older();
     if hotkey::forward(&hotkey::Command::Quit.line()).is_err() {
-        return true; // none running
+        return older; // none running on the current pipe
     }
     for _ in 0..50 {
         if !hotkey::running() {

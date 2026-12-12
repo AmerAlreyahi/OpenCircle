@@ -86,6 +86,9 @@ pub struct Thumb {
     pub saving: Option<f32>,
     /// Another save runs (an export here, or one in the trim player): the menu's rows are off.
     pub busy: bool,
+    /// The recording is being copied into the save folder across drives: the status line says
+    /// "Saving…" and the widget stays (nothing to press until it ends).
+    pub moving: bool,
 }
 
 impl Thumb {
@@ -105,6 +108,7 @@ impl Thumb {
             menu: false,
             saving: None,
             busy: false,
+            moving: false,
         }
     }
 
@@ -142,7 +146,7 @@ impl Thumb {
             }
         }
         let hold = Hold {
-            hover: self.hover || self.menu || self.saving.is_some(),
+            hover: self.hover || self.menu || self.saving.is_some() || self.moving,
             drag: self.pinned,
             play: self.playing,
         };
@@ -208,6 +212,9 @@ impl Thumb {
 
     /// The centred status line: where it was saved, or "Not saved . Save".
     fn status(&self) -> Element<'_, Msg> {
+        if self.moving {
+            return parts::result_note(t!(export_saving));
+        }
         if let Some(p) = self.saving {
             let pct = (p.clamp(0.0, 1.0) * 100.0).round() as u32;
             return parts::result_button(

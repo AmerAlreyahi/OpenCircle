@@ -350,7 +350,10 @@ fn page(state: &State) -> Element<'_, Message> {
         .spacing(settings::SECTION_GAP);
     // Content and (on wide windows) the preview column form ONE horizontally centred group. Only
     // the content scrolls: the preview column stays put beside it (sticky, design A5).
-    let pad = Padding::from([CONTENT_PAD[0], CONTENT_PAD[1]]).bottom(settings::CONTENT_PAD_BOTTOM);
+    // (the scroll area is `CARD_INSET` clear of the card's edge: that much less padding in it)
+    let inset = crate::shared::kit::scroll::CARD_INSET;
+    let top = CONTENT_PAD[0] - inset;
+    let pad = Padding::from([top, CONTENT_PAD[1]]).bottom(settings::CONTENT_PAD_BOTTOM - inset);
     let page_col = container(body).id(PAGE_ID).width(Fill);
     let inside: Element<'_, Message> = match beside {
         Some(clip) => {
@@ -378,9 +381,9 @@ fn page(state: &State) -> Element<'_, Message> {
                     .spacing(settings::SECTION_GAP)
                 )
                 .padding(if crate::shared::kit::dir::rtl() {
-                    Padding::ZERO.top(CONTENT_PAD[0]).left(side)
+                    Padding::ZERO.top(top).left(side)
                 } else {
-                    Padding::ZERO.top(CONTENT_PAD[0]).right(side)
+                    Padding::ZERO.top(top).right(side)
                 }),
             ]
             .spacing(settings::CLIP_GAP)
@@ -407,6 +410,7 @@ fn page(state: &State) -> Element<'_, Message> {
                 .into()
         }
     };
+    let inside: Element<'_, Message> = crate::shared::kit::scroll::inset(inside).into();
     let content: Element<'_, Message> = match previews::maximised(state) {
         Some(ov) => iced::widget::stack![inside, ov]
             .width(Fill)

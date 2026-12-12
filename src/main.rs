@@ -234,6 +234,11 @@ fn main() -> ExitCode {
         _ => {}
     }
 
+    // (Windows) a copy from before the SID-named pipe is asked to quit first
+    if !crate::shared::platform::hotkey::quit_older() {
+        crate::log!("OpenCircle: an older copy is running and did not quit");
+        return ExitCode::FAILURE;
+    }
     crate::shared::log::install_panic_hook(crate::shared::log::dir());
     crate::log!("[opencircle] {} starting", env!("CARGO_PKG_VERSION"));
     // Hidden test hook (the CLI is frozen, so an env var): a thread panics, the crash file appears.
@@ -242,6 +247,15 @@ fn main() -> ExitCode {
     }
     let (tx, rx) = mpsc::unbounded();
     if let Err(e) = crate::shared::platform::hotkey::listen(tx.clone()) {
+        // another copy took the lock a moment ago (two launches at once): it is the
+        // instance; this launch only asks it to show Settings, as a second launch does
+        if e.kind() == std::io::ErrorKind::AddrInUse {
+            let open = crate::shared::platform::hotkey::Command::OpenSettings.line();
+            if crate::shared::platform::hotkey::forward_or_start(&open, || Ok(())).is_ok() {
+                crate::log!("OpenCircle is already starting; opened its Settings");
+                return ExitCode::SUCCESS;
+            }
+        }
         crate::log!("cannot open the command socket: {e}");
         return ExitCode::FAILURE;
     }

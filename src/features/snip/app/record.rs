@@ -17,6 +17,7 @@ use crate::features::snip::record::clock::{self, Clock};
 use crate::features::snip::record::export_menu::{self, Item};
 use crate::features::snip::record::fake::Fake;
 use crate::features::snip::record::files;
+use crate::features::snip::record::length;
 use crate::features::snip::record::placement::{self, Ctx, Row, Surface, Target};
 use crate::features::snip::record::real::{Failure, Flushed, Real, Request};
 use crate::features::snip::record::state::{Effect, Event, Fault, State};
@@ -114,6 +115,11 @@ pub(crate) struct Recording {
     trim_wave: Option<Receiver<Vec<f32>>>,
     /// Reads the first frame of a just-trimmed video, for the result widget's new poster.
     poster_probe: Option<Receiver<PosterRead>>,
+    /// A save that copies the file across drives, on a worker (`move_away`): the card says
+    /// "Saving…" and nothing may move, delete or close the file until it answers.
+    moving: Option<Moving>,
+    /// Reads the length of the offered file whose header did not give it (`length_probe_of`).
+    length_probe: Option<(PathBuf, Receiver<Option<Duration>>)>,
     trim_job: Option<TrimJob>,
 }
 
@@ -196,6 +202,8 @@ impl Default for Recording {
             trim_audio: None,
             trim_wave: None,
             poster_probe: None,
+            length_probe: None,
+            moving: None,
             trim_job: None,
         }
     }
@@ -222,6 +230,16 @@ enum DragOut {
     Go,
 }
 
+/// The smallest picked area (physical px, a side) that is recorded: under it a pick is a slip of
+/// the hand, and the encoder would be given a picture of nothing.
+const MIN_PICK: u32 = 16;
+
+/// `area` is not wholly on the screen `monitor` (image px): the recording takes its part there.
+fn crosses(area: Rectangle, monitor: Rectangle) -> bool {
+    area.intersection(&monitor)
+        .is_none_or(|part| part.width * part.height < area.width * area.height - 0.5)
+}
+
 /// The first frame of `file` for the result widget's poster, read on a worker thread: only a
 /// picture scaled to about the poster's size (no sound is decoded, no output device opened).
 fn poster_of(file: PathBuf) -> Receiver<PosterRead> {
@@ -233,6 +251,20 @@ fn poster_of(file: PathBuf) -> Receiver<PosterRead> {
         });
     if let Err(e) = spawned {
         crate::log!("[opencircle] cannot start the poster thread: {e}");
+    }
+    rx
+}
+
+/// The length of `file`, read from its streams on a worker thread (`platform::encode::length_of`).
+fn length_probe_of(file: PathBuf) -> Receiver<Option<Duration>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("length".into())
+        .spawn(move || {
+            let _ = tx.send(platform::encode::length_of(&file));
+        });
+    if let Err(e) = spawned {
+        crate::log!("[opencircle] cannot start the length thread: {e}");
     }
     rx
 }
@@ -421,7 +453,7 @@ impl App {
         rec.last_beat = rec.t0;
         rec.clock = Clock::default(); // Ready: the timer stands at 00:00
         let ev = match (audio_only, std::mem::take(&mut self.rec.count_audio)) {
-            (true, true) => Event::StartAudioCounted,
+            (true, true) => Event::StartAudioCounted { secs: rc.countdown },
             (true, false) => Event::StartAudio,
             (false, _) => Event::StartVideo,
         };
@@ -433,6 +465,13 @@ impl App {
     /// bar and the countdown (`record_picked`). The other kind's key during a recording does
     /// nothing (Alt+Shift+M never stops a video).
     pub(crate) fn record_key(&mut self, audio: bool, at: Instant) -> Task<Message> {
+        if matches!(
+            self.rec.state,
+            State::Idle | State::Result { .. } | State::Error(_)
+        ) && self.save_runs()
+        {
+            return self.busy_toast();
+        }
         match self.rec.state {
             State::Idle | State::Result { .. } | State::Error(_) if audio => {
                 self.record_begin(true, Target::WholeScreen, None)
@@ -469,6 +508,17 @@ impl App {
         let Some((on, region)) = self.pin_place(area) else {
             return self.close();
         };
+        // a pick under a few px a side cannot be recorded: it stays in the pick, with its hint
+        if region.2 < MIN_PICK || region.3 < MIN_PICK {
+            return self.refuse_pick();
+        }
+        // an area across screens is recorded on the one holding the larger part: said once
+        let one_screen = match crosses(area, self.monitor_of(&on)) {
+            true => (self.windows)
+                .toast(t!(rec_one_screen), Tone::Neutral, None, 5000)
+                .map(Message::Windows),
+            false => Task::none(),
+        };
         let whole = on.place.size() == area.size();
         let target = if whole {
             Target::WholeScreen
@@ -491,7 +541,17 @@ impl App {
         let begun = self.record_begin(false, target, Some(region));
         // the pick does NOT start it (owner's call, 2026-12-04): the bar is Ready (timer still,
         // Hide / mic / sound / options to set up); Record, or the record key, starts the countdown
-        Task::batch([closed, begun, self.record_show(Instant::now())])
+        Task::batch([closed, begun, self.record_show(Instant::now()), one_screen])
+    }
+
+    /// A pick too small to record: nothing is kept, and the pick's own hint is up again (its
+    /// words say what a pick is).
+    fn refuse_pick(&mut self) -> Task<Message> {
+        let _ = self.snip_next(None); // (the selection and its stroke go)
+        if let crate::app::message::Purpose::Snip(snip) = &mut self.o.purpose {
+            snip.hinting = true;
+        }
+        self.snip_hint_timer()
     }
 
     /// The widget's Audio (or A): 3, 2, 1, then the audio recording; the same flow as the
@@ -502,6 +562,9 @@ impl App {
             State::Idle | State::Result { .. } | State::Error(_)
         ) {
             return Task::none();
+        }
+        if self.save_runs() {
+            return self.busy_toast();
         }
         self.rec.count_audio = true;
         let began = self.record_begin(true, Target::WholeScreen, None);
@@ -633,13 +696,29 @@ impl App {
 
     /// One event into the machine, its effect into the fake, the answer back in; then the screen.
     fn record_event(&mut self, ev: Event, at: Instant) -> Task<Message> {
+        // a save that runs owns the file: nothing closes the card or starts another recording
+        // over it (its answer would land on the wrong recording)
+        if self.save_runs()
+            && matches!(
+                ev,
+                Event::Dismiss
+                    | Event::Esc
+                    | Event::Discard
+                    | Event::Key
+                    | Event::StartVideo
+                    | Event::StartAudio
+                    | Event::StartAudioCounted { .. }
+            )
+        {
+            return self.busy_toast();
+        }
         let leaving = matches!(self.rec.state, State::Result { .. });
         let audio_only = matches!(self.rec.state, State::Result { audio_only: true });
         let rec = &mut self.rec;
         // (a reason belongs to the failure that gave it: a new attempt starts without one)
         if matches!(
             ev,
-            Event::StartVideo | Event::StartAudio | Event::StartAudioCounted
+            Event::StartVideo | Event::StartAudio | Event::StartAudioCounted { .. }
         ) {
             rec.bar.note.clear();
         }
@@ -703,8 +782,8 @@ impl App {
             Effect::Begin => match real.begin(&req) {
                 Ok(()) => None, // (the mute state was the session's start state)
                 Err(Failure { fault, note }) => {
-                    // (only the Encoder card shows its reason)
-                    if fault == Fault::Encoder {
+                    // (the cards that name something: the hint's words, never a raw error)
+                    if matches!(fault, Fault::Encoder | Fault::DiskLow | Fault::TempFolder) {
                         rec.bar.note = note;
                     }
                     Some(Event::StartFailed(fault))
@@ -738,7 +817,7 @@ impl App {
     }
 
     /// The worker closed the file: the thumbnail, or the card that says what went wrong (what
-    /// is valid stays where it is: offered at the next start).
+    /// is valid is kept: the card saves it, else it is offered once at the next start).
     fn record_flushed(&mut self, done: Flushed, at: Instant) -> Task<Message> {
         // nothing to keep and nothing wrong: stopped before the source ever answered (P-08)
         if done.nothing && !self.rec.write_failed {
@@ -753,42 +832,154 @@ impl App {
         let failed = done.error.is_some() || self.rec.write_failed;
         if failed {
             self.rec.in_use = true; // never routed to Recent / deleted: it is what we have
+            // what was recorded before the failure is kept: the card's "Save what was recorded"
+            // reaches it, and if the card is just closed the next start offers it ONCE (the
+            // session note comes back, as for a crash leftover; P-12 only hides clean ends)
+            if let Some(file) = &self.rec.file {
+                files::unmark_offered(file);
+                files::mark_live(file);
+            }
             return self.record_event(Event::FlushFailed(Fault::WriteFailed), at);
         }
-        let mut notice = Task::none();
+        let notice = match self.auto_save() {
+            Auto::Off | Auto::Pending => Task::none(),
+            Auto::Saved(label) => self.saved_in_toast(&label),
+            // never dropped quietly: the thumbnail says "Not saved . Save" and the file stays
+            // (the slide-away must not settle it), U-B; the same words as a failed manual Save
+            Auto::Failed => (self.windows)
+                .toast(t!(rec_save_failed), Tone::Error, None, 6000)
+                .map(Message::Windows),
+        };
+        Task::batch([notice, self.record_event(Event::Flushed, at)])
+    }
+
+    /// "Save recordings when they stop" for the file just closed (`self.rec.file`): the file
+    /// moves into the save folder and the card says where. Off, or no file: nothing happens.
+    fn auto_save(&mut self) -> Auto {
         let rc = crate::shared::config::current().snip.recording;
-        let audio_only = self.rec.bar.audio_only;
-        if rc.save_on_stop
-            && let Some(temp) = self.rec.file.clone()
-        {
-            let dir = files::save_folder(audio_only, &rc);
-            match save_on_stop(&temp, dir.as_deref()) {
-                Ok(saved) => {
-                    crate::log!("[opencircle] recording saved on Stop: {}", saved.display());
-                    let label = folder_short_label(saved.parent().unwrap_or(&saved));
-                    self.rec.file = Some(saved);
-                    self.rec.in_use = true;
-                    self.rec.saved_label = Some(label.clone());
-                    let words = t!(rec_saved_in).replace("{}", &label);
-                    notice = self
-                        .windows
-                        .toast(&words, Tone::Neutral, None, 4000)
-                        .map(Message::Windows);
-                }
-                Err(e) => {
-                    // never dropped quietly: the thumbnail says "Not saved . Save" and the
-                    // file stays (the slide-away must not settle it), U-B
-                    crate::log!("[opencircle] recording auto-save failed: {e}");
-                    files::unmark_offered(&temp);
-                    self.rec.in_use = true;
-                    // the same words as a failed manual Save
-                    notice = (self.windows)
-                        .toast(t!(rec_save_failed), Tone::Error, None, 6000)
-                        .map(Message::Windows);
-                }
+        let Some(temp) = self.rec.file.clone().filter(|_| rc.save_on_stop) else {
+            return Auto::Off;
+        };
+        let dir = files::save_folder(self.rec.bar.audio_only, &rc);
+        self.rec.in_use = true;
+        let moved = match save_on_stop_target(&temp, dir.as_deref()) {
+            Ok(to) => move_away(temp.clone(), to),
+            Err(e) => Moved::Now(Err(e)),
+        };
+        match moved {
+            Moved::Now(res) => self.auto_saved(&temp, res),
+            Moved::Later(done, cancel) => {
+                self.rec.moving = Some(Moving {
+                    from: temp,
+                    done,
+                    cancel,
+                    kind: MoveKind::OnStop,
+                });
+                self.windows.record_beat = true; // (the beat takes the answer)
+                Auto::Pending
             }
         }
-        Task::batch([notice, self.record_event(Event::Flushed, at)])
+    }
+
+    /// The save on Stop of `temp` ended with `res`.
+    fn auto_saved(&mut self, temp: &Path, res: std::io::Result<PathBuf>) -> Auto {
+        match res {
+            Ok(saved) => {
+                crate::log!("[opencircle] recording saved on Stop: {}", saved.display());
+                let label = folder_short_label(saved.parent().unwrap_or(&saved));
+                if self.rec.file.as_deref() == Some(temp) {
+                    self.rec.file = Some(saved);
+                    self.rec.saved_label = Some(label.clone());
+                }
+                Auto::Saved(label)
+            }
+            Err(e) => {
+                crate::log!("[opencircle] recording auto-save failed: {e}");
+                files::unmark_offered(temp);
+                Auto::Failed
+            }
+        }
+    }
+
+    /// "Saved in {folder}" (the save on Stop, at once or when its copy across drives ends).
+    fn saved_in_toast(&mut self, label: &str) -> Task<Message> {
+        (self.windows)
+            .toast(
+                &t!(rec_saved_in).replace("{}", label),
+                Tone::Neutral,
+                None,
+                4000,
+            )
+            .map(Message::Windows)
+    }
+
+    /// The beat: a save on a worker that has answered is applied (the card says where the file
+    /// went, or that it is kept: "Not saved . Save").
+    fn tick_move(&mut self) -> Task<Message> {
+        let Some(m) = &self.rec.moving else {
+            return Task::none();
+        };
+        let res = match m.done.try_recv() {
+            Ok(res) => res,
+            Err(TryRecvError::Empty) => return Task::none(),
+            Err(TryRecvError::Disconnected) => {
+                Err(std::io::Error::from(std::io::ErrorKind::BrokenPipe))
+            }
+        };
+        let Some(Moving { from, kind, .. }) = self.rec.moving.take() else {
+            return Task::none();
+        };
+        if let Some(t) = self.windows.record_thumb_mut() {
+            t.moving = false;
+        }
+        self.rec.bar.saving = false;
+        match kind {
+            MoveKind::Save => self.saved(&from, res),
+            MoveKind::OnStop => match self.auto_saved(&from, res) {
+                Auto::Saved(label) => {
+                    if let Some(t) = self.windows.record_thumb_mut() {
+                        t.saved_label = Some(label.clone());
+                    }
+                    self.saved_in_toast(&label)
+                }
+                _ => (self.windows)
+                    .toast(t!(rec_save_failed), Tone::Error, None, 6000)
+                    .map(Message::Windows),
+            },
+        }
+    }
+
+    /// Waits (bounded) for a save on a worker, as the app exits (in whatever state): whether the
+    /// file got where it was going. A copy that does not end in time is stopped (its worker
+    /// deletes its `.part` copy) and the original is marked, so the next start offers it once.
+    fn finish_move_for_exit(&mut self, wait: Duration) -> bool {
+        let Some(Moving {
+            from,
+            done,
+            cancel,
+            kind,
+        }) = self.rec.moving.take()
+        else {
+            return false;
+        };
+        let res = done.recv_timeout(wait).or_else(|_| {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            // (the worker looks between 4 MiB steps: it answers at once)
+            done.recv_timeout(Duration::from_secs(2))
+        });
+        let saved = match (res, kind) {
+            (Ok(res), MoveKind::OnStop) => matches!(self.auto_saved(&from, res), Auto::Saved(_)),
+            (Ok(Ok(_)), MoveKind::Save) => {
+                files::end_live(&from);
+                true
+            }
+            _ => false,
+        };
+        if !saved {
+            files::unmark_offered(&from);
+            files::mark_live(&from);
+        }
+        saved
     }
 
     /// The windows (or the tray) as the state says.
@@ -901,6 +1092,7 @@ impl App {
             State::Result { audio_only } => {
                 let mut t = Thumb::new(audio_only, self.rec.recorded(now));
                 t.saved_label = self.rec.saved_label.clone();
+                t.moving = self.rec.moving.is_some();
                 if let Some((w, h, rgba)) = &self.rec.poster {
                     t.poster = Some(iced::widget::image::Handle::from_rgba(*w, *h, rgba.clone()));
                 }
@@ -1127,8 +1319,12 @@ impl App {
                 self.rec.mic_silent_dismissed = true;
                 return self.record_show(at);
             }
+            M::Keep => return self.record_keep(),
             // the error card's buttons: without the microphone / again, from the start
             M::Fix | M::Retry => {
+                if self.save_runs() {
+                    return self.busy_toast();
+                }
                 if msg == M::Fix {
                     self.rec.bar.mic = None;
                 }
@@ -1171,11 +1367,16 @@ impl App {
             Row::Cancel => self.on_record_bar(record_bar::Msg::Cancel),
             Row::Retry => self.on_record_bar(record_bar::Msg::Retry),
             Row::Fix => self.on_record_bar(record_bar::Msg::Fix),
+            Row::Keep => self.on_record_bar(record_bar::Msg::Keep),
             Row::Dismiss => self.record_event(Event::Dismiss, at),
             // notes: nothing to do
-            Row::Device | Row::ErrMic | Row::ErrRefused | Row::ErrEncoder | Row::ErrWrite => {
-                Task::none()
-            }
+            Row::Device
+            | Row::ErrMic
+            | Row::ErrRefused
+            | Row::ErrEncoder
+            | Row::ErrWrite
+            | Row::ErrDisk
+            | Row::ErrFolder => Task::none(),
         }
     }
 
@@ -1187,6 +1388,8 @@ impl App {
                 return Task::none();
             }
             thumb::Msg::Grab => return self.windows.grab_record_thumb().map(Message::Windows),
+            // (a save that runs is never cancelled or left without its file by a close: it says so)
+            thumb::Msg::Close if self.save_runs() => return self.busy_toast(),
             thumb::Msg::Close => return self.record_event(Event::Dismiss, Instant::now()),
             thumb::Msg::DragOut => return self.record_drag_out(),
             thumb::Msg::Play => {
@@ -1208,12 +1411,7 @@ impl App {
                 return self.export_from_result(item);
             }
             thumb::Msg::StopExport => {
-                if let Some(job) = self.rec.trim_job.take() {
-                    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                if let Some(t) = self.windows.record_thumb_mut() {
-                    t.saving = None;
-                }
+                self.stop_job();
                 return Task::none();
             }
             thumb::Msg::Seek(_) => {
@@ -1238,7 +1436,7 @@ impl App {
         if item == Item::Mp4 {
             return self.record_action(Act::Save);
         }
-        if self.rec.trim_job.is_some() {
+        if self.save_runs() {
             return self.busy_toast();
         }
         let Some(dur) = self.windows.record_thumb().map(|t| t.duration) else {
@@ -1249,7 +1447,7 @@ impl App {
         }
         self.rec.in_use = true;
         self.windows.pin_record_thumb();
-        let range = trim::TrimRange::full(dur.max(Duration::from_secs(1)));
+        let range = export_range(dur, item);
         let task = self.start_trim_save(false, range, false, Write::Export(item));
         if self.rec.trim_job.is_some()
             && let Some(t) = self.windows.record_thumb_mut()
@@ -1259,10 +1457,22 @@ impl App {
         task
     }
 
+    /// A save of the recording runs: an export or a cut on a worker, or the copy into the save
+    /// folder across drives. Save, Delete and Close wait for it (`busy_toast`): they would cancel
+    /// it, or take the file from under it.
+    fn save_runs(&self) -> bool {
+        self.rec.trim_job.is_some() || self.rec.moving.is_some()
+    }
+
     /// "Another save is running": a save is never cancelled without saying so.
     fn busy_toast(&mut self) -> Task<Message> {
+        // (a copy across drives has no Stop: its words only say to wait)
+        let words = match self.rec.moving.is_some() {
+            true => t!(rec_move_busy),
+            false => t!(export_busy),
+        };
         (self.windows)
-            .toast(t!(export_busy), Tone::Neutral, None, 3200)
+            .toast(words, Tone::Neutral, None, 3200)
             .map(Message::Windows)
     }
 
@@ -1275,6 +1485,11 @@ impl App {
             crate::log!("[opencircle] recording {act:?}: there is no file");
             return self.record_event(Event::Dismiss, Instant::now());
         };
+        // (while a copy across drives runs the file is about to move: nothing may use its path)
+        if self.rec.moving.is_some() || (matches!(act, Act::Save | Act::Delete) && self.save_runs())
+        {
+            return self.busy_toast();
+        }
         if !matches!(act, Act::Save | Act::Delete | Act::Copy) {
             files::mark_seen(&file); // seen and used: never offered at a later start
         }
@@ -1366,20 +1581,57 @@ impl App {
         let Some(file) = self.rec.file.clone() else {
             return Task::none();
         };
+        // (a second press, or one over an export, would start a second copy of the same file)
+        if self.save_runs() {
+            return self.busy_toast();
+        }
+        // already in the folder it is saved to: nothing to move, and no new name for it
+        let here = file.parent().and_then(|p| p.canonicalize().ok());
+        if here.is_some() && here == folder.as_ref().and_then(|f| f.canonicalize().ok()) {
+            return self.saved(&file.clone(), Ok(file));
+        }
         let ext = file
             .extension()
             .map_or("mp4".into(), |e| e.to_string_lossy());
         // the pictures' name (`OpenCircle-2026-10-26_19-37-28.mp4`): one function for both
         let name = format!("{}.{ext}", crate::features::circle::stamped_name(""));
-        let moved = folder
+        let target = folder
             .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
             .and_then(|f| {
                 std::fs::create_dir_all(&f)?;
-                files::save_as(&file, &files::free_name(&f, &name))
+                Ok(files::free_name(&f, &name))
             });
-        match moved {
+        match target.map(|to| move_away(file.clone(), to)) {
+            Ok(Moved::Later(done, cancel)) => {
+                // copying across drives on a worker: pinned, "Saving…", and nothing else may
+                // move or delete the file until it answers
+                self.rec.in_use = true;
+                self.windows.pin_record_thumb();
+                if let Some(t) = self.windows.record_thumb_mut() {
+                    t.moving = true;
+                }
+                self.rec.moving = Some(Moving {
+                    from: file,
+                    done,
+                    cancel,
+                    kind: MoveKind::Save,
+                });
+                self.rec.bar.saving = true; // (the error card says "Saving…" too)
+                self.record_show(Instant::now())
+            }
+            Ok(Moved::Now(res)) => self.saved(&file, res),
+            Err(e) => self.saved(&file, Err(e)),
+        }
+    }
+
+    /// The card's Save of `file` ended with `res`: the card goes, or a failure keeps it up and
+    /// the file untouched (Save again is the retry): a failed save never loses a recording.
+    fn saved(&mut self, file: &Path, res: std::io::Result<PathBuf>) -> Task<Message> {
+        match res {
             Ok(saved) => {
                 crate::log!("[opencircle] recording saved: {}", saved.display());
+                files::end_live(file); // no longer a leftover to offer (a kept, failed write)
+                files::unmark_offered(file); // its note goes with it (the file moved away)
                 self.rec.file = None;
                 self.rec.in_use = false;
                 self.rec.offered = false;
@@ -1389,13 +1641,25 @@ impl App {
                 crate::log!("[opencircle] recording not saved: {e}");
                 // pinned: the thumbnail's slide-away must not settle (delete) a file that
                 // could not be saved; it stays for the next start's offer, even if it was seen
-                files::unmark_offered(&file);
+                files::unmark_offered(file);
                 self.rec.in_use = true;
                 (self.windows)
                     .toast(t!(rec_save_failed), Tone::Error, None, 6000)
                     .map(Message::Windows)
             }
         }
+    }
+
+    /// The write-failed card's "Save what was recorded": the kept file moves into the save folder
+    /// like Save, and the card goes. Nothing kept, or the save fails: the card stays (a failed
+    /// save says so and keeps the file).
+    fn record_keep(&mut self) -> Task<Message> {
+        if self.rec.file.is_none() {
+            return self.record_event(Event::Dismiss, Instant::now());
+        }
+        let rc = crate::shared::config::current().snip.recording;
+        let dir = files::save_folder(self.rec.bar.audio_only, &rc).or_else(tools::save_folder);
+        self.record_save(dir)
     }
 
     /// Q4 (owner's recommended default): a recording nobody saved goes to Recent captures when
@@ -1527,34 +1791,85 @@ impl App {
     }
 
     /// Quit and Restart-to-update: a recording that runs is stopped and its file closed (bounded
-    /// wait: a stuck encoder cannot hold the exit). NOTHING is deleted or moved here, whatever
-    /// Recent says: the file stays in the temp folder; the next start does not offer it (P-12),
-    /// because the session's `.live` note is ended here whatever the worker does in time.
+    /// wait: a stuck encoder cannot hold the exit), then handled like a normal Stop: "Save
+    /// recordings when they stop" moves it into the save folder. If that is off, or cannot
+    /// finish, the file gets its session note back, so the next start offers it ONCE like a crash
+    /// leftover (a recording that ran is never lost to the hidden temp folder). A file that was
+    /// already stopped (its card is up) is left as it is; nothing is deleted here, whatever
+    /// Recent says.
     pub(crate) fn record_shutdown(&mut self) {
+        self.record_shutdown_within(Duration::from_secs(8));
+    }
+
+    /// `record_shutdown` with `wait` for each slow answer (the flush, a copy across drives).
+    fn record_shutdown_within(&mut self, wait: Duration) {
         self.rec.player = None;
+        // an export or a cut that runs is stopped: its worker deletes its `.trim-` file as it
+        // stops (bounded wait; a worker that does not answer leaves it to the next start's sweep)
+        if let Some(job) = self.rec.trim_job.take() {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = job.done.recv_timeout(wait.min(Duration::from_secs(3)));
+        }
+        let ran = matches!(
+            self.rec.state,
+            State::Recording { .. } | State::Paused { .. } | State::Stopping { .. }
+        );
         let session = self
             .rec
             .real
             .as_ref()
             .and_then(|r| r.session_path().map(Path::to_path_buf));
-        let wait = Duration::from_secs(8);
         let mut done = self
             .rec
             .flushing
             .take()
             .and_then(|rx| rx.recv_timeout(wait).ok());
+        // (only a recording that runs is flushed: after a stop the flush has happened, and a second
+        // `finish` would end the note again)
         if done.is_none()
+            && ran
             && let Some(rx) = self.rec.real.as_mut().and_then(|r| r.flush_async())
         {
             done = rx.recv_timeout(wait).ok();
         }
+        let answered = done.is_some();
+        let failed = done
+            .as_ref()
+            .is_some_and(|d| d.error.is_some() || d.nothing);
         if let Some(done) = done {
             self.rec.file = done.file;
         }
-        if let Some(p) = session {
-            files::end_live(&p); // (a slow `finish` must not leave it: that was the bug)
+        // a flush that never answered (a long finalize, a stuck encoder): the session's file is
+        // what there is, and its `.live` note stays, so the next start offers it once
+        let file = self
+            .rec
+            .file
+            .clone()
+            .or_else(|| session.clone().filter(|p| ran && !answered && p.exists()));
+        // (not under the write-failed card: `record_flushed` marked the kept file live there, and
+        // the session's path IS that file: ending the note would hide it from the next start)
+        if let Some(p) = &session
+            && (answered || !ran)
+            && self.rec.state != State::Error(Fault::WriteFailed)
+        {
+            files::end_live(p); // (a slow `finish` must not leave it: that was the bug)
         }
         self.rec.in_use = true;
+        if ran && let Some(file) = file {
+            let saved = answered
+                && !failed
+                && match self.auto_save() {
+                    Auto::Saved(_) => true,
+                    Auto::Pending => self.finish_move_for_exit(wait),
+                    _ => false,
+                };
+            if !saved {
+                files::unmark_offered(&file);
+                files::mark_live(&file);
+            }
+        }
+        // a save on a worker in ANY state (the card's Save, a save on Stop after a normal Stop)
+        self.finish_move_for_exit(wait);
     }
 
     /// After `record_shutdown`, when the process does NOT exit after all (a failed Restart now):
@@ -1577,6 +1892,24 @@ impl App {
     /// again: into Recent when Recent is on and takes it, else it stays in temp quietly. Nothing
     /// is deleted. The ones the user discarded (a killed worker left them) are swept first.
     pub(crate) fn record_offer_leftovers(&mut self) -> Task<Message> {
+        // the temp files of saves that never ended (a quit, a crash) in the save folders
+        // (on a worker: a save folder on an offline network drive or a USB stick must not hold
+        // the first frame; the folders are named here, the worker reads no config)
+        let rc = crate::shared::config::current().snip.recording;
+        let dirs: Vec<PathBuf> = [
+            Some(files::temp_dir()),
+            files::save_folder(false, &rc),
+            files::save_folder(true, &rc),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        let swept = std::thread::Builder::new()
+            .name("sweep".into())
+            .spawn(move || dirs.iter().for_each(|d| trim::sweep_stale(d)));
+        if let Err(e) = swept {
+            crate::log!("[opencircle] cannot start the sweep thread: {e}");
+        }
         let recent = crate::shared::history::recent::recordings_dir();
         let on = crate::shared::config::current().snip.history;
         self.record_offer_leftovers_in(&files::temp_dir(), recent.as_deref(), on)
@@ -1629,10 +1962,14 @@ impl App {
         // its widget opens on a real screen (the pointer's), not the default 1920x1080 one
         self.rec.place = self.record_place();
         // no session timed this file: its length is read from the file (unreadable: stays 0:00)
-        self.rec.kept = crate::features::snip::record::length::of_file(&newest);
-        if self.rec.kept.is_none() {
-            crate::log!("[opencircle] offered recording: length unreadable, shown as 0:00");
-        }
+        self.rec.kept = length::of_file(&newest);
+        // its header does not say (a .webm, an unfinished MP4): its streams are read on a worker
+        // and the widget gets the length when it is known (till then 0:00, and an export or a
+        // trim covers the whole file, never a guessed second)
+        self.rec.length_probe = match self.rec.kept {
+            Some(_) => None,
+            None => Some((newest.clone(), length_probe_of(newest.clone()))),
+        };
         // Play, Save and the save folder read the bar's mode: an audio leftover is audio
         self.rec.bar.audio_only = audio_only;
         self.rec.file = Some(newest);
@@ -1645,6 +1982,9 @@ impl App {
     /// drag-out can (`dragout::SUPPORTED`). The file is R-05's: until it exists there is nothing
     /// to drag (logged); with a file the drag itself is R-05's too.
     fn record_drag_out(&mut self) -> Task<Message> {
+        if self.save_runs() {
+            return self.busy_toast();
+        }
         let supported = crate::features::snip::annotate::dragout::SUPPORTED;
         match drag_out(supported, self.rec.file.is_some()) {
             DragOut::Unsupported => {}
@@ -1664,6 +2004,8 @@ impl App {
         self.rec.last_beat = at;
         let trim_task = self.tick_trim_player();
         self.tick_poster_probe();
+        self.tick_length_probe();
+        let moved = self.tick_move();
         let main = match self.rec.state {
             State::Result { audio_only } => {
                 let mut failed = Task::none();
@@ -1782,12 +2124,14 @@ impl App {
             }
             _ => Task::none(),
         };
-        Task::batch([resumed, trim_task, main])
+        Task::batch([resumed, trim_task, moved, main])
     }
 
     /// A recording is on (or being picked / counted down): the beat must run, bar or no bar.
     pub(crate) fn record_beating(&self) -> bool {
         !matches!(self.rec.state, State::Idle)
+            || self.rec.moving.is_some()
+            || self.rec.length_probe.is_some()
     }
 
     /// A fault, as the real recorder raises them: the tests raise one by hand.
@@ -1800,16 +2144,75 @@ impl App {
     }
 }
 
-/// Save on Stop: the recording moves into `dir` (made on demand, never over a file). No folder
-/// at all is an error like any other, so the caller keeps the recording.
-fn save_on_stop(temp: &Path, dir: Option<&Path>) -> std::io::Result<PathBuf> {
+/// Save on Stop: where the recording moves to in `dir` (made on demand, never over a file). No
+/// folder at all is an error like any other, so the caller keeps the recording.
+fn save_on_stop_target(temp: &Path, dir: Option<&Path>) -> std::io::Result<PathBuf> {
     let dir = dir.ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
     let ext = temp
         .extension()
         .map_or("mp4".into(), |e| e.to_string_lossy());
     let name = format!("{}.{ext}", crate::features::circle::stamped_name(""));
     std::fs::create_dir_all(dir)?;
-    files::save_as(temp, &files::free_name(dir, &name))
+    Ok(files::free_name(dir, &name))
+}
+
+/// A save that moves `from` into the save folder on a worker; `kind` says which save it is.
+struct Moving {
+    from: PathBuf,
+    done: Receiver<std::io::Result<PathBuf>>,
+    /// Set when the app quits before the copy ends: the worker stops and deletes its `.part`.
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    kind: MoveKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MoveKind {
+    /// "Save recordings when they stop".
+    OnStop,
+    /// The card's Save (or Save what was recorded).
+    Save,
+}
+
+/// How `move_away` went: done at once (a rename on one drive), or still copying on a worker.
+enum Moved {
+    Now(std::io::Result<PathBuf>),
+    Later(
+        Receiver<std::io::Result<PathBuf>>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ),
+}
+
+/// Moves `from` to `to`. A rename (one drive) is instant and done here; the copy across drives
+/// (a custom save folder on another disk: gigabytes and a flush to disk) runs on a worker so the
+/// window never waits on it.
+fn move_away(from: PathBuf, to: PathBuf) -> Moved {
+    if std::fs::rename(&from, &to).is_ok() {
+        return Moved::Now(Ok(to));
+    }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop = cancel.clone();
+    let spawned = std::thread::Builder::new()
+        .name("save-move".into())
+        .spawn(move || {
+            let _ = tx.send(files::save_as_cancellable(&from, &to, &stop));
+        });
+    match spawned {
+        Ok(_) => Moved::Later(rx, cancel),
+        Err(e) => Moved::Now(Err(e)),
+    }
+}
+
+/// What `App::auto_save` did.
+enum Auto {
+    /// Save on Stop is off, or there is no file.
+    Off,
+    /// Moved into the save folder named by the label.
+    Saved(String),
+    /// Copying across drives on a worker (`App::tick_move` ends it).
+    Pending,
+    /// Could not move: the file stays in the temp folder.
+    Failed,
 }
 
 /// "Recording discarded . Undo" shows this long (then the file goes).
@@ -1873,7 +2276,7 @@ impl App {
             return Task::none();
         };
         // (a save that runs is never cancelled by opening the player: it says so instead)
-        if self.rec.trim_job.is_some() {
+        if self.save_runs() {
             return self.busy_toast();
         }
         files::mark_seen(&file);
@@ -1896,7 +2299,11 @@ impl App {
                     .clock
                     .elapsed(Instant::now().saturating_duration_since(self.rec.t0))
             });
-        let mut tp = TrimPlayer::new(audio_only, dur.max(Duration::from_secs(1)));
+        // (a length nobody could read: the whole file, handles locked until it is read)
+        let mut tp = match dur.is_zero() {
+            true => TrimPlayer::unknown(audio_only),
+            false => TrimPlayer::new(audio_only, dur.max(Duration::from_secs(1))),
+        };
         if audio_only {
             // Seed immediately from the chip's waveform (or quiet baseline), then decode 110 bars off the UI thread.
             tp.wave = if self.rec.wave.is_empty() {
@@ -1996,13 +2403,7 @@ impl App {
                 self.windows.close_trim_player().map(Message::Windows)
             }
             trim_player::Action::StopSaving => {
-                if let Some(job) = self.rec.trim_job.take() {
-                    job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-                if let Some(tp) = self.windows.trim_player_mut() {
-                    tp.saving = None;
-                }
-                self.reopen_trim_playback();
+                self.stop_job();
                 Task::none()
             }
             trim_player::Action::SaveCopy => {
@@ -2051,7 +2452,7 @@ impl App {
         });
 
         let target = match how {
-            Write::Export(item) => match export_target(&src, item) {
+            Write::Export(item) => match export_target(&src, item, audio_only) {
                 Some(path) => path,
                 None => {
                     crate::log!("[opencircle] export: there is no folder to save into");
@@ -2065,7 +2466,7 @@ impl App {
             },
             Write::Cut(_) if replace_original => src.clone(),
             // a copy goes where the user finds it: the save folder, not the hidden temp one
-            Write::Cut(_) => match copy_target(&src) {
+            Write::Cut(_) => match copy_target(&src, audio_only) {
                 Some(path) => path,
                 None => {
                     crate::log!("[opencircle] copy: there is no folder to save into");
@@ -2158,7 +2559,7 @@ impl App {
 
     fn tick_trim_player(&mut self) -> Task<Message> {
         // the result widget's menu knows whether another save runs
-        let busy = self.rec.trim_job.is_some();
+        let busy = self.save_runs();
         if let Some(t) = self.windows.record_thumb_mut()
             && t.busy != busy
         {
@@ -2284,87 +2685,125 @@ impl App {
                 }
             }
         }
-        if let Some((res, replace_original, kept_duration)) = finished_job {
-            self.rec.trim_job = None;
-            // an export ends where it started: the player stays open (a second export works),
-            // the widget's status line goes back; the words name the folder, or say it failed
-            let copy_in = finished_export.as_ref().filter(|(_, copy)| *copy).cloned();
-            if let Some((folder, false)) = finished_export {
+        match finished_job {
+            Some((res, replace_original, kept_duration)) => {
+                self.finish_trim_job(res, replace_original, kept_duration, finished_export)
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// Stop on a running save: it is asked to stop, and the job stays. Its answer comes on the
+    /// beat like any save's: stopped (the player or the widget is back), or, if it had already
+    /// committed in that instant, the file is written / replaced and says so: a save that is done
+    /// is reported, never dropped.
+    fn stop_job(&mut self) {
+        if let Some(job) = &self.rec.trim_job {
+            job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// A background save ended with `res` (`export`: the folder it wrote into and whether it was
+    /// a copy, when it was one): the widgets say what happened. Also what a Stop pressed just
+    /// after the commit runs (`stop_job`): a save that is done is reported, never dropped.
+    fn finish_trim_job(
+        &mut self,
+        res: Result<PathBuf, String>,
+        replace_original: bool,
+        kept_duration: Duration,
+        finished_export: Option<(String, bool)>,
+    ) -> Task<Message> {
+        self.rec.trim_job = None;
+        // an export ends where it started: the player stays open (a second export works),
+        // the widget's status line goes back; the words name the folder, or say it failed
+        let copy_in = finished_export.as_ref().filter(|(_, copy)| *copy).cloned();
+        if let Some((folder, false)) = finished_export {
+            if let Some(tp) = self.windows.trim_player_mut() {
+                tp.saving = None;
+                tp.exporting = false;
+            }
+            if let Some(t) = self.windows.record_thumb_mut() {
+                t.saving = None;
+                t.busy = false;
+            }
+            return match res {
+                Ok(_) => (self.windows)
+                    .toast(
+                        &t!(rec_saved_in).replace("{}", &folder),
+                        Tone::Neutral,
+                        None,
+                        4000,
+                    )
+                    .map(Message::Windows),
+                Err(why) if why == trim::CANCELLED => Task::none(),
+                Err(why) => {
+                    crate::log!("[opencircle] export failed: {why}");
+                    (self.windows)
+                        .toast(t!(export_failed), Tone::Error, None, 6000)
+                        .map(Message::Windows)
+                }
+            };
+        }
+        match res {
+            Ok(saved_path) => {
+                if replace_original {
+                    // the file's own length: a keyframe cut starts up to a GOP before the
+                    // handle, so it is longer than `end - start` (the next trim must map
+                    // its timeline on the real file; `kept` also feeds a later `record_show`)
+                    let read = length::of_file(&saved_path);
+                    let real = read.unwrap_or(kept_duration);
+                    self.rec.kept = Some(real);
+                    if read.is_none() {
+                        // (a .webm: its header does not say; the planned length stands until
+                        // the streams are read)
+                        self.rec.length_probe =
+                            Some((saved_path.clone(), length_probe_of(saved_path.clone())));
+                    }
+                    if let Some(thumb) = self.windows.record_thumb_mut() {
+                        thumb.duration = real;
+                        thumb.play_pos = Duration::ZERO;
+                        thumb.playing = false;
+                    }
+                    if !self.rec.bar.audio_only {
+                        self.rec.poster_probe = Some(poster_of(saved_path.clone()));
+                    }
+                    if self.rec.bar.audio_only {
+                        self.rec.wave_for = Some(saved_path.clone());
+                        let wave = self.record_wave_task(saved_path);
+                        self.stop_trim_session();
+                        return Task::batch([
+                            self.windows.close_trim_player().map(Message::Windows),
+                            self.windows
+                                .toast(t!(trim_saved), Tone::Neutral, None, 2200)
+                                .map(Message::Windows),
+                            wave,
+                        ]);
+                    }
+                }
+                self.stop_trim_session();
+                // a copy names the folder it landed in
+                let (said, ms) = match copy_in {
+                    Some((folder, _)) => (t!(rec_saved_in).replace("{}", &folder), 4000),
+                    None => (t!(trim_saved).to_string(), 2200),
+                };
+                return Task::batch([
+                    self.windows.close_trim_player().map(Message::Windows),
+                    self.windows
+                        .toast(&said, Tone::Neutral, None, ms)
+                        .map(Message::Windows),
+                ]);
+            }
+            Err(why) => {
                 if let Some(tp) = self.windows.trim_player_mut() {
                     tp.saving = None;
-                    tp.exporting = false;
                 }
-                if let Some(t) = self.windows.record_thumb_mut() {
-                    t.saving = None;
-                    t.busy = false;
-                }
-                return match res {
-                    Ok(_) => (self.windows)
-                        .toast(
-                            &t!(rec_saved_in).replace("{}", &folder),
-                            Tone::Neutral,
-                            None,
-                            4000,
-                        )
-                        .map(Message::Windows),
-                    Err(why) if why == trim::CANCELLED => Task::none(),
-                    Err(why) => {
-                        crate::log!("[opencircle] export failed: {why}");
-                        (self.windows)
-                            .toast(t!(export_failed), Tone::Error, None, 6000)
-                            .map(Message::Windows)
-                    }
-                };
-            }
-            match res {
-                Ok(saved_path) => {
-                    if replace_original {
-                        if let Some(thumb) = self.windows.record_thumb_mut() {
-                            thumb.duration = kept_duration;
-                            thumb.play_pos = Duration::ZERO;
-                            thumb.playing = false;
-                        }
-                        if !self.rec.bar.audio_only {
-                            self.rec.poster_probe = Some(poster_of(saved_path.clone()));
-                        }
-                        if self.rec.bar.audio_only {
-                            self.rec.wave_for = Some(saved_path.clone());
-                            let wave = self.record_wave_task(saved_path);
-                            self.stop_trim_session();
-                            return Task::batch([
-                                self.windows.close_trim_player().map(Message::Windows),
-                                self.windows
-                                    .toast(t!(trim_saved), Tone::Neutral, None, 2200)
-                                    .map(Message::Windows),
-                                wave,
-                            ]);
-                        }
-                    }
-                    self.stop_trim_session();
-                    // a copy names the folder it landed in
-                    let (said, ms) = match copy_in {
-                        Some((folder, _)) => (t!(rec_saved_in).replace("{}", &folder), 4000),
-                        None => (t!(trim_saved).to_string(), 2200),
-                    };
-                    return Task::batch([
-                        self.windows.close_trim_player().map(Message::Windows),
-                        self.windows
-                            .toast(&said, Tone::Neutral, None, ms)
-                            .map(Message::Windows),
-                    ]);
-                }
-                Err(why) => {
-                    if let Some(tp) = self.windows.trim_player_mut() {
-                        tp.saving = None;
-                    }
-                    self.reopen_trim_playback();
-                    if why != trim::CANCELLED {
-                        crate::log!("[opencircle] trim save failed: {why}");
-                        return self
-                            .windows
-                            .toast(trim_failure_words(&why), Tone::Error, None, 6000)
-                            .map(Message::Windows);
-                    }
+                self.reopen_trim_playback();
+                if why != trim::CANCELLED {
+                    crate::log!("[opencircle] trim save failed: {why}");
+                    return self
+                        .windows
+                        .toast(trim_failure_words(&why), Tone::Error, None, 6000)
+                        .map(Message::Windows);
                 }
             }
         }
@@ -2384,6 +2823,34 @@ impl App {
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
             Err(std::sync::mpsc::TryRecvError::Disconnected) => self.rec.poster_probe = None,
+        }
+    }
+
+    /// The offered file's length, once the worker has read it: the widget and the next export
+    /// or trim use it.
+    fn tick_length_probe(&mut self) {
+        let Some((file, rx)) = &self.rec.length_probe else {
+            return;
+        };
+        let found = match rx.try_recv() {
+            Ok(found) => found,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+        };
+        let same = self.rec.file.as_ref() == Some(file);
+        self.rec.length_probe = None;
+        match found {
+            Some(len) if same => {
+                self.rec.kept = Some(len);
+                if let Some(t) = self.windows.record_thumb_mut() {
+                    t.duration = len;
+                }
+                // an open trim view gets its timeline now (its handles were locked)
+                if let Some(tp) = self.windows.trim_player_mut() {
+                    tp.set_length(len);
+                }
+            }
+            _ => crate::log!("[opencircle] offered recording: length unknown, cut whole"),
         }
     }
 
@@ -2430,28 +2897,44 @@ impl App {
     }
 }
 
+/// The range an export of the result widget covers: the whole recording of `len`. A length that
+/// is not known (0:00) is "to the end of the file", never a guessed second; a GIF there is the
+/// first stretch its own rule allows (`gif_clip::MAX_LEN`).
+fn export_range(len: Duration, item: Item) -> trim::TrimRange {
+    match (len.is_zero(), item) {
+        (false, _) => trim::TrimRange::full(len),
+        (true, Item::Gif) => trim::TrimRange::full(platform::encode::gif_clip::MAX_LEN),
+        (true, _) => trim::TrimRange::full(length::OPEN_END),
+    }
+}
+
 /// Where an export of `src` is written: the save folder of the recordings (where Save puts a
 /// recording), under the stamped name with the row's suffix, never over a file.
-fn export_target(src: &Path, item: Item) -> Option<PathBuf> {
+fn export_target(src: &Path, item: Item, audio_only: bool) -> Option<PathBuf> {
     let name = export_menu::file_name(&crate::features::circle::stamped_name(""), item, src);
-    save_slot(&name)
+    // the sound alone is a sound file wherever it comes from: the sound's folder
+    save_slot(audio_only || item == Item::SoundOnly, &name)
 }
 
 /// Where the trim view's "Save as copy" of `src` is written: the same folder, `<stamp>-trimmed.<ext>`.
-fn copy_target(src: &Path) -> Option<PathBuf> {
+fn copy_target(src: &Path, audio_only: bool) -> Option<PathBuf> {
     let ext = src
         .extension()
         .map_or("mp4".into(), |e| e.to_string_lossy());
-    save_slot(&format!(
-        "{}-trimmed.{ext}",
-        crate::features::circle::stamped_name("")
-    ))
+    save_slot(
+        audio_only,
+        &format!(
+            "{}-trimmed.{ext}",
+            crate::features::circle::stamped_name("")
+        ),
+    )
 }
 
-/// A free path called `name` (or a numbered one) in the save folder of the recordings.
-fn save_slot(name: &str) -> Option<PathBuf> {
+/// A free path called `name` (or a numbered one) in the save folder of the recordings: the
+/// sound's (Music) for an audio recording, the video's for the rest.
+fn save_slot(audio_only: bool, name: &str) -> Option<PathBuf> {
     let rc = crate::shared::config::current().snip.recording;
-    let dir = files::save_folder(false, &rc).or_else(tools::save_folder)?;
+    let dir = files::save_folder(audio_only, &rc).or_else(tools::save_folder)?;
     std::fs::create_dir_all(&dir).ok()?;
     Some(files::free_name(&dir, name))
 }
@@ -2472,10 +2955,26 @@ fn chosen_mic(ids: &[String], wanted: &str) -> Option<usize> {
 }
 
 #[cfg(test)]
+#[path = "record_fix/tests.rs"]
+mod fix_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::shared::platform::tray::REC_SHOWN;
     use record_bar::Msg as B;
+
+    /// A stopped save answers on the beat: polled, never a fixed wait.
+    fn beat_until_job_ends(app: &mut App) {
+        let mut at = app.rec.last_beat;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while app.rec.trim_job.is_some() && Instant::now() < deadline {
+            at += Duration::from_millis(50);
+            let _ = app.on_record_tick(at);
+            std::thread::yield_now();
+        }
+        assert!(app.rec.trim_job.is_none(), "the stopped save ended");
+    }
 
     fn app() -> App {
         App::idle(iced::window::Id::unique())
@@ -2792,9 +3291,9 @@ mod tests {
     }
 
     /// P-06: a source that failed before its first frame is a start failure (the card, the
-    /// file deleted, no thumbnail); the portal's Cancel ends quietly; a late end still stops.
+    /// file deleted, no thumbnail); so is the portal's Cancel (F3); a late end still stops.
     #[test]
-    fn p06_an_early_source_error_is_a_start_failure_or_a_quiet_end() {
+    fn p06_an_early_source_error_or_a_cancel_is_a_start_failure() {
         let mut a = app();
         recording(&mut a);
         let _ = a.record_fault(Fault::NoFrames);
@@ -2804,7 +3303,8 @@ mod tests {
         let mut a = app();
         recording(&mut a);
         let _ = a.record_fault(Fault::Cancelled);
-        assert_eq!(a.rec.state, State::Idle);
+        // F3: the dialog's Cancel shows the Refused card too (it used to end silently)
+        assert_eq!(a.rec.state, State::Error(Fault::Refused));
         assert_eq!(a.rec.fake.log, [Effect::Begin, Effect::DeleteTemp]);
         assert!(a.windows.record_thumb().is_none());
         let mut a = app();
@@ -2846,12 +3346,13 @@ mod tests {
             t!(rec_err_refused_d),
             "a plain refusal says only the hint"
         );
-        // the Cancel of the portal dialog: back to idle, nothing said
+        // F3: the Cancel of the portal dialog is the Refused card, with no reason of its own
         let mut a = app();
         recording(&mut a);
         a.rec.real = Some(Real::with_fault(Fault::Cancelled, ""));
         let _ = a.on_record_tick(Instant::now());
-        assert_eq!(a.rec.state, State::Idle);
+        assert_eq!(a.rec.state, State::Error(Fault::Refused));
+        assert!(a.windows.record_thumb().is_none());
         assert_eq!(a.rec.bar.note, "");
     }
 
@@ -3188,7 +3689,8 @@ mod tests {
     }
 
     /// R04-55: the end of a recording whose file could not be written says so (the card), keeps
-    /// the file, and never reports a quiet success; a clean end opens the thumbnail.
+    /// the file (the card's Keep saves it, a dismissed card leaves it to be offered once), and
+    /// never reports a quiet success; a clean end opens the thumbnail.
     #[test]
     fn r04_55_a_failed_end_shows_the_card_and_keeps_the_file() {
         let mut app = app();
@@ -3211,7 +3713,7 @@ mod tests {
         assert_eq!(app.rec.state, State::Error(Fault::WriteFailed));
         assert!(
             app.rec.in_use && app.rec.file.is_some(),
-            "kept for the next start"
+            "kept: reachable from the card, offered once if it is closed (H2)"
         );
         let mut ok = App::idle(iced::window::Id::unique());
         let _ = ok.record_start_on(false, Target::Area, true);
@@ -3240,9 +3742,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let temp = dir.join("rec-1.mp4");
         std::fs::write(&temp, b"film").unwrap();
-        assert!(save_on_stop(&temp, None).is_err(), "no folder at all");
+        let save_on_stop = |to: Option<&Path>| {
+            save_on_stop_target(&temp, to).and_then(|to| files::save_as(&temp, &to))
+        };
+        assert!(save_on_stop(None).is_err(), "no folder at all");
         // made on demand
-        let made = save_on_stop(&temp, Some(&dir.join("Videos").join("OpenCircle"))).unwrap();
+        let made = save_on_stop(Some(&dir.join("Videos").join("OpenCircle"))).unwrap();
         assert!(made.exists() && !temp.exists());
         // a folder that cannot be made (its parent is a file): the app keeps the recording
         let blocker = dir.join("blocker");
@@ -4544,6 +5049,7 @@ mod tests {
                 "Save trimmed releases the file"
             );
             let _ = app.on_trim_player(trim_player::Msg::StopSaving);
+            beat_until_job_ends(&mut app);
             assert!(app.rec.trim_video.is_some(), "Stop gives Play back");
 
             // a failed save (the file is no recording; a cut, as a whole range is only copied): the same
@@ -5018,7 +5524,7 @@ mod tests {
             let flag = app.rec.trim_job.as_ref().expect("a job").cancel.clone();
             let _ = app.on_trim_player(trim_player::Msg::StopSaving);
             assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
-            assert!(app.rec.trim_job.is_none());
+            beat_until_job_ends(&mut app);
             assert!(!app.windows.trim_player().unwrap().is_saving());
         });
         let _ = std::fs::remove_dir_all(&dir);
@@ -5069,7 +5575,7 @@ mod tests {
                 );
                 assert!(app.rec.trim_job.is_some(), "and does not cancel it");
                 let _ = app.on_record_result(thumb::Msg::StopExport);
-                assert!(app.rec.trim_job.is_none());
+                beat_until_job_ends(&mut app);
             }
             assert!(app.windows.record_thumb().unwrap().saving.is_none());
             // an ended export: the failure (here: not a recording) has its own words

@@ -351,6 +351,41 @@ fn peer_is_ours(_: SocketAddr, _: SocketAddr) -> Result<bool, String> {
     Err("no owner check on this OS".into())
 }
 
+/// Two user SIDs name the same account: both known (an unreadable one is empty) and equal.
+#[cfg(any(windows, test))]
+fn same_sid(a: &[u8], b: &[u8]) -> bool {
+    !a.is_empty() && a == b
+}
+
+/// Does the server of this named pipe run as the user of this process? (Anything that
+/// cannot be told is "no".)
+#[cfg(windows)]
+pub fn pipe_server_is_ours(pipe: &std::fs::File) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Pipes::GetNamedPipeServerProcessId;
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    let mut pid = 0u32;
+    // SAFETY: the handle is the open file's; the call writes one u32; token queries on our
+    // own process and the server's.
+    unsafe {
+        if GetNamedPipeServerProcessId(HANDLE(pipe.as_raw_handle()), &mut pid).is_err() {
+            return false;
+        }
+        match (win::process_user(pid), win::user_sid(GetCurrentProcess())) {
+            (Ok(server), Ok(me)) => same_sid(&server, &me),
+            _ => false,
+        }
+    }
+}
+
+/// The SID text of the account this process runs as (Windows): what names the
+/// per-user command pipe (`hotkey::socket`).
+#[cfg(windows)]
+pub fn own_sid_string() -> Result<String, String> {
+    win::own_sid_string()
+}
+
 #[cfg(windows)]
 mod win {
     use super::Row;
@@ -423,6 +458,25 @@ mod win {
         }
     }
 
+    /// The SID of the user this process runs as, as text ("S-1-5-21-...").
+    pub(super) fn own_sid_string() -> Result<String, String> {
+        use windows::Win32::Foundation::{HLOCAL, LocalFree};
+        use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+        use windows::Win32::Security::PSID;
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: `sid` is a valid SID for the whole call; the text the system allocates
+        // is copied out, then freed once.
+        unsafe {
+            let sid = user_sid(GetCurrentProcess())?;
+            let mut text = windows::core::PWSTR::null();
+            ConvertSidToStringSidW(PSID(sid.as_ptr().cast_mut().cast()), &mut text)
+                .map_err(|e| e.to_string())?;
+            let out = text.to_string().map_err(|e| e.to_string());
+            let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+            out
+        }
+    }
+
     /// The user SID of `process`'s token, as bytes.
     pub(super) unsafe fn user_sid(process: HANDLE) -> Result<Vec<u8>, String> {
         // SAFETY: the token is ours to close; TokenUser writes a TOKEN_USER (8-aligned
@@ -452,6 +506,17 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The owner check of a trusted pipe: only a known, equal SID is ours.
+    #[test]
+    fn a_pipe_server_is_ours_only_with_the_same_known_sid() {
+        let me = [1u8, 1, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 7];
+        let other = [1u8, 1, 0, 0, 0, 0, 0, 5, 21, 0, 0, 0, 8];
+        assert!(same_sid(&me, &me.clone()));
+        assert!(!same_sid(&me, &other));
+        assert!(!same_sid(&[], &[]), "unknown is not ours");
+        assert!(!same_sid(&me, &[]));
+    }
 
     /// A slow "How do you want to open this?" prompt (Windows) must not outlive the page.
     #[test]

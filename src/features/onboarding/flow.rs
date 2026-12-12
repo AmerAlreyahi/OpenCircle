@@ -131,6 +131,8 @@ pub struct State {
     pub(super) step: Step,
     /// The AI settings as loaded (Skip puts them back).
     base_ai: AiConfig,
+    /// The config as loaded, before onboarding's own presets: Finish writes what differs.
+    opened: Box<Config>,
     /// `None` = the real config path.
     path: Option<PathBuf>,
     /// Wayland: the Screenshots step is shown.
@@ -206,6 +208,7 @@ impl State {
     /// Updates and starting with the OS are pre-set on (owner: opt-in asked
     /// on first run, pre-set on).
     pub fn new(mut base: Config, path: Option<PathBuf>, store: Box<dyn KeyStore>) -> Self {
+        let opened = Box::new(base.clone());
         base.update.auto.get_or_insert(true);
         base.general.autostart = true;
         // the app language is the one shown preselected, unless picked before
@@ -222,6 +225,7 @@ impl State {
             settings: settings::State::new(base, Vec::new(), path.clone(), store),
             step: Step::Language,
             base_ai,
+            opened,
             path,
             wayland: false,
             access: Access::Unasked,
@@ -385,9 +389,15 @@ fn finish(state: &mut State) -> Outcome {
         state.error = Some(fmt(S::o_fix_first, &[&p.words()]));
         return Outcome::None;
     }
-    let config = state.config().clone();
-    match crate::shared::config::update_at(state.path.as_deref(), |c| *c = config.clone()) {
-        Ok(_) => Outcome::Finished(config),
+    // only what onboarding changed, laid on the file as it is now: anything written since it
+    // opened (a hint seen, the bar's place) stays; first run is over
+    let (opened, config) = (&state.opened, state.config());
+    let written = crate::shared::config::update_at(state.path.as_deref(), |c| {
+        *c = crate::shared::config::rebase(c, opened, config);
+        c.general.onboarding_pending = false;
+    });
+    match written {
+        Ok(written) => Outcome::Finished(written),
         Err(e) => {
             state.error = Some(fmt(S::o_save_failed, &[&e]));
 

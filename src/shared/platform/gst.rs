@@ -3,6 +3,7 @@
 //! ScreenCast portal's frames (`capture::screencast`: pipewiresrc -> appsink) and the recorder's
 //! encoder (`encode::gst`: appsrc -> encoder -> muxer -> file).
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -574,6 +575,39 @@ unsafe extern "C" fn drop_arc_bool(user_data: *mut c_void) {
     }
 }
 
+/// What a file looks like from outside: its size and time of last write (`None`: not there).
+fn file_state(file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let m = std::fs::metadata(file).ok()?;
+    Some((m.len(), m.modified().ok()))
+}
+
+/// A wait that ends when what is watched stood still for `limit`: a slow drive that keeps
+/// writing is waited for, a muxer that is stuck is not.
+struct Idle<S> {
+    limit: Duration,
+    since: std::time::Instant,
+    last: Option<S>,
+}
+
+impl<S: PartialEq> Idle<S> {
+    fn new(limit: Duration) -> Self {
+        Idle {
+            limit,
+            since: std::time::Instant::now(),
+            last: None,
+        }
+    }
+
+    /// Whether `state` (seen `now`) has not changed for `limit`.
+    fn expired(&mut self, now: std::time::Instant, state: Option<S>) -> bool {
+        if state != self.last {
+            self.last = state;
+            self.since = now;
+        }
+        now.duration_since(self.since) >= self.limit
+    }
+}
+
 /// A pipeline whose `appsrc`s we feed (the recorder's encoder); set to NULL and freed on drop.
 pub(crate) struct Feed {
     gst: &'static Gst,
@@ -871,9 +905,11 @@ impl Feed {
         }
     }
 
-    /// Ends every source and waits (at most `wait`) until the muxer wrote and closed the file.
-    pub(crate) fn finish(&self, wait: Duration) -> Result<(), String> {
-        self.finish_unless(wait, &std::sync::atomic::AtomicBool::new(false))
+    /// Ends every source and waits until the muxer wrote and closed `file`, for as long as the
+    /// file still changes: it is given up on when it stood still for `wait` (never for the
+    /// whole time a slow drive takes).
+    pub(crate) fn finish(&self, wait: Duration, file: &Path) -> Result<(), String> {
+        self.finish_unless(wait, &std::sync::atomic::AtomicBool::new(false), file)
     }
 
     /// `finish`, looking at `cancel` every 50 ms: "cancelled" when stopped.
@@ -881,6 +917,7 @@ impl Feed {
         &self,
         wait: Duration,
         cancel: &std::sync::atomic::AtomicBool,
+        file: &Path,
     ) -> Result<(), String> {
         let g = self.gst;
         for (_, src) in &self.srcs {
@@ -894,7 +931,7 @@ impl Feed {
                 );
             }
         }
-        let deadline = std::time::Instant::now() + wait;
+        let mut idle = Idle::new(wait);
         // SAFETY: the bus is ours, unreffed; a popped message is unreffed.
         unsafe {
             let bus = (g.element_get_bus)(self.pipe);
@@ -917,7 +954,7 @@ impl Feed {
                 if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                     break Err("cancelled".into());
                 }
-                if std::time::Instant::now() >= deadline {
+                if idle.expired(std::time::Instant::now(), file_state(file)) {
                     break Err("GStreamer: the file did not close in time".into());
                 }
             };
@@ -1486,6 +1523,22 @@ impl Drop for VideoPlay {
 #[cfg(test)]
 mod h264_tests {
     use super::*;
+
+    /// F4: the wait for a file to close slides with the file's progress (a slow drive) and ends
+    /// when the file stands still for the limit.
+    #[test]
+    fn f4_the_close_wait_slides_with_progress() {
+        let t0 = std::time::Instant::now();
+        let s = Duration::from_secs;
+        let mut idle = Idle::new(s(20));
+        assert!(!idle.expired(t0, Some(1)));
+        // 60 s of wall time with a change every 10 s: never given up on
+        for n in 1..=6u64 {
+            assert!(!idle.expired(t0 + s(10 * n), Some(n + 1)), "step {n}");
+        }
+        assert!(!idle.expired(t0 + s(79), Some(7)));
+        assert!(idle.expired(t0 + s(80), Some(7)));
+    }
 
     /// P-07 A: a failed decode says "install a decoder" only when none takes H.264.
     #[test]

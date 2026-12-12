@@ -337,7 +337,7 @@ impl App {
             }
             snip.hide = self.hide_next.take();
             self.o.purpose = Purpose::Snip(Box::new(snip));
-            extras = self.snip_extras(read);
+            extras = Task::batch([self.snip_extras(read), self.snip_undo_drop()]);
             if let Some(tool) = tool {
                 extras = Task::batch([extras, self.start_tool(tool)]);
             }

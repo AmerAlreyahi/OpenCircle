@@ -210,6 +210,11 @@ impl App {
             crate::app::windows::open_url(&w.url);
             return self.windows.update_pill(None).map(Message::Windows);
         };
+        // unsaved Studio drawings ask first (Save / Don't save / Cancel); the answer sends
+        // Quit, which comes back here (Cancel: no restart, the update stays ready)
+        if let Some(ask) = self.windows.restart_studio() {
+            return ask.map(Message::Windows);
+        }
         // a recording that runs is closed first (this process exits into the new one)
         self.record_shutdown();
         match crate::shared::update::restart(&staged, Moment::Button) {

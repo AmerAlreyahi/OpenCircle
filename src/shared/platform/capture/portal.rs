@@ -2,9 +2,9 @@
 //! D-Bus goes through GIO, already linked for the GTK tray: no new dependency.
 //!
 //! Limits: the portal hands back the whole desktop as one image, and Wayland tells no
-//! client where the cursor is, so the frame is the full desktop at origin 0,0, scale 1.
-// ponytail: exact on one monitor; multi-monitor or HiDPI needs the wl_output layout
-// plus the output the overlay lands on, to crop and scale. Add it with real hardware.
+//! client where the cursor is, so the frame is the full desktop at origin 0,0. Its scale
+//! is the PNG's size over the compositor's logical layout (`wl_layout`, #169); 1 where that
+//! is unknown.
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -39,7 +39,14 @@ pub fn capture() -> Result<Frame, CaptureError> {
     let asked = std::time::Instant::now();
     let path = screenshot()?;
     let answered = asked.elapsed();
-    let frame = read_and_delete(&path)?;
+    let mut frame = read_and_delete(&path)?;
+    // physical px over the logical desktop: the overlay is a logical-size window (#169)
+    if let Some(outputs) = super::wl_layout::logical_outputs() {
+        frame.scale = super::wl_layout::scale_of(
+            (frame.width, frame.height),
+            &super::wl_layout::effective(&outputs),
+        );
+    }
     crate::log!(
         "[opencircle] screenshot portal answered in {} ms, decoded in {} ms",
         answered.as_millis(),
@@ -342,7 +349,7 @@ fn desktop_entry(exe: &Path) -> String {
          Terminal=false\n\
          Categories=Utility;\n\
          {GENERATED}\n",
-        exec_quote(&exe.to_string_lossy())
+        crate::shared::platform::desktop_entry::exec_quote(&exe.to_string_lossy())
     )
 }
 
@@ -363,32 +370,8 @@ fn studio_entry(exe: &Path) -> String {
          MimeType=image/png;image/jpeg;image/webp;image/bmp;image/gif;\n\
          {GENERATED}\n",
         crate::shared::app_language::english(crate::shared::app_language::S::st_title),
-        exec_quote(&exe.to_string_lossy())
+        crate::shared::platform::desktop_entry::exec_quote(&exe.to_string_lossy())
     )
-}
-
-/// `path` as the Exec program (desktop entry spec): quoted unless every character
-/// is plain; inside the quotes `"` `` ` `` `$` `\` take a backslash, then the
-/// string's own escaping doubles every backslash. `%` is always doubled.
-fn exec_quote(path: &str) -> String {
-    let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-    if path.chars().all(plain) {
-        return path.to_string();
-    }
-    let mut out = String::from("\"");
-    for c in path.chars() {
-        match c {
-            '"' | '`' | '$' => {
-                out.push_str(r"\\");
-                out.push(c);
-            }
-            '\\' => out.push_str(r"\\\\"),
-            '%' => out.push_str("%%"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
 }
 
 /// Calls a portal method that answers through a Request object and waits (up to
@@ -571,10 +554,6 @@ mod tests {
         }
         // GNOME's Settings → Apps (where the shortcuts are changed) skips hidden apps.
         assert!(!entry.contains("NoDisplay"));
-        // Spaces and specials are quoted per the desktop entry spec.
-        assert_eq!(exec_quote("/home/a b/oc"), r#""/home/a b/oc""#);
-        assert_eq!(exec_quote("/x/$y%"), r#""/x/\\$y%%""#);
-        assert_eq!(exec_quote(r"/x\y"), r#""/x\\\\y""#);
     }
 
     #[test]

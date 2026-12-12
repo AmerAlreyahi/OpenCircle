@@ -193,24 +193,24 @@ pub fn save(path: &Path, chat: &Saved, generation: u64) -> Result<()> {
     flush(&db)
 }
 
-/// Every saved chat whose title or text holds `find` (any case; blank = all),
-/// favourites first, then newest first (none when there is no database).
+/// Every saved chat whose title or text holds `find` (any case, in every script:
+/// folded here, SQLite's `lower()` only folds ASCII; blank = all), favourites first,
+/// then newest first (none when there is no database).
 pub fn list(path: &Path, find: &str) -> Vec<Entry> {
     if !path.exists() {
         return Vec::new();
     }
     let read = || -> Result<Vec<Entry>> {
         let db = open(path)?;
+        let find = find.trim().to_lowercase();
         let mut q = db
             .prepare(
                 "SELECT id, title, updated, star, crop FROM chats
-                 WHERE ?1 = '' OR instr(lower(title), ?1) > 0 OR id IN
-                     (SELECT chat_id FROM messages WHERE instr(lower(text), ?1) > 0)
                  ORDER BY star DESC, updated DESC, id DESC",
             )
             .map_err(err)?;
         let rows = q
-            .query_map([find.trim().to_lowercase()], |r| {
+            .query_map([], |r| {
                 Ok(Entry {
                     id: r.get(0)?,
                     title: r.get(1)?,
@@ -220,7 +220,33 @@ pub fn list(path: &Path, find: &str) -> Vec<Entry> {
                 })
             })
             .map_err(err)?;
-        rows.collect::<std::result::Result<_, _>>().map_err(err)
+        let all: Vec<Entry> = rows.collect::<std::result::Result<_, _>>().map_err(err)?;
+        if find.is_empty() {
+            return Ok(all);
+        }
+        // (at most KEEP chats: the text is read only for the titles that do not match)
+        let mut texts = db
+            .prepare("SELECT text FROM messages WHERE chat_id = ?1")
+            .map_err(err)?;
+        let mut found = Vec::new();
+        for entry in all {
+            let mut hit = entry.title.to_lowercase().contains(&find);
+            if !hit {
+                let said = texts
+                    .query_map([&entry.id], |r| r.get::<_, String>(0))
+                    .map_err(err)?;
+                for text in said {
+                    if text.map_err(err)?.to_lowercase().contains(&find) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if hit {
+                found.push(entry);
+            }
+        }
+        Ok(found)
     };
     read().unwrap_or_else(|e| {
         crate::log!("[opencircle] {e}");
@@ -392,6 +418,36 @@ mod tests {
         assert_eq!(load(&db, "1-0").unwrap().crop, Some((420, 260)));
         star(&db, "1-0", false).unwrap();
         assert_eq!(ids(""), ["2-0", "1-0"]);
+        let _ = std::fs::remove_dir_all(db.parent().unwrap());
+    }
+
+    /// M4: History's search finds a word typed exactly as saved in any script
+    /// (SQLite's `lower()` folds ASCII only: "Привет" and "Éclair" never matched).
+    #[test]
+    fn search_finds_non_ascii_words_with_capitals() {
+        let db = tmp("fold");
+        let named = |id: &str, question: &str, answer: &str, updated| {
+            let mut c = chat(id, updated);
+            c.turns[0].question = question.into();
+            c.turns[1].answer = answer.into();
+            c
+        };
+        save(&db, &named("1-0", "Привет мир", "x", 10), generation()).unwrap();
+        save(&db, &named("2-0", "Q", "Éclair recipe", 20), generation()).unwrap();
+        save(
+            &db,
+            &named("3-0", "Hello world", "Straße", 30),
+            generation(),
+        )
+        .unwrap();
+        let ids =
+            |find: &str| -> Vec<String> { list(&db, find).into_iter().map(|e| e.id).collect() };
+        assert_eq!(ids("Привет"), ["1-0"], "title, as typed");
+        assert_eq!(ids("пРИВЕТ"), ["1-0"], "title, any case");
+        assert_eq!(ids("Éclair"), ["2-0"], "text, as typed");
+        assert_eq!(ids("éCLAIR"), ["2-0"]);
+        assert_eq!(ids("Hello"), ["3-0"]);
+        assert_eq!(ids("straße"), ["3-0"]);
         let _ = std::fs::remove_dir_all(db.parent().unwrap());
     }
 

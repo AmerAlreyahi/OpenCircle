@@ -168,6 +168,9 @@ pub mod size {
     pub const HEADER: f32 = 40.0;
     pub const HEADER_COMPACT: f32 = 36.0;
     pub const CAPTION_BUTTON: f32 = 46.0;
+    /// The soft hover block's inset from the caption cell.
+    pub const CAPTION_INSET_X: f32 = 4.0;
+    pub const CAPTION_INSET_Y: f32 = 5.0;
     pub const NAV_ITEM: f32 = 36.0;
     /// A settings page's control column (owner, 2026-10-28: every row's
     /// control has this one left edge and width; `setting_row`).
@@ -285,9 +288,12 @@ pub mod fixed {
     pub const DANGER: Color = Color::from_rgb8(0xfb, 0x71, 0x85);
     /// amber-400/500 (older version / warning chip).
     pub const WARN: Color = Color::from_rgb8(0xf5, 0x9e, 0x0b);
-    /// The window's close button under the cursor, and its glyph.
+    /// The window's close button: the red of its soft hover block (and its glyph on light themes).
     pub const CLOSE_HOVER: Color = Color::from_rgb8(0xc4, 0x2b, 0x1c);
-    pub const ON_CLOSE: Color = Color::WHITE;
+    /// Alpha of the close block's red under the cursor / pressed; of the other captions' pressed block.
+    pub const CLOSE_SOFT_A: f32 = 0.16;
+    pub const CLOSE_SOFT_PRESSED_A: f32 = 0.28;
+    pub const CAPTION_PRESSED_A: f32 = 0.14;
     /// Text on an accent or success button (slate-950).
     pub const ON_ACCENT: Color = Color::from_rgb8(0x02, 0x06, 0x17);
     /// Mini-window outer stroke and screen-border look preview colours (`theme_preview`).

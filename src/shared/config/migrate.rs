@@ -41,6 +41,39 @@ pub(super) fn migrate(path: &Path, text: &str, config: &Config) {
 /// Writes `text` next to `path` as `<name>.bak-v<old>` (`-2`, `-3` ... if taken: an
 /// existing backup is never overwritten). `None` if it cannot be written.
 pub(super) fn backup_old(path: &Path, text: &str, old: i64) -> Option<PathBuf> {
+    backup_as(path, text, &format!("bak-v{old}"))
+}
+
+/// A file the app cannot read as written (not valid TOML, or a `version` that is no
+/// number from 1) is copied to `<name>.bad` before anything can replace it with
+/// defaults (the first Settings save would). The same text is kept once, not again at
+/// every start. `None`: nothing to keep, or it could not be written.
+pub(super) fn keep_unreadable(path: &Path, text: &str) -> Option<PathBuf> {
+    let readable = match text.parse::<Table>() {
+        Err(_) => false,
+        Ok(root) => match root.get("version") {
+            None => true,
+            Some(v) => v.as_integer().is_some_and(|n| n >= 1),
+        },
+    };
+    if readable {
+        return None;
+    }
+    let kept = backup_as(path, text, "bad");
+    match &kept {
+        Some(copy) => crate::log!(
+            "[opencircle] config: the file could not be read as written; a copy is kept as {}",
+            copy.display()
+        ),
+        None => {
+            crate::log!("[opencircle] config: the file could not be read and no copy could be kept")
+        }
+    }
+    kept
+}
+
+/// `text` next to `path` as `<name>.<label>` (`-2`, `-3` ... if taken by other text).
+fn backup_as(path: &Path, text: &str, label: &str) -> Option<PathBuf> {
     let name = path.file_name()?.to_string_lossy().into_owned();
     for n in 1..100 {
         let tag = if n == 1 {
@@ -48,7 +81,7 @@ pub(super) fn backup_old(path: &Path, text: &str, old: i64) -> Option<PathBuf> {
         } else {
             format!("-{n}")
         };
-        let backup = path.with_file_name(format!("{name}.bak-v{old}{tag}"));
+        let backup = path.with_file_name(format!("{name}.{label}{tag}"));
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -58,7 +91,11 @@ pub(super) fn backup_old(path: &Path, text: &str, old: i64) -> Option<PathBuf> {
                 let written = f.write_all(text.as_bytes()).and_then(|()| f.sync_all());
                 return written.is_ok().then_some(backup);
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::read_to_string(&backup).is_ok_and(|have| have == text) {
+                    return Some(backup); // this very text is kept already
+                }
+            }
             Err(_) => return None,
         }
     }

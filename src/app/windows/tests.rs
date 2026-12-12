@@ -1094,14 +1094,15 @@ mod studio_window {
             rgba: vec![0; 80 * 20 * 4],
         })));
         assert_eq!(size(&w), (40, 30), "asks first: the old one stays");
-        let _ = w.studio_saved(Ok("Saved".into()), true);
+        let mark = w.studio().unwrap().mark();
+        let _ = w.studio_saved(Ok("Saved".into()), mark, true);
         assert_eq!(size(&w), (80, 20));
         assert!(!w.studio_dirty());
         // a failed Save goes nowhere
         let mut w = open();
         draw(&mut w);
         let _ = w.close_studio();
-        let _ = w.studio_saved(Err("disk full".into()), true);
+        let _ = w.studio_saved(Err("disk full".into()), (0, 0), true);
         assert!(w.studio_dirty() && w.studio.as_ref().unwrap().1.asking());
     }
 
@@ -1129,6 +1130,27 @@ mod studio_window {
         let _ = w.quit_studio();
         let _ = w.on_studio(st::Msg::DontSave);
         assert!(w.quit_studio().is_none(), "answered: nothing left to ask");
+    }
+
+    /// H2: Restart now with unsaved drawings asks first; only the answer lets it go on.
+    #[test]
+    fn restart_now_asks_about_unsaved_drawings_first() {
+        let mut w = open();
+        assert!(w.restart_studio().is_none(), "clean: restart at once");
+        draw(&mut w);
+        assert!(w.restart_studio().is_some());
+        assert!(w.studio.as_ref().unwrap().1.asking(), "the question shows");
+        // Cancel: no restart, and a later plain quit is not a restart
+        let mut w = open();
+        draw(&mut w);
+        let _ = w.restart_studio();
+        let _ = w.on_studio(st::Msg::Cancel);
+        assert!(!w.take_restart(), "cancelled: no restart");
+        // Don't save: the Studio sends Quit and the restart is still wanted, once
+        let _ = w.restart_studio();
+        let _ = w.on_studio(st::Msg::DontSave);
+        assert!(w.take_restart());
+        assert!(!w.take_restart());
     }
 
     #[test]
@@ -1356,6 +1378,23 @@ mod studio_steps {
         let _ = w.update(Msg::Steps(S::Clear));
         assert_eq!(held(&w), 2);
         assert!(!w.steps.as_ref().unwrap().1.cleared);
+    }
+
+    /// L7: a step past the twelfth is told, never dropped silently.
+    #[test]
+    fn a_thirteenth_step_says_the_steps_are_full() {
+        let (mut w, _) = with_steps(12);
+        let before = w.toasts.len();
+        let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+        let _ = w.update(Msg::Steps(S::Ready(step, None)));
+        assert_eq!(held(&w), 12, "nothing was added");
+        assert_eq!(w.toasts.len(), before + 1, "the pill says why");
+        // replacing a step of a full strip is not a refusal
+        let (mut w, _) = with_steps(12);
+        let before = w.toasts.len();
+        let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+        let _ = w.update(Msg::Steps(S::Ready(step, Some(3))));
+        assert_eq!(w.toasts.len(), before);
     }
 
     #[test]

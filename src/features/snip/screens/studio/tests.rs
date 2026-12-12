@@ -52,6 +52,62 @@ fn draw(s: &mut Studio) {
     }
 }
 
+/// H1: edits made while a Save is in flight stay unsaved (and keep their copy).
+#[test]
+fn edits_made_while_a_save_is_in_flight_stay_unsaved() {
+    let mut s = studio_on(300, 200);
+    draw(&mut s);
+    let Outcome::Save(_, rendered) = s.update(Msg::Editor(Message::Save)) else {
+        panic!("Ctrl+S saves");
+    };
+    assert_eq!(rendered, s.mark(), "the outcome carries what was rendered");
+    draw(&mut s); // drawn while the PNG encodes / the dialog is open
+    s.saved(rendered); // the save lands
+    assert!(s.dirty(), "the second stroke was never written");
+    s.saved(s.mark());
+    assert!(!s.dirty());
+}
+
+/// H1 across pictures: Save A, Don't save and open B, then A's Save lands: B is not
+/// marked saved (document states count per picture, so A's 3 would read B's 3rd edit as clean).
+#[test]
+fn a_stale_save_of_another_picture_marks_nothing() {
+    let mut a = studio_on(300, 200);
+    for _ in 0..3 {
+        draw(&mut a);
+    }
+    let Outcome::Save(_, mark) = a.update(Msg::Editor(Message::Save)) else {
+        panic!("Ctrl+S saves");
+    };
+    a.open(Picture::Crop(crop(200, 100))); // dirty: asks first
+    assert!(a.asking());
+    let _ = a.update(Msg::DontSave);
+    a.settle_open();
+    assert!(!a.saved(mark), "A's Save is not B's");
+    for _ in 0..3 {
+        draw(&mut a);
+    }
+    assert!(a.dirty(), "three edits of B are still unsaved");
+    assert!(a.saved(a.mark()), "B's own Save counts");
+    assert!(!a.dirty());
+}
+
+/// L8: a picture with a zero side is not opened (its first stroke panicked).
+#[test]
+fn a_zero_size_picture_never_opens() {
+    for (width, height) in [(0, 0), (1, 0), (0, 1)] {
+        let mut s = Studio::new(docked());
+        s.open(Picture::Crop(Crop {
+            width,
+            height,
+            rgba: Vec::new(),
+        }));
+        s.settle_open();
+        assert!(!s.editor_open(), "{width}x{height}");
+        draw(&mut s); // nothing to draw on, and no panic
+    }
+}
+
 #[test]
 fn a_picture_fits_the_stage_never_above_100_percent() {
     // big: scaled down into the stage with room around it
@@ -121,11 +177,11 @@ fn closing_with_unsaved_drawings_asks_first() {
     assert!(matches!(s.update(Msg::DontSave), Outcome::Close));
     // Save: the picture to save, then (once saved) the close
     let _ = s.close_requested();
-    let Outcome::SaveThen(flat) = s.update(Msg::SaveFirst) else {
+    let Outcome::SaveThen(flat, _) = s.update(Msg::SaveFirst) else {
         panic!("Save asks the host to save first");
     };
     assert_eq!((flat.width, flat.height), (300, 200));
-    s.saved();
+    s.saved(s.mark());
     assert!(!s.dirty());
     assert!(matches!(s.proceed(), Outcome::Close));
     // undo back past the save: unsaved again
@@ -139,7 +195,7 @@ fn closing_with_unsaved_drawings_asks_first() {
 fn undo_past_the_save_then_a_new_edit_is_unsaved() {
     let mut s = studio_on(300, 200);
     draw(&mut s);
-    s.saved();
+    s.saved(s.mark());
     assert!(!s.dirty());
     let _ = s.update(Msg::Editor(Message::Undo));
     let _ = s.update(Msg::Editor(Message::Redo));
@@ -246,7 +302,7 @@ fn ctrl_v_asks_the_host_for_a_picture_first() {
 fn copy_and_save_hand_over_the_flattened_picture() {
     let mut s = studio_on(120, 80);
     assert!(matches!(s.update(Msg::Editor(Message::Copy)), Outcome::Copy(c) if c.width == 120));
-    assert!(matches!(s.update(Msg::Editor(Message::Save)), Outcome::Save(c) if c.height == 80));
+    assert!(matches!(s.update(Msg::Editor(Message::Save)), Outcome::Save(c, _) if c.height == 80));
     // Esc never closes the Studio
     assert!(matches!(
         s.update(Msg::Editor(Message::Back)),
@@ -383,8 +439,8 @@ fn quitting_with_unsaved_drawings_asks_first() {
     let mut s = studio_on(400, 300);
     draw(&mut s);
     let _ = s.quit_requested();
-    assert!(matches!(s.update(Msg::SaveFirst), Outcome::SaveThen(_)));
-    s.saved();
+    assert!(matches!(s.update(Msg::SaveFirst), Outcome::SaveThen(..)));
+    s.saved(s.mark());
     assert!(matches!(s.proceed(), Outcome::Quit));
 }
 
@@ -1039,7 +1095,7 @@ fn before_after_compares_and_work_sees_the_cut_s9() {
     assert_eq!(alpha_at(&s, 2, 2), 0);
     // Save from Before saves the cut
     let _ = s.update(Msg::CutView(true));
-    let Outcome::SaveThen(crop) = s.update(Msg::SaveFirst) else {
+    let Outcome::SaveThen(crop, _) = s.update(Msg::SaveFirst) else {
         panic!("save");
     };
     assert_eq!(crop.rgba[3], 0, "the cut, not the picture as it was");
@@ -2150,7 +2206,7 @@ fn v3_restore_keeps_the_copy_until_the_document_is_saved() {
     assert!(recovery::pending().is_some(), "the copy stays on disk");
     assert!(s.dirty(), "the restored document is unsaved");
     assert!(s.waiting(), "a new copy is scheduled");
-    s.saved();
+    s.saved(s.mark());
     assert!(recovery::pending().is_none(), "saved: the copy goes");
 }
 
@@ -2217,7 +2273,7 @@ fn v3_blocked_keys_follow_the_hosts_calls_too() {
     draw(&mut s);
     let _ = s.quit_requested();
     assert!(blocked(&s));
-    s.saved();
+    s.saved(s.mark());
     let _ = s.proceed();
     assert!(!blocked(&s));
 }
@@ -3026,7 +3082,7 @@ fn w90b_the_question_is_a_solid_modal() {
     // Enter saves, Esc cancels
     assert!(matches!(
         s.update(Msg::MenuKey(Nav::Enter)),
-        Outcome::SaveThen(_)
+        Outcome::SaveThen(..)
     ));
     let _ = s.close_requested();
     let _ = s.update(Msg::Cancel);

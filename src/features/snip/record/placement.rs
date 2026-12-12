@@ -50,9 +50,13 @@ pub enum Row {
     ErrRefused,
     ErrEncoder,
     ErrWrite,
+    ErrDisk,
+    ErrFolder,
     Retry,
     /// Record without the microphone.
     Fix,
+    /// Save what a failed write kept.
+    Keep,
     Dismiss,
 }
 
@@ -70,7 +74,7 @@ pub struct Ctx {
 impl Row {
     /// Every row (the desktop's menu builds one item for each).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-    pub const ALL: [Row; 15] = [
+    pub const ALL: [Row; 18] = [
         Row::Pause,
         Row::Resume,
         Row::Stop,
@@ -83,8 +87,11 @@ impl Row {
         Row::ErrRefused,
         Row::ErrEncoder,
         Row::ErrWrite,
+        Row::ErrDisk,
+        Row::ErrFolder,
         Row::Retry,
         Row::Fix,
+        Row::Keep,
         Row::Dismiss,
     ];
 
@@ -92,7 +99,13 @@ impl Row {
     pub fn is_note(self) -> bool {
         matches!(
             self,
-            Row::Device | Row::ErrMic | Row::ErrRefused | Row::ErrEncoder | Row::ErrWrite
+            Row::Device
+                | Row::ErrMic
+                | Row::ErrRefused
+                | Row::ErrEncoder
+                | Row::ErrWrite
+                | Row::ErrDisk
+                | Row::ErrFolder
         )
     }
 
@@ -114,8 +127,11 @@ impl Row {
             Row::ErrRefused => crate::t!(rec_err_refused).into(),
             Row::ErrEncoder => crate::t!(rec_err_encoder).into(),
             Row::ErrWrite => crate::t!(rec_err_write).into(),
+            Row::ErrDisk => crate::t!(rec_err_disk).into(),
+            Row::ErrFolder => crate::t!(rec_err_folder).into(),
             Row::Retry => crate::t!(rec_try_again).into(),
             Row::Fix => crate::t!(rec_err_mic_fix).into(),
+            Row::Keep => crate::t!(rec_err_write_keep).into(),
         }
     }
 }
@@ -130,7 +146,9 @@ pub fn tray_rows(state: State) -> Vec<Row> {
         State::Paused { .. } => vec![Row::Resume, Row::Stop, Row::Discard, Row::Mic, Row::Device],
         State::Error(Fault::Mic) => vec![Row::ErrMic, Row::Retry, Row::Fix, Row::Dismiss],
         State::Error(Fault::Encoder) => vec![Row::ErrEncoder, Row::Dismiss],
-        State::Error(Fault::WriteFailed) => vec![Row::ErrWrite, Row::Dismiss],
+        State::Error(Fault::WriteFailed) => vec![Row::ErrWrite, Row::Keep, Row::Dismiss],
+        State::Error(Fault::DiskLow) => vec![Row::ErrDisk, Row::Retry, Row::Dismiss],
+        State::Error(Fault::TempFolder) => vec![Row::ErrFolder, Row::Retry, Row::Dismiss],
         State::Error(_) => vec![Row::ErrRefused, Row::Retry, Row::Dismiss],
         State::Idle | State::Stopping { .. } | State::Result { .. } => Vec::new(),
     }

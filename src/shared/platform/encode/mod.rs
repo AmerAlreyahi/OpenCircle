@@ -297,6 +297,12 @@ pub enum Cut {
     Exact,
 }
 
+/// The length of a recording whose header does not say it (`imp::length_of`): a worker's job, it
+/// reads the file to its end. `None`: it could not be told.
+pub fn length_of(src: &Path) -> Option<Duration> {
+    imp::length_of(src)
+}
+
 /// Writes `[start, end]` of `src` into `dst` the way `how` says, reporting progress `0.0..=1.0`
 /// and aborting if `cancel` becomes `true`. `whole`: both handles are at the ends, so there is
 /// nothing to cut and the file is just copied (no processing, whatever `how` says).

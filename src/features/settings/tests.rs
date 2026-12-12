@@ -7403,6 +7403,48 @@ fn c02_the_scrollbar_sits_in_the_margin_outside_the_card_at_every_width_ltr_and_
     app_language::set(Lang::En);
 }
 
+/// Polish 1: a scrolled page never runs into the card's rounded top or bottom border: the scroll
+/// area ends `CARD_INSET` px inside the card, so that band shows the card's fill and no content.
+#[test]
+fn polish_a_scrolled_page_leaves_a_clear_band_at_the_cards_top_and_bottom() {
+    use crate::shared::kit::scroll::CARD_INSET;
+    use iced::mouse::{Event as M, ScrollDelta};
+    let (w, h) = (1280usize, 520usize);
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Appearance));
+    (s.win_w, s.win_h) = (w as f32, h as f32);
+    let inset = CARD_INSET as usize - 1; // (the card's own 1 px border is one of the inset's rows)
+    for down in [80.0_f32, 170.0, 260.0, 333.0, 421.0] {
+        let wheel = [iced::Event::Mouse(M::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: -down },
+        })];
+        let at = iced::Point::new(w as f32 / 2.0, 300.0);
+        let img = shot::render_with(view(&s), Size::new(w as f32, h as f32), Some(at), &wheel);
+        let px = |x: usize, y: usize| img[(y * w + x) * 4..][..3].to_vec();
+        // the card's fill, read in its right padding (no content there), mid-height
+        let x_pad = w - 1 - crate::shared::kit::scroll::LANE as usize - 30;
+        let fill = px(x_pad, h / 2);
+        let top = (crate::shared::kit::tokens::settings::HEADER as usize..h / 2)
+            .find(|&y| px(x_pad, y) == fill)
+            .expect("the card's top");
+        let bottom = (h / 2..h).rev().find(|&y| px(x_pad, y) == fill).unwrap();
+        let ink = |ys: std::ops::Range<usize>| {
+            ys.filter(|&y| (w / 2 - 250..w / 2 + 250).any(|x| px(x, y) != fill))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ink(top..top + inset),
+            Vec::<usize>::new(),
+            "top band, down {down}"
+        );
+        assert_eq!(
+            ink(bottom + 1 - inset..bottom + 1),
+            Vec::<usize>::new(),
+            "bottom band, down {down}"
+        );
+    }
+}
+
 /// C-02 review 2: the maximised preview is sized to its content on a huge window: the heading, the
 /// video and the controls straight under it form one group, centred in the window.
 #[test]

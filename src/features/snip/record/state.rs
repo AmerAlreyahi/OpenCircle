@@ -4,7 +4,7 @@
 //! ```text
 //! Idle --StartVideo--> Picking --Picked--> (Asking) --Allowed--> Countdown(3..1) --> Recording
 //! Idle --StartAudio--> Recording(audio)
-//! Idle --StartAudioCounted--> AudioCountdown(3..1) --> Recording(audio)   (the capture widget)
+//! Idle --StartAudioCounted--> AudioCountdown(n..1) --> Recording(audio)   (the capture widget)
 //! Recording <--Pause / Resume--> Paused
 //! Recording|Paused --Stop / the start key--> Stopping --Flushed--> Result --Dismissed--> Idle
 //! Recording|Paused --Discard (bin)--> Idle
@@ -59,10 +59,14 @@ pub enum Fault {
     /// The screen source failed before the first frame (portal error, area off the shared
     /// screens): nothing was recorded, so it is a start failure, not a stop.
     NoFrames,
-    /// The user cancelled the desktop's screen-share dialog: ends quietly.
+    /// The user cancelled the desktop's screen-share dialog: the Refused card (a Stop pressed
+    /// while the dialog was up ends quietly).
     Cancelled,
-    /// This PC cannot encode (GStreamer's plugins are missing): nothing was recorded.
+    /// This PC cannot encode (GStreamer's plugins are missing, or the encoder would not open):
+    /// nothing was recorded.
     Encoder,
+    /// The folder the recording is written in could not be made: nothing was recorded.
+    TempFolder,
     /// The file could not be written (disk error, encoder error): stop, keep what is valid.
     WriteFailed,
 }
@@ -73,8 +77,11 @@ pub enum Event {
     StartVideo,
     /// Alt+Shift+M or the tray: audio only, no pick.
     StartAudio,
-    /// The capture widget's Audio: 3, 2, 1 first (Skip or the same key starts it).
-    StartAudioCounted,
+    /// The capture widget's Audio: the countdown first (Settings > Capture: 3, 5 or 10 s, as for
+    /// a video; 0 = off: one step); Skip or the same key starts it.
+    StartAudioCounted {
+        secs: u8,
+    },
     /// The area, window or screen was picked (`ask`: Wayland asks the desktop).
     Picked {
         ask: bool,
@@ -171,8 +178,8 @@ impl State {
             (S::Picking, E::Picked { ask: false, secs }) | (S::Asking, E::Allowed { secs }) => {
                 (S::Countdown(secs.max(1)), None)
             }
-            (S::Idle | S::Result { .. } | S::Error(_), E::StartAudioCounted) => {
-                (S::AudioCountdown(3), None)
+            (S::Idle | S::Result { .. } | S::Error(_), E::StartAudioCounted { secs }) => {
+                (S::AudioCountdown(secs.max(1)), None)
             }
             (S::Picking | S::Asking, E::Esc) => (S::Idle, None),
             (S::Asking, E::Denied) => (S::Error(Fault::Refused), None),
@@ -221,13 +228,12 @@ impl State {
             }
             // faults
             (S::Recording { .. }, E::StartFailed(f)) => (S::Error(f), None),
-            // the source gave no frame at all: no file to keep (deleted), the card or nothing
-            (S::Recording { .. } | S::Paused { .. }, E::Fault(Fault::NoFrames)) => {
-                (S::Error(Fault::Refused), Some(Effect::DeleteTemp))
-            }
-            (S::Recording { .. } | S::Paused { .. }, E::Fault(Fault::Cancelled)) => {
-                (S::Idle, Some(Effect::DeleteTemp))
-            }
+            // the source gave no frame at all: no file to keep (deleted) and the Refused card;
+            // the desktop dialog's Cancel is the same (v0.6.3 VM pass F3: it used to end silently)
+            (
+                S::Recording { .. } | S::Paused { .. },
+                E::Fault(Fault::NoFrames | Fault::Cancelled),
+            ) => (S::Error(Fault::Refused), Some(Effect::DeleteTemp)),
             // mid-recording, every fault ends in what we have (a lost mic or a desktop that
             // says no at minute 30 must not delete the recording)
             (S::Recording { audio_only } | S::Paused { audio_only }, E::Fault(_)) => {
@@ -315,7 +321,24 @@ mod tests {
             (S::Countdown(2), E::Tick, S::Countdown(1), None),
             (S::Countdown(1), E::Tick, REC, Some(F::Begin)),
             (S::Countdown(3), E::Skip, REC, Some(F::Begin)),
-            (S::Idle, E::StartAudioCounted, S::AudioCountdown(3), None),
+            (
+                S::Idle,
+                E::StartAudioCounted { secs: 3 },
+                S::AudioCountdown(3),
+                None,
+            ),
+            (
+                S::Idle,
+                E::StartAudioCounted { secs: 10 },
+                S::AudioCountdown(10),
+                None,
+            ),
+            (
+                S::Idle,
+                E::StartAudioCounted { secs: 0 },
+                S::AudioCountdown(1),
+                None,
+            ),
             (S::AudioCountdown(3), E::Tick, S::AudioCountdown(2), None),
             (S::AudioCountdown(1), E::Tick, AUDIO, Some(F::Begin)),
             (S::AudioCountdown(3), E::Skip, AUDIO, Some(F::Begin)),
@@ -340,7 +363,7 @@ mod tests {
                 S::Idle,
                 Some(F::DeleteTemp),
             ),
-            // P-06: no frame ever came: a start failure (file deleted), a cancel ends quietly
+            // P-06 + F3: no frame ever came: a start failure (file deleted), a cancel too
             (
                 REC,
                 E::Fault(Fault::NoFrames),
@@ -356,13 +379,13 @@ mod tests {
             (
                 REC,
                 E::Fault(Fault::Cancelled),
-                S::Idle,
+                S::Error(Fault::Refused),
                 Some(F::DeleteTemp),
             ),
             (
                 PAU,
                 E::Fault(Fault::Cancelled),
-                S::Idle,
+                S::Error(Fault::Refused),
                 Some(F::DeleteTemp),
             ),
             (REC, E::StartFailed(Fault::Mic), S::Error(Fault::Mic), None),
@@ -445,7 +468,12 @@ mod tests {
             assert_eq!(S::Countdown(n).on(E::StartAudio), (S::Countdown(n), None));
             // C01: the audio 3-2-1 swallows them too (the key skips through `Skip`)
             let audio = S::AudioCountdown(n);
-            for e in [E::Key, E::StartVideo, E::StartAudio, E::StartAudioCounted] {
+            for e in [
+                E::Key,
+                E::StartVideo,
+                E::StartAudio,
+                E::StartAudioCounted { secs: 3 },
+            ] {
                 assert_eq!(audio.on(e), (audio, None), "{e:?}");
             }
         }

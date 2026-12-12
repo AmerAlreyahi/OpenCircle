@@ -30,6 +30,8 @@
 //! pin_hint_seen = true              # the one-time "Pinned" hint of the AI chat was shown (written only when true)
 //! folder_note = ""                 # schema 15: the Studio folder General's replaced (shown once; written only while set)
 //! ctrl_hint_seen = true             # the one-time "Ctrl+drag moves" hint of the editor was shown (written only when true)
+//! onboarding_pending = true         # the first run started onboarding and Finish has not come yet: it
+//!                                   # opens again at the next start (written only while set)
 //!
 //! [bar]                             # the overlay's action bar, where the user docked it
 //! anchor = "bottom"                 # bottom | top | bottom_left | bottom_right
@@ -947,6 +949,11 @@ pub struct GeneralConfig {
     /// The one-time "Ctrl+drag moves" hint (a drag began on a shape with a drawing tool) was shown (C5).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ctrl_hint_seen: bool,
+    /// The first run opened onboarding and its Finish has not written yet. Any write made
+    /// meanwhile (a hint seen, the bar's place) makes the file exist; this says the first
+    /// run is still not over, so it comes back at the next start (written only while set).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub onboarding_pending: bool,
     /// Schema 15 (F11): the Studio folder that General's replaced; Settings > General says so
     /// once until it is dismissed (written only while set).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -965,6 +972,7 @@ impl Default for GeneralConfig {
             shortcuts_taken_shown: Vec::new(),
             pin_hint_seen: false,
             ctrl_hint_seen: false,
+            onboarding_pending: false,
             folder_note: String::new(),
         }
     }
@@ -1664,6 +1672,12 @@ impl Config {
         }
     }
 
+    /// First run is over: the config file exists (`file_exists`) and onboarding's Finish
+    /// has cleared `onboarding_pending`. (The one place that decides it.)
+    pub fn onboarded(&self, file_exists: bool) -> bool {
+        file_exists && !self.general.onboarding_pending
+    }
+
     /// The user's key for a quick action, when one is bound (the tray's hints, the recording's
     /// Stop row): `live` and `target` narrow it when given.
     pub fn quick_key(&self, action: &str, live: bool, target: Option<Target>) -> Option<String> {
@@ -1710,9 +1724,19 @@ impl Config {
     pub fn load_from(path: &Path) -> (Config, Vec<String>) {
         match std::fs::read_to_string(path) {
             Ok(text) => {
-                let (config, warnings) = Self::parse(&text);
-                if warnings.is_empty() {
-                    migrate(path, &text, &config);
+                let (config, mut warnings) = Self::parse(&text);
+                match warnings.is_empty() {
+                    true => migrate(path, &text, &config),
+                    false => {
+                        if let (Some(copy), Some(last)) =
+                            (migrate::keep_unreadable(path, &text), warnings.last_mut())
+                        {
+                            last.push_str(&format!(
+                                " (a copy of the file is kept as {})",
+                                copy.display()
+                            ));
+                        }
+                    }
                 }
                 (config, warnings)
             }

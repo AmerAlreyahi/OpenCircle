@@ -732,6 +732,11 @@ pub fn play_round<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M>
     .into()
 }
 
+/// The status line of a result that is busy and has nothing to press ("Saving…"): `text_sub`.
+pub fn result_note<'a, M: 'a>(label: &'a str) -> Element<'a, M> {
+    text::text(Role::NOTE, label).color(c().text_sub).into()
+}
+
 /// The status line of a saved result: the folder mark and "Saved to ..." in `text_sub`, accent
 /// under the pointer; a click shows the folder. Centred by the caller.
 pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a, M> {

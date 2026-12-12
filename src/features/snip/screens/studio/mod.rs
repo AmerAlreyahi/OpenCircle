@@ -112,6 +112,9 @@ pub enum Picture {
 /// Edit text's read counter, shared like the epoch: each read is its own.
 static NEXT_READ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// A Save's claim: (the picture's epoch, the document state rendered). See `Studio::saved`.
+pub type Mark = (u32, u64);
+
 /// The picture counter (`Studio::epoch`), shared by every Studio of the run.
 static NEXT_EPOCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -364,9 +367,11 @@ pub enum Outcome {
     /// at that point (`paste_text`).
     Paste(Option<Point>),
     Copy(Crop),
-    /// Save; on success the host calls `saved` (and, after the question, `proceed`).
-    Save(Crop),
-    SaveThen(Crop),
+    /// Save; on success the host calls `saved` with the document state that was
+    /// rendered (edits made while it was written stay unsaved), and, after the
+    /// question, `proceed`.
+    Save(Crop, Mark),
+    SaveThen(Crop, Mark),
     Pin(Crop),
     /// The panels changed: remember them.
     /// (what it was, what it is now): the host writes only the keys that differ.
@@ -693,6 +698,10 @@ impl Studio {
     /// on a thread (its base painted, its see-through pixels looked for: 130-220 ms at 8K) while
     /// the window shows a spinner: the UI thread only starts it (`poll_open` finishes it).
     pub fn open(&mut self, picture: Picture) {
+        // a picture with no pixels has nothing to draw on (its first stroke panicked)
+        if matches!(&picture, Picture::Crop(c) if c.width == 0 || c.height == 0) {
+            return;
+        }
         if self.asks() {
             self.asking = Some(After::Open(picture, self.step_read.take()));
             return;
@@ -950,6 +959,14 @@ impl Studio {
             || self.rise_from.is_some()
             || self.opening.is_some()
             || self.mips.as_ref().is_some_and(|m| m.pending.is_some())
+    }
+
+    /// What a Save carries: the picture it is for and the document state it renders.
+    pub fn mark(&self) -> Mark {
+        (
+            self.epoch,
+            self.editor.as_ref().map_or(0, |e| e.doc.state()),
+        )
     }
 
     pub fn dirty(&self) -> bool {
@@ -1299,13 +1316,19 @@ impl Studio {
         }
     }
 
-    /// The last Save landed: what is shown now is saved.
-    pub fn saved(&mut self) {
-        self.drop_copy();
-        self.sync_blocked();
-        if let Some(e) = &self.editor {
-            self.saved = Some(e.doc.state());
+    /// The last Save landed: what was rendered for it (`state`) is saved. Edits
+    /// made while it was written stay unsaved, and so does their kept copy.
+    /// A Save of another picture (closed, replaced meanwhile) marks nothing: `false`.
+    pub fn saved(&mut self, (epoch, state): Mark) -> bool {
+        if epoch != self.epoch {
+            return false;
         }
+        self.saved = Some(state);
+        if !self.dirty() {
+            self.drop_copy();
+        }
+        self.sync_blocked();
+        true
     }
 
     /// After the question's Save landed (or Don't save): what waited goes on.
@@ -1892,7 +1915,7 @@ impl Studio {
                 Outcome::None
             }
             Msg::SaveFirst => match &mut self.editor {
-                Some(e) => Outcome::SaveThen(annotate::render(&e.doc)),
+                Some(e) => Outcome::SaveThen(annotate::render(&e.doc), (self.epoch, e.doc.state())),
                 None => self.proceed(),
             },
             Msg::Lock(on) => {
@@ -2236,7 +2259,7 @@ impl Studio {
         let hint = self.editor.as_mut().is_some_and(|e| e.take_ctrl_hint());
         match out {
             Some(Output::Copy(crop)) => Outcome::Copy(crop),
-            Some(Output::Save(crop)) => Outcome::Save(crop),
+            Some(Output::Save(crop)) => Outcome::Save(crop, self.mark()),
             Some(Output::Pin(crop)) => Outcome::Pin(crop),
             Some(Output::Paste(at)) => Outcome::Paste(at),
             Some(Output::AddStep(crop)) => Outcome::AddStep(crop),

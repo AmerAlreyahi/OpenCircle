@@ -19,6 +19,12 @@ const MOOF_MAX: u64 = 1 << 20;
 /// The most fragments summed (within `MOOV_MAX` bytes of them) when they carry no `tfdt`.
 const MOOFS_MAX: usize = 200_000;
 
+/// The end of a range over a file whose length nobody could read: "to the end of the file" (a
+/// cut stops at the file's own end, so any later time reads it whole). One day, so that it stays
+/// well inside the encoders' integer times. ponytail: a recording longer than a day, of unknown
+/// length, would be cut there.
+pub const OPEN_END: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub fn of_file(path: &Path) -> Option<Duration> {
     let mut f = File::open(path).ok()?;
     let d = match path.extension()?.to_str()? {

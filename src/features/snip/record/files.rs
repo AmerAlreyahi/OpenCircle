@@ -3,6 +3,7 @@
 //! `<app data>/recordings-tmp/rec-<time>.<ext>`, never in Pictures until the user saves it.
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
 /// The folder temp recordings live in.
@@ -180,13 +181,38 @@ pub fn save(from: &Path, dir: &Path) -> io::Result<PathBuf> {
 /// target under a `.part` name, flushed to disk, renamed into place; only then the original goes.
 /// A failure removes the partial copy and leaves the original untouched.
 pub fn save_as(from: &Path, to: &Path) -> io::Result<PathBuf> {
-    move_with(from, to, &|a, b| std::fs::rename(a, b))
+    save_as_cancellable(from, to, &AtomicBool::new(false))
+}
+
+/// `save_as`, but a copy across drives stops when `cancel` is set (the app is quitting): the
+/// partial `.part` copy is deleted, the original stays, and the answer is an error.
+pub fn save_as_cancellable(from: &Path, to: &Path, cancel: &AtomicBool) -> io::Result<PathBuf> {
+    move_with(from, to, &|a, b| std::fs::rename(a, b), cancel)
+}
+
+/// `io::copy` in 4 MiB steps, looking at `cancel` between them.
+fn copy_until(
+    src: &mut impl io::Read,
+    dst: &mut impl io::Write,
+    cancel: &AtomicBool,
+) -> io::Result<()> {
+    let mut buf = vec![0u8; 4 << 20];
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        match src.read(&mut buf)? {
+            0 => return Ok(()),
+            n => dst.write_all(&buf[..n])?,
+        }
+    }
 }
 
 fn move_with(
     from: &Path,
     to: &Path,
     rename: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    cancel: &AtomicBool,
 ) -> io::Result<PathBuf> {
     if rename(from, to).is_ok() {
         return Ok(to.to_path_buf());
@@ -197,7 +223,7 @@ fn move_with(
     let copied = (|| {
         let mut src = std::fs::File::open(from)?;
         let mut dst = std::fs::File::create(&part)?;
-        io::copy(&mut src, &mut dst)?;
+        copy_until(&mut src, &mut dst, cancel)?;
         dst.sync_all()?; // on the disk before the original can go
         rename(&part, to)
     })();
@@ -432,7 +458,10 @@ mod tests {
             false => std::fs::rename(a, b),
         };
         std::fs::write(&from, b"film").unwrap();
-        assert_eq!(move_with(&from, &to, &no_same_drive).unwrap(), to);
+        assert_eq!(
+            move_with(&from, &to, &no_same_drive, &AtomicBool::new(false)).unwrap(),
+            to
+        );
         assert_eq!(std::fs::read(&to).unwrap(), b"film");
         assert!(
             !from.exists(),
@@ -443,12 +472,30 @@ mod tests {
         let (from2, to2) = (d.join("rec-6.mp4"), d.join("saved2.mp4"));
         std::fs::write(&from2, b"film2").unwrap();
         let never = |_: &Path, _: &Path| Err(io::Error::other("no"));
-        assert!(move_with(&from2, &to2, &never).is_err());
+        assert!(move_with(&from2, &to2, &never, &AtomicBool::new(false)).is_err());
         assert!(from2.exists() && !to2.exists());
         assert!(!d.join("saved2.mp4.part").exists(), "no partial file left");
         // the copy itself fails (no folder): the original stays
         let gone = d.join("missing").join("x.mp4");
-        assert!(move_with(&from2, &gone, &never).is_err());
+        assert!(move_with(&from2, &gone, &never, &AtomicBool::new(false)).is_err());
         assert_eq!(std::fs::read(&from2).unwrap(), b"film2");
+    }
+
+    /// A copy across drives that is cancelled (the app quits) deletes its `.part` copy and
+    /// leaves the original.
+    #[test]
+    fn a_cancelled_copy_leaves_no_part_file() {
+        let d = dir("rec-cancel");
+        let (from, to) = (d.join("rec-7.mp4"), d.join("saved.mp4"));
+        std::fs::write(&from, b"film").unwrap();
+        let cross = |a: &Path, b: &Path| match a == from {
+            true => Err(io::Error::other("cross-device")),
+            false => std::fs::rename(a, b),
+        };
+        let stop = AtomicBool::new(true);
+        let e = move_with(&from, &to, &cross, &stop).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Interrupted);
+        assert!(from.exists() && !to.exists());
+        assert!(!d.join("saved.mp4.part").exists(), "no partial file left");
     }
 }

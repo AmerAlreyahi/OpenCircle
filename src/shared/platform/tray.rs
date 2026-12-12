@@ -447,7 +447,12 @@ pub fn recording(shown: Option<Shown>) {
             let failed = (shown.iter().flat_map(|(_, r)| r)).any(|(r, _)| {
                 matches!(
                     r,
-                    Row::ErrMic | Row::ErrRefused | Row::ErrEncoder | Row::ErrWrite
+                    Row::ErrMic
+                        | Row::ErrRefused
+                        | Row::ErrEncoder
+                        | Row::ErrWrite
+                        | Row::ErrDisk
+                        | Row::ErrFolder
                 )
             });
             let was = RECORDING.replace(on);

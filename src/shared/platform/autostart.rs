@@ -15,8 +15,8 @@ pub fn apply(config: &Config) {
     if cfg!(any(test, debug_assertions)) {
         return;
     }
-    // No config file = onboarding is not finished (it saves the file): no entry yet.
-    let onboarded = Config::path().is_some_and(|p| p.exists());
+    // No config file, or onboarding still pending = it is not finished: no entry yet.
+    let onboarded = config.onboarded(Config::path().is_some_and(|p| p.exists()));
     let result = crate::shared::platform::sys::launcher().and_then(|exe| {
         sync_when_onboarded(&Store::real(), &exe, config.general.autostart, onboarded)
     });
@@ -192,14 +192,11 @@ mod os {
         }
 
         pub fn entry(&self, exe: &Path) -> String {
-            let exe = exe
-                .display()
-                .to_string()
-                .replace('\\', r"\\")
-                .replace('"', r#"\""#);
+            let exe =
+                crate::shared::platform::desktop_entry::exec_quote(&exe.display().to_string());
             format!(
                 "[Desktop Entry]\nType=Application\nName=OpenCircle\n\
-                 Comment=Circle anything on screen\nExec=\"{exe}\"\n\
+                 Comment=Circle anything on screen\nExec={exe}\n\
                  Icon=com.opencircle.app\nTerminal=false\n\
                  X-GNOME-Autostart-enabled=true\n"
             )
@@ -276,6 +273,21 @@ mod tests {
     }
 
     /// An uninstall removes its own entry, never another copy's (#55).
+    /// L9: the entry's Exec is the shared, spec-escaped program (`desktop_entry::exec_quote`).
+    #[cfg(not(windows))]
+    #[test]
+    fn the_exec_line_is_the_escaped_program() {
+        let store = os::temp_store("escape");
+        let entry = store.entry(Path::new("/Apps 100%/$HOME/OC"));
+        assert!(
+            entry
+                .lines()
+                .any(|l| l == r#"Exec="/Apps 100%%/\\$HOME/OC""#),
+            "{entry}"
+        );
+        os::drop_temp(&store);
+    }
+
     #[test]
     fn the_uninstall_forgets_only_its_own_entry() {
         let store = os::temp_store("uninstall");

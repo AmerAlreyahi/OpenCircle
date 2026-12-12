@@ -3918,6 +3918,7 @@ dependencies = [
  "unicode-bidi",
  "ureq",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-wlr",
  "whichlang",
  "widestring",

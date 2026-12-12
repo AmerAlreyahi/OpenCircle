@@ -77,6 +77,46 @@ fn migrating_backs_the_old_file_up_once_then_rewrites_it_as_the_new_schema() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// L10: a config that is not valid TOML is copied before any save can replace it.
+#[test]
+fn an_unreadable_file_is_copied_before_it_can_be_replaced() {
+    let broken = "theme = \"dark\"\n[snip\nafter = 1\n";
+    let (dir, path) = config_with("bad-toml", broken);
+    let (c, w) = Config::load_from(&path);
+    assert_eq!((c.ai.provider, w.len()), (Provider::Unreadable, 1));
+    assert_eq!(fs_text(&dir.join("config.toml.bad")), broken);
+    assert!(
+        w[0].contains("config.toml.bad"),
+        "the warning names the copy: {w:?}"
+    );
+    assert_eq!(fs_text(&path), broken, "the file itself is left as it is");
+    // the same text is kept once; other text gets its own copy
+    Config::load_from(&path);
+    assert!(!dir.join("config.toml.bad-2").exists());
+    let other = format!("{broken}more = [\n");
+    std::fs::write(&path, &other).unwrap();
+    Config::load_from(&path);
+    assert_eq!(fs_text(&dir.join("config.toml.bad-2")), other);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// L11: a `version` that is no number from 1 never runs the migrations over the values the
+/// user chose (they were read as version 1 and moved), and the file is copied first.
+#[test]
+fn a_bad_version_keeps_the_values_and_the_file() {
+    for v in ["\"17\"", "0", "-3", "1.5"] {
+        let text = format!("version = {v}\n[snip]\nafter = \"both\"\nmax_edge = 1568\n");
+        let (c, w) = Config::parse(&text);
+        assert_eq!(w.len(), 1, "{v}: {w:?}");
+        assert_eq!(c.snip.after, SnipAfter::Both, "{v}");
+        assert_eq!(c.snip.max_edge, 1568, "{v}");
+        let (dir, path) = config_with("bad-version", &text);
+        Config::load_from(&path);
+        assert_eq!(fs_text(&dir.join("config.toml.bad")), text, "{v}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 #[test]
 fn a_backup_is_never_overwritten() {
     let (dir, path) = config_with("keep-backup", V010_DEFAULT);
@@ -2296,4 +2336,24 @@ quality = "ultra"
     assert_eq!(bad.snip.recording.resolution, RecordingResolution::Original);
     assert_eq!(bad.snip.recording.fps, 30);
     assert_eq!(bad.snip.recording.quality, RecordingQuality::Standard);
+}
+
+/// L12: the first run is over only with the file there and the pending flag gone; the flag
+/// is written only while set and round-trips; an old file (no key) is onboarded.
+#[test]
+fn the_first_run_is_over_with_the_file_and_no_pending_flag() {
+    let mut c = Config::default();
+    assert!(!c.onboarded(false), "no file: first run");
+    assert!(c.onboarded(true), "a file from before the flag");
+    c.general.onboarding_pending = true;
+    assert!(!c.onboarded(true), "written meanwhile, not finished");
+    let text = toml::to_string_pretty(&c).unwrap();
+    assert!(text.contains("onboarding_pending = true"), "{text}");
+    assert!(Config::parse(&text).0.general.onboarding_pending);
+    c.general.onboarding_pending = false;
+    assert!(
+        !toml::to_string_pretty(&c)
+            .unwrap()
+            .contains("onboarding_pending")
+    );
 }

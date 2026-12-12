@@ -7,11 +7,12 @@ use iced::widget::{Space, button, column, container, image, mouse_area, row, sta
 use iced::window::Direction;
 use iced::{Border, Center, Element, Fill, Length, mouse};
 
+use super::button::faded;
 use super::icon::{Icon, icon};
 use super::surface::{Material, surface};
 use super::text::{mono, weight};
 use super::themes::c;
-use super::tokens::{fixed, size};
+use super::tokens::{fixed, radius, size};
 
 /// What a regular header reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,8 +223,10 @@ pub fn compact<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// `.win-caption-btn`: 46 px wide, `height` tall, the glyph in `text_sub`;
-/// under the cursor `text` on `hover`, the close one red with a white glyph.
+/// `.win-caption-btn`: a 46 px wide cell, `height` tall, the glyph in `text_sub`. Under the
+/// cursor a soft rounded block sits a few px inside the cell: `hover` for minimise / maximise,
+/// a low-alpha red with a red glyph for close; one step stronger pressed. The whole cell still
+/// takes the press (the screen's edge row of a maximised window stays a target).
 fn caption<'a, Message: Clone + 'a>(
     glyph: Icon,
     px: f32,
@@ -231,25 +234,65 @@ fn caption<'a, Message: Clone + 'a>(
     close: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    button(container(icon(glyph, px)).center(Fill))
+    let target = button(Space::new())
         .width(size::CAPTION_BUTTON)
         .height(height)
         .padding(0)
-        .on_press(on_press) // mouse only: caption buttons are not in the Tab order (as native windows)
+        .on_press(on_press.clone()) // mouse only: caption buttons are not in the Tab order (as native windows)
+        .style(|_, _| button::Style::default());
+    let soft = button(container(icon(glyph, px)).center(Fill))
+        .width(Fill)
+        .height(Fill)
+        .padding(0)
+        .on_press(on_press) // mouse only: as the cell under it
         .style(move |_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            let pressed = matches!(status, button::Status::Pressed);
+            let hot = pressed || matches!(status, button::Status::Hovered);
             let (background, text_color) = match (hot, close) {
-                (true, true) => (Some(fixed::CLOSE_HOVER.into()), fixed::ON_CLOSE),
-                (true, false) => (Some(c().hover.into()), c().text),
                 (false, _) => (None, c().text_sub),
+                (true, false) => (
+                    Some(match pressed {
+                        true => faded(c().text, fixed::CAPTION_PRESSED_A).into(),
+                        false => c().hover.into(),
+                    }),
+                    c().text,
+                ),
+                (true, true) => (
+                    Some(
+                        faded(
+                            fixed::CLOSE_HOVER,
+                            if pressed {
+                                fixed::CLOSE_SOFT_PRESSED_A
+                            } else {
+                                fixed::CLOSE_SOFT_A
+                            },
+                        )
+                        .into(),
+                    ),
+                    if super::themes::current().light {
+                        fixed::CLOSE_HOVER
+                    } else {
+                        fixed::DANGER
+                    },
+                ),
             };
             button::Style {
                 background,
                 text_color,
+                border: Border::default().rounded(radius::CONTROL),
                 ..button::Style::default()
             }
-        })
-        .into()
+        });
+    stack![
+        target,
+        container(soft)
+            .padding([size::CAPTION_INSET_Y, size::CAPTION_INSET_X])
+            .width(size::CAPTION_BUTTON)
+            .height(height)
+    ]
+    .width(size::CAPTION_BUTTON)
+    .height(height)
+    .into()
 }
 
 /// The resize strip along each edge of a normal window (logical px).
@@ -415,6 +458,49 @@ mod tests {
     use super::*;
     use crate::shared::kit::testing::shot;
     use iced::Size;
+
+    /// Polish 2: under the cursor a caption button is a soft rounded block a few px inside its
+    /// cell (the cell's corner stays clean), close is a low-alpha red (never the solid red) and
+    /// the glyph is red; the block is stronger pressed; a press anywhere in the cell still counts.
+    #[test]
+    fn polish_caption_hover_is_a_soft_inset_block_and_close_is_a_red_tint() {
+        let size = Size::new(200.0, size::HEADER_COMPACT);
+        let cell_x = size.width - size::CAPTION_BUTTON;
+        let view = || compact("t", (), ());
+        let px = |img: &[u8], x: f32, y: f32| {
+            let i = (y as usize * size.width as usize + x as usize) * 4;
+            [img[i], img[i + 1], img[i + 2]]
+        };
+        let rest = shot::render_with(view(), size, None, &[]);
+        let at = iced::Point::new(cell_x + size::CAPTION_BUTTON / 2.0, size.height / 2.0);
+        let hot = shot::render_with(view(), size, Some(at), &[]);
+        let corner = (cell_x + 1.0, 1.0);
+        assert_eq!(
+            px(&hot, corner.0, corner.1),
+            px(&rest, corner.0, corner.1),
+            "inset"
+        );
+        let inside = (
+            cell_x + size::CAPTION_INSET_X + 3.0,
+            size::CAPTION_INSET_Y + 3.0,
+        );
+        let tint = px(&hot, inside.0, inside.1);
+        assert_ne!(tint, px(&rest, inside.0, inside.1), "the block");
+        let solid = fixed::CLOSE_HOVER;
+        assert_ne!(
+            tint,
+            [
+                (solid.r * 255.0) as u8,
+                (solid.g * 255.0) as u8,
+                (solid.b * 255.0) as u8
+            ],
+            "a tint, not the solid red"
+        );
+        assert!(tint[0] > px(&rest, inside.0, inside.1)[0], "red leaning");
+        // the whole cell takes the press, its corner included
+        let events = shot::click(view(), size, iced::Point::new(cell_x + 1.0, 1.0));
+        assert_eq!(events.len(), 1, "a press in the cell's corner closes");
+    }
 
     /// What one click at `at` reports, by name.
     fn pressing(at: (f32, f32), mode: Mode) -> Vec<String> {

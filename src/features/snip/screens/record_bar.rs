@@ -97,6 +97,8 @@ pub enum Msg {
     /// The error card's fix (record without a microphone) and Try again.
     Fix,
     Retry,
+    /// The write-failed card's "Save what was recorded".
+    Keep,
     /// The silent-microphone card's buttons: open OS microphone privacy settings, or dismiss.
     MicSettings,
     DismissSilent,
@@ -140,6 +142,9 @@ pub struct Bar {
     pub count: Option<u8>,
     /// The words behind an error (the missing plugins' names): the Encoder card's hint.
     pub note: String,
+    /// The kept recording is being copied across drives (the write-failed card's "Save what was
+    /// recorded"): the card says "Saving…" and offers nothing to press.
+    pub saving: bool,
     /// Zones hidden in the recording (R-06), and whether this desktop can name an app's window
     /// to follow (native Wayland cannot: areas only).
     pub zones: usize,
@@ -170,6 +175,7 @@ impl Bar {
             levels: Vec::new(),
             count: None,
             note: String::new(),
+            saving: false,
             zones: 0,
             can_hide_app: false,
             above: false,
@@ -575,28 +581,45 @@ impl Bar {
         }
     }
 
-    fn error(&self, fault: Fault) -> Element<'_, Msg> {
-        let (headline, hint, fix) = match fault {
+    /// What the error card says for `fault`: its headline, its hint and its one fix. The hints
+    /// that name a drive, a folder or a missing plugin take it from `note` (never a raw error:
+    /// those go to the log).
+    fn card_words(&self, fault: Fault) -> (&'static str, String, Option<(&'static str, Msg)>) {
+        let named = |hint: &str| hint.replace("{}", &self.note);
+        match fault {
             Fault::Mic => (
                 t!(rec_err_mic),
-                t!(rec_err_mic_d),
+                t!(rec_err_mic_d).into(),
                 Some((t!(rec_err_mic_fix), Msg::Fix)),
             ),
             Fault::Encoder => (
                 t!(rec_err_encoder),
                 match self.note.is_empty() {
-                    true => t!(rec_err_encoder_d),
-                    false => self.note.as_str(),
+                    true => t!(rec_err_encoder_d).into(),
+                    false => self.note.clone(),
                 },
                 None,
             ),
-            Fault::WriteFailed => (t!(rec_err_write), t!(rec_err_write_d), None),
-            Fault::Refused if self.note.contains(NO_ANSWER) => {
-                (t!(rec_err_noanswer), t!(rec_err_noanswer_d), None)
+            Fault::WriteFailed if self.saving => {
+                (t!(rec_err_write), t!(export_saving).into(), None)
             }
-            _ => (t!(rec_err_refused), t!(rec_err_refused_d), None),
-        };
-        let hint = self.with_reason(fault, hint);
+            Fault::WriteFailed => (
+                t!(rec_err_write),
+                t!(rec_err_write_d).into(),
+                Some((t!(rec_err_write_keep), Msg::Keep)),
+            ),
+            Fault::Refused if self.note.contains(NO_ANSWER) => {
+                (t!(rec_err_noanswer), t!(rec_err_noanswer_d).into(), None)
+            }
+            Fault::DiskLow => (t!(rec_err_disk), named(t!(rec_err_disk_d)), None),
+            Fault::TempFolder => (t!(rec_err_folder), named(t!(rec_err_folder_d)), None),
+            _ => (t!(rec_err_refused), t!(rec_err_refused_d).into(), None),
+        }
+    }
+
+    fn error(&self, fault: Fault) -> Element<'_, Msg> {
+        let (headline, hint, fix) = self.card_words(fault);
+        let hint = self.with_reason(fault, &hint);
         let card = error_card::error_card(ErrorCard {
             headline: headline.into(),
             hint,
@@ -605,7 +628,7 @@ impl Bar {
             open: false,
             on_details: Msg::Retry,
             fix,
-            retry: Some(Msg::Retry),
+            retry: (!self.saving).then_some(Msg::Retry),
             words: error_card::Words {
                 show: "",
                 hide: "",
@@ -1197,5 +1220,57 @@ mod tests {
             assert!(!fps(&audio), "{phase:?}: audio shows no fps");
             assert!(fps(&video), "{phase:?}: video keeps it");
         }
+    }
+    /// M6: a start that failed for its own reason says that reason: disk space, the recording
+    /// folder, the encoder and the desktop's refusal are four different cards, and only the last
+    /// speaks of the desktop and of allowing screen sharing.
+    #[test]
+    fn m6_every_start_failure_has_its_own_card() {
+        let bar = Bar::new(false);
+        let cards: Vec<(&str, String)> = [
+            Fault::Refused,
+            Fault::DiskLow,
+            Fault::TempFolder,
+            Fault::Encoder,
+        ]
+        .into_iter()
+        .map(|f| {
+            let (head, hint, _) = bar.card_words(f);
+            (head, hint)
+        })
+        .collect();
+        let heads: std::collections::HashSet<_> = cards.iter().map(|c| c.0).collect();
+        assert_eq!(heads.len(), cards.len(), "{cards:?}");
+        for (head, hint) in &cards[1..] {
+            assert!(
+                !head.contains("desktop") && !hint.contains("screen sharing"),
+                "{head}: {hint}"
+            );
+        }
+        assert!(
+            cards[1].1.contains("2 GB"),
+            "the disk card names the room it needs"
+        );
+    }
+
+    /// M6 (round 2): the encoder card is plain on every OS (no GStreamer in it unless the note
+    /// names the fix), and the disk and folder cards name the drive or folder they mean.
+    #[test]
+    fn m6_the_cards_are_plain_and_name_their_place() {
+        let mut bar = Bar::new(false);
+        let (head, hint, _) = bar.card_words(Fault::Encoder);
+        assert!(
+            !head.contains("GStreamer") && !hint.contains("GStreamer"),
+            "{head}: {hint}"
+        );
+        bar.note = "C:".into();
+        for f in [Fault::DiskLow, Fault::TempFolder] {
+            let (_, hint, _) = bar.card_words(f);
+            assert!(hint.contains("C:") && !hint.contains("{}"), "{f:?}: {hint}");
+        }
+        // a card that is saving offers nothing to press
+        bar.saving = true;
+        let (_, hint, fix) = bar.card_words(Fault::WriteFailed);
+        assert!(fix.is_none() && hint == t!(export_saving));
     }
 }

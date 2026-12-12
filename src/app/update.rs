@@ -67,6 +67,10 @@ impl App {
             Message::Trigger(Trigger::Quit) if let Some(ask) = self.windows.quit_studio() => {
                 ask.map(Message::Windows)
             }
+            // ... or, when it was Restart now that asked, the restart goes on
+            Message::Trigger(Trigger::Quit) if self.windows.take_restart() => {
+                self.restart_to_update()
+            }
             Message::Trigger(Trigger::Quit) => {
                 self.record_shutdown();
                 self.on_quit();

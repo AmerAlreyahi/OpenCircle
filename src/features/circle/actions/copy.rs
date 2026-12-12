@@ -82,16 +82,22 @@ fn read_with<T>(read: impl FnOnce(&mut arboard::Clipboard) -> Option<T>) -> Opti
 /// The clipboard's picture, if it holds one (Ctrl+V in OpenCircle Studio).
 pub fn read_image() -> Option<Crop> {
     #[cfg(test)]
-    return copied::pasted_picture(); // never the machine's clipboard
+    return copied::pasted_picture().and_then(with_pixels); // never the machine's clipboard
     #[cfg(not(test))]
     read_with(|c| {
         let picture = c.get_image().ok()?;
-        Some(Crop {
+        with_pixels(Crop {
             width: u32::try_from(picture.width).ok()?,
             height: u32::try_from(picture.height).ok()?,
             rgba: picture.bytes.into_owned(),
         })
     })
+}
+
+/// The picture, unless it has no pixels (an empty clipboard image is "no picture": the
+/// Studio's pill says so, and nothing draws on a zero-size canvas).
+fn with_pixels(crop: Crop) -> Option<Crop> {
+    (crop.width > 0 && crop.height > 0).then_some(crop)
 }
 
 fn with_clipboard(
@@ -113,6 +119,25 @@ fn with_clipboard(
 fn failed(e: arboard::Error) -> String {
     crate::log!("copy failed: {e}");
     COPY_FAILED.to_string()
+}
+
+/// L8: a zero-size clipboard picture is no picture.
+#[test]
+fn an_empty_clipboard_picture_is_none() {
+    for (width, height) in [(0, 0), (1, 0), (0, 1)] {
+        copied::set_paste_picture(Crop {
+            width,
+            height,
+            rgba: Vec::new(),
+        });
+        assert!(read_image().is_none(), "{width}x{height}");
+    }
+    copied::set_paste_picture(Crop {
+        width: 1,
+        height: 1,
+        rgba: vec![0; 4],
+    });
+    assert!(read_image().is_some());
 }
 
 #[test]

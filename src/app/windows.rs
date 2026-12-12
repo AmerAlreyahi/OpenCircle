@@ -149,7 +149,11 @@ pub enum Msg {
     StudioAddPictures(Vec<Crop>),
     /// The clipboard read for Paste as step (a picture, or none).
     StudioStepPasted(Option<Crop>),
-    StudioSaved(Result<String, String>, bool),
+    StudioSaved(
+        Result<String, String>,
+        crate::features::snip::screens::studio::Mark,
+        bool,
+    ),
     StudioToast(Result<String, String>),
     /// An export finished (the picture, the steps, a walkthrough): the file or folder it
     /// made, or why not. A card with Open and Show in folder follows.
@@ -200,6 +204,9 @@ pub enum Msg {
 
 #[derive(Default)]
 pub struct Windows {
+    /// Restart now asked the Studio's unsaved-work question: when it is answered (the
+    /// Studio sends Quit), the restart goes on; Cancel clears this.
+    restart_after_asking: bool,
     settings: Option<(window::Id, settings::State)>,
     onboarding: Option<(window::Id, onboarding::State)>,
     permission: Option<(window::Id, onboarding::Access)>,
@@ -905,10 +912,16 @@ impl Windows {
                 return Task::batch([resize, self.failure(failure::step_failed(why))]);
             }
             steps::Msg::Ready(step, update) => {
-                match update {
-                    Some(i) => strip.replace(i, step),
-                    None if strip.push(step) => {}
-                    None => crate::log!("[opencircle] steps full: not added"),
+                // past the twelve, a step is not added: the pill says so
+                let refused = match update {
+                    Some(i) => {
+                        strip.replace(i, step);
+                        false
+                    }
+                    None => !strip.push(step),
+                };
+                if refused {
+                    crate::log!("[opencircle] steps full: not added");
                 }
                 strip.cleared = false;
                 strip.failed = false;
@@ -918,14 +931,19 @@ impl Windows {
                     strip.bytes() / 1024
                 );
                 let place = strip.place();
-                let Some(id) = window else {
+                let placed = match window {
                     // an open Studio is the one place for the steps
-                    return match self.studio {
-                        Some(_) => Task::none(),
-                        None => self.open_steps(place),
-                    };
+                    None if self.studio.is_some() => Task::none(),
+                    None => self.open_steps(place),
+                    Some(id) => self.place_steps(id, place),
                 };
-                return self.place_steps(id, place);
+                return match refused {
+                    true => Task::batch([
+                        placed,
+                        self.toast(crate::t!(sn_steps_full_tip), false, None, TOAST_MS),
+                    ]),
+                    false => placed,
+                };
             }
             steps::Msg::Expire(n) => {
                 return match window {
@@ -1253,7 +1271,13 @@ impl Windows {
     pub fn start(&mut self) -> Task<Msg> {
         theme::apply(config::current().theme);
         let mut tasks = vec![iced::system::theme().map(Msg::OsTheme), test_hook()];
-        if Config::path().is_some_and(|p| !p.exists()) {
+        // first run (no file) or one whose onboarding was closed before Finish
+        let exists = Config::path().map(|p| p.exists());
+        if let Some(exists) = exists.filter(|e| !config::current().onboarded(*e)) {
+            if !exists {
+                // from now on the file exists, but onboarding is not over until its Finish
+                config::update_in_background(|c| c.general.onboarding_pending = true);
+            }
             tasks.push(self.open(Kind::Onboarding));
         } else {
             tasks.push(self.taken_once(crate::shared::platform::hotkey::taken_shortcuts()));
@@ -2127,7 +2151,7 @@ impl Windows {
             Msg::StudioPasted(image, at) => return self.studio_pasted(image, at),
             Msg::StudioAddPictures(crops) => return self.studio_add_pictures(crops),
             Msg::StudioStepPasted(image) => return self.studio_step_pasted(image),
-            Msg::StudioSaved(saved, then) => return self.studio_saved(saved, then),
+            Msg::StudioSaved(saved, mark, then) => return self.studio_saved(saved, mark, then),
             // (`app::App` takes it before here.)
             Msg::StudioAct(_) | Msg::StudioEditText | Msg::StudioCutOut | Msg::StudioSelect(_) => {}
             Msg::StudioWords(epoch, read) => {
@@ -2369,6 +2393,7 @@ impl Windows {
                         stop.store(true, std::sync::atomic::Ordering::Relaxed);
                     }
                     self.studio = None; // its picture and history are freed
+                    self.restart_after_asking = false; // (a question it asked dies with it)
                     // the steps it held (no strip window) go with it: the Studio owned them,
                     // and its own Save / Don't save question covered unsaved work
                     if self.steps.as_ref().is_some_and(|(w, _)| w.is_none()) {

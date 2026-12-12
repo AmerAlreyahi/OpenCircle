@@ -369,12 +369,11 @@ impl Dialog {
             group: 0,
         });
         let active = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
-        let nav = floating_card(scroll(
-            container(entry_list(&entries, active, false, |i| {
-                Msg::Tab(Tab::ALL[i])
-            }))
-            .padding([nav_card::CARD_PAD_V, nav_card::CARD_PAD_H]),
-        ))
+        // (as the Settings sidebar: the padding is the card's, so the list scrolls clear of its edge)
+        let nav = floating_card(scroll(entry_list(&entries, active, false, |i| {
+            Msg::Tab(Tab::ALL[i])
+        })))
+        .padding([nav_card::CARD_PAD_V, nav_card::CARD_PAD_H])
         .width(NAV)
         .height(Fill);
         let head = container(modal::header(
@@ -386,7 +385,10 @@ impl Dialog {
         // the sections sit in one centred column at most CONTENT wide, so a label and its control
         // stay together however wide the dialog grows
         let page = container(container(self.rows()).width(Fill).max_width(CONTENT)).center_x(Fill);
-        let body = scroll(container(page).padding([0.0, space::PAGE[1]])).height(Length::Fill);
+        // (the page's bottom padding is `CARD_INSET` less: the scroll area ends that far from the card's edge)
+        let body = crate::shared::kit::scroll::inset_bottom(
+            scroll(container(page).padding([0.0, space::PAGE[1]])).height(Length::Fill),
+        );
         let page = floating_card(column![head, divider::divider(), body].width(Fill)).height(Fill);
         let content = crate::dir_row![nav, page]
             .spacing(settings::GUTTER)
@@ -408,7 +410,12 @@ impl Dialog {
             let heading = Some(heading).filter(|h| !h.is_empty());
             page = page.push(section(heading, None, move || rows));
         }
-        container(page).padding([space::PAGE[1], 0.0]).into()
+        container(page)
+            .padding(
+                iced::Padding::from([space::PAGE[1], 0.0])
+                    .bottom(space::PAGE[1] - crate::shared::kit::scroll::CARD_INSET),
+            )
+            .into()
     }
 
     /// Rows of every section by their titles, in the order asked (Settings > Studio shows the

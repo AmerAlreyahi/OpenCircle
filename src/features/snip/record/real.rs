@@ -184,6 +184,13 @@ impl Real {
     /// Tests: a live session (no source, no sound) that has already raised `fault`.
     #[cfg(test)]
     pub fn with_fault(fault: Fault, why: &str) -> Real {
+        let path = std::env::temp_dir().join(format!("oc-p06-{}.mp4", std::process::id()));
+        Real::with_fault_at(fault, why, path)
+    }
+
+    /// Tests: `with_fault`, writing to `path` (a test that moves or reads the file needs its own).
+    #[cfg(test)]
+    pub fn with_fault_at(fault: Fault, why: &str, path: PathBuf) -> Real {
         struct Null;
         impl encode::Sink for Null {
             fn video(&mut self, _: &[u8], _: Duration) -> Result<(), String> {
@@ -203,7 +210,6 @@ impl Real {
             Box::new(Null),
         );
         session.raise(fault, why);
-        let path = std::env::temp_dir().join(format!("oc-p06-{}.mp4", std::process::id()));
         Real {
             live: Some(Live {
                 session,
@@ -216,28 +222,22 @@ impl Real {
 
     /// Opens the encoder, the screen and the sound and starts at once.
     pub fn begin(&mut self, req: &Request) -> Result<(), Failure> {
-        let refused = |why: String| {
-            crate::log!("[opencircle] recording could not start: {why}");
-            Failure {
-                fault: Fault::Refused,
-                note: why,
-            }
-        };
+        // (the raw reason goes to the log; the card says it in plain words, and where a missing
+        // plugin is the cause (Linux) how to fix it)
         let plan = encode::plan(!req.audio_only).map_err(|why| {
-            crate::log!("[opencircle] recording could not start: {why}");
-            Failure {
-                fault: Fault::Encoder,
-                note: why,
-            }
+            let hint = match cfg!(target_os = "linux") {
+                true => crate::t!(rec_err_gst).to_string(),
+                false => String::new(),
+            };
+            fail(Fault::Encoder, &why, hint)
         })?;
         no_pipewire(req, crate::shared::platform::capture::pipewire_missing())?;
         let dir = files::temp_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| refused(e.to_string()))?;
-        let free = crate::shared::platform::sys::disk::free_bytes(&dir);
-        if free.is_some_and(|f| f < START_FREE) {
-            return Err(refused("less than 2 GB free".into()));
-        }
+        make_room(&dir, crate::shared::platform::sys::disk::free_bytes)?;
         let path = files::new_temp(&dir, plan.ext);
+        // (the file can be made: else the folder's card, not the encoder's)
+        std::fs::File::create(&path)
+            .map_err(|e| fail(Fault::TempFolder, &e.to_string(), place_of(&dir)))?;
         let inputs = open_inputs(req, &|kind| {
             audio::Input::open(kind).map(|i| Box::new(Sound(i)) as Box<dyn AudioIn>)
         })?;
@@ -252,10 +252,12 @@ impl Real {
                     Box::new(move || Box::new(Screen(Frames::open((x, y, w, h)))));
                 (Some(fmt), Some(open))
             }
-            (false, None) => return Err(refused("no area to record".into())),
+            (false, None) => return Err(fail(Fault::Refused, "no area to record", String::new())),
             (true, _) => (None, None),
         };
-        let sink = FileSink::open(&path, video, !inputs.is_empty()).map_err(refused)?;
+        // (the encoder that would not open: the Encoder card; its reason is in the log only)
+        let sink = FileSink::open(&path, video, !inputs.is_empty())
+            .map_err(|why| fail(Fault::Encoder, &why, String::new()))?;
         let probe = path.clone();
         let mut cfg = Config::new(
             fps,
@@ -400,6 +402,36 @@ impl Real {
                 files::unmark(&path);
             });
         }
+    }
+}
+
+/// A start that failed for `fault`: `why` (the raw reason) goes to the log, `note` is what the
+/// card puts in its words (a drive, a folder, or a fix; "" = the card's own words).
+fn fail(fault: Fault, why: &str, note: String) -> Failure {
+    crate::log!("[opencircle] recording could not start: {why}");
+    Failure { fault, note }
+}
+
+/// The place the cards of a full disk and an unusable folder name: the drive on Windows ("C:"),
+/// else the folder itself.
+fn place_of(dir: &Path) -> String {
+    match dir.components().next() {
+        Some(std::path::Component::Prefix(p)) => p.as_os_str().to_string_lossy().into_owned(),
+        _ => dir.display().to_string(),
+    }
+}
+
+/// The folder a recording is written in exists (made if need be) and has the room a start needs
+/// (`free` says how many bytes it has, when it can be told): else the card of its own cause,
+/// never "your desktop said no".
+fn make_room(dir: &Path, free: impl FnOnce(&Path) -> Option<u64>) -> Result<(), Failure> {
+    std::fs::create_dir_all(dir)
+        .map_err(|e| fail(Fault::TempFolder, &e.to_string(), place_of(dir)))?;
+    match free(dir) {
+        Some(f) if f < START_FREE => {
+            Err(fail(Fault::DiskLow, "less than 2 GB free", place_of(dir)))
+        }
+        _ => Ok(()),
     }
 }
 
@@ -630,6 +662,34 @@ mod tests {
             assert_eq!(asked.borrow().contains(&Kind::Mic(None)), mic.is_some());
             assert_eq!(inputs.iter().filter(|(c, _)| *c == Chan::Sound).count(), 1);
         }
+    }
+
+    /// M6: a start that cannot make its folder, or has no room, fails with its own cause (its own
+    /// card), never "your desktop said no".
+    #[test]
+    fn m6_a_start_failure_has_its_own_cause() {
+        let dir = crate::shared::paths::test_dir("m6-room");
+        std::fs::write(dir.join("file"), b"x").unwrap();
+        let blocked = make_room(&dir.join("file").join("tmp"), |_| Some(u64::MAX)).unwrap_err();
+        assert_eq!(blocked.fault, Fault::TempFolder);
+        assert_eq!(
+            blocked.note,
+            place_of(&dir.join("file").join("tmp")),
+            "the card names it"
+        );
+        let full = make_room(&dir, |_| Some(START_FREE - 1)).unwrap_err();
+        assert_eq!(full.fault, Fault::DiskLow);
+        assert_eq!(
+            full.note,
+            dir.display().to_string(),
+            "the card names the folder"
+        );
+        assert!(make_room(&dir, |_| Some(START_FREE)).is_ok());
+        assert!(
+            make_room(&dir, |_| None).is_ok(),
+            "an unknown room never blocks a start"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// R04C live (Windows PC or VM; play a tone first): an audio-only recording of 5 s with the

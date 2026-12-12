@@ -29,12 +29,23 @@ fn recordings_in(
     let own = if audio_only { "Music" } else { "Videos" };
     base.map(|d| d.join("OpenCircle"))
         .or_else(|| pictures.map(|d| d.join("OpenCircle").join("Recordings")))
-        .or_else(|| home.map(|h| h.join(own).join("OpenCircle")))
+        .or_else(|| in_home(own, home))
+}
+
+/// `~/<own>/OpenCircle`: the folder used when the OS names no user folder (minimal Linux installs).
+fn in_home(own: &str, home: Option<PathBuf>) -> Option<PathBuf> {
+    home.map(|h| h.join(own).join("OpenCircle"))
 }
 
 /// Where saves go when no folder is set: the Pictures folder + `OpenCircle`.
 pub fn pictures_folder() -> Option<PathBuf> {
-    dirs::picture_dir().map(|p| p.join("OpenCircle"))
+    pictures_in(dirs::picture_dir(), dirs::home_dir())
+}
+
+fn pictures_in(pictures: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    pictures
+        .map(|p| p.join("OpenCircle"))
+        .or_else(|| in_home("Pictures", home))
 }
 
 /// `<data>/OpenCircle` (the temp folder when the OS has no data folder).
@@ -149,6 +160,21 @@ mod tests {
     }
 
     use super::*;
+
+    /// Snip's Save needs a folder even when user-dirs.dirs has no Pictures entry.
+    #[test]
+    fn pictures_fall_back_to_the_home_folder() {
+        let home = Some(PathBuf::from("/home/me"));
+        assert_eq!(
+            super::pictures_in(None, home.clone()),
+            Some(PathBuf::from("/home/me/Pictures/OpenCircle"))
+        );
+        assert_eq!(
+            super::pictures_in(Some(PathBuf::from("/x/Pics")), home),
+            Some(PathBuf::from("/x/Pics/OpenCircle"))
+        );
+        assert_eq!(super::pictures_in(None, None), None);
+    }
 
     /// Today's names, relative to the data / config root: the table is the contract
     /// and changes only with a migration.

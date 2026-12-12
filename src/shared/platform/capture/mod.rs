@@ -13,6 +13,8 @@ pub(crate) mod screencast;
 pub mod shrink;
 pub mod uia;
 pub mod window_rect;
+#[cfg(target_os = "linux")]
+mod wl_layout;
 
 use window_rect::WinRect;
 

@@ -93,6 +93,10 @@ pub struct TrimPlayer {
     /// What is being saved is an export of the menu (its words say "Saving…", not "the trimmed
     /// recording").
     pub exporting: bool,
+    /// The recording's length is known. Unknown (a file whose header does not say it and the
+    /// probe has not answered): the handles stay put and nothing is cut, the whole file is
+    /// kept; the length reaches an open player when it is read (`set_length`).
+    pub known: bool,
 }
 
 impl TrimPlayer {
@@ -110,6 +114,24 @@ impl TrimPlayer {
             asking: false,
             menu: false,
             exporting: false,
+            known: true,
+        }
+    }
+
+    /// A player for a recording of unknown length: the whole file, handles locked.
+    pub fn unknown(audio_only: bool) -> Self {
+        Self {
+            known: false,
+            ..Self::new(audio_only, crate::features::snip::record::length::OPEN_END)
+        }
+    }
+
+    /// The length was read: the handles work from now on (the range was the whole file).
+    pub fn set_length(&mut self, duration: Duration) {
+        // (a zero length is no length: the handles stay locked)
+        if !self.known && !duration.is_zero() {
+            self.known = true;
+            self.range = TrimRange::full(duration);
         }
     }
 
@@ -131,7 +153,10 @@ impl TrimPlayer {
     }
 
     fn subtitle(&self) -> String {
-        let dur = clock::short(self.range.duration);
+        let dur = match self.known {
+            true => clock::short(self.range.duration),
+            false => t!(trim_len_unknown).to_string(),
+        };
         let kind = if self.audio_only {
             t!(trim_audio_kind)
         } else {
@@ -195,6 +220,12 @@ impl TrimPlayer {
                 self.saving = Some(0.0);
                 self.exporting = true;
                 Action::Export(item)
+            }
+            // (an unknown length has no timeline to move on: the whole file is kept)
+            Msg::DragStart(..) | Msg::Key(TrimKey::Left { .. } | TrimKey::Right { .. })
+                if !self.known =>
+            {
+                Action::None
             }
             Msg::TogglePlay | Msg::Key(TrimKey::Space) => {
                 if self.range.playhead >= self.range.end || self.range.playhead < self.range.start {
@@ -427,6 +458,16 @@ impl TrimPlayer {
 
 #[cfg(test)]
 mod tests {
+    /// M3 (round 3): a length of zero never unlocks the handles.
+    #[test]
+    fn m3_a_zero_length_keeps_the_handles_locked() {
+        let mut tp = TrimPlayer::unknown(false);
+        tp.set_length(Duration::ZERO);
+        assert!(!tp.known);
+        tp.set_length(Duration::from_secs(9));
+        assert!(tp.known && tp.range.duration == Duration::from_secs(9));
+    }
+
     use super::*;
     use crate::shared::kit::testing::{arabic, golden, shot};
 

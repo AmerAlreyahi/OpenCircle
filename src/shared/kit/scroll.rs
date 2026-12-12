@@ -10,6 +10,30 @@ use super::tokens::radius;
 /// The scrollbar's width.
 pub const WIDTH: f32 = 5.0;
 
+/// A scroll area filling a rounded card keeps this far from the card's top and bottom edge, so
+/// scrolled content never runs into the rounded border (the page's own padding is this much less).
+pub const CARD_INSET: f32 = 12.0;
+
+/// `area` (a scroll area that fills a card) kept `CARD_INSET` clear of the card's top and bottom.
+pub fn inset<'a, Message: 'a>(
+    area: impl Into<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    iced::widget::container(area)
+        .padding(iced::Padding::from([CARD_INSET, 0.0]))
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+}
+
+/// As `inset`, for a scroll area that sits under a header in its card: only the bottom is inset.
+pub fn inset_bottom<'a, Message: 'a>(
+    area: impl Into<Element<'a, Message>>,
+) -> iced::widget::Container<'a, Message> {
+    iced::widget::container(area)
+        .padding(iced::Padding::ZERO.bottom(CARD_INSET))
+        .width(iced::Length::Fill)
+        .height(iced::Length::Fill)
+}
+
 /// Scrolls down. Right to left its bar is on the left (`Scroll`).
 pub fn scroll<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Scroll<'a, Message> {
     let rtl = super::dir::rtl();
@@ -370,8 +394,6 @@ mod floating_bar {
     type R = iced::Renderer;
     type T = iced::Theme;
 
-    /// Clear of the card's rounded corners, top and bottom.
-    const INSET: f32 = 12.0;
     const MIN_THUMB: f32 = 24.0;
     /// The bar stays this long after the last scroll, then fades over `FADE`.
     const HOLD: Duration = Duration::from_millis(900);
@@ -397,10 +419,8 @@ mod floating_bar {
 
     impl State {
         fn track(&self) -> (f32, f32) {
-            (
-                self.view.y + INSET,
-                (self.view.height - 2.0 * INSET).max(1.0),
-            )
+            // (the scroll area itself is `CARD_INSET` clear of the card's corners)
+            (self.view.y, self.view.height.max(1.0))
         }
         fn length(&self) -> f32 {
             let (_, h) = self.track();

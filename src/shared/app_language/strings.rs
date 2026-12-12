@@ -3106,18 +3106,36 @@ strings! {
         | "سجّل بدون ميكروفون";
     rec_try_again: "Try again"
         | "حاول مرة أخرى";
-    rec_err_encoder: "Recording needs GStreamer plugins"
-        | "التسجيل يحتاج إلى إضافات GStreamer";
-    rec_err_encoder_d: "Install your system's GStreamer video plugins, then try again."
-        | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى.";
+    rec_err_encoder: "Recording could not start"
+        | "تعذّر بدء التسجيل";
+    rec_err_encoder_d: "The recorder did not start on this PC. Try again, or restart OpenCircle."
+        | "لم يبدأ المسجّل على هذا الجهاز. حاول مرة أخرى أو أعد تشغيل OpenCircle.";
     rec_err_pipewire: "Screen recording needs GStreamer's PipeWire plugin (gstreamer1.0-pipewire); install it, then restart OpenCircle."
         | "تسجيل الشاشة يحتاج إلى إضافة PipeWire لـ GStreamer (gstreamer1.0-pipewire)؛ ثبّتها ثم أعد تشغيل OpenCircle.";
     rec_err_write: "The recording could not be written"
         | "تعذّرت كتابة التسجيل";
     rec_err_write_d: "What was recorded before is kept. Check the disk, then record again."
         | "ما سُجّل قبل ذلك محفوظ. تحقق من القرص ثم سجّل مرة أخرى.";
+    rec_err_write_keep: "Save what was recorded"
+        | "احفظ ما سُجّل";
     rec_save_failed: "The recording could not be saved. It is kept: press Save to try again."
         | "تعذّر حفظ التسجيل. هو محفوظ: اضغط حفظ للمحاولة مرة أخرى.";
+    rec_err_disk: "Not enough disk space"
+        | "لا توجد مساحة كافية على القرص";
+    rec_err_disk_d: "Nothing was recorded. Recording needs 2 GB free on {}: free some space there, then try again."
+        | "لم يُسجَّل شيء. يحتاج التسجيل إلى 2 غيغابايت فارغة على {}: أخلِ بعض المساحة هناك ثم حاول مرة أخرى.";
+    rec_err_folder: "The recording folder could not be used"
+        | "تعذّر استخدام مجلد التسجيل";
+    rec_err_folder_d: "Nothing was recorded. Check that {} can be written to, then try again."
+        | "لم يُسجَّل شيء. تحقق من إمكانية الكتابة على {} ثم حاول مرة أخرى.";
+    trim_len_unknown: "Length not known yet"
+        | "الطول غير معروف بعد";
+    rec_move_busy: "The recording is still being saved. Wait for it."
+        | "ما زال التسجيل قيد الحفظ. انتظر حتى ينتهي.";
+    rec_err_gst: "Install your system's GStreamer video plugins, then try again."
+        | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى.";
+    rec_one_screen: "The area spans two screens: only the screen with the larger part is recorded."
+        | "المنطقة تمتد على شاشتين: تُسجَّل الشاشة التي تحوي الجزء الأكبر منها فقط.";
     rec_err_refused: "Your desktop said no"
         | "رفض سطح المكتب الطلب";
     rec_err_refused_d: "Nothing was recorded. Try again and allow screen sharing when the desktop asks."

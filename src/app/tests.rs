@@ -411,6 +411,63 @@ fn an_installed_copys_update_waits_for_restart_now() {
     assert!(app.update.is_some(), "it did not run: kept for another try");
 }
 
+/// H2 through the App: Restart now with unsaved Studio drawings asks the Studio's question
+/// first (no restart yet); the answer's Quit goes on to the restart (it is consumed there,
+/// not run as a plain quit); Cancel ends the wish, so a later quit is a quit.
+#[test]
+fn restart_now_with_unsaved_drawings_asks_and_the_answer_goes_on() {
+    use crate::app::windows::Msg as W;
+    use crate::features::snip::annotate::{Message as Edit, Tool};
+    use crate::features::snip::screens::studio as st;
+    use crate::shared::update::{Event, Install, Staged};
+    let staged = Staged {
+        version: "9.9.9".into(),
+        file: std::env::temp_dir().join("oc-update-test-no-setup.exe"),
+        sha256: [0; 32],
+        dir: std::env::temp_dir().join("oc-update-test-never-made"),
+        install: Install::Setup(r"C:\Program Files\OpenCircle\opencircle.exe".into()),
+        notes: String::new(),
+        url: String::new(),
+    };
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(Trigger::Update(Event::Ready(staged))));
+    let _ = app.windows.open_studio(Some(st::Picture::Crop(Crop {
+        width: 40,
+        height: 30,
+        rgba: vec![255; 40 * 30 * 4],
+    })));
+    let studio = |app: &mut App, m: st::Msg| {
+        let _ = app.update(Message::Windows(W::Studio(m)));
+    };
+    studio(&mut app, st::Msg::Editor(Edit::Tool(Tool::Pen)));
+    for m in [
+        Edit::Press(Point::new(2.0, 2.0)),
+        Edit::Move(Point::new(30.0, 20.0)),
+        Edit::Release,
+    ] {
+        studio(&mut app, st::Msg::Editor(m));
+    }
+    assert!(app.windows.studio_dirty());
+    // asks first, with the restart waiting on the answer
+    let _ = app.update(Message::Trigger(Trigger::RestartToUpdate));
+    assert!(
+        app.windows.studio().is_some_and(st::Studio::asking),
+        "the question shows"
+    );
+    // Cancel: no restart is left waiting; a quit now is a plain quit
+    studio(&mut app, st::Msg::Cancel);
+    assert!(!app.windows.take_restart());
+    // again; Don't save: the Studio's Quit comes back and is the restart's
+    let _ = app.update(Message::Trigger(Trigger::RestartToUpdate));
+    studio(&mut app, st::Msg::DontSave);
+    let _ = app.update(Message::Trigger(Trigger::Quit));
+    assert!(!app.windows.take_restart(), "the restart took it");
+    assert!(
+        app.update.is_some(),
+        "the restart did not run (no setup here): kept"
+    );
+}
+
 #[test]
 fn a_shortcut_while_open_brings_the_overlay_back_and_says_so() {
     let mut app = App::idle(window::Id::unique());
@@ -1306,6 +1363,43 @@ fn the_snip_timer_comes_from_settings_and_runs_once_per_snip() {
     let mut app = App::idle(window::Id::unique());
     let _ = app.open(Instant::now(), shot());
     assert!(!app.snip_pill());
+}
+
+/// Polish 4: a new Snip drops the old one's "Snip closed . Undo" at once: the pill goes, and
+/// neither its Undo nor Ctrl+Z can bring the old drawings back into the new Snip.
+#[test]
+fn polish_a_new_snip_drops_the_pending_snip_undo() {
+    let mut app = App::idle(window::Id::unique());
+    let image = crate::features::snip::annotate::Image {
+        width: 2,
+        height: 2,
+        rgba: vec![0; 16],
+    };
+    app.snip_undo = Some((
+        1,
+        Box::new(crate::features::snip::annotate::Annotator::new(image, 1.0)),
+    ));
+    let rule = crate::shared::widget::Dismiss::once(crate::features::snip::app::snip::UNDO_MS);
+    app.snip_undo_count = Some((
+        1,
+        crate::shared::widget::dismiss::Countdown::new(rule, Instant::now()),
+    ));
+    let _ = app.windows.toast_with(
+        "Snip closed",
+        crate::app::screens::toast::Tone::Neutral,
+        None,
+        crate::features::snip::app::snip::UNDO_MS,
+        Some("Undo"),
+    );
+    assert_eq!(app.windows.toasts().len(), 1, "the pill is up");
+    let mut shot = a_shot().unwrap();
+    shot.snip = Some((pick::Kind::Region, Vec::new(), None, Vec::new()));
+    let _ = app.open(Instant::now(), Ok(shot));
+    assert!(app.snip_undo.is_none() && app.snip_undo_count.is_none());
+    assert!(app.windows.toasts().is_empty(), "the pill closes at once");
+    // Ctrl+Z in the new Snip: nothing to bring back
+    let _ = app.update(Message::SnipUndoKey);
+    assert!(app.windows.studio_mut().is_none());
 }
 
 /// The owner's VM (2026-10-31): a full-height window on the right half of a

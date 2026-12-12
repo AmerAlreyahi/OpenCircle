@@ -10,7 +10,7 @@ use std::time::Duration;
 use super::{FileSink, Plan, RatePlan, VideoFmt, keyframe_interval};
 use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, cut_fraction, quote_location};
 
-/// How long closing the file may take.
+/// How long the file may stand still while it closes (a slow drive keeps it changing).
 const CLOSE: Duration = Duration::from_secs(20);
 /// Deadline for the first encoded video buffer to reach `mux` (or post a caps/encoder error).
 const MUX_PROBE_WAIT: Duration = Duration::from_millis(500);
@@ -550,6 +550,29 @@ fn copy_demux_line(
     })
 }
 
+/// The length of a recording whose header does not say it (a `.webm`, an MP4 that was never
+/// finalised): its demuxer's compressed buffers are read to the end (no decoder, no converter)
+/// and the last time stamp is the length, a frame short at most. `None`: nothing could be read.
+pub(super) fn length_of(src: &Path) -> Option<Duration> {
+    let gst = Gst::get()?;
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
+    let sound = matches!(ext, "ogg" | "m4a");
+    let line = copy_demux_line(|e| gst.has(e), src, ext, sound, sound).ok()?;
+    let dec = gst.decode(&line).ok()?;
+    let (mut last, mut seen) = (None, std::time::Instant::now());
+    while seen.elapsed() < STALL {
+        match dec.pull(sound, Duration::from_millis(50)) {
+            Some(sample) => {
+                last = last.max(sample.pts());
+                seen = std::time::Instant::now();
+            }
+            None if dec.ended(sound) || dec.error().is_some() => break,
+            None => {}
+        }
+    }
+    last.filter(|d| !d.is_zero())
+}
+
 /// The second half: one appsrc per stream, with the caps the demuxer gave, into the container's
 /// muxer and the file `dst` (each stream asks the muxer for its own pad by name: an unnamed
 /// request takes the first template whatever the caps).
@@ -764,7 +787,7 @@ pub(super) fn trim_copy(
         feed.push_sample(if take_video { "vsrc" } else { "asrc" }, &sample, shift)?;
         progress(cut_fraction(base_ns, t.as_nanos() as i64, end_ns));
     }
-    feed.finish_unless(CLOSE, cancel)?;
+    feed.finish_unless(CLOSE, cancel, dst)?;
     progress(1.0);
     Ok(())
 }
@@ -1180,7 +1203,7 @@ impl Imp {
             }
         }
         match self.feed.take() {
-            Some(feed) => feed.finish(CLOSE),
+            Some(feed) => feed.finish(CLOSE, &self.path),
             None => Err("the writer is closed".into()),
         }
     }

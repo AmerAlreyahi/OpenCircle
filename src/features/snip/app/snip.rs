@@ -269,7 +269,7 @@ impl App {
         o.zoom = None;
         o.purpose = Purpose::Snip(Box::new(snip));
         o.bar_left = None; // a new session: the widget opens at the remembered spot, not an old drop
-        let extras = self.snip_extras(read);
+        let extras = Task::batch([self.snip_extras(read), self.snip_undo_drop()]);
         let Some(area) = picked else {
             return Task::batch([self.snip_next(None), extras]);
         };
@@ -359,6 +359,16 @@ impl App {
         .map(move |()| Message::Snip(pick::Msg::Shoot(kind)))
     }
 
+    /// The freeze hint goes after its 2 s (no frame clock while still).
+    pub(crate) fn snip_hint_timer(&self) -> Task<Message> {
+        let opening = self.opening;
+        background(|tx| {
+            std::thread::sleep(std::time::Duration::from_secs(pick::HINT_SECS));
+            let _ = tx.unbounded_send(());
+        })
+        .map(move |()| Message::Snip(pick::Msg::HintGone(opening)))
+    }
+
     /// Snip's slow extras, on threads: the Recent strip, and (Windows) the
     /// controls of each window the snip asks for (`read`, see
     /// `Snip::set_reader`), for outlines and snapping.
@@ -367,14 +377,8 @@ impl App {
             let _ = tx.unbounded_send(crate::shared::history::recent::load());
         })
         .map(|recent| Message::Snip(pick::Msg::Recent(recent)));
-        // the freeze hint goes after its 2 s (no frame clock while still)
         let opening = self.opening;
-        let hint = background(|tx| {
-            std::thread::sleep(std::time::Duration::from_secs(pick::HINT_SECS));
-            let _ = tx.unbounded_send(());
-        })
-        .map(move |()| Message::Snip(pick::Msg::HintGone(opening)));
-        let recent = Task::batch([recent, hint]);
+        let recent = Task::batch([recent, self.snip_hint_timer()]);
         if !cfg!(windows) {
             return recent;
         }
@@ -1012,6 +1016,16 @@ impl App {
         let rule = crate::shared::widget::Dismiss::once(UNDO_MS);
         self.snip_undo_count = Some((n, Countdown::new(rule, Instant::now())));
         Task::batch([finished, older, pill])
+    }
+
+    /// A new Snip starts: the old one's "Snip closed . Undo" is over (pill and kept drawings), so
+    /// its Undo, or Ctrl+Z, can never bring the old drawings into the new Snip.
+    pub(crate) fn snip_undo_drop(&mut self) -> Task<Message> {
+        self.snip_undo_count = None;
+        if self.snip_undo.take().is_none() {
+            return Task::none();
+        }
+        self.windows.close_action_toasts().map(Message::Windows)
     }
 
     /// Another OpenCircle window that has its own Ctrl+Z (the Studio, Settings, the AI

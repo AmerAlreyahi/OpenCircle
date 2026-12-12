@@ -54,6 +54,29 @@ pub fn suffix(n: u32) -> String {
 /// a second save in the same second never overwrites the first.
 fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    write_new_with(folder, stamp, ext, |file| file.write_all(bytes))
+}
+
+/// `write_new` with the writing given. The picture goes to a temp file first, then the
+/// name is taken (created exclusively) and the temp file renamed onto it: a write that
+/// fails part way (a full disk) leaves no cut-off `OpenCircle-<stamp>.<ext>` behind.
+fn write_new_with(
+    folder: &Path,
+    stamp: &str,
+    ext: &str,
+    put: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    static PARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let part = PARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = folder.join(format!(
+        ".OpenCircle-{stamp}-{}-{part}.part",
+        std::process::id()
+    ));
+    let written = std::fs::File::create(&tmp).and_then(|mut file| put(&mut file));
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     for n in 1u32.. {
         let suffix = suffix(n);
         let path = folder.join(format!("OpenCircle-{stamp}{suffix}.{ext}"));
@@ -62,9 +85,18 @@ fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Re
             .create_new(true)
             .open(&path)
         {
-            Ok(mut file) => return file.write_all(bytes),
+            // the name is ours now (empty for an instant); the finished picture takes its place
+            Ok(_) => {
+                return std::fs::rename(&tmp, &path).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(&tmp);
+                });
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
+            Err(e) => {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(e);
+            }
         }
     }
     unreachable!()
@@ -235,6 +267,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// L13: a write that fails part way (a full disk) leaves no cut-off picture, and no
+    /// temp file; a good save leaves only the picture.
+    #[test]
+    fn a_failed_write_leaves_no_cut_off_file() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("oc-save-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let failed = super::write_new_with(&dir, "2026-01-01_00-00-00", "png", |file| {
+            file.write_all(b"half a picture")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "disk full");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing left");
+        super::write_new(&dir, "2026-01-01_00-00-00", "png", b"whole").unwrap();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["OpenCircle-2026-01-01_00-00-00.png"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_long_folder_is_cut_to_its_tail_for_the_pill() {
         let long = std::path::Path::new("/home/someone/a/very/long/path/to/Pictures/OpenCircle");
@@ -248,7 +302,8 @@ mod tests {
     fn the_default_folder_is_pictures_opencircle() {
         if let Some(p) = super::default_folder() {
             assert!(p.ends_with("OpenCircle"));
-            assert_eq!(p.parent(), dirs::picture_dir().as_deref());
+            let own = dirs::picture_dir().or_else(|| dirs::home_dir().map(|h| h.join("Pictures")));
+            assert_eq!(p.parent(), own.as_deref());
         }
     }
 
