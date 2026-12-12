@@ -45,14 +45,7 @@
       }
     ]
   },
-  "waiting": [
-    {
-      "id": "Q-03",
-      "question": "What does the new design cover?",
-      "recommended": "Settings v2 + the app-wide look + the Snip widget per mode, one canvas round",
-      "blocks": "N-01"
-    }
-  ],
+  "waiting": [],
   "releases": [
     {
       "version": "0.4.0",
@@ -255,7 +248,7 @@
         {
           "id": "N-01",
           "title": "Design stage 1: prototypes of the recording widgets + Open with (owner OK), then stage 2: all of Settings",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "R-01",
@@ -427,19 +420,19 @@
     {
       "version": "0.6.2",
       "name": "Shared widget behaviours + widget sizes",
-      "status": "planned",
+      "status": "shipped",
       "why": "Owner 2026-12-02: no big visual change or new feature set, so a patch version (0.6.2), not 0.7.0.",
       "outcome": "Every floating widget gets its behaviours from shared building blocks it opts into; one widget size system with S/M/L/XL; a video's sound can be saved alone.",
       "items": [
         {
           "id": "W-01",
           "title": "FIRST PRIORITY (owner 2026-11-30, refined 2026-12-02): shared widget behaviours, not one copied Snip logic. Each behaviour (anywhere on any screen, drag across monitors, remembered spot, docking, Esc/Back, scaling, never in captures, pickable in Snip, clickable above the Snip overlay, never takes the keyboard, stays on top after a hand-off ...) is ONE shared kit part; each widget opts into the set it needs (most: the Snip set; the Steps strip: its own set); no per-widget exceptions; a future widget imports an existing behaviour directly. Starts with an audit of every widget (recording bar, capture widget, result widgets, pills, Steps strip, pins, chat, trim player) against the behaviours",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "W-02",
           "title": "One widget size system (owner 2026-12-02): icon size, bar height, padding, radius, text size ... come from shared size tokens for every widget; a new General setting 'Widget size: S / M / L / XL' scales all widgets together",
-          "status": "todo",
+          "status": "done",
           "depends": [
             "W-01"
           ]
@@ -447,7 +440,7 @@
         {
           "id": "R-15",
           "title": "Save the sound alone (owner 2026-12-02): in a recorded video's preview, an option to save only its sound as an audio file",
-          "status": "todo",
+          "status": "done",
           "depends": [
             "W-01"
           ]
@@ -455,17 +448,17 @@
         {
           "id": "R-16",
           "title": "Trim save (owner 2026-12-02, shots of a 57:51 1920x1080 recording): (1) nothing trimmed -> no processing: keep the file / say 'Already saved' (or Save disabled until a handle moves); (2) trimming copies the streams without re-encoding (cut at the nearest keyframe, seconds even for an hour, no quality loss, like LosslessCut / Photos / QuickTime); frame-exact re-encode only as an explicit choice; (3) SEVERE: on the owner's PC the whole trim view FROZE during that save (no video, no controls, stuck at 0%): the save must run off the UI thread, progress must move, Stop must always work, never a frozen window - top priority of 0.6.2 (or 0.6.1 if it is a 0.6.1 regression); P-10 follow-ups: Save as copy with nothing trimmed still re-encodes; trim decodes from 0 (seek to start); a stream ending long before the other can still stall (SendStreamTick); sound-vs-picture length test on Windows",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "R-17",
           "title": "Windows recordings (owner 2026-12-02, 57:51 1080p30 meeting, 2.06 GB at ~5.1 Mbit/s): (1) VLC shows grey/colour block smearing at slide changes and after seeking, the Windows player plays it clean; suspected rare keyframes (long GOP) from the Media Foundation encoder + fragmented MP4: set a short keyframe interval (1-2 s) and check the stream in VLC/ffprobe; (2) smaller files: screen-content-friendly rate control (VBR/quality-based, ~1.5-2 Mbit/s at 1080p30 for slides) - size vs quality checked on real content; (3) owner 2026-12-02: research the best-optimised recording (better quality, smaller files, less CPU/GPU: hardware encoder, screen-content rate control, keyframes) + recording settings: quality/resolution (e.g. 1080p / 720p / original), frame rate (e.g. 15/30/60), defaults = the best-optimised choice so nobody has to touch them; RULE (owner 2026-12-02): the resolution choice SCALES the whole recorded area down (e.g. a full-HD screen recorded at 720p = the entire screen, smaller), never crops; aspect ratio kept; for an area or window the same: all of it, scaled",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "R-18",
           "title": "Save options after a recording / trim (owner 2026-12-02): export choices next to Save: MP4 (default), without sound, GIF (best for short trimmed clips: size/fps sensible defaults, warn on long clips), and 'sound only' (R-15); one export menu in the trim view and the result widget",
-          "status": "todo",
+          "status": "done",
           "depends": [
             "R-16"
           ]
@@ -473,6 +466,46 @@
         {
           "id": "R-19",
           "title": "Recording area border (owner 2026-12-02): during an AREA recording show a thin outline around the recorded area (click-through, never in the recording); none exists today (v0.6.0 has none either). Design round + owner OK first; reuse the Hide-zone outline window",
+          "status": "done"
+        }
+      ],
+      "shipped": "2026-12-12"
+    },
+    {
+      "version": "0.6.3",
+      "name": "Speed + bug fixes",
+      "status": "in-progress",
+      "why": "Owner 2026-12-12: the reviewed speed work and the bug-hunt fixes ship as a patch before 0.7.0.",
+      "outcome": "Faster recording, trim, translate and exports; 26 bug-hunt fixes; #169 Wayland HiDPI capture; softer window buttons, borderless main cards, inner padding on scrolling cards.",
+      "items": [
+        {
+          "id": "S-01",
+          "title": "Speed work P1-P4 (reviewed branches)",
+          "status": "done"
+        },
+        {
+          "id": "B-01",
+          "title": "Bug hunt: core fixes (13 findings, per-user control pipe on Windows)",
+          "status": "done"
+        },
+        {
+          "id": "B-02",
+          "title": "Bug hunt: recording fixes (+ Linux RC-pass fixes: Share-dialog Cancel card, slow-drive close wait, Music folder, Pictures fallback)",
+          "status": "done"
+        },
+        {
+          "id": "B-03",
+          "title": "#169 KDE/GNOME Wayland HiDPI capture scale",
+          "status": "done"
+        },
+        {
+          "id": "B-04",
+          "title": "Owner polish: card padding, softer caption buttons, no edge on the main cards, Undo pill dropped by a new Snip",
+          "status": "done"
+        },
+        {
+          "id": "B-05",
+          "title": "Known issue: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
           "status": "todo"
         }
       ]
@@ -701,6 +734,11 @@
     {
       "id": "L-13",
       "title": "Blur zones in a live screen share (owner idea 2026-12-02, parked): Discord/Teams capture the screen themselves, so OpenCircle can't change it; best route a 'share view' window (a live copy of the screen with the blur zones) the user shares instead of the screen; a virtual camera is the heavier alternative (driver needed). Research + prototype first"
+    },
+    {
+      "id": "L-14",
+      "status": "todo",
+      "title": "Liquid glass, the way Lucidra builds it (owner 2026-12-12: plan only, do not build yet). Lucidra (../Apps/lucidra, crates/lucidra-kit/src/glass/, ADR 0008, docs/design/glass-options/) draws real refracting glass in iced 0.14 on wgpu: a custom shader widget whose WGSL is ported from liquid-rust (MIT OR Apache-2.0: Snell's-law edge bevel, per-channel dispersion, blur pyramid); the backdrop is a small (<=1024 px) copy of what lies behind, frosted once and reused while nothing moves (no redraw when still); the CPU renderer keeps a flat translucent fill (also the 'Reduce transparency' fallback and the goldens). For OpenCircle: (1) needs the GPU renderer first (G-01; today all drawing is tiny-skia); (2) the overlay bar, Snip toolbar and menus sit over the FROZEN screenshot, so the backdrop is free and exact; (3) floating widgets over the live desktop can't see what is behind them: use the OS material there (Windows 11 Acrylic/Mica, KDE blur) or a flat fill; (4) port from liquid-rust, not from Lucidra's GPL-3.0 code (OpenCircle is MIT; the owner decides if he relicenses his own Lucidra code); (5) take the owner's chosen Lucidra glass option (not Apple's exact look), check contrast over bright pages, and keep GPU cost near zero when still. Supersedes the separate 'glass library' plan if the owner agrees."
     }
   ]
 }

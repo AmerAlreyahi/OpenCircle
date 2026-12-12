@@ -37,6 +37,10 @@ by default. It is free, MIT licensed, and has no account and no telemetry.
   <img src="docs/images/translate-before-after.png" alt="Translate in place: a page in English, then the same page in Arabic." width="49%">
 </p>
 
+<p align="center">
+  <img src="docs/images/studio.png" alt="OpenCircle Studio: a snip with an arrow and a box on the canvas, the Steps card with three steps, Copy all and Export." width="85%">
+</p>
+
 More in the [gallery](docs/gallery/README.md) and the [feature guides](docs/features/README.md).
 The clips are short recordings of the real app; third-party material in them is
 credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
@@ -108,11 +112,16 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
   records MP4 (H.264 + AAC) or `.m4a`; Linux records MP4 when x264 is installed,
   else WebM (VP8 + Opus), or `.ogg` for audio. Details:
   [Snip and annotate](docs/snip-and-annotate.md#record-video-and-audio).
-- **OpenCircle Studio.** A window for longer work on a picture: the same editor
-  with a rounded canvas, a floating Steps card (several pictures,
-  exported as images or a GIF / MP4 / WebM walkthrough), Studio Preferences, Copy
-  text, Translate, Ask AI, Edit text and Cut out on the picture. Open it from
-  the Snip toolbar, the tray or the Start menu.
+- **OpenCircle Studio.** A normal window for longer work on a picture, with the
+  same tools as Snip on a big canvas you can zoom (`Ctrl+=` / `Ctrl+-`, `Ctrl+0`
+  fits). Open it from the Snip toolbar (`Ctrl+E`, your drawings stay editable),
+  the tray, the Start menu, "Open with" on an image file, or
+  `opencircle studio [file]`; open pictures with `Ctrl+O`, a drop or `Ctrl+V`.
+  On the picture: Copy text, Translate, Ask AI, Edit text (change the words in
+  the picture) and Cut out (remove the background). The Steps card holds several
+  pictures as numbered steps and exports them as images, a Markdown or HTML page,
+  or a GIF / MP4 / WebM walkthrough with a transition. Closing with unsaved
+  drawings asks first. Details: [OpenCircle Studio](docs/snip-and-annotate.md#opencircle-studio).
 - **One bottom bar.** Ask OpenCircle AI about your screen, then Search in
   browser, Copy text, Translate and Snip. `Ctrl+C` copies the selection as an
   image (or the picked words as text), `Ctrl+S` saves it; a small pill confirms.
@@ -135,10 +144,15 @@ credited in [NOTICE](docs/NOTICE.md) and in Settings > About.
 - **In English or Arabic.** The whole app, its setup and Settings speak Arabic
   right to left when you pick it (Settings > General > App language; picking
   Arabic as your language at the first start does it too).
-- **12 themes and Active Look.** Pick a card in Settings > Appearance (light and
-  dark; until you do, it follows the system). Sapphire Glow, a soft glow round
-  the screen edge, is the default look; its colours also outline the snip area.
-  The app, tray and installer icon is the Sapphire logo.
+- **A calm, matching look.** Settings has a search box (`Ctrl+K`), a quiet
+  sidebar and one card per group, and each feature page plays a short **How it
+  works** clip. The floating widgets (the bar, the Snip toolbar, the recording
+  bar, the Steps strip, pills and menus) share one look and one size: S, M, L or
+  XL in Settings > General > Widget size. Pick one of 12 themes in Settings >
+  Appearance (light and dark; until you do, it follows the system). Sapphire
+  Glow, a soft glow round the screen edge while OpenCircle is open, is the
+  default look; its colours also outline the snip area. The app, tray and
+  installer icon is the Sapphire logo.
 - **Updates that check a signature.** Opt-in on first run. A new version
   downloads in the background and waits: a small pill above the tray offers
   **Restart now**, and What's new shows after the restart.
