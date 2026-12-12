@@ -681,8 +681,8 @@ mod tests {
         assert_eq!(full.fault, Fault::DiskLow);
         assert_eq!(
             full.note,
-            dir.display().to_string(),
-            "the card names the folder"
+            place_of(&dir),
+            "the card names the drive (Windows) or the folder"
         );
         assert!(make_room(&dir, |_| Some(START_FREE)).is_ok());
         assert!(
