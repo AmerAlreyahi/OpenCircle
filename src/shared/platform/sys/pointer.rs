@@ -31,6 +31,29 @@ pub fn probe() -> Option<Probe> {
     })
 }
 
+/// The virtual key of the primary mouse button: the left one, the right one when the buttons are
+/// swapped (left-handed setting).
+#[cfg(any(windows, test))]
+const fn primary_key(swapped: bool) -> i32 {
+    if swapped { 0x02 } else { 0x01 } // VK_RBUTTON, VK_LBUTTON
+}
+
+/// Whether the primary mouse button (left, or right when swapped) is down right now. Elsewhere
+/// (no way to ask) `true`.
+#[cfg(windows)]
+pub fn left_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    // SAFETY: no pointers; the high bit is "down now"
+    let key = primary_key(unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0);
+    (unsafe { GetAsyncKeyState(key) }) < 0
+}
+
+#[cfg(not(windows))]
+pub fn left_button_down() -> bool {
+    true
+}
+
 /// The window `hwnd`'s rectangle `[left, top, right, bottom]`; `None` once it is gone.
 #[cfg(windows)]
 pub fn window_rect(hwnd: isize) -> Option<[i32; 4]> {
@@ -50,4 +73,14 @@ pub fn probe() -> Option<Probe> {
 #[cfg(not(windows))]
 pub fn window_rect(_: isize) -> Option<[i32; 4]> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    /// P2 review: swapped mouse buttons make the right button the one a drag starts with.
+    #[test]
+    fn p2_4_the_drag_button_follows_the_swap_setting() {
+        assert_eq!(super::primary_key(false), 0x01);
+        assert_eq!(super::primary_key(true), 0x02);
+    }
 }

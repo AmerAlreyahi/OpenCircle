@@ -3923,6 +3923,7 @@ dependencies = [
  "widestring",
  "windows",
  "windows-collections",
+ "windows-core",
  "winresource",
  "xcap",
  "xcb",

@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 
 use super::{
     ANTHROPIC_API_VERSION, AiError, DEFAULT_ANTHROPIC_MODEL, Event, HttpRequest, Message, Pending,
-    Reply, Role, Tool, ToolCall, append, join_url, png_b64, run_stream,
+    Reply, Role, Tool, ToolCall, append, image_mime, join_url, png_b64, run_stream,
 };
 use crate::shared::config::AiConfig;
 use crate::shared::secrets::Secret;
@@ -117,7 +117,7 @@ pub(crate) fn build_request(
             let mut content = Vec::new();
             // Image first, then text.
             if let Some(png) = &m.image_png {
-                content.push(json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": png_b64(png)}}));
+                content.push(json!({"type": "image", "source": {"type": "base64", "media_type": image_mime(png), "data": png_b64(png)}}));
             }
             if !m.text.is_empty() {
                 content.push(json!({"type": "text", "text": m.text}));

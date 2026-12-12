@@ -318,6 +318,9 @@ impl App {
                 Ok(()) => Task::done(Message::Annotate(annotate::Message::Shared)),
                 Err(_) => Task::none(), // the sheet went without a target
             }),
+            Some(Output::DragOut(doc, jpeg)) => {
+                crate::app::background::drag_file(doc, jpeg).map(Message::Annotate)
+            }
             Some(Output::Dragged) => self.close(),
             // the same editor, its drawings and history, moves into the Studio
             Some(Output::OpenStudio) => self.open_in_studio(),
@@ -840,7 +843,8 @@ mod tests {
         {
             let mut app = snip_toolbar_open();
             dragout::TEST_DROP.set(Some(false));
-            let _ = app.on_snip_toolbar(E::DragOut);
+            let task = app.on_snip_toolbar(E::DragOut);
+            run_task(&mut app, task);
             assert!(app.editing() && app.hiding == Hiding::No, "nothing took it");
             assert!(
                 bar_names(&app).iter().any(|n| n.starts_with("Copy")),

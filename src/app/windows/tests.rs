@@ -2584,3 +2584,118 @@ fn w_g_a_closed_strip_is_no_longer_covered() {
     let _ = w.update(Msg::Closed(id));
     assert!(!w.strip_covered());
 }
+
+/// P2 item 3: the Steps strip's Copy and Copy all decode, encode and write off the UI thread.
+mod p2_steps_copy {
+    use super::*;
+    use crate::features::snip::screens::steps::{DECODES, Key, Msg as S, Step};
+    use std::sync::Arc;
+
+    fn strip_of(n: usize) -> Windows {
+        let (mut w, _, strip) = floating_windows();
+        let _ = strip;
+        for _ in 0..n {
+            let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
+            assert!(w.steps.as_mut().unwrap().1.push(step));
+        }
+        w
+    }
+
+    /// What the task's background work sends, waited for.
+    fn sent(task: Task<Msg>) -> Vec<Msg> {
+        iced_runtime::task::into_stream(task)
+            .map(iced::futures::executor::block_on_stream)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| match a {
+                iced_runtime::Action::Output(m) => Some(m),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn copied(msgs: &[Msg]) -> bool {
+        msgs.iter()
+            .any(|m| matches!(m, Msg::Steps(S::Copied(true))))
+    }
+
+    #[test]
+    fn p2_3_copy_all_never_decodes_on_the_ui_thread() {
+        let mut w = strip_of(4);
+        DECODES.with(|n| n.set(0));
+        let task = w.update(Msg::Steps(S::Key(Key::CopyAll)));
+        assert_eq!(DECODES.with(|n| n.get()), 0, "the UI thread decoded a step");
+        assert!(copied(&sent(task)), "Copy all still copies");
+        assert_eq!(
+            crate::features::circle::actions::copy::copied::image().map(|(w, _)| w),
+            Some(40 + 44 + 16 + 60 + 40)
+        );
+    }
+
+    #[test]
+    fn p2_3_copy_never_decodes_on_the_ui_thread() {
+        let mut w = strip_of(3);
+        let _ = w.update(Msg::Steps(S::Key(Key::Down))); // a step is picked
+        DECODES.with(|n| n.set(0));
+        let task = w.update(Msg::Steps(S::Key(Key::Copy)));
+        assert_eq!(DECODES.with(|n| n.get()), 0, "the UI thread decoded a step");
+        assert!(copied(&sent(task)), "Copy still copies");
+        assert_eq!(
+            crate::features::circle::actions::copy::copied::image(),
+            Some((60, 40))
+        );
+    }
+}
+
+/// P2 item 4: a pin's Copy, Save and drag-out copy the pixels and write the file off the UI thread.
+mod p2_pins {
+    use super::*;
+
+    fn sent(task: Task<Msg>) -> Vec<Msg> {
+        iced_runtime::task::into_stream(task)
+            .map(iced::futures::executor::block_on_stream)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| match a {
+                iced_runtime::Action::Output(m) => Some(m),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn p2_4_pin_copy_copies_the_pixels_off_the_ui_thread() {
+        let (mut w, pin, _) = floating_windows();
+        PIXEL_COPIES.with(|n| n.set(0));
+        let task = w.on_pin(pin, PinMsg::Copy);
+        assert_eq!(PIXEL_COPIES.with(|n| n.get()), 0, "the UI thread copied");
+        let _ = sent(task); // waits for the background work
+        assert_eq!(
+            crate::features::circle::actions::copy::copied::image(),
+            Some((200, 100))
+        );
+    }
+
+    #[test]
+    fn p2_4_pin_drag_out_writes_its_file_off_the_ui_thread() {
+        let (mut w, pin, _) = floating_windows();
+        PIXEL_COPIES.with(|n| n.set(0));
+        let task = w.on_pin(pin, PinMsg::DragOut);
+        assert_eq!(PIXEL_COPIES.with(|n| n.get()), 0, "the UI thread copied");
+        assert!(
+            w.pins[0].dragged.is_none(),
+            "nothing yet: the file is being written"
+        );
+        let msgs = sent(task);
+        crate::features::snip::annotate::dragout::TEST_DROP.set(Some(true));
+        for m in msgs {
+            let _ = w.update(m);
+        }
+        assert!(
+            w.pins[0]
+                .dragged
+                .as_ref()
+                .is_some_and(|f| f.path().exists())
+        );
+    }
+}

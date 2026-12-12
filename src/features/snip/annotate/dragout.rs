@@ -33,6 +33,45 @@ pub struct DragFile {
     pub dropped: bool,
 }
 
+/// A drag-out file and its picture, handed from the writer thread to the UI thread once (a pin's,
+/// the editor's: `Message::DragReady`).
+#[derive(Clone)]
+pub struct DragReady(std::sync::Arc<std::sync::Mutex<Option<(DragFile, Crop)>>>);
+
+impl DragReady {
+    pub fn new(made: Option<(DragFile, Crop)>) -> Self {
+        Self(std::sync::Arc::new(std::sync::Mutex::new(made)))
+    }
+
+    pub fn take(&self) -> Option<(DragFile, Crop)> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+    }
+}
+
+impl std::fmt::Debug for DragReady {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct(stringify!(DragReady)).finish()
+    }
+}
+
+impl PartialEq for DragReady {
+    fn eq(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The worker's part of a drag-out (the hosts run it off the UI thread, `app::background::drag_file`): the picture flattened and its file written.
+pub fn make(doc: &super::Document, jpeg: bool) -> Option<(DragFile, Crop)> {
+    let flat = super::render(doc);
+    match DragFile::write_as(&flat, jpeg) {
+        Ok(file) => Some((file, flat)),
+        Err(e) => {
+            crate::log!("[opencircle] drag-out: {e}");
+            None
+        }
+    }
+}
+
 /// How long a dropped file stays for the app that took it.
 pub const GRACE: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -73,7 +112,14 @@ impl DragFile {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("opencircle-{what}-{}-{n}.png", std::process::id());
         let path = std::env::temp_dir().join(name);
-        crate::shared::picture::write_png(&path, crop.width, crop.height, &crop.rgba)?;
+        // a temporary file: written fast (the size does not matter here)
+        let png = crate::shared::picture::encode_png_with(
+            crop.width,
+            crop.height,
+            &crop.rgba,
+            png::Compression::Fast,
+        )?;
+        std::fs::write(&path, png).map_err(|e| e.to_string())?;
         Ok(DragFile {
             path,
             dropped: false,
@@ -160,6 +206,25 @@ fn quit_deletes_only_this_process_files() {
 thread_local! {
     /// What the next `start` answers in a test (the OS drag needs a real mouse).
     pub static TEST_DROP: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tests: a test that answers the drop (`TEST_DROP`) has no real mouse, so the button counts as down.
+fn test_drives_the_drop() -> bool {
+    #[cfg(test)]
+    return TEST_DROP.with(|d| d.get().is_some());
+    #[cfg(not(test))]
+    false
+}
+
+/// `start`, but only while the button is still down: the file took a moment, and one let go
+/// meanwhile was a click (the OS drag would wait for a move and then drop at once). `Ok(false)`:
+/// nothing was dragged or nothing took it.
+pub fn start_if_held(file: &mut DragFile, crop: &Crop, hide: bool) -> Result<bool, String> {
+    if crate::shared::platform::sys::pointer::left_button_down() || test_drives_the_drop() {
+        start(file, crop, hide)
+    } else {
+        Ok(false)
+    }
 }
 
 /// Runs the OS drag of `file` (and `crop` as a bitmap) until the drop. Call it

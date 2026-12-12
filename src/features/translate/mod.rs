@@ -9,6 +9,7 @@
 
 pub(crate) mod action;
 mod draw;
+pub use draw::Fonts;
 mod erase;
 mod glossary;
 // (the glossary: Settings' editor and the pill read it through here)
@@ -261,6 +262,7 @@ pub struct Drawn {
 /// photo's fine detail 39 (test: `busy_background_threshold`).
 const BUSY: f32 = 30.0;
 
+#[cfg(test)]
 /// Replaces each block's text in `rgba` (width x height, 4 bytes per pixel)
 /// with `translations[i]` (may contain [`MARKUP`] spans). Blocks without a
 /// translation (or with an empty one) are left untouched, and so are blocks
@@ -312,6 +314,31 @@ pub fn render_with(
     rtl: bool,
     tweak: Tweak,
 ) -> Drawn {
+    render_in(
+        &mut draw::Fonts::new(),
+        rgba,
+        width,
+        height,
+        blocks,
+        translations,
+        rtl,
+        tweak,
+    )
+}
+
+/// `render_with` on the caller's `fonts`: one job's updates (the streaming frames, a
+/// live session's patches) share the parsed faces and the glyph cache.
+#[allow(clippy::too_many_arguments)]
+pub fn render_in(
+    fonts: &mut Fonts,
+    rgba: &mut [u8],
+    width: u32,
+    height: u32,
+    blocks: &[Block],
+    translations: &[String],
+    rtl: bool,
+    tweak: Tweak,
+) -> Drawn {
     let dims = (width as usize, height as usize);
     let mut report = Drawn::default();
     if rgba.len() != dims.0 * dims.1 * 4 {
@@ -341,7 +368,6 @@ pub fn render_with(
             .collect();
         todo.push((i, t, styles, undo));
     }
-    let mut fonts = draw::Fonts::new();
     let mut fits = Vec::new();
     let mut restore = Vec::new();
     let mut placed = Vec::new();
@@ -410,7 +436,7 @@ pub fn render_with(
         p.shared_em = shared_em;
         let b = &blocks[i];
         let busy = p.styles.iter().any(|s| s.residual > BUSY);
-        match (!busy).then(|| draw::fit(&mut fonts, t, &p)).flatten() {
+        match (!busy).then(|| draw::fit(fonts, t, &p)).flatten() {
             Some(fit) => fits.push((i, t, p, fit, undo)),
             None => {
                 // why a block stays as it was (its place, never its text)
@@ -429,7 +455,7 @@ pub fn render_with(
             }
         }
     }
-    separate(&mut fonts, &mut fits, &mut restore, &mut report);
+    separate(fonts, &mut fits, &mut restore, &mut report);
     // put the skipped blocks back, last erased first
     restore.sort_by_key(|(i, _)| std::cmp::Reverse(*i));
     for (at, old) in restore.iter().flat_map(|(_, b)| b.iter().rev()).flatten() {
@@ -439,7 +465,7 @@ pub fn render_with(
     report.ink = vec![[0.0; 4]; blocks.len()];
     for (i, _, p, fit, _) in fits {
         report.ink[i] = draw::ink_rect(&fit);
-        draw::draw_block(&mut fonts, rgba, dims, &p, fit);
+        draw::draw_block(fonts, rgba, dims, &p, fit);
     }
     report
 }

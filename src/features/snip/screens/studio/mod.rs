@@ -356,6 +356,8 @@ pub enum Outcome {
 
     /// Read this file (a dropped or recent one) and `open` it.
     Read(PathBuf),
+    /// Decode this kept copy's picture (a worker thread), then `restore_decoded`.
+    Restore(Vec<u8>),
     /// Open this folder in the file manager.
     ShowFolder,
     /// Ctrl+V: a picture on the clipboard opens; else the editor pastes its text
@@ -408,6 +410,8 @@ pub enum Outcome {
     AddStep(Crop),
     /// The picture to add as a step, flattened by the host on a thread.
     AddStepDoc(Box<annotate::Document>),
+    /// The drag handle was pressed: the host makes the drag file on a worker (`annotate::dragout::make`).
+    DragOut(Box<annotate::Document>, bool),
     /// Write the unsaved copy (the host encodes and writes it off the UI thread).
     KeepCopy(Box<KeepCopy>),
     /// File > New snip: the Snip capture starts.
@@ -513,6 +517,8 @@ pub struct Studio {
     alt_clean: bool,
     /// A restore that waits for the unsaved question (Cancel gives the sheet back).
     restoring: Option<Restorable>,
+    /// The kept copy's picture is being decoded for Restore.
+    decoding: bool,
     /// Properties' X / Y / W / H while typed (committed on Enter or the next action).
     pub(super) bounds_draft: Option<[String; 4]>,
     /// A picture was asked for (a file from the command line or "Open with", the
@@ -622,6 +628,7 @@ impl Studio {
             text: text_select::State::default(),
             alt_clean: false,
             restoring: None,
+            decoding: false,
             bounds_draft: None,
             asked: false,
             lock: true,
@@ -2023,27 +2030,14 @@ impl Studio {
                     None => Outcome::None,
                 }
             }
-            Msg::Restore => {
-                let Some(r) = self.restorable.take() else {
-                    return Outcome::None;
-                };
-                let Ok(img) = ::image::load_from_memory(&r.png) else {
-                    // (the copy stays: it may be readable by a later version)
-                    self.restorable = Some(r);
-                    self.restore_failed = true;
-                    return Outcome::None;
-                };
-                let img = img.into_rgba8();
-                // the picture and its drawings come back in `open`; with unsaved
-                // work on screen the question comes first (Cancel keeps the copy)
-                self.restoring = Some(r);
-                self.open(Picture::Crop(Crop {
-                    width: img.width(),
-                    height: img.height(),
-                    rgba: img.into_raw(),
-                }));
-                Outcome::None
-            }
+            // the copy's picture is decoded once, off the UI thread (`restore_decoded`)
+            Msg::Restore => match (&self.restorable, self.decoding) {
+                (Some(r), false) => {
+                    self.decoding = true;
+                    Outcome::Restore(r.png.clone())
+                }
+                _ => Outcome::None,
+            },
             Msg::DiscardCopy => {
                 self.restorable = None;
                 recovery::discard();
@@ -2247,6 +2241,7 @@ impl Studio {
             Some(Output::Paste(at)) => Outcome::Paste(at),
             Some(Output::AddStep(crop)) => Outcome::AddStep(crop),
             Some(Output::AddStepDoc(doc)) => Outcome::AddStepDoc(doc),
+            Some(Output::DragOut(doc, jpeg)) => Outcome::DragOut(doc, jpeg),
             // "Grow the canvas past the edge" said no: a plain pill says why
             None if refusal.is_some() => Outcome::Say(grow_words(refusal)),
             // C5: a drag began on a shape; with a drawing tool it draws, Ctrl+drag moves
@@ -2421,6 +2416,29 @@ impl Studio {
             rgba: e.doc.image.rgba.clone(),
             notes: e.annotations_json(),
         }))
+    }
+
+    /// Restore's decode is done: the picture and its drawings come back in `open`; with unsaved
+    /// work on screen the question comes first (Cancel keeps the copy).
+    pub fn restore_decoded(&mut self, read: Result<Crop, String>) {
+        // only for the Restore this Studio asked: a late answer reaching another one is ignored
+        if !std::mem::take(&mut self.decoding) {
+            return;
+        }
+        let Some(r) = self.restorable.take() else {
+            return;
+        };
+        match read {
+            Ok(crop) => {
+                self.restoring = Some(r);
+                self.open(Picture::Crop(crop));
+            }
+            // (the copy stays: it may be readable by a later version)
+            Err(_) => {
+                self.restorable = Some(r);
+                self.restore_failed = true;
+            }
+        }
     }
 
     /// The kept copy goes (saved, discarded, closed or back to clean). A copy
@@ -2773,15 +2791,30 @@ fn export_defaults() -> export::Picture {
     }
 }
 
+/// The kept copy's picture, decoded (a worker thread: it is up to 20 MB of pixels).
+pub fn decode_copy(png: &[u8]) -> Result<Crop, String> {
+    let img = ::image::load_from_memory(png)
+        .map_err(|e| e.to_string())?
+        .into_rgba8();
+    Ok(Crop {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    })
+}
+
 /// A copy kept after a crash (only with the switch on), for the restore sheet.
 fn pending_copy() -> Option<Restorable> {
     if !crate::shared::config::current().studio.keep_unsaved {
         return None;
     }
     let p = recovery::pending()?;
-    let size = ::image::load_from_memory(&p.png)
-        .ok()
-        .map(|i| (i.width(), i.height()))?;
+    // (the PNG's header only: the picture itself is decoded when Restore asks)
+    let size = ::image::ImageReader::new(std::io::Cursor::new(&p.png))
+        .with_guessed_format()
+        .ok()?
+        .into_dimensions()
+        .ok()?;
     Some(Restorable {
         name: crate::t!(st_unsaved_picture).to_string(),
         size,

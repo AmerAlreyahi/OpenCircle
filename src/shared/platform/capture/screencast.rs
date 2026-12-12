@@ -22,6 +22,7 @@ use gtk::glib::{ToVariant, Variant, VariantDict, variant::ObjectPath};
 
 use super::portal::{DESKTOP, PATH, handle_path, request};
 use super::{CaptureError, Frame};
+use crate::shared::platform::audio::player::bgrx_to_rgba;
 use crate::shared::platform::gst::{Gst, Pipe};
 
 const IFACE: &str = "org.freedesktop.portal.ScreenCast";
@@ -213,11 +214,23 @@ impl Cast {
     /// screen showed nothing new. An error once the stream ended (the user
     /// stopped sharing).
     pub fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
+        let mut frame = Vec::new();
+        Ok(self.next_bgrx(wait, &mut frame)?.then(|| {
+            bgrx_to_rgba(&mut frame);
+            frame
+        }))
+    }
+}
+
+impl Cast {
+    /// `next` for a recording: the area as the stream has it (B, G, R, x) in `into`, no swap
+    /// here; `false` when the screen showed nothing new.
+    pub fn next_bgrx(&mut self, wait: Duration, into: &mut Vec<u8>) -> Result<bool, String> {
         let sample = self.pipe.pull(wait);
         if sample.is_null() {
             return match self.pipe.ended() {
                 true => Err("the screen cast stopped".into()),
-                false => Ok(None),
+                false => Ok(false),
             };
         }
         self.frames += 1;
@@ -226,12 +239,12 @@ impl Cast {
         let cut = unsafe {
             let cut = self.pipe.gst.read(sample, |b, w, h| match window {
                 Some(size) if (w, h) != size => Err(not_full_screen((w, h), size)),
-                _ => cut_bgrx(b, w, h, area),
+                _ => cut_bgrx_raw(b, w, h, area, into),
             });
             (self.pipe.gst.mini_object_unref)(sample);
             cut
         };
-        cut.map(Some)
+        cut.map(|()| true)
     }
 }
 
@@ -312,12 +325,27 @@ fn holding(
 
 /// `area` of a `width` x `height` BGRx frame (rows maybe padded) as RGBA;
 /// an error when the area isn't inside it.
+#[cfg(test)]
 pub(crate) fn cut_bgrx(
     bytes: &[u8],
     width: u32,
     height: u32,
     area: (i32, i32, u32, u32),
 ) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    cut_bgrx_raw(bytes, width, height, area, &mut out)?;
+    bgrx_to_rgba(&mut out);
+    Ok(out)
+}
+
+/// `area` of a BGRx frame, still B, G, R, x, into `out` (a recording's frames).
+pub(crate) fn cut_bgrx_raw(
+    bytes: &[u8],
+    width: u32,
+    height: u32,
+    area: (i32, i32, u32, u32),
+    out: &mut Vec<u8>,
+) -> Result<(), String> {
     let (x, y, w, h) = area;
     let inside = x >= 0
         && y >= 0
@@ -329,13 +357,12 @@ pub(crate) fn cut_bgrx(
     }
     let stride = bytes.len() / height as usize;
     let (x, y) = (x as usize, y as usize);
-    let mut rgba = Vec::with_capacity(w as usize * h as usize * 4);
+    out.clear();
+    out.reserve(w as usize * h as usize * 4);
     for line in bytes.chunks(stride).skip(y).take(h as usize) {
-        for px in line[x * 4..(x + w as usize) * 4].as_chunks::<4>().0 {
-            rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
-        }
+        out.extend_from_slice(&line[x * 4..(x + w as usize) * 4]);
     }
-    Ok(rgba)
+    Ok(())
 }
 
 /// What a session shares: the monitors (captures, long capture) or the one
@@ -699,10 +726,17 @@ fn rgba_rows(bytes: &[u8], width: u32, height: u32) -> Result<Frame, String> {
         ));
     }
     let stride = bytes.len() / height as usize;
-    let rgba = (bytes.chunks(stride).take(height as usize))
-        .flat_map(|line| &line[..row])
-        .copied()
-        .collect();
+    // one allocation, one copy (a tight frame: the whole slice at once)
+    let rgba = match stride == row {
+        true => bytes[..row * height as usize].to_vec(),
+        false => {
+            let mut out = Vec::with_capacity(row * height as usize);
+            for line in bytes.chunks(stride).take(height as usize) {
+                out.extend_from_slice(&line[..row]);
+            }
+            out
+        }
+    };
     Ok(Frame {
         rgba,
         width,
@@ -843,6 +877,92 @@ mod tests {
                 && p.contains("format=RGBA")
                 && p.contains("appsink name=sink")
         );
+    }
+
+    /// v063 P3-8: padded and tight rows come out as the same tight rows, in one
+    /// allocation of exactly the frame's size.
+    #[test]
+    fn p3_8_rgba_rows_cuts_the_padding_in_one_allocation() {
+        let tight: Vec<u8> = (0..3 * 2 * 4).map(|v| v as u8).collect();
+        let f = rgba_rows(&tight, 3, 2).unwrap();
+        assert_eq!(
+            (f.rgba.as_slice(), f.rgba.capacity()),
+            (&tight[..], tight.len())
+        );
+        let mut padded = Vec::new();
+        for line in tight.chunks(12) {
+            padded.extend_from_slice(line);
+            padded.extend_from_slice(&[0xEE; 4]);
+        }
+        let f = rgba_rows(&padded, 3, 2).unwrap();
+        assert_eq!(
+            (f.rgba.as_slice(), f.rgba.capacity()),
+            (&tight[..], tight.len())
+        );
+    }
+
+    /// v063 P3-8: the one-pass cut beats the flat_map collect it replaced by a clear margin on
+    /// a 2880x1800 frame (best of five each, so a busy machine cannot decide it).
+    #[test]
+    #[ignore = "wall-clock probe: cargo test p3_8_rgba_rows_is_faster -- --ignored"]
+    fn p3_8_rgba_rows_is_faster_than_the_collect_it_replaced() {
+        let (w, h) = (2880u32, 1800u32);
+        let (row, stride) = (w as usize * 4, w as usize * 4 + 64);
+        let padded = vec![7u8; stride * h as usize];
+        let best = |f: &dyn Fn()| {
+            (0..5)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    f();
+                    t.elapsed()
+                })
+                .min()
+                .unwrap()
+        };
+        let new = best(&|| {
+            std::hint::black_box(rgba_rows(std::hint::black_box(&padded), w, h).unwrap());
+        });
+        let old = best(&|| {
+            let v: Vec<u8> = (std::hint::black_box(&padded)
+                .chunks(stride)
+                .take(h as usize))
+            .flat_map(|l| &l[..row])
+            .copied()
+            .collect();
+            std::hint::black_box(v);
+        });
+        assert!(new * 4 < old * 3, "new {new:?} vs old {old:?}");
+    }
+
+    #[test]
+    #[ignore = "perf probe: cargo test --release p3_8_probe -- --ignored --nocapture"]
+    fn p3_8_probe() {
+        let (w, h) = (2880u32, 1800u32);
+        let bytes = vec![7u8; (w * h * 4) as usize];
+        let padded: Vec<u8> = (0..h)
+            .flat_map(|_| vec![7u8; (w * 4 + 64) as usize])
+            .collect();
+        for (name, b) in [("tight", &bytes), ("padded", &padded)] {
+            let t = std::time::Instant::now();
+            for _ in 0..10 {
+                let _ = rgba_rows(b, w, h).unwrap();
+            }
+            eprintln!(
+                "PERF rgba_rows {name} 2880x1800: {:?} per frame",
+                t.elapsed() / 10
+            );
+            // (the flat_map collect it replaced)
+            let (row, stride) = (w as usize * 4, b.len() / h as usize);
+            let t = std::time::Instant::now();
+            for _ in 0..10 {
+                let v: Vec<u8> = (b.chunks(stride).take(h as usize))
+                    .flat_map(|l| &l[..row])
+                    .copied()
+                    .collect();
+                assert_eq!(v.len(), row * h as usize);
+            }
+            eprintln!("PERF old flat_map {name}: {:?} per frame", t.elapsed() / 10);
+        }
     }
 
     #[test]

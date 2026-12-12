@@ -249,6 +249,17 @@ impl Windows {
         }
     }
 
+    /// The kept copy's picture is decoded: Restore goes on.
+    pub(super) fn studio_restored(&mut self, read: Result<Crop, String>) -> Task<Msg> {
+        let Some((_, s)) = &mut self.studio else {
+            return Task::none();
+        };
+        s.restore_decoded(read);
+        s.take_scroll().map_or_else(Task::none, |to| {
+            iced::widget::operation::scroll_to(studio::CANVAS, to)
+        })
+    }
+
     /// The clipboard read for Paste as step: a picture joins the Steps, else the pill
     /// says there is none.
     pub(super) fn studio_step_pasted(&mut self, image: Option<Crop>) -> Task<Msg> {
@@ -360,16 +371,14 @@ impl Windows {
             })
             .map(|paths| Msg::Studio(studio::Msg::AddFiles(paths))),
             Outcome::AddPictures(paths) => background(move |tx| {
-                let crops: Vec<Crop> = paths
-                    .iter()
-                    .filter_map(|p| match read_picture(p) {
+                let crops: Vec<Crop> =
+                    crate::shared::picture::par_filter_map(&paths, |p| match read_picture(p) {
                         Ok(crop) => Some(crop),
                         Err(e) => {
                             crate::log!("[opencircle] studio: {e}");
                             None
                         }
-                    })
-                    .collect();
+                    });
                 let _ = tx.unbounded_send(crops);
             })
             .map(Msg::StudioAddPictures),
@@ -389,13 +398,17 @@ impl Windows {
                 Ok(crop) => Msg::StudioPasted(Some(crop), None),
                 Err(e) => Msg::StudioRead(Err(e)),
             }),
-            Outcome::OpenAndAdd(paths) => {
-                let first = paths[0].clone();
-                Task::batch([
-                    self.studio_outcome(Outcome::Read(first)),
-                    self.studio_outcome(Outcome::AddPictures(paths)),
-                ])
-            }
+            // every file decoded once, over the cores; the first one opens in the canvas and is also
+            // step 1 (its pixels copied, not decoded again)
+            Outcome::OpenAndAdd(paths) => background(move |tx| {
+                let early = tx.clone();
+                let Some(crops) = read_and_add(&paths, |first| {
+                    let _ = early.unbounded_send(Msg::StudioRead(first.clone()));
+                }) else {
+                    return;
+                };
+                let _ = tx.unbounded_send(Msg::StudioAddPictures(crops));
+            }),
             // the unsaved recordings' folder, in the file manager (off the UI thread)
             Outcome::ShowFolder => {
                 if let Some(dir) = crate::shared::history::recent::recordings_dir() {
@@ -405,6 +418,10 @@ impl Windows {
                 }
                 Task::none()
             }
+            Outcome::Restore(png) => background(move |tx| {
+                let _ = tx.unbounded_send(studio::decode_copy(&png));
+            })
+            .map(Msg::StudioRestored),
             Outcome::Read(path) => background(move |tx| {
                 let _ = tx.unbounded_send(read_picture(&path));
             })
@@ -499,6 +516,8 @@ impl Windows {
                     crate::features::settings::Message::OpenCaptureSaving,
                 )),
             ]),
+            Outcome::DragOut(doc, jpeg) => crate::app::background::drag_file(doc, jpeg)
+                .map(|m| Msg::Studio(studio::Msg::Editor(m))),
             Outcome::AddStepDoc(doc) => {
                 // (the strip opens on the first screen when there is none yet)
                 match crate::shared::platform::monitor::places()
@@ -522,7 +541,12 @@ impl Windows {
             Outcome::KeepCopy(job) => {
                 // encode and write off the UI thread; a discard in between voids it
                 std::thread::spawn(move || {
-                    let png = crate::shared::picture::encode_png(job.width, job.height, &job.rgba);
+                    let png = crate::shared::picture::encode_png_with(
+                        job.width,
+                        job.height,
+                        &job.rgba,
+                        png::Compression::Fast,
+                    );
                     if let Ok(png) = png {
                         let _ =
                             studio::recovery::write_if_current(job.ticket, true, &png, &job.notes);
@@ -811,7 +835,13 @@ fn export_steps(
         dialog = dialog.set_directory(folder);
     }
     let parent = dialog.pick_folder()?;
-    let pngs: Vec<&[u8]> = steps.iter().map(|s| s.png()).collect();
+    // the steps are kept as fast PNGs; the files in the folder are the compact ones (over the
+    // cores, at most a few full pictures at a time); one that failed fails the export
+    let packed = crate::shared::picture::par_filter_map(steps, |s| s.balanced_png());
+    if packed.len() != steps.len() {
+        return Some(Err(crate::t!(pill_not_saved).to_string()));
+    }
+    let pngs: Vec<&[u8]> = packed.iter().map(Vec::as_slice).collect();
     let words = export::Words {
         title: crate::t!(st_steps),
         step: crate::t!(st_step),
@@ -837,8 +867,39 @@ fn run(action: &Action, crop: Crop) -> Result<String, String> {
     }
 }
 
+/// Tests: every path `read_picture` was asked for.
+#[cfg(test)]
+static READS: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// `paths` decoded ONCE each, over the cores; `first_ready` gets the first one's result the moment
+/// it is decoded (it opens in the canvas while the others still decode), and the result is every
+/// readable picture (the steps; the first is a copy of the first result). `None`: no paths.
+fn read_and_add(
+    paths: &[std::path::PathBuf],
+    first_ready: impl Fn(&Result<Crop, String>) + Sync,
+) -> Option<Vec<Crop>> {
+    let first = paths.first()?;
+    let read = crate::shared::picture::par_filter_map(paths, |p| {
+        let read = read_picture(p);
+        if std::ptr::eq(p, first) {
+            first_ready(&read);
+        }
+        Some(read)
+    });
+    Some(
+        (read.into_iter())
+            .filter_map(|r| r.map_err(|e| crate::log!("[opencircle] studio: {e}")).ok())
+            .collect(),
+    )
+}
+
 /// Blocking: a picture file, any format the image crate reads here.
 fn read_picture(path: &std::path::Path) -> Result<Crop, String> {
+    #[cfg(test)]
+    READS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(path.into());
     let picture = image::ImageReader::open(path)
         .and_then(|r| r.with_guessed_format())
         .map_err(|e| e.to_string())?
@@ -1123,6 +1184,38 @@ mod key_tests {
 
 #[cfg(test)]
 mod tests {
+    /// P4 item 4: a multi-file open decodes every file once (the first too), in order.
+    #[test]
+    fn p4_4_open_and_add_decodes_each_file_once() {
+        let dir = std::env::temp_dir().join(format!("oc-p4-4-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<_> = (0..4u8)
+            .map(|i| {
+                let path = dir.join(format!("p{i}.png"));
+                let rgba = [i * 40, 9, 9, 255].repeat(6 * 4);
+                crate::shared::picture::write_png(&path, 6, 4, &rgba).unwrap();
+                path
+            })
+            .collect();
+        let seen = std::sync::Mutex::new(Vec::new());
+        let crops =
+            super::read_and_add(&paths, |first| seen.lock().unwrap().push(first.clone())).unwrap();
+        assert_eq!(crops.len(), 4);
+        let seen = seen.into_inner().unwrap();
+        assert_eq!(
+            seen.len(),
+            1,
+            "the first picture is handed over once, as soon as it is read"
+        );
+        assert_eq!(seen[0].as_ref().unwrap().rgba, crops[0].rgba);
+        assert_eq!(crops[3].rgba[0], 120, "in the order given");
+        let reads = super::READS.lock().unwrap();
+        for p in &paths {
+            assert_eq!(reads.iter().filter(|r| *r == p).count(), 1, "{p:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn picture() -> crate::shared::picture::Crop {
         crate::shared::picture::Crop {
             width: 8,

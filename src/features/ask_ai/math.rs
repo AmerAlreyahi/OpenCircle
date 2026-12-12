@@ -13,8 +13,14 @@ use std::borrow::Cow;
 /// The code block language a display formula is given (`kit::markdown`).
 pub const LANGUAGE: &str = "math";
 
+// Tests: how many times `readable` ran on this thread.
+#[cfg(test)]
+thread_local!(pub(crate) static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
+
 /// `md` with its formulas made readable (borrowed when it has none).
 pub fn readable(md: &str) -> Cow<'_, str> {
+    #[cfg(test)]
+    CALLS.with(|c| c.set(c.get() + 1));
     if !md.contains('$') && !md.contains("\\(") && !md.contains("\\[") {
         return Cow::Borrowed(md);
     }

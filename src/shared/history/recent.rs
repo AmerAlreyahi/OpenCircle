@@ -8,6 +8,60 @@ use iced::widget::image;
 
 use crate::shared::picture::Crop;
 
+/// The strip's thumbnails by file (a kept capture never changes: its name is its time stamp),
+/// so a strip opens without decoding a PNG after the first time; `keep` fills it for a new one.
+static THUMBS: std::sync::Mutex<Vec<(PathBuf, image::Handle)>> = std::sync::Mutex::new(Vec::new());
+
+/// Tests: the files `thumb` had to decode.
+#[cfg(test)]
+static DECODED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+fn thumbs() -> std::sync::MutexGuard<'static, Vec<(PathBuf, image::Handle)>> {
+    THUMBS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn small(crop: &Crop) -> Option<image::Handle> {
+    let small = crate::shared::picture::thumbnail_long_edge(crop, 96)?;
+    Some(image::Handle::from_rgba(
+        small.width,
+        small.height,
+        small.rgba,
+    ))
+}
+
+/// Caches `handle` for `path` under one lock: an entry for the path is replaced (never two), a
+/// path pruned meanwhile is not added, and at most `2 * HISTORY` stay (the oldest cached go).
+fn cache(path: &Path, handle: image::Handle) {
+    let mut t = thumbs();
+    t.retain(|(p, _)| p != path);
+    if path.exists() {
+        t.push((path.to_path_buf(), handle));
+    }
+    let extra = t.len().saturating_sub(2 * HISTORY);
+    t.drain(..extra);
+}
+
+/// `path`'s thumbnail: the cached one, else decoded and cached (a worker thread).
+fn thumb(path: &Path) -> Option<image::Handle> {
+    if let Some((_, h)) = thumbs().iter().find(|(p, _)| p == path) {
+        return Some(h.clone());
+    }
+    #[cfg(test)]
+    DECODED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(path.to_path_buf());
+    let frame = crate::shared::platform::capture::from_png(path.as_os_str()).ok()?;
+    let crop = Crop {
+        width: frame.width,
+        height: frame.height,
+        rgba: frame.rgba,
+    };
+    let handle = small(&crop)?;
+    cache(path, handle.clone());
+    Some(handle)
+}
+
 /// Captures kept on disk, and shown in the strip.
 pub(crate) const HISTORY: usize = 20;
 const STRIP: usize = 8;
@@ -51,7 +105,12 @@ pub(super) fn keep(dir: &Path, crop: &Crop, limit: usize) -> Result<PathBuf, Str
     let stamp = newest.map_or(now, |n| now.max(n + 1));
     let path = dir.join(format!("{stamp:016}.png"));
     crate::shared::picture::write_png(&path, crop.width, crop.height, &crop.rgba)?;
+    // (the strip's next opening finds its thumbnail ready)
+    if let Some(h) = small(crop) {
+        cache(&path, h);
+    }
     for old in list(dir).into_iter().skip(limit) {
+        thumbs().retain(|(p, _)| *p != old);
         let _ = std::fs::remove_file(old);
     }
     // the same pass keeps the recordings (`<dir>/recordings`) to the same count
@@ -124,19 +183,14 @@ pub fn load() -> Vec<(PathBuf, image::Handle)> {
         clear_dir(&dir);
         return Vec::new();
     }
-    (list(&dir).into_iter().take(STRIP))
-        .filter_map(|path| {
-            let frame = crate::shared::platform::capture::from_png(path.as_os_str()).ok()?;
-            let crop = Crop {
-                width: frame.width,
-                height: frame.height,
-                rgba: frame.rgba,
-            };
-            let small = crate::shared::picture::fit_long_edge(crop, 96);
-            let picture = image::Handle::from_rgba(small.width, small.height, small.rgba);
-            Some((path, picture))
-        })
-        .collect()
+    load_from(&dir)
+}
+
+/// The newest `STRIP` captures of `dir` as thumbnails: cached ones as they are, the others
+/// decoded on all cores.
+fn load_from(dir: &Path) -> Vec<(PathBuf, image::Handle)> {
+    let paths: Vec<PathBuf> = list(dir).into_iter().take(STRIP).collect();
+    crate::shared::picture::par_filter_map(&paths, |p| Some((p.clone(), thumb(p)?)))
 }
 
 /// Blocking: a recent capture, full size.
@@ -157,6 +211,7 @@ pub fn clear() {
 }
 
 pub(super) fn clear_dir(dir: &Path) {
+    thumbs().retain(|(p, _)| !p.starts_with(dir));
     if dir.exists()
         && let Err(e) = std::fs::remove_dir_all(dir)
     {
@@ -251,5 +306,202 @@ mod tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(dir().map(|d| list(&d).len()), before);
+    }
+}
+
+#[cfg(test)]
+mod p2_tests {
+    use super::*;
+
+    fn shot(v: u8) -> Crop {
+        Crop {
+            width: 300,
+            height: 200,
+            rgba: vec![v; 300 * 200 * 4],
+        }
+    }
+
+    fn decoded_in(dir: &Path) -> usize {
+        let d = DECODED.lock().unwrap_or_else(|e| e.into_inner());
+        d.iter().filter(|p| p.starts_with(dir)).count()
+    }
+
+    /// P2 review: caching a path twice keeps one entry; a vanished path is not cached; the
+    /// cache stays bounded.
+    #[test]
+    fn p2_6_the_thumbnail_cache_has_one_entry_per_path_and_is_bounded() {
+        let dir = std::env::temp_dir().join(format!("oc-recent-p2c-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = keep(&dir, &shot(1), HISTORY).unwrap();
+        let h = small(&shot(1)).unwrap();
+        cache(&path, h.clone());
+        cache(&path, h.clone());
+        let n = |p: &Path| thumbs().iter().filter(|(q, _)| q == p).count();
+        assert_eq!(n(&path), 1);
+        let gone = dir.join("0000000000000001.png");
+        cache(&gone, h);
+        assert_eq!(n(&gone), 0, "a path that is not on disk is not cached");
+        clear_dir(&dir);
+    }
+
+    /// P2 item 6: a strip opens from cached thumbnails (none decoded) once it has seen the files;
+    /// a new capture's thumbnail is ready when it is kept; a cold start decodes each file once.
+    #[test]
+    fn p2_6_the_strip_decodes_each_capture_once_and_scaled() {
+        let dir = std::env::temp_dir().join(format!("oc-recent-p2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for i in 0..3 {
+            keep(&dir, &shot(10 + i), HISTORY).unwrap();
+        }
+        let warm = load_from(&dir);
+        assert_eq!(warm.len(), 3);
+        assert_eq!(decoded_in(&dir), 0, "kept captures need no decode");
+        // a cold start (nothing cached): one decode per file, then none
+        thumbs().retain(|(p, _)| !p.starts_with(&dir));
+        let cold = load_from(&dir);
+        assert_eq!(decoded_in(&dir), 3);
+        let again = load_from(&dir);
+        assert_eq!(decoded_in(&dir), 3, "the second opening decodes nothing");
+        assert_eq!(cold.len(), again.len());
+        let order =
+            |v: &[(PathBuf, image::Handle)]| v.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>();
+        assert_eq!(order(&cold), list(&dir), "newest first");
+        clear_dir(&dir);
+        assert!(thumbs().iter().all(|(p, _)| !p.starts_with(&dir)));
+    }
+
+    #[test]
+    fn p2_6_a_thumbnail_is_at_most_96_px_and_keeps_the_colour() {
+        let t = crate::shared::picture::thumbnail_long_edge(&shot(77), 96).unwrap();
+        assert_eq!((t.width, t.height), (96, 64));
+        assert!(t.rgba.iter().all(|&b| b == 77));
+    }
+}
+
+/// Timings on real-size input (release): `cargo test --release p2_perf -- --ignored --nocapture`.
+#[cfg(test)]
+mod p2_perf {
+    use super::*;
+
+    #[test]
+    #[ignore = "timing run"]
+    fn p2_perf_recent_strip_and_steps() {
+        let dir = std::env::temp_dir().join(format!("oc-recent-perf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut steps = Vec::new();
+        for i in 0..10u32 {
+            let crop = crate::shared::picture::screenshot_like(2880, 1800, i);
+            let png = crate::shared::picture::encode_png(2880, 1800, &crop.rgba).unwrap();
+            if i < 8 {
+                std::fs::write(dir.join(format!("{:016}.png", i + 1)), &png).unwrap();
+            }
+            steps.push(std::sync::Arc::new(
+                crate::features::snip::screens::steps::Step::new(&crop).unwrap(),
+            ));
+        }
+        let t = std::time::Instant::now();
+        let mut old = 0;
+        for p in list(&dir) {
+            let f = crate::shared::platform::capture::from_png(p.as_os_str()).unwrap();
+            let c = Crop {
+                width: f.width,
+                height: f.height,
+                rgba: f.rgba,
+            };
+            old += crate::shared::picture::fit_long_edge(c, 96).width;
+        }
+        println!(
+            "PERF recent strip OLD (8 x decode + CatmullRom, 1 core): {:?} ({old})",
+            t.elapsed()
+        );
+        let t = std::time::Instant::now();
+        let cold = load_from(&dir);
+        println!(
+            "PERF recent strip cold (parallel decode + box thumbnail): {:?} ({})",
+            t.elapsed(),
+            cold.len()
+        );
+        let t = std::time::Instant::now();
+        let warm = load_from(&dir);
+        println!(
+            "PERF recent strip warm (cache): {:?} ({})",
+            t.elapsed(),
+            warm.len()
+        );
+        let t = std::time::Instant::now();
+        let seq: Vec<_> = steps.iter().filter_map(|s| s.crop()).collect();
+        println!(
+            "PERF steps decode OLD (10 steps, 1 core): {:?} ({})",
+            t.elapsed(),
+            seq.len()
+        );
+        let t = std::time::Instant::now();
+        let par = crate::features::snip::screens::steps::decode_all(&steps);
+        println!(
+            "PERF steps decode all cores: {:?} ({})",
+            t.elapsed(),
+            par.len()
+        );
+        let t = std::time::Instant::now();
+        let img = crate::features::snip::screens::steps::stack_numbered(&par, [[0; 4]; 3], false)
+            .unwrap();
+        println!(
+            "PERF steps stack_numbered: {:?} ({}x{})",
+            t.elapsed(),
+            img.width,
+            img.height
+        );
+        // pins / recovery: what the UI thread no longer does
+        let crop = crate::shared::picture::screenshot_like(2880, 1800, 3);
+        let t = std::time::Instant::now();
+        let copy = crop.rgba.to_vec();
+        println!(
+            "PERF pin pixel copy (was on the UI thread): {:?} ({} B)",
+            t.elapsed(),
+            copy.len()
+        );
+        let t = std::time::Instant::now();
+        let png = crate::shared::picture::encode_png(2880, 1800, &crop.rgba).unwrap();
+        println!(
+            "PERF PNG encode default (pin Save/drag-out, was on the UI thread): {:?} ({} B)",
+            t.elapsed(),
+            png.len()
+        );
+        let t = std::time::Instant::now();
+        let fast =
+            crate::shared::picture::encode_png_with(2880, 1800, &crop.rgba, png::Compression::Fast)
+                .unwrap();
+        println!(
+            "PERF PNG encode Fast (drag-out file now): {:?} ({} B)",
+            t.elapsed(),
+            fast.len()
+        );
+        let t = std::time::Instant::now();
+        let bits = crate::features::snip::annotate::dragout::dib(&crop);
+        println!(
+            "PERF drag-out DIB bitmap (still built when the OS drag starts): {:?} ({} B)",
+            t.elapsed(),
+            bits.len()
+        );
+        let t = std::time::Instant::now();
+        let img = ::image::load_from_memory(&png).unwrap();
+        println!(
+            "PERF recovery: full decode just for the size (was on the UI thread, twice): {:?} ({}x{})",
+            t.elapsed(),
+            img.width(),
+            img.height()
+        );
+        let t = std::time::Instant::now();
+        let dims = ::image::ImageReader::new(std::io::Cursor::new(&png))
+            .with_guessed_format()
+            .unwrap()
+            .into_dimensions()
+            .unwrap();
+        println!(
+            "PERF recovery: size from the header: {:?} ({dims:?})",
+            t.elapsed()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

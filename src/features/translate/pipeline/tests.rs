@@ -2015,3 +2015,75 @@ mod r18_selection {
         assert!(now(&img, dims, &blocks, &tr) != before(&img, dims, &blocks, &tr));
     }
 }
+
+/// v063 P3-1: every frame a streaming translation shows while the answers come in is the frame
+/// a whole fresh draw of the translations known then makes (blocks that collide, a size shared
+/// by siblings and the room read before erasing all depend on the whole picture), although the
+/// updates share one font set. Fake answers come a part at a time, on a real game screen with a Cyrillic block in the first part.
+#[test]
+fn p3_1_every_streamed_frame_is_the_whole_fresh_draw() {
+    const DIR: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/translate/games/"
+    );
+    let (w, h) = (2560u32, 1440u32);
+    let img = image::open(format!("{DIR}menu.jpg"))
+        .unwrap()
+        .resize_exact(w, h, image::imageops::FilterType::Triangle)
+        .to_rgba8()
+        .into_raw();
+    let mut read: Vec<TextBlock> =
+        serde_json::from_slice(&std::fs::read(format!("{DIR}menu.pp.json")).unwrap()).unwrap();
+    // a Cyrillic block at the top: in the first part, so the fonts the bundled set lacks are
+    // loaded by an early update and the later ones draw on that same font set
+    read.push(tb("Добро пожаловать", [900.0, 8.0, 420.0, 48.0]));
+    let mut fake = {
+        let read = read.clone();
+        Fake::new(move |_, _, _| read.clone())
+    };
+    fake.answer = |s| match s.contains("Добро") {
+        true => "Добро пожаловать, друг".to_string(),
+        false => format!("Translated {s}"),
+    };
+    fake.batch = 3;
+    fake.delay = Duration::from_millis(350); // a part per SHOW_EVERY: every part is shown
+    // the blocks as the pipeline makes them
+    let lines: Vec<Line> = (read.into_iter())
+        .filter(|b| !cut_off(b, (w, h)))
+        .map(|b| to_line(b, w, h))
+        .collect();
+    let lines = split_fields(&img, w as usize, h as usize, &lines);
+    let lines: Vec<Line> = (lines.into_iter())
+        .filter(|l| !os_watermark(l, (w, h)))
+        .collect();
+    let blocks = group_blocks(&without_chrome(lines, h));
+    let frames = std::sync::Mutex::new(Vec::new());
+    let out = translate_until(
+        &img,
+        w,
+        h,
+        "en",
+        &Cache::new(8),
+        &fake,
+        None,
+        |t| {
+            frames
+                .lock()
+                .unwrap()
+                .push((t.blocks.clone(), t.rgba.clone()))
+        },
+        || false,
+    )
+    .unwrap();
+    let frames = frames.into_inner().unwrap();
+    assert!(frames.len() >= 2, "{} updates", frames.len());
+    let mut timings = Timings::default();
+    for (k, (shown, rgba)) in frames.iter().enumerate() {
+        let tr: Vec<String> = shown.iter().map(|t| t.translation.clone()).collect();
+        let fresh = draw(&img, (w, h), "en", &blocks, &tr, &mut timings, false);
+        assert!(rgba == &fresh.rgba, "update {k} is not the whole draw");
+    }
+    let tr: Vec<String> = out.blocks.iter().map(|t| t.translation.clone()).collect();
+    let fresh = draw(&img, (w, h), "en", &blocks, &tr, &mut timings, false);
+    assert!(out.rgba == fresh.rgba, "the final frame changed");
+}

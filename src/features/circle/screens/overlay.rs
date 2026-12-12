@@ -979,6 +979,45 @@ struct Shown {
     picked: Vec<Rectangle>,
 }
 
+impl Shown {
+    /// What `o` shows now (`size` px, `morph` progress).
+    fn of(o: &Overlay<'_>, size: Size, morph: Option<f32>) -> Shown {
+        Shown {
+            size,
+            stroke: o.stroke.to_vec(),
+            selection: o.selection,
+            others: o.others.to_vec(),
+            view: o.view,
+            zooming: o.zooming,
+            handles: o.handles,
+            dim: o.dim,
+            live_drag: o.live_drag,
+            look: o.look,
+            morph,
+            words: o.words.to_vec(),
+            picked: o.picked.clone(),
+        }
+    }
+
+    /// `self == Shown::of(o, ..)` without making the copies (a redraw that
+    /// changed nothing allocates nothing).
+    fn is(&self, o: &Overlay<'_>, size: Size, morph: Option<f32>) -> bool {
+        self.size == size
+            && self.selection == o.selection
+            && self.view == o.view
+            && self.zooming == o.zooming
+            && self.handles == o.handles
+            && self.dim == o.dim
+            && self.live_drag == o.live_drag
+            && self.look == o.look
+            && self.morph == morph
+            && self.stroke[..] == *o.stroke
+            && self.others[..] == *o.others
+            && self.words[..] == *o.words
+            && self.picked[..] == o.picked[..]
+    }
+}
+
 impl Overlay<'_> {
     /// `p` (screen px) is over a line of the screen's text.
     fn over_text(&self, p: Point) -> bool {
@@ -1158,24 +1197,12 @@ impl canvas::Program<Event> for Overlay<'_> {
         let morph_t = (self.morph)
             .map(|(_, start)| morph_progress(start, Instant::now()))
             .filter(|t| *t < 1.0);
-        let shown = Shown {
-            size: bounds.size(),
-            stroke: self.stroke.to_vec(),
-            selection: self.selection,
-            others: self.others.to_vec(),
-            view: self.view,
-            zooming: self.zooming,
-            handles: self.handles,
-            dim: self.dim,
-            live_drag: self.live_drag,
-            look: self.look,
-            morph: morph_t,
-            words: self.words.to_vec(),
-            picked: self.picked.clone(),
-        };
-        if pointer.shown.borrow().as_ref() != Some(&shown) {
+        // Compared in place; the copies are made only when something changed.
+        let unchanged =
+            (pointer.shown.borrow().as_ref()).is_some_and(|s| s.is(self, bounds.size(), morph_t));
+        if !unchanged {
             pointer.drawn.clear();
-            *pointer.shown.borrow_mut() = Some(shown);
+            *pointer.shown.borrow_mut() = Some(Shown::of(self, bounds.size(), morph_t));
         }
         let screen = Rectangle::with_size(bounds.size());
         let on_screen =
@@ -1580,6 +1607,61 @@ impl<M> canvas::Program<M> for Zoomed<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// P4 item 5: a redraw compares what is shown in place (no copies); it says "unchanged" exactly
+    /// when `Shown::of` would be equal, and "changed" for every part that differs.
+    #[test]
+    fn p4_5_an_unchanged_redraw_is_recognised_without_copies() {
+        let first_draw = Cell::new(None);
+        let times = RefCell::default();
+        let (stroke, words) = (
+            [Point::new(1.0, 2.0), Point::new(3.0, 4.0)],
+            [Rectangle::new(Point::new(5.0, 5.0), Size::new(9.0, 9.0))],
+        );
+        let size = Size::new(960.0, 540.0);
+        let mk = |stroke: &'static [Point], words: &'static [Rectangle], picked: Vec<Rectangle>| {
+            Overlay {
+                stroke,
+                selection: None,
+                others: &[],
+                view: View::new(960, 540, size),
+                zooming: false,
+                handles: false,
+                opening: 0,
+                first_draw: &first_draw,
+                frame_times: &times,
+                hover: false,
+                dim: true,
+                live_drag: false,
+                look: crate::shared::config::Config::default().look.active(),
+                morph: None,
+                words,
+                picked,
+                text: Vec::new(),
+                waiting: Vec::new(),
+                target: Vec::new(),
+            }
+        };
+        let (stroke, words): (&'static [Point], &'static [Rectangle]) =
+            (Box::leak(Box::new(stroke)), Box::leak(Box::new(words)));
+        let o = mk(stroke, words, Vec::new());
+        let shown = Shown::of(&o, size, None);
+        assert!(shown == Shown::of(&o, size, None) && shown.is(&o, size, None));
+        assert!(!shown.is(&o, size, Some(0.5)), "the morph moved");
+        assert!(!shown.is(&o, Size::new(1.0, 1.0), None), "the size changed");
+        assert!(
+            !shown.is(&mk(&stroke[..1], words, Vec::new()), size, None),
+            "the stroke grew"
+        );
+        assert!(
+            !shown.is(&mk(stroke, &[], Vec::new()), size, None),
+            "the words changed"
+        );
+        assert!(
+            !shown.is(&mk(stroke, words, words.to_vec()), size, None),
+            "a word was picked"
+        );
+    }
 
     /// #169: over a line found but not read yet the pointer is the system's
     /// working cursor; over a read line the I-beam; elsewhere the crosshair.

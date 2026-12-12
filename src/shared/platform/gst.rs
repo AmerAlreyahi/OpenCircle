@@ -43,6 +43,7 @@ pub(crate) struct Gst {
     caps_to_string: unsafe extern "C" fn(*mut c_void) -> *mut c_char,
     feature_list_free: unsafe extern "C" fn(*mut glib::ffi::GList),
     element_get_static_pad: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
+    pad_get_current_caps: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
     pad_add_probe: unsafe extern "C" fn(
         *mut c_void,
         c_int,
@@ -166,6 +167,7 @@ impl Gst {
                 caps_to_string: f!(c"gst_caps_to_string"),
                 feature_list_free: f!(c"gst_plugin_feature_list_free"),
                 element_get_static_pad: f!(c"gst_element_get_static_pad"),
+                pad_get_current_caps: f!(c"gst_pad_get_current_caps"),
                 pad_add_probe: f!(c"gst_pad_add_probe"),
             };
             if init(
@@ -1063,14 +1065,21 @@ impl Gst {
         })
     }
 
-    /// Decodes an audio file to mono 8 kHz `f32` samples for waveform extraction.
-    pub(crate) fn decode_mono_f32(&'static self, path: &std::path::Path) -> Option<Vec<f32>> {
+    /// Decodes an audio file to mono 8 kHz `f32` samples, handing each to `each` as it
+    /// comes (waveform extraction: never the whole track in memory). `false`: nothing decoded.
+    pub(crate) fn decode_mono_f32_each(
+        &'static self,
+        path: &std::path::Path,
+        mut each: impl FnMut(f32),
+    ) -> bool {
         let loc = quote_location(path);
         let line = format!(
             "filesrc location={loc} ! decodebin ! audioconvert ! audioresample !              audio/x-raw,format=F32LE,channels=1,rate=8000 ! appsink name=sink sync=false"
         );
-        let pipe = self.launch(&line).ok()?;
-        let mut out = Vec::new();
+        let Ok(pipe) = self.launch(&line) else {
+            return false;
+        };
+        let mut any = false;
         loop {
             let sample = pipe.pull(Duration::from_millis(500));
             if sample.is_null() {
@@ -1084,7 +1093,8 @@ impl Gst {
                     if (self.buffer_map)(buf, &mut map, MAP_READ) != 0 {
                         let bytes = std::slice::from_raw_parts(map.data, map.size);
                         for &chunk in bytes.as_chunks::<4>().0 {
-                            out.push(f32::from_le_bytes(chunk));
+                            each(f32::from_le_bytes(chunk));
+                            any = true;
                         }
                         (self.buffer_unmap)(buf, &mut map);
                     }
@@ -1092,7 +1102,7 @@ impl Gst {
                 (self.mini_object_unref)(sample);
             }
         }
-        (!out.is_empty()).then_some(out)
+        any
     }
 }
 
@@ -1241,18 +1251,44 @@ impl Gst {
         failure_text(!h264_container(path) || self.has_h264_decoder(), generic)
     }
 
-    /// Opens a video file paused for in-process playback and frame scrubbing in the trim player.
+    /// Opens a video file paused for in-process playback and frame scrubbing in the trim player:
+    /// pictures come at most `PREVIEW_W` px wide (scaled before the RGBA conversion).
     pub(crate) fn open_video(&'static self, path: &std::path::Path) -> Result<VideoPlay, String> {
+        self.video_pipe(path, true, super::audio::player::PREVIEW_W)
+    }
+
+    /// The first picture of a video file at most `max_w` px wide, RGBA: a paused picture-only
+    /// pipeline (no sound decoded, no output device).
+    pub(crate) fn first_frame(
+        &'static self,
+        path: &std::path::Path,
+        max_w: u32,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        self.video_pipe(path, false, max_w)?
+            .poll_frame()
+            .ok_or_else(|| "no picture".to_string())
+    }
+
+    /// The pipeline of `open_video` / `first_frame`. The decoder's picture is scaled (still
+    /// YUV, a third of the RGBA bytes) to fit `max_w` x `max_w`, its aspect kept (square pixels
+    /// pinned, so the scaler gives up width and height together), then made RGBA.
+    fn video_pipe(
+        &'static self,
+        path: &std::path::Path,
+        playback: bool,
+        max_w: u32,
+    ) -> Result<VideoPlay, String> {
         let loc = quote_location(path);
-        let with_audio = self.has_audio(path);
+        let with_audio = playback && self.has_audio(path);
+        let picture = format!(
+            "queue ! videoscale name=vs ! video/x-raw,width=[1,{max_w}],height=[1,{max_w}],pixel-aspect-ratio=1/1 ! videoconvert ! video/x-raw,format=RGBA ! appsink name=sink max-buffers=2 drop=true sync={playback}"
+        );
         let line = if with_audio {
             format!(
-                "filesrc location={loc} ! decodebin name=d                  d. ! queue ! videoconvert ! video/x-raw,format=RGBA !                  appsink name=sink max-buffers=2 drop=true sync=true                  d. ! queue ! audioconvert ! audioresample ! autoaudiosink"
+                "filesrc location={loc} ! decodebin name=d  d. ! {picture}  d. ! queue ! audioconvert ! audioresample ! autoaudiosink"
             )
         } else {
-            format!(
-                "filesrc location={loc} ! decodebin ! queue ! videoconvert !                  video/x-raw,format=RGBA ! appsink name=sink max-buffers=2 drop=true sync=true"
-            )
+            format!("filesrc location={loc} ! decodebin ! {picture}")
         };
         let pipe = self.parse(&line)?;
         let sink = unsafe { (self.bin_get_by_name)(pipe, c"sink".as_ptr()) };
@@ -1260,6 +1296,7 @@ impl Gst {
             unsafe { (self.object_unref)(pipe) };
             return Err("GStreamer video sink missing".into());
         }
+        let mut source = (0, 0);
         unsafe {
             (self.set_state)(pipe, STATE_PAUSED);
             let mut cur = 0;
@@ -1275,11 +1312,30 @@ impl Gst {
                 (self.object_unref)(pipe);
                 return Err(NO_H264.into());
             }
+            // the file's own picture size: what the scaler was given
+            let scaler = (self.bin_get_by_name)(pipe, c"vs".as_ptr());
+            if !scaler.is_null() {
+                let pad = (self.element_get_static_pad)(scaler, c"sink".as_ptr());
+                if !pad.is_null() {
+                    let caps = (self.pad_get_current_caps)(pad);
+                    if !caps.is_null() {
+                        let s = (self.caps_get_structure)(caps, 0);
+                        let (mut w, mut h) = (0, 0);
+                        (self.structure_get_int)(s, c"width".as_ptr(), &mut w);
+                        (self.structure_get_int)(s, c"height".as_ptr(), &mut h);
+                        source = (w.max(0) as u32, h.max(0) as u32);
+                        (self.mini_object_unref)(caps);
+                    }
+                    (self.object_unref)(pad);
+                }
+                (self.object_unref)(scaler);
+            }
         }
         Ok(VideoPlay {
             gst: self,
             pipe,
             sink,
+            source,
             playing: false,
             eos: false,
         })
@@ -1306,6 +1362,8 @@ pub(crate) struct VideoPlay {
     gst: &'static Gst,
     pipe: *mut c_void,
     sink: *mut c_void,
+    /// The file's own picture size (0 x 0 when the pipeline would not say).
+    source: (u32, u32),
     playing: bool,
     eos: bool,
 }
@@ -1313,6 +1371,11 @@ pub(crate) struct VideoPlay {
 unsafe impl Send for VideoPlay {}
 
 impl VideoPlay {
+    /// The file's own picture size (the pictures come at most `PREVIEW_W` wide).
+    pub(crate) fn source_size(&self) -> Option<(u32, u32)> {
+        (self.source.0 > 0 && self.source.1 > 0).then_some(self.source)
+    }
+
     pub(crate) fn play(&mut self) {
         if !self.playing {
             unsafe { (self.gst.set_state)(self.pipe, STATE_PLAYING) };

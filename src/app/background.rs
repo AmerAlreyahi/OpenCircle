@@ -37,6 +37,20 @@ pub(crate) fn background<T: Send + 'static>(
     Task::stream(rx)
 }
 
+/// The editor's drag-out file made on a worker (the picture flattened, its PNG or JPEG written),
+/// answered as `annotate::Message::DragReady`: the UI thread only starts the OS drag.
+pub(crate) fn drag_file(
+    doc: Box<crate::features::snip::annotate::Document>,
+    jpeg: bool,
+) -> Task<crate::features::snip::annotate::Message> {
+    use crate::features::snip::annotate::{Message, dragout};
+    background(move |tx| {
+        let _ = tx.unbounded_send(Message::DragReady(dragout::DragReady::new(dragout::make(
+            &doc, jpeg,
+        ))));
+    })
+}
+
 /// THE settle timer of a dragged widget: after `drag::SETTLE`, `then(n)` arrives (the move `n`
 /// that started it: only the last move's counts).
 pub(crate) fn settle<T: Send + 'static>(n: u32, then: fn(u32) -> T) -> Task<T> {

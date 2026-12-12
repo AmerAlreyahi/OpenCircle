@@ -454,8 +454,10 @@ pub enum Message {
     /// Snip: the flattened image to the Steps strip, as its next step or in
     /// place of the one being edited (`Output::AddStep`).
     AddStep,
-    /// Left button down on the drag handle: OS drag of the image.
+    /// Left button down on the drag handle: the file is made on a worker (`Output::DragOut`).
     DragOut,
+    /// The worker's file: the OS drag starts, if the button is still down.
+    DragReady(dragout::DragReady),
     Undo,
     Redo,
     /// The toolbar's Undo: undoes; right after an undo, opens its panel.
@@ -579,6 +581,10 @@ pub enum Output {
     /// The share sheet is up: fires once the user picked a target (send
     /// `Message::Shared` then); cancelled if the sheet goes without one.
     Sharing(iced::futures::channel::oneshot::Receiver<()>),
+    /// The drag handle was pressed: the host runs `dragout::make(document, jpeg)` on a worker (flattening the
+    /// picture and writing the file take too long for the UI thread) and sends back its
+    /// `Message::DragReady`.
+    DragOut(Box<Document>, bool),
     /// The image was dragged into another app (the overlay is already hidden),
     /// or a share target took it: close, as after Copy.
     Dragged,
@@ -1372,21 +1378,22 @@ impl Annotator {
             }
             Message::DragOut => {
                 self.commit();
-                let flat = render(&self.doc);
                 // The previous drag's file goes first (one temp file at a time).
                 self.dragged = None;
-                match dragout::DragFile::write_as(&flat, self.drag_jpeg) {
-                    Ok(mut file) => {
-                        // The overlay hides for the drag; dropped = done, like Copy.
-                        let dropped = dragout::start(&mut file, &flat, true);
-                        self.dragged = Some(file);
-                        match dropped {
-                            Ok(true) => return Some(Output::Dragged),
-                            Ok(false) => {}
-                            Err(e) => crate::log!("[opencircle] {e}"),
-                        }
-                    }
-                    Err(e) => crate::log!("[opencircle] drag-out: {e}"),
+                return Some(Output::DragOut(
+                    Box::new(self.doc.snapshot()),
+                    self.drag_jpeg,
+                ));
+            }
+            Message::DragReady(ready) => {
+                let (mut file, flat) = ready.take()?;
+                // The overlay hides for the drag; dropped = done, like Copy.
+                let dropped = dragout::start_if_held(&mut file, &flat, true);
+                self.dragged = Some(file);
+                match dropped {
+                    Ok(true) => return Some(Output::Dragged),
+                    Ok(false) => {}
+                    Err(e) => crate::log!("[opencircle] {e}"),
                 }
             }
             Message::Share => {

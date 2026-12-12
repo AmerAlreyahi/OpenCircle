@@ -233,7 +233,8 @@ fn run(
         }
     };
     let mut last = None;
-    let mut shown: Option<Vec<u8>> = None;
+    // what the pin shows, as a fingerprint (not a second copy of the frame)
+    let mut shown: Option<u64> = None;
     let mut unchanged = 0;
     loop {
         match rx.recv_timeout(ALIVE) {
@@ -266,10 +267,10 @@ fn run(
         match capture.read(window, &pick) {
             // a change elsewhere in the window (or none: Windows 10 sends frames
             // anyway): the pin has this picture already
-            Ok(Some(crop)) if shown.as_ref() == Some(&crop.rgba) => unchanged += 1,
+            Ok(Some(crop)) if shown == Some(fingerprint(&crop.rgba)) => unchanged += 1,
             Ok(Some(crop)) => {
                 unchanged = 0;
-                shown = Some(crop.rgba.clone());
+                shown = Some(fingerprint(&crop.rgba));
                 if !send(Event::Frame(crop)) {
                     return;
                 }
@@ -278,6 +279,29 @@ fn run(
             Err(e) => crate::log!("[opencircle] live pin frame: {e}"),
         }
     }
+}
+
+/// A 64-bit fingerprint of a frame (four independent lanes: memory-bound, not
+/// latency-bound), so a pin tells a new picture from the one it shows without keeping a
+/// copy of that picture. Two different frames share one with chance 2^-64.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fingerprint(bytes: &[u8]) -> u64 {
+    const K: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut lanes = [K, K ^ 1, K ^ 2, K ^ 3];
+    let (blocks, rest) = bytes.as_chunks::<32>();
+    for b in blocks {
+        for (lane, w) in lanes.iter_mut().zip(b.as_chunks::<8>().0) {
+            *lane = (lane.rotate_left(23) ^ u64::from_le_bytes(*w)).wrapping_mul(K);
+        }
+    }
+    let mut h = bytes.len() as u64;
+    for b in rest {
+        h = (h.rotate_left(8) ^ u64::from(*b)).wrapping_mul(K);
+    }
+    for l in lanes {
+        h = (h.rotate_left(31) ^ l).wrapping_mul(K);
+    }
+    h
 }
 
 #[cfg(windows)]
@@ -543,12 +567,13 @@ mod win {
                 for (i, out) in rgba.chunks_exact_mut(row).enumerate() {
                     let src = (mapped.pData as *const u8).add(i * mapped.RowPitch as usize);
                     out.copy_from_slice(std::slice::from_raw_parts(src, row));
+                    // (the row is in cache: swapped now, not in a second pass over the frame)
+                    for px in out.as_chunks_mut::<4>().0 {
+                        px.swap(0, 2); // BGRA -> RGBA
+                        px[3] = 255;
+                    }
                 }
                 self.context.Unmap(&staging, 0);
-            }
-            for px in rgba.as_chunks_mut::<4>().0 {
-                px.swap(0, 2); // BGRA -> RGBA
-                px[3] = 255;
             }
             Ok(Some(Crop {
                 width: w,
@@ -569,6 +594,39 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v063 P3-4: a pin tells a changed frame from the one it shows by a fingerprint alone.
+    #[test]
+    fn p3_4_the_fingerprint_tells_frames_apart_without_a_copy() {
+        let a: Vec<u8> = (0..4096u32).map(|i| (i * 7 % 251) as u8).collect();
+        assert_eq!(fingerprint(&a), fingerprint(&a.clone()));
+        for at in [0, 31, 32, 2048, 4095] {
+            let mut b = a.clone();
+            b[at] ^= 1;
+            assert_ne!(fingerprint(&a), fingerprint(&b), "byte {at}");
+        }
+        assert_ne!(fingerprint(&a), fingerprint(&a[..4095]));
+    }
+
+    #[test]
+    #[ignore = "perf probe: cargo test --release p3_4_probe -- --ignored --nocapture"]
+    fn p3_4_probe() {
+        let a: Vec<u8> = (0..2880 * 1800 * 4u32).map(|i| (i % 251) as u8).collect();
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            std::hint::black_box(fingerprint(std::hint::black_box(&a)));
+        }
+        eprintln!("PERF fingerprint 2880x1800: {:?}", t.elapsed() / 20);
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            let c = std::hint::black_box(&a).clone();
+            assert!(c == a);
+        }
+        eprintln!(
+            "PERF clone + equality 2880x1800 (before): {:?}",
+            t.elapsed() / 20
+        );
+    }
 
     /// A window with a 8 px frame edge and a 31 px title bar over its client area.
     fn at(x: i32, y: i32, w: u32, h: u32, dpi: u32) -> Geom {

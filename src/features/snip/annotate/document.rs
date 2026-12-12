@@ -503,6 +503,24 @@ pub struct Document {
 }
 
 impl Document {
+    /// A copy to draw from (flatten, drag out) without the undo history, which can hold whole
+    /// pictures (`Edit::Pixels`) and is not copied for it.
+    pub fn snapshot(&self) -> Document {
+        Document {
+            image: self.image.clone(),
+            items: self.items.clone(),
+            selected: self.selected,
+            extra: self.extra.clone(),
+            crop: self.crop,
+            legend: self.legend,
+            done: Vec::new(),
+            undone: Vec::new(),
+            made: self.made,
+            seed: self.seed,
+            image_gen: self.image_gen,
+        }
+    }
+
     pub fn new(image: Image) -> Self {
         Document {
             image,

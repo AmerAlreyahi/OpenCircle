@@ -48,6 +48,10 @@ pub fn encode_av1<'a>(
     enc.min_key_frame_interval = key_every;
     enc.max_key_frame_interval = key_every;
     enc.quantizer = QUANTIZER;
+    // tiles are what rav1e spreads over its threads: one tile = one core. A tile is at least 256 px
+    // wide / 128 px tall here (a few % bigger file for 2-4x the speed on a 1280x800 frame).
+    enc.tile_cols = tiles(w, 256);
+    enc.tile_rows = tiles(h, 128);
     enc.color_description = Some(ColorDescription {
         color_primaries: ColorPrimaries::BT709,
         transfer_characteristics: TransferCharacteristics::BT709,
@@ -107,6 +111,14 @@ pub fn encode_av1<'a>(
     Ok(Some((ctx.container_sequence_header(), samples)))
 }
 
+/// How many tiles (a power of two, at most 4) a side of `len` px takes, each `min` px or more.
+fn tiles(len: usize, min: usize) -> usize {
+    [4usize, 2, 1]
+        .into_iter()
+        .find(|n| len / n >= min)
+        .unwrap_or(1)
+}
+
 /// A sample without its temporal delimiter (MP4 and Matroska both leave it out).
 fn strip_delimiter(data: Vec<u8>) -> Vec<u8> {
     match data.starts_with(&[0x12, 0x00]) {
@@ -115,36 +127,50 @@ fn strip_delimiter(data: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// BT.709, limited range, 4:2:0 (chroma averaged over each 2x2).
+/// BT.709, limited range, 4:2:0 (chroma averaged over each 2x2): whole-number maths (16.16 fixed
+/// point, rounded), the rows split over the cores. Within 1 of the float formula (`yuv420_float`).
 fn yuv420(f: &Crop) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    const KY: [i32; 3] = [11966, 40254, 4064];
+    const KCB: [i32; 3] = [-6596, -22189, 28784];
+    const KCR: [i32; 3] = [28784, -26145, -2639];
     let (w, h) = (f.width as usize, f.height as usize);
-    let px = |x: usize, y: usize| {
-        let i = (y * w + x) * 4;
-        [f.rgba[i] as f32, f.rgba[i + 1] as f32, f.rgba[i + 2] as f32]
+    let (mut yy, mut u, mut v) = (vec![0u8; w * h], vec![0u8; w * h / 4], vec![0u8; w * h / 4]);
+    // one job = two luma rows and the chroma row they make
+    let mut jobs: Vec<_> = (yy.chunks_mut(2 * w))
+        .zip(u.chunks_mut(w / 2))
+        .zip(v.chunks_mut(w / 2))
+        .zip(f.rgba.chunks(2 * w * 4))
+        .collect();
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let per = jobs.len().div_ceil(threads).max(1);
+    let dot = |k: &[i32; 3], p: &[u8]| {
+        k[0] * i32::from(p[0]) + k[1] * i32::from(p[1]) + k[2] * i32::from(p[2])
     };
-    let mut yy = Vec::with_capacity(w * h);
-    for y in 0..h {
-        for x in 0..w {
-            let [r, g, b] = px(x, y);
-            let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            yy.push((16.0 + l * 219.0 / 255.0).round() as u8);
+    std::thread::scope(|s| {
+        for band in jobs.chunks_mut(per) {
+            s.spawn(move || {
+                for (((yrows, urow), vrow), src) in band.iter_mut() {
+                    let (top, bottom) = src.split_at(w * 4);
+                    for (row, px) in [(0, top), (1, bottom)] {
+                        for (x, p) in px.as_chunks::<4>().0.iter().enumerate() {
+                            yrows[row * w + x] = ((dot(&KY, p) + (16 << 16) + 32768) >> 16) as u8;
+                        }
+                    }
+                    for x in 0..w / 2 {
+                        let at = x * 8;
+                        let quad = [&top[at..], &top[at + 4..], &bottom[at..], &bottom[at + 4..]];
+                        let sum = |k: &[i32; 3]| quad.iter().map(|p| dot(k, p)).sum::<i32>();
+                        let chroma = |k: &[i32; 3]| {
+                            ((((sum(k) + 2) >> 2) + (128 << 16) + 32768) >> 16).clamp(16, 240) as u8
+                        };
+                        urow[x] = chroma(&KCB);
+                        vrow[x] = chroma(&KCR);
+                    }
+                }
+            });
         }
-    }
-    let (mut u, mut v) = (Vec::with_capacity(w * h / 4), Vec::with_capacity(w * h / 4));
-    for y in (0..h).step_by(2) {
-        for x in (0..w).step_by(2) {
-            let mut s = [0.0f32; 3];
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let p = px(x + dx, y + dy);
-                s.iter_mut().zip(p).for_each(|(s, p)| *s += p / 4.0);
-            }
-            let l = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
-            let cb = (s[2] - l) / 1.8556;
-            let cr = (s[0] - l) / 1.5748;
-            u.push((128.0 + cb * 224.0 / 255.0).round().clamp(16.0, 240.0) as u8);
-            v.push((128.0 + cr * 224.0 / 255.0).round().clamp(16.0, 240.0) as u8);
-        }
-    }
+    });
+    drop(jobs);
     (yy, u, v)
 }
 
@@ -438,6 +464,108 @@ pub fn webm(w: u32, h: u32, av1c: &[u8], samples: &[Sample]) -> Result<Vec<u8>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Timings (release): `cargo test --release p4_perf_movie -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing run"]
+    fn p4_perf_movie() {
+        let c = crate::shared::picture::screenshot_like(1280, 800, 2);
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            std::hint::black_box(yuv420_float(&c));
+        }
+        println!("PERF yuv420 float 1280x800: {:?} a frame", t.elapsed() / 10);
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            std::hint::black_box(yuv420(&c));
+        }
+        println!(
+            "PERF yuv420 whole numbers, all cores: {:?} a frame",
+            t.elapsed() / 10
+        );
+        let frames = (0..10).map(|i| {
+            (
+                std::borrow::Cow::Owned(crate::shared::picture::screenshot_like(1280, 800, i)),
+                100,
+            )
+        });
+        let t = std::time::Instant::now();
+        encode_av1(frames, 10, KEY_EVERY, &mut |_, _| true)
+            .unwrap()
+            .unwrap();
+        println!(
+            "PERF encode_av1 10 frames 1280x800 (rav1e + yuv): {:?}",
+            t.elapsed()
+        );
+    }
+
+    /// The float formula the whole-number `yuv420` replaced.
+    fn yuv420_float(f: &Crop) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+        let (w, h) = (f.width as usize, f.height as usize);
+        let px = |x: usize, y: usize| {
+            let i = (y * w + x) * 4;
+            [f.rgba[i] as f32, f.rgba[i + 1] as f32, f.rgba[i + 2] as f32]
+        };
+        let mut yy = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let [r, g, b] = px(x, y);
+                let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                yy.push((16.0 + l * 219.0 / 255.0).round() as u8);
+            }
+        }
+        let (mut u, mut v) = (Vec::new(), Vec::new());
+        for y in (0..h).step_by(2) {
+            for x in (0..w).step_by(2) {
+                let mut s = [0.0f32; 3];
+                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let p = px(x + dx, y + dy);
+                    s.iter_mut().zip(p).for_each(|(s, p)| *s += p / 4.0);
+                }
+                let l = 0.2126 * s[0] + 0.7152 * s[1] + 0.0722 * s[2];
+                u.push(
+                    (128.0 + (s[2] - l) / 1.8556 * 224.0 / 255.0)
+                        .round()
+                        .clamp(16.0, 240.0) as u8,
+                );
+                v.push(
+                    (128.0 + (s[0] - l) / 1.5748 * 224.0 / 255.0)
+                        .round()
+                        .clamp(16.0, 240.0) as u8,
+                );
+            }
+        }
+        (yy, u, v)
+    }
+
+    /// P4 item 3: the whole-number conversion (all cores) is within 1 level of the float one
+    /// on a picture with every colour, and the sizes are the planes' sizes.
+    #[test]
+    fn p4_3_yuv420_in_whole_numbers_matches_the_float_formula() {
+        let (w, h) = (126u32, 70u32);
+        let rgba: Vec<u8> = (0..w * h)
+            .flat_map(|i| {
+                let (x, y) = (i % w, i / w);
+                [(x * 2) as u8, (y * 3) as u8, (x * y) as u8, 255]
+            })
+            .collect();
+        let c = Crop {
+            width: w,
+            height: h,
+            rgba,
+        };
+        let (a, b) = (yuv420(&c), yuv420_float(&c));
+        for (got, want) in [(&a.0, &b.0), (&a.1, &b.1), (&a.2, &b.2)] {
+            assert_eq!(got.len(), want.len());
+            let worst = got
+                .iter()
+                .zip(want)
+                .map(|(g, w)| g.abs_diff(*w))
+                .max()
+                .unwrap();
+            assert!(worst <= 1, "off by {worst}");
+        }
+    }
     use crate::features::settings::Av1Decoder as Decoder;
     use crate::features::snip::export::{Movie, Walkthrough, encode_walkthrough};
 

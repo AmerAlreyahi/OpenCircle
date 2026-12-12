@@ -13,7 +13,7 @@ pub use super::lang::is_rtl;
 use super::lang::{self, Script};
 #[cfg(test)]
 use super::render;
-use super::{Block, Drawn, Line, MARKUP, Tweak, group_blocks, render_with, split_fields};
+use super::{Block, Drawn, Fonts, Line, MARKUP, Tweak, group_blocks, render_in, split_fields};
 use crate::features::ask_ai::{self, AiError};
 use crate::features::text_reading::{self, OcrError, TextBlock};
 use crate::features::translate::mt;
@@ -1902,18 +1902,31 @@ pub fn translate_until(
         let blocks = &blocks;
         let drawer = s.spawn(move || {
             let mut t = Timings::default();
+            // every update is a whole fresh draw of what is translated so far; only the font set
+            // (and its warm cache) is shared by the updates and the final frame
+            let mut fonts = Fonts::new();
             while let Ok(mut tr) = todo.recv() {
                 // behind: only the newest part is worth drawing
                 while let Ok(newer) = todo.try_recv() {
                     tr = newer;
                 }
-                let partial = draw(rgba, (width, height), target, blocks, &tr, &mut t, known);
+                // (selected words: lines drawn in their own spans, a few blocks)
+                let partial = draw_in(
+                    &mut fonts,
+                    rgba,
+                    (width, height),
+                    target,
+                    blocks,
+                    &tr,
+                    &mut t,
+                    known,
+                );
                 if t.first.is_zero() {
                     t.first = start.elapsed();
                 }
                 shown(&partial);
             }
-            t
+            (t, fonts)
         });
         let mut last_shown = None::<Instant>;
         let workers = deps.parallel().clamp(1, parts.len().max(1));
@@ -1986,10 +1999,12 @@ pub fn translate_until(
         let drawn = drawer.join().expect("the partial frames' drawer");
         translated.map(|failed| (drawn, failed))
     })?;
-    let (drawn, failed) = drawn;
+    let ((drawn, mut fonts), failed) = drawn;
     timings.render = drawn.render;
     timings.first = drawn.first;
-    let mut out = draw(
+    // the final frame: the same whole draw as every update, with everything translated
+    let mut out = draw_in(
+        &mut fonts,
         rgba,
         (width, height),
         target,
@@ -2125,8 +2140,26 @@ fn split_chars(text: &str, widths: &[f32]) -> Vec<String> {
     out
 }
 
-/// The original frame with `tr` (one per block, "" = as it was) drawn in.
-fn draw(
+/// The original frame with `tr` (one per block, "" = as it was) drawn in, on fonts of its own.
+#[cfg(test)]
+pub(super) fn draw(
+    rgba: &[u8],
+    dims: (u32, u32),
+    target: &str,
+    blocks: &[Block],
+    tr: &[String],
+    timings: &mut Timings,
+    per_line: bool,
+) -> Translated {
+    let mut fonts = Fonts::new();
+    draw_in(
+        &mut fonts, rgba, dims, target, blocks, tr, timings, per_line,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_in(
+    fonts: &mut Fonts,
     rgba: &[u8],
     (width, height): (u32, u32),
     target: &str,
@@ -2143,7 +2176,8 @@ fn draw(
         Some((b, t)) => (b.as_slice(), t.as_slice()),
         None => (blocks, tr),
     };
-    let drawn = render_with(
+    let drawn = render_in(
+        fonts,
         &mut out,
         width,
         height,

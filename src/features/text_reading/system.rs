@@ -150,6 +150,9 @@ type Engine = ();
 static LANGUAGE: OnceLock<Option<String>> = OnceLock::new();
 /// The engine while it is used, and when it last was (`IDLE`).
 static ENGINE: Mutex<Option<(Engine, Instant)>> = Mutex::new(None);
+/// The Arabic recognizer (ar-SA) beside it, kept the same way: made by the first Arabic read,
+/// freed by the same idle rule (a screen's second read no longer makes it again).
+static ARABIC_ENGINE: Mutex<Option<(Engine, Instant)>> = Mutex::new(None);
 /// The engine is freed after this long unused (the warm helper's rule), so
 /// its memory doesn't stay with an idle app. It is made again in a few ms.
 const IDLE: Duration = match cfg!(test) {
@@ -197,22 +200,47 @@ fn free_when_idle() {
     }
     std::thread::spawn(|| {
         loop {
-            let wait = {
-                let mut engine = lock();
-                match &*engine {
-                    Some((_, used)) if used.elapsed() < IDLE => IDLE - used.elapsed(),
-                    _ => {
-                        if engine.take().is_some() {
-                            crate::log!("[opencircle] Windows OCR freed (unused for 60 s)");
-                        }
-                        FREEING.store(false, Ordering::SeqCst);
-                        return;
-                    }
-                }
-            };
-            std::thread::sleep(wait);
+            // each slot is swept under its own lock, never holding one while taking the other
+            // (how long until the first still-warm one goes idle)
+            let wait = [
+                (&ENGINE, "Windows OCR"),
+                (&ARABIC_ENGINE, "Windows OCR (Arabic)"),
+            ]
+            .into_iter()
+            .filter_map(|(slot, name)| sweep(slot, name))
+            .min();
+            match wait {
+                Some(wait) => std::thread::sleep(wait),
+                None if stop_sweeping() => return,
+                None => {}
+            }
         }
     });
+}
+
+/// The sweeping thread has nothing left to wait for: it hands the job back (`FREEING` false).
+/// An engine set after its sweep and before that store would never be freed, so it looks
+/// again and carries on (false) when one is held and no other thread has taken over.
+fn stop_sweeping() -> bool {
+    FREEING.store(false, Ordering::SeqCst);
+    let held = [&ENGINE, &ARABIC_ENGINE]
+        .into_iter()
+        .any(|s| s.lock().unwrap_or_else(|e| e.into_inner()).is_some());
+    !held || FREEING.swap(true, Ordering::SeqCst)
+}
+
+/// Frees `slot` when it was unused for `IDLE`; else how long until it is.
+fn sweep(slot: &Mutex<Option<(Engine, Instant)>>, name: &str) -> Option<Duration> {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    match slot.as_ref().map(|(_, used)| used.elapsed()) {
+        Some(age) if age < IDLE => Some(IDLE - age),
+        Some(_) => {
+            *slot = None;
+            crate::log!("[opencircle] {name} freed (unused for 60 s)");
+            None
+        }
+        None => None,
+    }
 }
 
 /// The languages in `wanted` (BCP-47 tags) that no tag in `installed` covers.
@@ -395,8 +423,8 @@ pub fn arabic_beside() -> bool {
 }
 
 /// `recognize` with Windows' Arabic recognizer (ar-SA): the lines of an
-/// image, words put in logical order (`blocks_rtl`). Its own engine, made
-/// for this read and dropped after it (a screen reads once, a few ms to make).
+/// image, words put in logical order (`blocks_rtl`). Its own engine, kept
+/// like `ENGINE` (made once, freed when idle).
 pub fn recognize_arabic(
     rgba: &[u8],
     width: u32,
@@ -406,10 +434,19 @@ pub fn recognize_arabic(
     super::check_image(rgba, width, height)?;
     let _gently = imp::below_normal();
     let start = Instant::now();
-    #[allow(clippy::let_unit_value)] // (no engine off Windows)
-    let engine = imp::make_arabic()
-        .ok_or_else(|| OcrError::Engine("Windows has no Arabic recognizer".into()))?;
-    let mut lines = imp::read(&engine, &grey(rgba, width, k), width * k, height * k)?;
+    let image = grey(rgba, width, k);
+    let mut slot = ARABIC_ENGINE.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_none() {
+        *slot = imp::make_arabic().map(|e| (e, Instant::now()));
+    }
+    let Some((engine, used)) = slot.as_mut() else {
+        return Err(OcrError::Engine("Windows has no Arabic recognizer".into()));
+    };
+    let read = imp::read(engine, &image, width * k, height * k);
+    *used = Instant::now();
+    drop(slot);
+    free_when_idle();
+    let mut lines = read?;
     for (_, b) in lines.iter_mut().flatten() {
         *b = b.map(|v| v / k as f32);
     }
@@ -559,6 +596,10 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(windows))]
+    /// The engine slots are process-wide: the tests that use them take turns.
+    static SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// W110: a line keeps Windows' own word boxes (their left and right x).
     #[test]
     fn a_line_keeps_the_word_boxes_windows_gave() {
@@ -884,16 +925,53 @@ mod tests {
     #[test]
     #[cfg(not(windows))]
     fn the_engine_is_freed_once_unused_for_a_while() {
+        let _one = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
         *lock() = Some(((), Instant::now()));
+        // v063 P3-2: the Arabic recognizer is kept beside it and freed by the same rule
+        *ARABIC_ENGINE.lock().unwrap() = Some(((), Instant::now()));
         free_when_idle();
-        for _ in 0..5 {
-            std::thread::sleep(IDLE / 2);
+        let poll = |mut done: Box<dyn FnMut() -> bool>| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < deadline, "not freed in time");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // the Arabic one, never used again, goes while the used engine stays
+        poll(Box::new(|| {
             assert!(lock().is_some(), "in use: kept");
             lock().as_mut().unwrap().1 = Instant::now(); // used again
+            ARABIC_ENGINE.lock().unwrap().is_none()
+        }));
+        // then the main one once it is left alone too, and the thread ends
+        poll(Box::new(|| lock().is_none()));
+        poll(Box::new(|| !FREEING.load(Ordering::SeqCst)));
+    }
+
+    /// v063 P3-2: an engine set right as the sweeping thread ends (after its sweep, before it
+    /// hands the job back) is not forgotten: the thread keeps going instead of stopping.
+    #[test]
+    #[cfg(not(windows))]
+    fn p3_2_an_engine_set_as_the_thread_ends_is_still_swept() {
+        let _one = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        *lock() = None;
+        *ARABIC_ENGINE.lock().unwrap() = None;
+        // the thread is running (`FREEING`), its sweep found nothing, and a read has just set one
+        FREEING.store(true, Ordering::SeqCst);
+        *ARABIC_ENGINE.lock().unwrap() = Some(((), Instant::now()));
+        assert!(!stop_sweeping(), "must keep sweeping");
+        assert!(FREEING.load(Ordering::SeqCst), "and still own the job");
+        // and the real thread then frees it, polled with a deadline
+        *ARABIC_ENGINE.lock().unwrap() = None;
+        assert!(stop_sweeping(), "nothing held: stop");
+        assert!(!FREEING.load(Ordering::SeqCst));
+        *lock() = Some(((), Instant::now()));
+        free_when_idle();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while lock().is_some() || FREEING.load(Ordering::SeqCst) {
+            assert!(Instant::now() < deadline, "not freed in time");
+            std::thread::sleep(Duration::from_millis(10));
         }
-        std::thread::sleep(IDLE * 2);
-        assert!(lock().is_none(), "unused: freed");
-        assert!(!FREEING.load(Ordering::SeqCst), "and its thread ended");
     }
 
     /// Off Windows (and in tests) there is no Windows OCR: PP-OCR reads.
@@ -979,5 +1057,37 @@ mod tests {
             std::thread::sleep(Duration::from_millis(100)); // the readers are gone
             std::thread::spawn(|| drop(lock().take())).join().unwrap();
         }
+    }
+
+    /// v063 P3-2: the Arabic recognizer is made once and the next read uses the same one
+    /// (it was made, and thrown away, for every read). Skipped without ar-SA installed.
+    #[test]
+    #[cfg(windows)]
+    fn p3_2_the_arabic_engine_is_made_once() {
+        use windows::core::Interface;
+        if std::thread::spawn(imp::make_arabic)
+            .join()
+            .unwrap()
+            .is_none()
+        {
+            println!("SKIPPED: this Windows has no Arabic OCR recognizer");
+            return;
+        }
+        let fixture = crate::shared::platform::capture::decode_png(std::io::Cursor::new(
+            include_bytes!("fixture.png"),
+        ))
+        .unwrap();
+        let engine = || (ARABIC_ENGINE.lock().unwrap().as_ref()).map(|(e, _)| e.as_raw() as usize);
+        let t = Instant::now();
+        recognize_arabic(&fixture.rgba, fixture.width, fixture.height, 1).unwrap();
+        let first = (engine(), t.elapsed());
+        let t = Instant::now();
+        recognize_arabic(&fixture.rgba, fixture.width, fixture.height, 1).unwrap();
+        let second = (engine(), t.elapsed());
+        println!(
+            "PERF Arabic read: first {:?} second {:?}",
+            first.1, second.1
+        );
+        assert!(first.0.is_some() && first.0 == second.0, "made again");
     }
 }

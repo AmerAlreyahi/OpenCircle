@@ -455,13 +455,34 @@ fn gif_of<'a>(
         enc.set_repeat(gif::Repeat::Infinite)
             .map_err(|e| e.to_string())?;
     }
-    for (i, (f, ms)) in frames.enumerate() {
-        let mut rgba = f.rgba.clone();
-        let mut frame = gif::Frame::from_rgba_speed(w16, h16, &mut rgba, 10);
-        frame.delay = u16::try_from(ms / 10).unwrap_or(u16::MAX).max(1);
-        enc.write_frame(&frame).map_err(|e| e.to_string())?;
-        if !progress(i + 1, total) {
-            return Ok(None);
+    // NeuQuant is the cost (one core, ~100 ms a frame): a batch of frames, one per core, is
+    // quantised at once and written in order; at most one batch is alive.
+    let batch = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let mut frames = frames.enumerate().peekable();
+    while frames.peek().is_some() {
+        let group: Vec<_> = frames.by_ref().take(batch).collect();
+        let made: Vec<(usize, gif::Frame<'static>)> = std::thread::scope(|s| {
+            let jobs: Vec<_> = group
+                .iter()
+                .map(|(i, (f, ms))| {
+                    s.spawn(move || {
+                        let mut rgba = f.rgba.clone();
+                        let mut frame = gif::Frame::from_rgba_speed(w16, h16, &mut rgba, 10);
+                        frame.delay = u16::try_from(ms / 10).unwrap_or(u16::MAX).max(1);
+                        (*i, frame)
+                    })
+                })
+                .collect();
+            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+        });
+        if made.len() != group.len() {
+            return Err("a frame could not be made".into());
+        }
+        for (i, frame) in made {
+            enc.write_frame(&frame).map_err(|e| e.to_string())?;
+            if !progress(i + 1, total) {
+                return Ok(None);
+            }
         }
     }
     drop(enc);
@@ -913,6 +934,120 @@ mod tests {
         assert_eq!(keep_only_if_written(ok.clone(), Ok(())).unwrap(), ok);
         assert!(ok.exists());
         let _ = std::fs::remove_dir_all(&parent);
+    }
+
+    /// P4 item 3: the GIF made in batches over the cores is the very file the one-core loop writes:
+    /// every frame, in order, with its own delay and the same quantised pixels (frames of many
+    /// colours, more frames than one batch holds).
+    #[test]
+    fn p4_3_a_gif_made_in_batches_is_the_one_core_file() {
+        let (w, h) = (40u32, 24u32);
+        let frames: Vec<Crop> = (0..19u32)
+            .map(|i| Crop {
+                width: w,
+                height: h,
+                rgba: (0..w * h)
+                    .flat_map(|p| {
+                        let (x, y) = (p % w, p / w);
+                        [
+                            (x * 6 + i * 11) as u8,
+                            (y * 10 + i * 3) as u8,
+                            ((x * y + i * 17) % 251) as u8,
+                            255,
+                        ]
+                    })
+                    .collect(),
+            })
+            .collect();
+        let delay = |i: usize| 100 + 10 * i as u32;
+        let how = Walkthrough::default();
+        let shown = frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (std::borrow::Cow::Borrowed(f), delay(i)));
+        let made = gif_of(w, h, shown, frames.len(), how, &mut |_, _| true)
+            .unwrap()
+            .unwrap();
+        // the reference: one core, frame after frame
+        let mut one = Vec::new();
+        {
+            let mut enc = gif::Encoder::new(&mut one, w as u16, h as u16, &[]).unwrap();
+            if how.repeat {
+                enc.set_repeat(gif::Repeat::Infinite).unwrap();
+            }
+            for (i, f) in frames.iter().enumerate() {
+                let mut rgba = f.rgba.clone();
+                let mut frame = gif::Frame::from_rgba_speed(w as u16, h as u16, &mut rgba, 10);
+                frame.delay = (delay(i) / 10) as u16;
+                enc.write_frame(&frame).unwrap();
+            }
+        }
+        assert!(made == one, "the batches changed the file");
+        // and it reads back as 19 frames with their delays
+        let mut options = gif::DecodeOptions::new();
+        options.set_color_output(gif::ColorOutput::RGBA);
+        let mut decoder = options.read_info(&made[..]).unwrap();
+        let mut n = 0;
+        while let Some(frame) = decoder.read_next_frame().unwrap() {
+            assert_eq!(u32::from(frame.delay), delay(n) / 10, "frame {n}");
+            n += 1;
+        }
+        assert_eq!(n, 19);
+    }
+
+    /// Timings on real-size input (release): `cargo test --release p4_perf_walkthrough -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing run"]
+    fn p4_perf_walkthrough() {
+        let steps: Vec<Crop> = (0..10u32)
+            .map(|i| crate::shared::picture::screenshot_like(2880, 1800, i))
+            .collect();
+        let how = Walkthrough::default();
+        // the old way: every frame quantised one after the other
+        let t = std::time::Instant::now();
+        let (w, h, frames) = on_canvas(steps.clone(), how, false).unwrap();
+        println!("PERF walkthrough fit + canvas (1 core): {:?}", t.elapsed());
+        let cells = transition::timeline(
+            frames.len(),
+            how.frame_ms,
+            how.transition,
+            how.transition_ms,
+        );
+        println!("PERF {} frames of {w}x{h}", cells.len());
+        let t = std::time::Instant::now();
+        let mut out = Vec::new();
+        let mut enc = gif::Encoder::new(&mut out, w as u16, h as u16, &[]).unwrap();
+        for (f, ms) in pictures(&frames, &cells, how.transition, false) {
+            let mut rgba = f.rgba.clone();
+            let mut frame = gif::Frame::from_rgba_speed(w as u16, h as u16, &mut rgba, 10);
+            frame.delay = (ms / 10) as u16;
+            enc.write_frame(&frame).unwrap();
+        }
+        drop(enc);
+        println!("PERF GIF OLD (one core): {:?} {} B", t.elapsed(), out.len());
+        let t = std::time::Instant::now();
+        let shown = pictures(&frames, &cells, how.transition, false);
+        let new = gif_of(w, h, shown, cells.len(), how, &mut |_, _| true)
+            .unwrap()
+            .unwrap();
+        println!(
+            "PERF GIF NEW (batches over the cores): {:?} {} B",
+            t.elapsed(),
+            new.len()
+        );
+        {
+            let movie = Movie::Mp4;
+            let how = Walkthrough { movie, ..how };
+            let t = std::time::Instant::now();
+            let file = encode_walkthrough(steps.clone(), how, &mut |_, _| true)
+                .unwrap()
+                .unwrap();
+            println!(
+                "PERF {movie:?} whole export NEW: {:?} {} B",
+                t.elapsed(),
+                file.len()
+            );
+        }
     }
 
     /// W91.1: the pictures are made one at a time: a held step is borrowed, a mixed frame

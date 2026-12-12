@@ -36,9 +36,11 @@ fn bundled(c: char) -> bool {
 
 impl Fonts {
     /// A font system of only the bundled fonts (the system's are added on the
-    /// first text that needs them). One per render, dropped with it: the
-    /// fonts, the system face list and the glyph cache are not kept while
-    /// idle (#145). Cheap: faces are parsed on use.
+    /// first text that needs them). One per job (a streaming translation's
+    /// updates and its final frame share one; a Live frame thread keeps one
+    /// for a bounded number of patches), dropped with it: the fonts, the
+    /// system face list and the glyph cache are not kept while idle (#145).
+    /// Cheap: faces are parsed on use.
     pub fn new() -> Self {
         let mut db = fontdb::Database::new();
         for f in FONT_DATA {

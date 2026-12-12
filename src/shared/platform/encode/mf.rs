@@ -3,12 +3,14 @@
 //! otherwise), AAC 128 kbps, fragmented MP4 (a crash leaves a playable file), audio only too
 //! (an `.m4a` that is a fragmented MP4: P-04). The writer adds the colour converter itself (RGB32 in).
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use windows::Win32::Foundation::E_NOTIMPL;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Variant::VARIANT;
-use windows::core::{GUID, HSTRING, Interface, Result as Hr};
+use windows::core::{GUID, HSTRING, IUnknown, Interface, Result as Hr, implement};
 
 use super::{Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
 
@@ -35,6 +37,10 @@ pub(super) struct Imp {
     pending_audio: Vec<(Vec<f32>, Duration)>,
     /// `finish` ran: the writer is closed (else `Drop` still shuts Media Foundation down).
     finished: bool,
+    /// The video samples the encoder has let go of, to be written again (`video_sample`).
+    spare: Spare,
+    /// What Media Foundation calls when it lets go of one of them.
+    back: IMFAsyncCallback,
 }
 
 impl Drop for Imp {
@@ -45,6 +51,9 @@ impl Drop for Imp {
         // COM objects first (they need Media Foundation alive to release), then the shutdown
         drop(self.codec.take());
         drop(self.writer.take());
+        // (none from now on: a sample the encoder lets go of late is dropped, not kept, and
+        // cannot make a cycle with the callback that holds this list)
+        self.spare.lock().unwrap().take();
         // SAFETY: pairs the MFStartup of `open`, once.
         let _ = unsafe { MFShutdown() };
     }
@@ -462,6 +471,9 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
     } else {
         (open_with_hardware(path, video, audio, false)?, false)
     };
+    // (Media Foundation's samples are free-threaded: the callback gives them back from its threads)
+    #[allow(clippy::arc_with_non_send_sync)]
+    let spare = Spare::new(Mutex::new(Some(Vec::new())));
     Ok(Imp {
         path: path.to_path_buf(),
         codec: opened.codec,
@@ -473,6 +485,8 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
         video_frames: 0,
         pending_audio: Vec::new(),
         finished: false,
+        spare: spare.clone(),
+        back: Back(spare).into(),
     })
 }
 
@@ -494,6 +508,84 @@ fn sample(bytes: &[u8], at: i64, len: i64) -> Hr<IMFSample> {
     }
 }
 
+/// Video samples whose memory is free to be written again.
+/// (`None` once the writer is gone.)
+type Spare = Arc<Mutex<Option<Vec<IMFSample>>>>;
+
+/// How many video samples are kept to be written again; a writer that holds more at once gets a
+/// fresh one for the frames beyond (as before).
+const KEPT_BUFFERS: usize = 6;
+
+/// The tracked samples' allocator: Media Foundation calls `Invoke` when the writer and the encoder
+/// have let go of a sample (the documented signal, `IMFTrackedSample::SetAllocator`), and the
+/// sample goes back to the spare ones.
+#[implement(IMFAsyncCallback)]
+struct Back(Spare);
+
+impl IMFAsyncCallback_Impl for Back_Impl {
+    fn GetParameters(&self, _: *mut u32, _: *mut u32) -> Hr<()> {
+        Err(E_NOTIMPL.into())
+    }
+
+    fn Invoke(&self, result: windows::core::Ref<'_, IMFAsyncResult>) -> Hr<()> {
+        // SAFETY: a live async result of a tracked sample, whose object is the sample.
+        let sample: IMFSample = unsafe { result.ok()?.GetObject()? }.cast()?;
+        shelve(&self.0, sample);
+        Ok(())
+    }
+}
+
+/// Keeps a sample the encoder let go of, unless the list is full or the writer is gone.
+fn shelve<T>(spare: &Mutex<Option<Vec<T>>>, item: T) {
+    if let Some(list) = spare.lock().unwrap().as_mut()
+        && list.len() < KEPT_BUFFERS
+    {
+        list.push(item);
+    }
+}
+
+/// A sample of `n` bytes at `at` lasting `len`, filled by `fill` (the frame's picture, swapped
+/// on its way in if need be): a sample the encoder let go of, else a new one, so a 20 MB frame is
+/// not allocated and zeroed for every frame of a recording.
+fn video_sample(
+    spare: &Spare,
+    back: &IMFAsyncCallback,
+    n: usize,
+    (at, len): (i64, i64),
+    fill: impl FnOnce(&mut [u8]),
+) -> Hr<IMFSample> {
+    // SAFETY: plain Media Foundation use; the buffer's memory is locked while it is written, `n`
+    // bytes fit it (checked against its maximum length).
+    unsafe {
+        let reused = spare.lock().unwrap().as_mut().and_then(Vec::pop);
+        let sample = match reused {
+            Some(s) if s.GetBufferByIndex(0)?.GetMaxLength()? as usize >= n => {
+                // (the writer may have put its own marks on it)
+                s.DeleteAllItems()?;
+                s
+            }
+            _ => {
+                let s: IMFSample = MFCreateTrackedSample()?.cast()?;
+                s.AddBuffer(&MFCreateMemoryBuffer(n as u32)?)?;
+                s
+            }
+        };
+        let buffer = sample.GetBufferByIndex(0)?;
+        let mut data = std::ptr::null_mut();
+        buffer.Lock(&mut data, None, None)?;
+        fill(std::slice::from_raw_parts_mut(data, n));
+        buffer.Unlock()?;
+        buffer.SetCurrentLength(n as u32)?;
+        sample.SetSampleTime(at)?;
+        sample.SetSampleDuration(len)?;
+        // (the allocator is called once: set it again for every write)
+        sample
+            .cast::<IMFTrackedSample>()?
+            .SetAllocator(back, None::<&IUnknown>)?;
+        Ok(sample)
+    }
+}
+
 fn why(e: windows::core::Error) -> String {
     format!("Media Foundation: {e}")
 }
@@ -509,16 +601,32 @@ impl Imp {
     }
 
     pub(super) fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
-        // RGB32 is B, G, R, x in memory: the capture's R, G, B, A with red and blue swapped
-        let mut bgra = rgba.to_vec();
-        for px in bgra.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-        }
-        self.video_bgrx(&bgra, pts)
+        // RGB32 is B, G, R, x in memory: the capture's R, G, B, A with red and blue swapped,
+        // on their way into the sample's own memory (no copy of the frame beside it)
+        self.video_with(rgba.len(), pts, |dst| {
+            for (d, s) in dst
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(rgba.as_chunks::<4>().0)
+            {
+                *d = [s[2], s[1], s[0], s[3]];
+            }
+        })
     }
 
     /// `video` for a picture that is B, G, R, x already (a trim's decoded pictures are).
     pub(super) fn video_bgrx(&mut self, bgra: &[u8], pts: Duration) -> Result<(), String> {
+        self.video_with(bgra.len(), pts, |dst| dst.copy_from_slice(bgra))
+    }
+
+    /// A picture of `n` bytes made by `fill` into the sample's memory, written at `pts`.
+    fn video_with(
+        &mut self,
+        n: usize,
+        pts: Duration,
+        fill: impl FnOnce(&mut [u8]),
+    ) -> Result<(), String> {
         let Some((index, v)) = self.video else {
             return Ok(());
         };
@@ -536,7 +644,7 @@ impl Imp {
                 let _ = unsafe { api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &force) };
             }
         }
-        let s = sample(bgra, at, len).map_err(why)?;
+        let s = video_sample(&self.spare, &self.back, n, (at, len), fill).map_err(why)?;
         // SAFETY: a live writer and sample.
         let write_res = unsafe {
             self.writer
@@ -1636,11 +1744,9 @@ mod tests {
         );
     }
 
-    /// The decoded pictures of a file by Media Foundation's own reader: how many, whether any is
-    /// not one flat colour, and whether the first one is upright and unsheared (the test clip's
-    /// top half is red, its bottom half blue: sampled at three columns of each). `None`: no
-    /// video stream.
-    fn picture_of(path: &Path) -> Option<(u32, bool, bool)> {
+    /// The decoded pictures of a file by Media Foundation's own reader, as R, G, B, A with their
+    /// size. `None`: no video stream.
+    fn pictures_of(path: &Path) -> Option<(usize, usize, Vec<Vec<u8>>)> {
         thread_init();
         // SAFETY: plain Media Foundation calls, shut down below.
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_FULL) }.ok()?;
@@ -1654,7 +1760,7 @@ mod tests {
             let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
             let (w, h) = ((packed >> 32) as usize, (packed & 0xFFFF_FFFF) as usize);
             let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
-            let (mut frames, mut varied, mut upright) = (0u32, false, false);
+            let mut pictures = Vec::new();
             loop {
                 let (mut flags, mut ts) = (0u32, 0i64);
                 let mut samp: Option<IMFSample> = None;
@@ -1676,17 +1782,78 @@ mod tests {
                 if let Some(rgba) =
                     crate::shared::platform::audio::player::sample_rgba(&samp, w, h, stride)
                 {
-                    frames += 1;
-                    varied |= rgba.chunks(4).any(|p| p[..3] != rgba[..3]);
-                    if frames == 1 {
-                        upright = super::super::tests::red_over_blue(&rgba, w, h);
-                    }
+                    pictures.push(rgba);
                 }
             }
-            Some((frames, varied, upright))
+            Some((w, h, pictures))
         })();
         let _ = unsafe { MFShutdown() };
-        seen.filter(|(frames, ..)| *frames > 0)
+        seen.filter(|(.., pictures)| !pictures.is_empty())
+    }
+
+    /// The decoded pictures of a file: how many, whether any is not one flat colour, and whether
+    /// the first one is upright and unsheared (the test clip's top half is red, its bottom half
+    /// blue: sampled at three columns of each). `None`: no video stream.
+    fn picture_of(path: &Path) -> Option<(u32, bool, bool)> {
+        let (w, h, pictures) = pictures_of(path)?;
+        let varied = pictures
+            .iter()
+            .any(|rgba| rgba.chunks(4).any(|p| p[..3] != rgba[..3]));
+        let upright = super::super::tests::red_over_blue(&pictures[0], w, h);
+        Some((pictures.len() as u32, varied, upright))
+    }
+
+    /// P1-1: frames written through the pooled samples come back with their own colours (RGBA
+    /// through `video` and B, G, R, x through `video_bgrx`), and a sample the encoder still
+    /// holds is never written over: the picture flips between red-over-blue and blue-over-red
+    /// every 3 frames, 36 frames (more than the samples kept), and each decoded frame must show
+    /// its own phase.
+    #[test]
+    fn p1_1_pooled_frames_come_back_with_their_own_colours() {
+        for bgrx in [false, true] {
+            let path =
+                std::env::temp_dir().join(format!("oc-p1-pool-{}-{bgrx}.mp4", std::process::id()));
+            let mut sink = super::super::FileSink::open(
+                &path,
+                Some(super::super::VideoFmt::of(640, 360, 30)),
+                false,
+            )
+            .expect("an encoder");
+            let phase = |n: u32| (n / 3).is_multiple_of(2);
+            for n in 0..36u32 {
+                let (top, bottom) = match phase(n) {
+                    true => ([220u8, 40, 30, 255], [30u8, 40, 220, 255]),
+                    false => ([30, 40, 220, 255], [220, 40, 30, 255]),
+                };
+                let mut frame = vec![0u8; 640 * 360 * 4];
+                for (i, px) in frame.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    *px = if i / 640 < 180 { top } else { bottom };
+                    if bgrx {
+                        px.swap(0, 2);
+                    }
+                }
+                let pts = Duration::from_millis(u64::from(n) * 1000 / 30);
+                match bgrx {
+                    true => sink.video_bgrx(&frame, pts),
+                    false => sink.video(&frame, pts),
+                }
+                .unwrap();
+            }
+            sink.finish().unwrap();
+            let (w, h, pictures) = pictures_of(&path).expect("pictures");
+            let _ = std::fs::remove_file(&path);
+            assert_eq!(pictures.len(), 36, "bgrx {bgrx}");
+            for (n, rgba) in pictures.iter().enumerate() {
+                let at = |x: usize, y: usize| &rgba[(y * w + x) * 4..][..3];
+                let (top, bottom) = (at(w / 4, h / 4), at(w / 4, h * 3 / 4));
+                let red_top = top[0] > top[2] && bottom[2] > bottom[0];
+                let blue_top = top[2] > top[0] && bottom[0] > bottom[2];
+                assert!(
+                    if phase(n as u32) { red_top } else { blue_top },
+                    "bgrx {bgrx}, frame {n}: top {top:?}, bottom {bottom:?}"
+                );
+            }
+        }
     }
 
     /// R-17: the MF encoding parameter store carries rate-control, 2 s GOP, B=0, closed GOP,
@@ -1988,5 +2155,53 @@ mod tests {
         let kept = length_of(&out).expect("a length").as_secs_f64();
         assert!((kept - 10.0).abs() <= 0.2, "{kept} s kept of 10 s");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A measurement, not a check (`OC_TRIM_SRC=<recording.mp4> OC_TRIM_SECS=<n>`, `--ignored
+    /// --nocapture`): the exact cut of the first seconds of a real recording, with its time. The
+    /// process' peak memory is read from outside (Task Manager's peak working set).
+    #[test]
+    #[ignore = "a measurement: needs OC_TRIM_SRC"]
+    fn measure_the_exact_cut_of_a_real_recording() {
+        let Ok(src) = std::env::var("OC_TRIM_SRC") else {
+            return;
+        };
+        let secs: u64 = std::env::var("OC_TRIM_SECS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(10);
+        let out = std::env::temp_dir().join(format!("oc-measure-{}.mp4", std::process::id()));
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let began = std::time::Instant::now();
+        let done = super::super::trim_exact(
+            Path::new(&src),
+            &out,
+            Duration::ZERO,
+            Duration::from_secs(secs),
+            false,
+            &stop,
+            &mut |_| {},
+        );
+        eprintln!("exact cut of {secs} s: {done:?} in {:?}", began.elapsed());
+        let _ = std::fs::remove_file(out);
+    }
+
+    /// A sample let go of after the writer is gone is dropped, not kept (it would be a cycle with
+    /// the callback that holds the list), and the list keeps at most `KEPT_BUFFERS`.
+    #[test]
+    fn p1_1_a_sample_let_go_of_late_is_dropped_not_kept() {
+        let list = Mutex::new(Some(Vec::new()));
+        let kept = Arc::new(());
+        for _ in 0..KEPT_BUFFERS + 3 {
+            shelve(&list, kept.clone());
+        }
+        assert_eq!(
+            list.lock().unwrap().as_ref().map(Vec::len),
+            Some(KEPT_BUFFERS)
+        );
+        list.lock().unwrap().take();
+        shelve(&list, kept.clone());
+        assert!(list.lock().unwrap().is_none());
+        assert_eq!(Arc::strong_count(&kept), 1, "nothing is left holding it");
     }
 }

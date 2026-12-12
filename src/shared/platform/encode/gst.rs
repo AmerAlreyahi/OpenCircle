@@ -164,11 +164,14 @@ impl Lane {
     }
 }
 
-/// The decode pipeline for the file at `loc` (quoted): appsink `vsink` (RGBA picture) and
+/// The decode pipeline for the file at `loc` (quoted): appsink `vsink` (an RGBA picture, or
+/// B, G, R, x when `bgrx`: what the writer takes as it is, so a trim swaps nothing) and
 /// `asink` (F32 stereo 48 kHz sound), as far as the file has them.
-fn decode_line(loc: &str, audio_only: bool, audio: bool) -> String {
-    let v_branch =
-        "videoconvert ! video/x-raw,format=RGBA ! appsink name=vsink sync=false max-buffers=4";
+fn decode_line(loc: &str, audio_only: bool, audio: bool, bgrx: bool) -> String {
+    let format = if bgrx { "BGRx" } else { "RGBA" };
+    let v_branch = &format!(
+        "videoconvert ! video/x-raw,format={format} ! appsink name=vsink sync=false max-buffers=4"
+    );
     let a_branch = "audioconvert ! audioresample ! \
          audio/x-raw,format=F32LE,layout=interleaved,rate=48000,channels=2 ! \
          appsink name=asink sync=false max-buffers=64";
@@ -266,7 +269,7 @@ pub(super) fn trim_file(
 ) -> Result<(), String> {
     let gst = Gst::get().ok_or("Recording needs GStreamer plugins: libgstreamer")?;
     let audio = audio_only || gst.has_audio(src);
-    let line = decode_line(&quote_location(src), audio_only, audio);
+    let line = decode_line(&quote_location(src), audio_only, audio, true);
     let dec = gst.decode(&line)?;
     // straight to the start (never a decode from the beginning of an hour): when the pipeline
     // cannot seek, it is read from the start and skipped by time stamps as before
@@ -365,7 +368,7 @@ pub(super) fn trim_file(
             if t >= start {
                 let at = t - start;
                 sample
-                    .bytes(|b| (b.len() >= want).then(|| sink.video(&b[..want], at)))
+                    .bytes(|b| (b.len() >= want).then(|| sink.video_bgrx(&b[..want], at)))
                     .flatten()
                     .transpose()?;
                 progress((at.as_secs_f64() / span).clamp(0.0, 0.99) as f32);
@@ -821,7 +824,7 @@ fn pipeline_with(
         };
         line += &format!(
             " appsrc name=vsrc is-live=false do-timestamp=false format=time block=true \
-             caps=video/x-raw,format=RGBA,width={},height={},framerate={}/1 ! queue ! videoconvert ! \
+             caps=video/x-raw,format=BGRx,width={},height={},framerate={}/1 ! queue ! videoconvert n-threads={threads} ! \
              {scale}video/x-raw,format=I420 ! queue ! {enc} ! mux.",
             v.from.0, v.from.1, v.fps
         );
@@ -1065,24 +1068,36 @@ impl Imp {
         Err(last_err)
     }
 
+    /// A picture as R, G, B, A: swapped to the B, G, R, x the writer takes (the screen's own
+    /// frames come as `video_bgrx`, never through here).
     pub(super) fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
+        if self.video.is_none() {
+            return Ok(());
+        }
+        let mut bgrx = rgba.to_vec();
+        crate::shared::platform::audio::player::bgrx_to_rgba(&mut bgrx);
+        self.video_bgrx(&bgrx, pts)
+    }
+
+    /// A picture as B, G, R, x, straight to the encoder's converter: no swap on the way.
+    pub(super) fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
         if self.video.is_none() {
             return Ok(());
         }
         if self.confirmed || self.fallbacks.is_empty() {
             let feed = self.feed.as_ref().ok_or("the writer is closed")?;
-            feed.push("vsrc", rgba, pts)?;
+            feed.push("vsrc", bgrx, pts)?;
             if let Some(err) = feed.error() {
                 return Err(err);
             }
             return Ok(());
         }
-        self.buffer_pending_video(rgba, pts);
+        self.buffer_pending_video(bgrx, pts);
         let step = self
             .feed
             .as_ref()
             .ok_or("the writer is closed")?
-            .push("vsrc", rgba, pts)
+            .push("vsrc", bgrx, pts)
             .and_then(|()| self.check_and_confirm_current());
         if let Err(err) = step {
             return self.try_fallbacks(err);
@@ -1324,6 +1339,32 @@ mod tests {
         );
     }
 
+    /// v063 P3-6: the writer takes the screen's B, G, R, x as it is and converts on several
+    /// threads (one converter thread was the recording's CPU ceiling at 2880x1800).
+    #[test]
+    fn p3_6_the_pipeline_takes_bgrx_and_converts_on_more_threads() {
+        let p = pipeline(Path::new("/t/rec.mp4"), Some(hd()), false, 4);
+        assert!(p.contains("format=BGRx,width=1280"), "{p}");
+        assert!(p.contains("videoconvert n-threads=4"), "{p}");
+        assert!(!p.contains("format=RGBA"), "{p}");
+    }
+
+    /// v063 P3-6: a trim decodes straight to the order the writer takes (no swap per frame on
+    /// the way); every other decode (thumbnails, checks) still reads RGBA.
+    #[test]
+    fn p3_6_a_trim_decodes_to_the_writers_byte_order() {
+        let trim = decode_line("\"/t/a.mp4\"", false, false, true);
+        assert!(
+            trim.contains("format=BGRx") && !trim.contains("RGBA"),
+            "{trim}"
+        );
+        let other = decode_line("\"/t/a.mp4\"", false, false, false);
+        assert!(
+            other.contains("format=RGBA") && !other.contains("BGRx"),
+            "{other}"
+        );
+    }
+
     #[test]
     fn the_mp4_pipeline_is_fragmented_and_needs_no_h264parse() {
         let p = pipeline(Path::new("/t/rec.mp4"), Some(hd()), true, 4);
@@ -1525,6 +1566,7 @@ mod tests {
                 &quote_location(path),
                 false,
                 gst.has_audio(path),
+                false,
             ))
             .ok()?;
         let (mut frames, mut varied, mut upright) = (0u32, false, false);
@@ -1608,6 +1650,7 @@ mod tests {
                 &quote_location(path),
                 path.extension().is_some_and(|e| e == "ogg"),
                 audio,
+                false,
             ))
             .ok()?;
         let (mut first, mut last) = (None::<Duration>, Duration::ZERO);
@@ -1930,7 +1973,7 @@ mod tests {
         let meta = std::fs::metadata(&out).expect("output mp4 exists");
         assert!(meta.len() > 0, "output mp4 must be non-empty");
         if gst.has("decodebin") {
-            let line = decode_line(&quote_location(&out), false, true);
+            let line = decode_line(&quote_location(&out), false, true, false);
             let dec = gst.decode(&line).expect("decode output mp4");
             let mut got_audio = false;
             let mut got_video = false;

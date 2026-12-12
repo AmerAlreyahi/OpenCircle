@@ -49,6 +49,63 @@ pub fn crop_bounds(width: u32, height: u32, scale: f32, area: Rectangle) -> Opti
     (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
 }
 
+/// `items.filter_map(f)` with the items spread over the cores (order kept): for work that is
+/// more than ~50 ms per item (decoding a screenshot), never for small jobs.
+pub fn par_filter_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> Option<R> + Sync) -> Vec<R> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    if threads < 2 || items.len() < 2 {
+        return items.iter().filter_map(f).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: std::sync::Mutex<Vec<(usize, R)>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..threads.min(items.len()) {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(item) = items.get(i) else { break };
+                    if let Some(r) = f(item) {
+                        done.lock().unwrap_or_else(|e| e.into_inner()).push((i, r));
+                    }
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    done.sort_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, r)| r).collect()
+}
+
+/// Tests: a `w` x `h` picture that compresses like a screenshot (flat areas, edges, "text").
+#[cfg(test)]
+pub fn screenshot_like(w: u32, h: u32, seed: u32) -> Crop {
+    let mut rgba = vec![255u8; (w * h * 4) as usize];
+    let mut x = seed.wrapping_mul(2654435761).wrapping_add(1);
+    for y in 0..h {
+        for px in 0..w {
+            let i = ((y * w + px) * 4) as usize;
+            let band = ((y / 40 + seed) % 5) as u8 * 12;
+            let glyph = (px / 7 + y / 11) % 3 == 0 && (y % 40) < 14 && (px % 640) < 420;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            let v = if glyph {
+                30 + (x & 7) as u8
+            } else {
+                235 - band
+            };
+            rgba[i] = v;
+            rgba[i + 1] = v.saturating_add((px / 64) as u8 & 15);
+            rgba[i + 2] = v.saturating_sub(((y / 64) as u8) & 15);
+        }
+    }
+    Crop {
+        width: w,
+        height: h,
+        rgba,
+    }
+}
+
 /// The size `fit_long_edge` gives a `width` x `height` picture.
 pub fn fitted_size(width: u32, height: u32, max_edge: u32) -> (u32, u32) {
     let long = width.max(height);
@@ -58,6 +115,24 @@ pub fn fitted_size(width: u32, height: u32, max_edge: u32) -> (u32, u32) {
     let shrink =
         |v: u32| ((u64::from(v) * u64::from(max_edge)).div_ceil(u64::from(long)) as u32).max(1);
     (shrink(width), shrink(height))
+}
+
+/// `crop` shrunk to a long edge of `max_edge` px by averaging boxes of pixels: several times
+/// faster than `fit_long_edge`'s bicubic for a big reduction (a 30:1 thumbnail), as sharp as a
+/// thumbnail needs. As it is when it already fits.
+pub fn thumbnail_long_edge(crop: &Crop, max_edge: u32) -> Option<Crop> {
+    let (width, height) = fitted_size(crop.width, crop.height, max_edge);
+    let source = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(
+        crop.width,
+        crop.height,
+        crop.rgba.as_slice(),
+    )?;
+    let small = image::imageops::thumbnail(&source, width, height);
+    Some(Crop {
+        width,
+        height,
+        rgba: small.into_raw(),
+    })
 }
 
 /// `crop` scaled down (bicubic, so text stays sharp) until its long edge is at
@@ -75,6 +150,104 @@ pub fn fit_long_edge(crop: Crop, max_edge: u32) -> Crop {
         width,
         height,
         rgba: scaled.into_raw(),
+    }
+}
+
+/// `fit_long_edge` over the cores, for a very big picture (Copy all's stacked steps): the same
+/// Catmull-Rom filter, within 3 levels of the one-core result (`resize_par`).
+pub fn fit_long_edge_par(crop: Crop, max_edge: u32) -> Crop {
+    let (width, height) = fitted_size(crop.width, crop.height, max_edge);
+    if (width, height) == (crop.width, crop.height) {
+        return crop;
+    }
+    resize_par(&crop, width, height)
+}
+
+/// For each of `dst` outputs of a `src`-long line: the first input and the weights (Catmull-Rom,
+/// widened by the shrink ratio, summing to 1), as the `image` crate's resize makes them.
+fn taps(src: usize, dst: usize) -> Vec<(usize, Vec<f32>)> {
+    let ratio = src as f32 / dst as f32;
+    let width = ratio.max(1.0);
+    let kernel = |x: f32| {
+        let x = x.abs();
+        match x {
+            x if x < 1.0 => (1.5 * x - 2.5) * x * x + 1.0,
+            x if x < 2.0 => ((-0.5 * x + 2.5) * x - 4.0) * x + 2.0,
+            _ => 0.0,
+        }
+    };
+    (0..dst)
+        .map(|o| {
+            let centre = (o as f32 + 0.5) * ratio;
+            let first = ((centre - 2.0 * width).floor().max(0.0)) as usize;
+            let last = (((centre + 2.0 * width).ceil()) as usize).min(src);
+            let mut w: Vec<f32> = (first..last)
+                .map(|i| kernel((i as f32 + 0.5 - centre) / width))
+                .collect();
+            let sum: f32 = w.iter().sum();
+            w.iter_mut().for_each(|v| *v /= sum);
+            (first, w)
+        })
+        .collect()
+}
+
+/// `crop` scaled to `width` x `height` with the same Catmull-Rom filter, the rows split over the
+/// cores (the horizontal pass over the source rows, then the vertical one over the output rows;
+/// a rounded 8-bit picture between them: within 3 levels of the `image` crate's resize).
+fn resize_par(crop: &Crop, width: u32, height: u32) -> Crop {
+    let (sw, sh, dw, dh) = (
+        crop.width as usize,
+        crop.height as usize,
+        width as usize,
+        height as usize,
+    );
+    let (across, down) = (taps(sw, dw), taps(sh, dh));
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+    let round = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u8;
+    // horizontal: every source row to `dw` px
+    let mut mid = vec![0u8; sh * dw * 4];
+    let rows_per = sh.div_ceil(threads).max(1);
+    std::thread::scope(|s| {
+        for (band, out) in mid.chunks_mut(rows_per * dw * 4).enumerate() {
+            let (across, src) = (&across, &crop.rgba);
+            s.spawn(move || {
+                for (r, line) in out.chunks_exact_mut(dw * 4).enumerate() {
+                    let row = &src[(band * rows_per + r) * sw * 4..][..sw * 4];
+                    for (x, (first, w)) in across.iter().enumerate() {
+                        let mut acc = [0f32; 4];
+                        for (k, wk) in w.iter().enumerate() {
+                            let p = &row[(first + k) * 4..][..4];
+                            (0..4).for_each(|c| acc[c] += wk * f32::from(p[c]));
+                        }
+                        (0..4).for_each(|c| line[x * 4 + c] = round(acc[c]));
+                    }
+                }
+            });
+        }
+    });
+    // vertical: every output row from the rows it covers
+    let mut rgba = vec![0u8; dw * dh * 4];
+    let rows_per = dh.div_ceil(threads).max(1);
+    std::thread::scope(|s| {
+        for (band, out) in rgba.chunks_mut(rows_per * dw * 4).enumerate() {
+            let (down, mid) = (&down, &mid);
+            s.spawn(move || {
+                for (r, line) in out.chunks_exact_mut(dw * 4).enumerate() {
+                    let (first, w) = &down[band * rows_per + r];
+                    for (i, px) in line.iter_mut().enumerate() {
+                        let acc: f32 = (w.iter().enumerate())
+                            .map(|(k, wk)| wk * f32::from(mid[(first + k) * dw * 4 + i]))
+                            .sum();
+                        *px = round(acc);
+                    }
+                }
+            });
+        }
+    });
+    Crop {
+        width,
+        height,
+        rgba,
     }
 }
 
@@ -189,22 +362,138 @@ pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, Strin
     encode_png_with(width, height, rgba, png::Compression::default())
 }
 
-/// `encode_png` at a chosen compression (the Lens page wants `Fast`).
+/// `rgba` has no see-through pixel (a screenshot): a PNG of it needs no alpha channel.
+pub fn is_opaque(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255)
+}
+
+/// `encode_png` at a chosen compression (the Lens page wants `Fast`). An opaque picture is
+/// written as RGB (a quarter smaller to compress, no useless fourth byte; every viewer and
+/// `capture::decode_png` read it back as the same pixels), one with see-through pixels as RGBA.
 pub fn encode_png_with(
     width: u32,
     height: u32,
     rgba: &[u8],
     compression: png::Compression,
 ) -> Result<Vec<u8>, String> {
+    use std::io::Write as _;
+    let opaque = is_opaque(rgba);
     let mut out = Vec::new();
-    let mut encoder = png::Encoder::new(&mut out, width, height);
-    encoder.set_compression(compression);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-    writer.write_image_data(rgba).map_err(|e| e.to_string())?;
-    writer.finish().map_err(|e| e.to_string())?;
+    {
+        let mut encoder = png::Encoder::new(&mut out, width, height);
+        encoder.set_compression(compression);
+        encoder.set_color(if opaque {
+            png::ColorType::Rgb
+        } else {
+            png::ColorType::Rgba
+        });
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        if !opaque {
+            writer.write_image_data(rgba).map_err(|e| e.to_string())?;
+        } else {
+            // streamed in bands of rows: no second, 3/4-size copy of the whole picture
+            let mut stream = writer.stream_writer().map_err(|e| e.to_string())?;
+            let mut band = Vec::with_capacity(width as usize * 3 * 64);
+            for rows in rgba.chunks(width as usize * 4 * 64) {
+                band.clear();
+                band.extend(
+                    rows.as_chunks::<4>()
+                        .0
+                        .iter()
+                        .flat_map(|p| [p[0], p[1], p[2]]),
+                );
+                stream.write_all(&band).map_err(|e| e.to_string())?;
+            }
+            stream.finish().map_err(|e| e.to_string())?;
+        }
+        writer.finish().map_err(|e| e.to_string())?; // the IEND chunk: its error is not dropped
+    }
     Ok(out)
+}
+
+/// Timings on real-size input (release): `cargo test --release p4_perf -- --ignored --nocapture`.
+#[cfg(test)]
+mod p4_perf {
+    use super::*;
+
+    fn time<T>(what: &str, f: impl FnOnce() -> T) -> T {
+        let t = std::time::Instant::now();
+        let r = f();
+        println!("PERF {what}: {:?}", t.elapsed());
+        r
+    }
+
+    fn png_with(c: &Crop, rgb: bool, comp: png::Compression, filter: Option<png::Filter>) -> usize {
+        let data: Vec<u8> = if rgb {
+            c.rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect()
+        } else {
+            c.rgba.clone()
+        };
+        let mut out = Vec::new();
+        let mut e = png::Encoder::new(&mut out, c.width, c.height);
+        e.set_compression(comp);
+        if let Some(f) = filter {
+            e.set_filter(f);
+        }
+        e.set_color(if rgb {
+            png::ColorType::Rgb
+        } else {
+            png::ColorType::Rgba
+        });
+        e.set_depth(png::BitDepth::Eight);
+        let mut w = e.write_header().unwrap();
+        w.write_image_data(&data).unwrap();
+        w.finish().unwrap();
+        out.len()
+    }
+
+    #[test]
+    #[ignore = "timing run"]
+    fn p4_perf_png_and_ask_ai() {
+        let c = screenshot_like(2880, 1800, 3);
+        use png::{Compression as C, Filter as F};
+        for (name, rgb, comp, f) in [
+            ("RGBA Balanced adaptive (today)", false, C::Balanced, None),
+            ("RGBA Fast", false, C::Fast, None),
+            ("RGB Fast", true, C::Fast, None),
+            ("RGB Fast Sub", true, C::Fast, Some(F::Sub)),
+            ("RGB Balanced Sub", true, C::Balanced, Some(F::Sub)),
+            ("RGB Balanced adaptive", true, C::Balanced, None),
+        ] {
+            let t = std::time::Instant::now();
+            let n = png_with(&c, rgb, comp, f);
+            println!("PERF PNG {name}: {:?} {n} B", t.elapsed());
+        }
+        let big = time("Ask AI old: encode_png full res", || {
+            encode_png(c.width, c.height, &c.rgba).unwrap()
+        });
+        println!("PERF   -> {} B, base64 {} B", big.len(), big.len() * 4 / 3);
+        let t = std::time::Instant::now();
+        let small = fit_long_edge(c.clone(), 1568);
+        println!("PERF fit_long_edge CatmullRom 1568: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let th = thumbnail_long_edge(&c, 1568).unwrap();
+        println!("PERF thumbnail_long_edge 1568: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let j = encode_jpeg(&small, 85).unwrap();
+        println!("PERF jpeg q85 of 1568: {:?} {} B", t.elapsed(), j.len());
+        let t = std::time::Instant::now();
+        let p = encode_png_with(
+            small.width,
+            small.height,
+            &small.rgba,
+            png::Compression::Fast,
+        )
+        .unwrap();
+        println!("PERF png fast of 1568: {:?} {} B", t.elapsed(), p.len());
+        let _ = th;
+    }
 }
 
 #[cfg(test)]
@@ -231,6 +520,58 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// P4 item 2: an opaque picture is an RGB PNG, one with see-through pixels stays RGBA, and
+    /// both read back as the same pixels.
+    #[test]
+    fn p4_2_an_opaque_png_has_no_alpha_channel_and_reads_back_the_same() {
+        let colour_of = |png: &[u8]| {
+            png::Decoder::new(std::io::Cursor::new(png))
+                .read_info()
+                .unwrap()
+                .info()
+                .color_type
+        };
+        let solid = screenshot_like(37, 21, 4);
+        assert!(is_opaque(&solid.rgba));
+        for comp in [png::Compression::Fast, png::Compression::default()] {
+            let png = encode_png_with(37, 21, &solid.rgba, comp).unwrap();
+            assert_eq!(colour_of(&png), png::ColorType::Rgb);
+            let back = image::load_from_memory(&png).unwrap().into_rgba8();
+            assert_eq!(back.into_raw(), solid.rgba);
+        }
+        let mut clear = solid.rgba.clone();
+        clear[3] = 0;
+        assert!(!is_opaque(&clear));
+        let png = encode_png(37, 21, &clear).unwrap();
+        assert_eq!(colour_of(&png), png::ColorType::Rgba);
+        assert_eq!(
+            image::load_from_memory(&png)
+                .unwrap()
+                .into_rgba8()
+                .into_raw(),
+            clear
+        );
+    }
+
+    /// P4 item 8: the resize over the cores is the same picture as the `image` crate's.
+    #[test]
+    fn p4_8_the_parallel_resize_matches_the_image_crates() {
+        let c = screenshot_like(900, 1300, 5);
+        let (w, h) = fitted_size(c.width, c.height, 500);
+        let par = resize_par(&c, w, h);
+        let source = image::RgbaImage::from_raw(c.width, c.height, c.rgba.clone()).unwrap();
+        let one = image::imageops::resize(&source, w, h, image::imageops::CatmullRom);
+        assert_eq!((par.width, par.height), (one.width(), one.height()));
+        let worst = par
+            .rgba
+            .iter()
+            .zip(one.as_raw())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        assert!(worst <= 3, "off by {worst}");
     }
 
     #[test]

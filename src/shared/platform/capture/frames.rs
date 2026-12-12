@@ -186,6 +186,64 @@ impl Frames {
         grab_area(self.region).map(Some)
     }
 
+    /// `next` for a recording, into `into` (a buffer to reuse). `Some(true)`: `into` holds a frame
+    /// as the screen has it, B, G, R, A (Windows' duplication, Linux's shared memory and screen
+    /// cast: no swap and no allocation);
+    /// `Some(false)`: R, G, B, A (every other source); none: nothing new. With `read` false the
+    /// duplication only waits (it keeps what the screen shows meanwhile and hands the newest
+    /// when asked again), so the frames a recording drops are never copied.
+    pub fn next_into(
+        &mut self,
+        wait: Duration,
+        read: bool,
+        into: &mut Vec<u8>,
+    ) -> io::Result<Option<bool>> {
+        let _ = read; // only the Windows duplication can wait without reading
+        #[cfg(windows)]
+        if !self.first
+            && let Some(dup) = &mut self.dup
+        {
+            if !read {
+                std::thread::sleep(wait);
+                return Ok(None);
+            }
+            let ms = wait.as_millis().min(u32::MAX as u128) as u32;
+            match dup.next_bgra(ms, into) {
+                Ok(got) => return Ok(got.then_some(true)),
+                Err(e) => {
+                    crate::log!("[opencircle] screen frames stopped ({e}); grabs");
+                    (self.why, self.dup) = (Some(e), None);
+                }
+            }
+        }
+        // the screen's own order (B, G, R, x): the swap is the encoder's converter's, not ours
+        #[cfg(target_os = "linux")]
+        if let Some(cast) = self.cast.as_mut() {
+            return match cast.next_bgrx(wait, into) {
+                Ok(got) => Ok(got.then_some(true)),
+                Err(e) => Err(io::Error::other(e)),
+            };
+        }
+        #[cfg(target_os = "linux")]
+        if self.cast.is_none()
+            && self.front.is_none()
+            && !super::wayland_session()
+            && let Some(shm) = &mut self.shm
+        {
+            match shm.grab_bgrx(into) {
+                Ok(()) => return Ok(Some(true)),
+                Err(e) => {
+                    crate::log!("[opencircle] shared-memory grabs stopped ({e}); grabs");
+                    (self.why, self.shm) = (Some(e), None);
+                }
+            }
+        }
+        Ok(self.next(wait)?.map(|frame| {
+            *into = frame;
+            false
+        }))
+    }
+
     /// The frames are a window's own pixels (`front_window` on X11): what
     /// lies over it, our own layer and edge glow among it, is never in them.
     pub fn of_window(&self) -> bool {

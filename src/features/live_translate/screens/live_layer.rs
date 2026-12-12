@@ -1223,6 +1223,7 @@ fn session(monitor: Monitor, ui: Shared, cache: Arc<Cache>, send: impl FnMut(Msg
     let (mut was_away, mut idle, mut last_error) = (false, false, None);
     // grabs in a row that showed the same screen (grabs come as fast as asked: no "nothing new")
     let mut same = 0u32;
+    let mut ticks = 0usize;
     let mut stats = Stats::default();
     let mut cpu = crate::shared::platform::sys::cpu::Load::default();
     let mut jobs: Vec<Job> = Vec::new();
@@ -1319,10 +1320,8 @@ fn session(monitor: Monitor, ui: Shared, cache: Arc<Cache>, send: impl FnMut(Msg
                 let edge = !frames.of_window();
                 live.layer_seen(edge && !ui.excluded);
                 blanked = blank(&mut rgba, (monitor, area), &own, &ui.mask, edge);
-                if last.as_ref() == Some(&rgba) {
-                    same = same.saturating_add(1);
-                } else {
-                    (last, same) = (Some(rgba), 0);
+                ticks = ticks.wrapping_add(1);
+                if !take_grab(&mut last, rgba, w as usize * 4, ticks, &mut same) {
                     stats.new_frames += 1;
                     let age = frames.age();
                     layer.shown_at = Instant::now().checked_sub(age).unwrap_or_else(Instant::now);
@@ -1428,6 +1427,40 @@ fn log_notes(notes: Vec<core::Note>) {
             ),
         }
     }
+}
+
+/// Rows apart of the ones `same_picture` compares.
+const SAME_ROWS: usize = 4;
+
+/// Whether `now` looks like the picture `last` was, on every `SAME_ROWS`th row (`row_bytes`
+/// each), the row set moving on with `tick`: a change of more than `SAME_ROWS` rows (any text)
+/// shows at once, a thinner one within `SAME_ROWS` grabs, and a still screen costs a quarter of
+/// the full compare of 20.7 MB it replaces. Only the idle pacing (`same`) and the stats use this
+/// answer; the core is always given the newest grab and its own tile grid does the exact diff.
+fn same_picture(last: &[u8], now: &[u8], row_bytes: usize, tick: usize) -> bool {
+    if last.len() != now.len() || row_bytes == 0 {
+        return false;
+    }
+    let (a, b) = (last.chunks(row_bytes), now.chunks(row_bytes));
+    (a.zip(b))
+        .skip(tick % SAME_ROWS)
+        .step_by(SAME_ROWS)
+        .all(|(a, b)| a == b)
+}
+
+/// Keeps `rgba` as the newest grab (the core is always given it; the cheap compare only counts
+/// the grabs in a row that looked the same into `same`). Whether it looked like the last one.
+fn take_grab(
+    last: &mut Option<Vec<u8>>,
+    rgba: Vec<u8>,
+    row_bytes: usize,
+    tick: usize,
+    same: &mut u32,
+) -> bool {
+    let unchanged = (last.as_deref()).is_some_and(|l| same_picture(l, &rgba, row_bytes, tick));
+    *last = Some(rgba);
+    *same = if unchanged { same.saturating_add(1) } else { 0 };
+    unchanged
 }
 
 /// A screen grabbed again and again (`waits` = false: no window frames, no screen frames that
@@ -1778,6 +1811,68 @@ fn save_test_shot(shot: &window::Screenshot) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// v063 P3-3: a still screen is told from a changed one on a quarter of its rows; a text
+    /// line (any change over four rows) shows at once, a one-row change within four grabs.
+    #[test]
+    fn p3_3_a_changed_picture_is_seen_without_comparing_every_byte() {
+        let (w, h) = (64usize, 40usize);
+        let a = vec![7u8; w * 4 * h];
+        assert!(same_picture(&a, &a.clone(), w * 4, 0));
+        assert!(!same_picture(&a, &a[..a.len() - 4], w * 4, 0));
+        let mut line = a.clone();
+        for row in 10..14 {
+            line[row * w * 4] = 9;
+        }
+        assert!((0..8).all(|t| !same_picture(&a, &line, w * 4, t)));
+        let mut thin = a.clone();
+        thin[11 * w * 4] = 9;
+        assert!((0..SAME_ROWS).any(|t| !same_picture(&a, &thin, w * 4, t)));
+        assert!(
+            (0..SAME_ROWS)
+                .filter(|&t| same_picture(&a, &thin, w * 4, t))
+                .count()
+                == 3
+        );
+    }
+
+    /// v063 P3-3: a grab that only looks like the last one still replaces it (a one-row change
+    /// the sampled rows miss must reach the core), and only counts as "the same".
+    #[test]
+    fn p3_3_the_newest_grab_is_always_kept() {
+        let (w, h) = (16usize, 16usize);
+        let a = vec![7u8; w * 4 * h];
+        let mut thin = a.clone();
+        thin[w * 4] = 9; // row 1: not on the compared rows for tick 0
+        let (mut last, mut same) = (None, 0u32);
+        assert!(!take_grab(&mut last, a.clone(), w * 4, 0, &mut same));
+        assert!(take_grab(&mut last, thin.clone(), w * 4, 0, &mut same));
+        assert_eq!((same, last.as_deref()), (1, Some(thin.as_slice())));
+    }
+
+    #[test]
+    #[ignore = "perf probe: cargo test --release p3_3_probe -- --ignored --nocapture"]
+    fn p3_3_probe() {
+        let (w, h) = (2880usize, 1800usize);
+        let a: Vec<u8> = (0..w * h * 4).map(|i| (i % 251) as u8).collect();
+        let b = a.clone();
+        let n = 50;
+        let t = Instant::now();
+        for _ in 0..n {
+            assert!(std::hint::black_box(&a) == std::hint::black_box(&b));
+        }
+        eprintln!("PERF full equality 2880x1800: {:?}", t.elapsed() / n);
+        let t = Instant::now();
+        for i in 0..n as usize {
+            assert!(same_picture(
+                std::hint::black_box(&a),
+                std::hint::black_box(&b),
+                w * 4,
+                i
+            ));
+        }
+        eprintln!("PERF sampled rows 2880x1800: {:?}", t.elapsed() / n);
+    }
 
     /// Live mode with every model on disk (`check` finds nothing missing).
     fn live() -> Live {

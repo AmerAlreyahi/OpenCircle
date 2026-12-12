@@ -1141,3 +1141,30 @@ fn search_card_offers_the_web_on_either_trigger_and_asks_again() {
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
     assert!(!texts.iter().any(|t| t == on), "{texts:?}");
 }
+
+/// P4 item 6: an update that changes no answer (a keystroke, a hover) makes nothing readable
+/// again; a streamed delta does it for that turn only.
+#[test]
+fn p4_6_only_new_or_changed_turns_are_made_readable() {
+    let mut panel = api_chat();
+    for (q, a) in [("One?", "**1** $x$"), ("Two?", "2")] {
+        ask(&mut panel, q);
+        let _ = panel.update(Msg::Delta(a.into()));
+        let _ = panel.update(Msg::Answered(Ok(())));
+    }
+    ask(&mut panel, "Three?");
+    let calls = || ask_ai::math::CALLS.with(|c| c.get());
+    let before = calls();
+    for k in ["a", "b", "c"] {
+        let _ = panel.update(typed(k));
+    }
+    assert_eq!(calls(), before, "typing re-read no answer");
+    let _ = panel.update(Msg::Delta("3".into()));
+    assert_eq!(
+        calls(),
+        before + 1,
+        "a delta re-reads the streaming turn only"
+    );
+    let sizes = parsed(&panel);
+    assert!(sizes[0] > 0 && sizes[1] == 1 && sizes[2] == 1, "{sizes:?}");
+}

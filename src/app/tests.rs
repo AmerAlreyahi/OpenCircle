@@ -1768,6 +1768,12 @@ fn w_g_the_xl_toolbar_never_hides_under_the_steps_strip() {
     });
 }
 
+/// The drag handle pressed: the host's worker makes the file, its answer starts the drag (P4 item 7).
+fn run_drag_out(app: &mut App) {
+    let task = app.update(Message::Annotate(annotate::Message::DragOut));
+    run_task(app, task);
+}
+
 #[test]
 fn after_a_drag_out_the_snip_toolbar_is_still_there_or_the_overlay_closes_whole() {
     let area = Rectangle::new(Point::new(100.0, 80.0), Size::new(300.0, 200.0));
@@ -1776,11 +1782,11 @@ fn after_a_drag_out_the_snip_toolbar_is_still_there_or_the_overlay_closes_whole(
     app.select(area);
     let _ = app.open_snip_toolbar();
     annotate::dragout::TEST_DROP.set(Some(false));
-    let _ = app.update(Message::Annotate(annotate::Message::DragOut));
+    run_drag_out(&mut app);
     assert!(app.editing() && app.o.frame.is_some());
     // an app took it: closed like Copy, nothing of the editor or the frame left
     annotate::dragout::TEST_DROP.set(Some(true));
-    let _ = app.update(Message::Annotate(annotate::Message::DragOut));
+    run_drag_out(&mut app);
     assert!(app.o.edit.is_none() && app.o.frame.is_none() && !app.editing());
     assert_eq!(app.hiding, Hiding::Empty, "hides by the usual steps");
 }

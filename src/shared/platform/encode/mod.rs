@@ -491,13 +491,10 @@ impl FileSink {
 /// Where frames and sound go. `pts` is the time into the recording, pauses not counted.
 pub trait Sink: Send {
     fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String>;
-    /// `video` for a picture that is already B, G, R, x (what Windows' encoder takes: no swap).
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// `video` for a picture that is already B, G, R, x (what both OSes' encoders take: no swap).
     fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
         let mut rgba = bgrx.to_vec();
-        for px in rgba.as_chunks_mut::<4>().0 {
-            px.swap(0, 2);
-        }
+        crate::shared::platform::audio::player::bgrx_to_rgba(&mut rgba);
         self.video(&rgba, pts)
     }
     fn audio(&mut self, pcm: &[f32], pts: Duration) -> Result<(), String>;
@@ -517,7 +514,6 @@ impl Sink for FileSink {
     fn video(&mut self, rgba: &[u8], pts: Duration) -> Result<(), String> {
         self.0.video(rgba, pts)
     }
-    #[cfg(windows)]
     fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
         self.0.video_bgrx(bgrx, pts)
     }

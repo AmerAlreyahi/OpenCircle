@@ -840,6 +840,20 @@ fn paste_puts_the_area_back_in_place() {
     assert_eq!((px(0, 0), px(1, 1), px(2, 2), px(3, 2)), (0, 9, 9, 0));
 }
 
+/// v063 P3-5: a whole-screen translation is the result itself (no copy of the screen);
+/// a part of the screen still lands in a copy of it.
+#[test]
+fn p3_5_a_whole_screen_result_is_not_copied() {
+    let screen = vec![1u8; 4 * 3 * 4];
+    let result = vec![9u8; 4 * 3 * 4];
+    let at = result.as_ptr();
+    let out = whole(&screen, 4, [0, 0, 4, 3], result);
+    assert_eq!(out.as_ptr(), at);
+    assert!(out.iter().all(|&b| b == 9));
+    let part = whole(&screen, 4, [1, 1, 3, 3], vec![9u8; 2 * 2 * 4]);
+    assert_eq!((part[0], part[5 * 4]), (1, 9));
+}
+
 /// Every translate state over the frame in Sapphire and Daylight: the
 /// download questions and progress, the pill while translating, an error, the
 /// pill with the target list open, and the word card (Arabic translation).

@@ -113,7 +113,7 @@ pub(crate) struct Recording {
     trim_audio: Option<Player>,
     trim_wave: Option<Receiver<Vec<f32>>>,
     /// Reads the first frame of a just-trimmed video, for the result widget's new poster.
-    poster_probe: Option<VideoPlayer>,
+    poster_probe: Option<Receiver<PosterRead>>,
     trim_job: Option<TrimJob>,
 }
 
@@ -221,6 +221,27 @@ enum DragOut {
     WaitsForFile,
     Go,
 }
+
+/// The first frame of `file` for the result widget's poster, read on a worker thread: only a
+/// picture scaled to about the poster's size (no sound is decoded, no output device opened).
+fn poster_of(file: PathBuf) -> Receiver<PosterRead> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("poster".into())
+        .spawn(move || {
+            let _ = tx.send(platform::audio::player::first_frame(&file, POSTER_READ_W));
+        });
+    if let Err(e) = spawned {
+        crate::log!("[opencircle] cannot start the poster thread: {e}");
+    }
+    rx
+}
+
+/// A poster's first frame: width, height, RGBA (or why none).
+type PosterRead = Result<(u32, u32, Vec<u8>), String>;
+
+/// How wide the poster's picture is read (px): the poster box (760) cover-cropped from it.
+const POSTER_READ_W: u32 = 960;
 
 /// Whether the zones' outlines are on screen: never where windows cannot be placed and closed at
 /// will (native Wayland); while recording only where the OS keeps our windows out of the capture.
@@ -2198,7 +2219,8 @@ impl App {
                     {
                         // the stream's real size, not the screen it was recorded on (a
                         // leftover has no region, and the pointer's screen is a guess)
-                        tp.resolution = Some((w, h));
+                        // (the frame itself may be scaled down to the preview)
+                        tp.resolution = Some(v.source_size().unwrap_or((w, h)));
                         tp.frame = Some(iced::widget::image::Handle::from_rgba(w, h, rgba));
                     }
                     if v.is_playing() {
@@ -2303,7 +2325,7 @@ impl App {
                             thumb.playing = false;
                         }
                         if !self.rec.bar.audio_only {
-                            self.rec.poster_probe = Some(VideoPlayer::open(&saved_path));
+                            self.rec.poster_probe = Some(poster_of(saved_path.clone()));
                         }
                         if self.rec.bar.audio_only {
                             self.rec.wave_for = Some(saved_path.clone());
@@ -2351,20 +2373,17 @@ impl App {
 
     /// Puts the trimmed video's first frame on the result widget as its poster.
     fn tick_poster_probe(&mut self) {
-        let Some(v) = &mut self.rec.poster_probe else {
+        let Some(rx) = &self.rec.poster_probe else {
             return;
         };
-        match v.poll_open() {
-            Open::Loading => {}
-            Open::Ready => {
-                if let Some((w, h, rgba)) = v.poll_frame() {
-                    self.set_poster(w, h, rgba);
-                }
-            }
-            Open::Failed(e) => {
+        match rx.try_recv() {
+            Ok(Ok((w, h, rgba))) => self.set_poster(w, h, rgba),
+            Ok(Err(e)) => {
                 crate::log!("[opencircle] poster after trim failed: {e}");
                 self.rec.poster_probe = None;
             }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => self.rec.poster_probe = None,
         }
     }
 
@@ -4737,6 +4756,21 @@ mod tests {
         let _ = app.on_record_tick(app.rec.last_beat + Duration::from_millis(16));
         assert_eq!(app.windows.trim_player().unwrap().resolution, Some((6, 3)));
     }
+    /// P2 item 2: the poster is read by `first_frame` on a worker thread (never by a whole
+    /// `VideoPlayer`: that decodes the sound too); a file that gives none ends the probe quietly.
+    #[test]
+    fn p2_2_the_poster_probe_reads_one_picture_on_a_worker() {
+        let mut app = app();
+        app.rec.poster_probe = Some(poster_of(PathBuf::from("/nowhere/p2-2.mp4")));
+        let until = Instant::now() + Duration::from_secs(10);
+        while app.rec.poster_probe.is_some() && Instant::now() < until {
+            app.tick_poster_probe();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.rec.poster_probe.is_none(), "the probe ended");
+        assert!(app.rec.poster.is_none(), "no picture, no poster");
+    }
+
     /// U-06 item 6: through the real key message, Esc on a changed trim asks and keeps the
     /// player open (the trim is not lost); Discard closes it.
     #[test]

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use super::clock::Clock;
 use super::mix::Mixer;
 use super::state::Fault;
-use super::zones::Hook;
+use super::zones::{Hook, Under};
 use crate::shared::platform::capture::CAST_CANCELLED;
 use crate::shared::platform::capture::window_rect::WinRect;
 use crate::shared::platform::encode::Sink;
@@ -27,6 +27,22 @@ use crate::shared::platform::encode::Sink;
 pub trait FrameSource {
     /// The newest frame within `wait`; none when nothing new was shown. An error ends the recording.
     fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String>;
+    /// `next` into `into` (a buffer to reuse): `Some(true)` when the frame is B, G, R, A (what
+    /// the screen has: nothing is swapped on the way to the file), `Some(false)` when it is
+    /// R, G, B, A. A source that can (`fast`) is told with `read` false that no frame is
+    /// wanted yet: it waits, and the next call with `read` true gets the newest, so the frames
+    /// the recording drops are never copied.
+    fn next_into(
+        &mut self,
+        wait: Duration,
+        _read: bool,
+        into: &mut Vec<u8>,
+    ) -> Result<Option<bool>, String> {
+        Ok(self.next(wait)?.map(|frame| {
+            *into = frame;
+            false
+        }))
+    }
     /// Frames come by themselves (`next` waits for them); else `next` grabs at once.
     fn fast(&self) -> bool;
 }
@@ -137,7 +153,8 @@ enum Msg {
     Stop,
 }
 
-struct Frame(Arc<Vec<u8>>, Duration);
+/// A frame, when it was taken and whether it is B, G, R, A (else R, G, B, A).
+struct Frame(Arc<Vec<u8>>, Duration, bool);
 
 pub struct Session {
     shared: Arc<Shared>,
@@ -381,8 +398,37 @@ impl Session {
     }
 }
 
-/// The raw frame, the zones it was hidden for, and its hidden copy.
-type Hidden = (Arc<Vec<u8>>, Vec<WinRect>, Arc<Vec<u8>>);
+/// Frame memory that comes back: a frame the writer is done with is the next one's buffer, so
+/// the 20 MB of a 2880x1800 frame are allocated a few times, not once per frame.
+#[derive(Default)]
+struct Pool {
+    free: Vec<Vec<u8>>,
+    /// Frames still queued or being written; their buffers return when the last holder lets go.
+    out: Vec<Arc<Vec<u8>>>,
+}
+
+impl Pool {
+    fn get(&mut self) -> Vec<u8> {
+        let mut i = 0;
+        while i < self.out.len() {
+            match Arc::strong_count(&self.out[i]) {
+                1 => {
+                    if let Ok(v) = Arc::try_unwrap(self.out.swap_remove(i)) {
+                        self.free.push(v);
+                    }
+                }
+                _ => i += 1,
+            }
+        }
+        self.free.pop().unwrap_or_default()
+    }
+
+    fn give(&mut self, frame: Arc<Vec<u8>>) {
+        if self.out.len() < 8 {
+            self.out.push(frame);
+        }
+    }
+}
 
 /// The source ended: before it ever answered the start failed (`NoFrames` with its reason, or
 /// `Cancelled` for the desktop dialog's Cancel); after, it is the stream ending (the file is kept).
@@ -427,43 +473,60 @@ fn capture(
     let period = Duration::from_secs(1) / fps;
     let mut next = Instant::now();
     let mut last: Option<Arc<Vec<u8>>> = None;
+    let mut pool = Pool::default();
+    // `last` is B, G, R, A (else R, G, B, A)
+    let mut bgra = false;
     // the source answered at least once (a frame, or "nothing new"): an end after that is the
     // stream ending, before it the start failing
     let mut answered = false;
-    // the hidden copy of `last` and the zones it was made for
-    let mut hidden: Option<Hidden> = None;
+    // the zones `last` is hidden for (none: it is the raw frame) and what lay under them
+    let mut veil: Option<Vec<WinRect>> = None;
+    let mut under = Under::default();
     while !shared.stop.load(Ordering::SeqCst) {
         let now = Instant::now();
         let wait = next.saturating_duration_since(now);
+        // a frame is read back only when one is due; the ones before it are only noted
+        let due = now >= next;
+        let mut buf = pool.get();
         let got = match src.fast() {
-            true => src.next(wait.max(Duration::from_millis(1))),
+            true => src.next_into(wait.max(Duration::from_millis(1)), due, &mut buf),
             false => {
                 thread::sleep(wait);
-                src.next(Duration::ZERO)
+                src.next_into(Duration::ZERO, true, &mut buf)
             }
         };
         match got {
-            Ok(Some(f)) if frame_bytes.is_some_and(|n| f.len() != n) => {
+            Ok(Some(_)) if frame_bytes.is_some_and(|n| buf.len() != n) => {
                 crate::log!(
                     "[opencircle] recording: a frame of {} bytes, {} expected",
-                    f.len(),
+                    buf.len(),
                     frame_bytes.unwrap_or(0)
                 );
                 ended(
                     shared,
                     faults,
                     answered,
-                    format!("a frame of {} bytes", f.len()),
+                    format!("a frame of {} bytes", buf.len()),
                 );
                 return;
             }
-            Ok(Some(f)) => {
+            Ok(Some(order)) => {
                 if last.is_none() {
                     go(shared, clock, origin);
+                    // (the time the first frame took, a grab of the whole area, is not a recording
+                    // that fell behind: its first frame is due now)
+                    next = Instant::now();
                 }
-                (last, answered) = (Some(Arc::new(f)), true)
+                // the frame before it is given back
+                if let Some(old) = last.take() {
+                    pool.give(old);
+                }
+                (last, veil, bgra, answered) = (Some(Arc::new(buf)), None, order, true)
             }
-            Ok(None) => answered = true,
+            Ok(None) => {
+                answered = true;
+                pool.free.push(buf);
+            }
             Err(e) => {
                 crate::log!("[opencircle] recording: the screen frames ended ({e})");
                 ended(shared, faults, answered, e);
@@ -471,7 +534,8 @@ fn capture(
             }
         }
         let now = Instant::now();
-        if now < next {
+        if now < next || (src.fast() && !due) {
+            // (not due, or due while it waited: the frame is read first, on the next turn)
             continue;
         }
         next += period;
@@ -485,26 +549,42 @@ fn capture(
         if shared.paused.load(Ordering::SeqCst) {
             continue;
         }
-        let Some(raw) = &last else { continue };
-        let frame = match &mut hook {
-            None => raw.clone(),
-            Some(h) => {
-                let rects = h.rects();
-                match &hidden {
-                    _ if rects.is_empty() => raw.clone(),
-                    Some((from, was, done)) if Arc::ptr_eq(from, raw) && *was == rects => {
-                        done.clone()
+        let Some(mut cur) = last.take() else { continue };
+        if let Some(h) = &mut hook {
+            let rects = h.rects();
+            if veil.as_ref().map_or(!rects.is_empty(), |v| *v != rects) {
+                // the picture or a zone moved: the frame is hidden for these zones, in its own
+                // memory when nothing else holds it (a new frame always is), else in a copy
+                // that has the pieces the zones painted over given back first
+                let mut copy = match Arc::get_mut(&mut cur) {
+                    Some(_) => None,
+                    None => {
+                        let mut v = pool.get();
+                        v.clear();
+                        v.extend_from_slice(&cur);
+                        Some(v)
                     }
-                    _ => {
-                        let done = Arc::new(h.hidden(raw, &rects));
-                        hidden = Some((raw.clone(), rects, done.clone()));
-                        done
-                    }
+                };
+                let frame = match &mut copy {
+                    Some(v) => v,
+                    None => Arc::get_mut(&mut cur).expect("held by nothing else"),
+                };
+                if veil.is_some() {
+                    under.give_back(frame);
                 }
+                if !rects.is_empty() {
+                    h.hide_in_place(frame, &rects, &mut under);
+                }
+                if let Some(v) = copy {
+                    pool.give(std::mem::replace(&mut cur, Arc::new(v)));
+                }
+                veil = (!rects.is_empty()).then_some(rects);
             }
-        };
+        }
+        let frame = cur.clone();
+        last = Some(cur);
         let pts = clock.lock().unwrap().elapsed(now.duration_since(origin));
-        match queue.try_send(Frame(frame, pts)) {
+        match queue.try_send(Frame(frame, pts, bgra)) {
             Ok(()) => {
                 shared.frames.fetch_add(1, Ordering::Relaxed);
             }
@@ -636,16 +716,26 @@ fn write(
             sync(&mut mixer);
         }
         // one frame, then the sound: neither starves the other
-        if let Ok(Frame(rgba, pts)) = frames.try_recv() {
+        if let Ok(Frame(px, pts, bgra)) = frames.try_recv() {
             idle = false;
             if let Some((fw, fh)) = cfg.frame_size
                 && shared.poster.lock().unwrap().is_none()
-                && rgba.len() == (fw as usize) * (fh as usize) * 4
+                && px.len() == (fw as usize) * (fh as usize) * 4
             {
-                *shared.poster.lock().unwrap() = Some(downscale_poster(&rgba, fw, fh));
+                let mut poster = downscale_poster(&px, fw, fh);
+                if bgra {
+                    // (the poster is small: only it is swapped, never the frame)
+                    poster
+                        .2
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .for_each(|p| *p = [p[2], p[1], p[0], 255]);
+                }
+                *shared.poster.lock().unwrap() = Some(poster);
             }
             if failed.is_none()
-                && let Err(e) = sink.video(&rgba, pts)
+                && let Err(e) = put(&mut *sink, &px, pts, bgra)
             {
                 fail(&mut failed, e);
             }
@@ -737,9 +827,9 @@ fn write(
         }
     }
     // Stop: every queued frame, then the last of the sound
-    while let Ok(Frame(rgba, pts)) = frames.try_recv() {
+    while let Ok(Frame(px, pts, bgra)) = frames.try_recv() {
         if failed.is_none()
-            && let Err(e) = sink.video(&rgba, pts)
+            && let Err(e) = put(&mut *sink, &px, pts, bgra)
         {
             fail(&mut failed, e);
         }
@@ -772,6 +862,14 @@ fn write(
         (_, Err(e)) => Err(e),
         (Some(e), _) => Err(e),
         _ => Ok(()),
+    }
+}
+
+/// A frame into the file, in the order it is in.
+fn put(sink: &mut dyn Sink, px: &[u8], pts: Duration, bgra: bool) -> Result<(), String> {
+    match bgra {
+        true => sink.video_bgrx(px, pts),
+        false => sink.video(px, pts),
     }
 }
 
@@ -854,6 +952,35 @@ mod tests {
         finished: AtomicBool,
         /// The pictures the sink was given (R-06).
         pictures: Mutex<Vec<Vec<u8>>>,
+        /// The first pixel of each frame that came as B, G, R, x (`video_bgrx`).
+        bgrx: Mutex<Vec<[u8; 4]>>,
+    }
+
+    /// v063 P3-5: the screen's own B, G, R, x (what X11 shared memory and the screen cast now
+    /// hand over unswapped) reach a writer that only takes RGBA as R, G, B; an RGBA frame is
+    /// passed on as it is.
+    #[test]
+    fn p3_5_a_screens_byte_order_survives_put() {
+        struct Only(Vec<[u8; 4]>);
+        impl Sink for Only {
+            fn video(&mut self, rgba: &[u8], _: Duration) -> Result<(), String> {
+                self.0.push(rgba[..4].try_into().unwrap());
+                Ok(())
+            }
+            fn audio(&mut self, _: &[f32], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        let mut sink = Only(Vec::new());
+        // a red pixel as an X server has it: blue 0, green 0, red 200, unused 0
+        put(&mut sink, &[0, 0, 200, 0], Duration::ZERO, true).unwrap();
+        // the same pixel from a source that already swapped
+        put(&mut sink, &[200, 0, 0, 255], Duration::ZERO, false).unwrap();
+        assert_eq!(sink.0[0][..3], [200, 0, 0]);
+        assert_eq!(sink.0[1], [200, 0, 0, 255]);
     }
 
     struct FakeSink {
@@ -868,6 +995,15 @@ mod tests {
             if rgba.len() > 16 {
                 self.log.pictures.lock().unwrap().push(rgba.to_vec());
             }
+            Ok(())
+        }
+        fn video_bgrx(&mut self, bgrx: &[u8], pts: Duration) -> Result<(), String> {
+            self.log
+                .bgrx
+                .lock()
+                .unwrap()
+                .push(bgrx[..4].try_into().unwrap());
+            self.log.frames.lock().unwrap().push((bgrx[0], pts));
             Ok(())
         }
         fn audio(&mut self, pcm: &[f32], _pts: Duration) -> Result<(), String> {
@@ -1667,5 +1803,173 @@ mod tests {
         thread::sleep(Duration::from_millis(120));
         assert!(!s.mic_silent(), "live audio clears silent notice");
         s.stop().unwrap();
+    }
+
+    /// P1-1: the memory of a frame the writer is done with is the next frame's buffer: a 2880x1800
+    /// frame is 20 MB, and one fresh buffer per frame was an allocation and a page-fault storm.
+    #[test]
+    fn p1_1_a_frame_the_writer_let_go_of_comes_back_as_the_next_buffer() {
+        let mut pool = Pool::default();
+        let mut first = pool.get();
+        first.resize(4096, 7);
+        let at = first.as_ptr();
+        let frame = Arc::new(first);
+        let queued = frame.clone();
+        pool.give(frame);
+        let other = pool.get();
+        assert_ne!(other.as_ptr(), at, "still queued: not handed out");
+        drop(queued);
+        let again = pool.get();
+        assert_eq!(again.as_ptr(), at, "the same memory again");
+        assert!(again.capacity() >= 4096);
+    }
+
+    /// A screen that gives B, G, R, A frames, as Windows' duplication does.
+    struct Bgra;
+    impl FrameSource for Bgra {
+        fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+            Ok(None)
+        }
+        fn next_into(
+            &mut self,
+            wait: Duration,
+            _: bool,
+            into: &mut Vec<u8>,
+        ) -> Result<Option<bool>, String> {
+            thread::sleep(wait.min(Duration::from_millis(2)));
+            into.clear();
+            into.extend([10u8, 20, 30, 255].repeat(4));
+            Ok(Some(true))
+        }
+        fn fast(&self) -> bool {
+            true
+        }
+    }
+
+    /// P1-1: a frame that is B, G, R, A already goes to the file as it is (`video_bgrx`): no swap
+    /// to R, G, B, A on the way in and another one back on the way out.
+    #[test]
+    fn p1_1_bgra_frames_reach_the_sink_unswapped() {
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        let s = Session::start(
+            cfg(u64::MAX),
+            Some(Box::new(|| Box::new(Bgra))),
+            vec![],
+            sink,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while log.bgrx.lock().unwrap().len() < 3 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let stats = s.stop().unwrap();
+        let bgrx = log.bgrx.lock().unwrap().clone();
+        assert!(bgrx.len() >= 3, "{stats:?}");
+        assert_eq!(
+            bgrx.len(),
+            log.frames.lock().unwrap().len(),
+            "every frame came as B, G, R, A"
+        );
+        // (distinct blue and red: a swap on the way would show)
+        assert!(bgrx.iter().all(|px| *px == [10, 20, 30, 255]), "{bgrx:?}");
+    }
+
+    /// A screen that shows a frame every ms and counts the ones it was asked to hand over.
+    struct Busy {
+        handed: Arc<AtomicUsize>,
+        waited: Arc<AtomicUsize>,
+    }
+    impl FrameSource for Busy {
+        fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+            Ok(None)
+        }
+        fn next_into(
+            &mut self,
+            wait: Duration,
+            read: bool,
+            into: &mut Vec<u8>,
+        ) -> Result<Option<bool>, String> {
+            thread::sleep(wait.min(Duration::from_millis(3)));
+            if !read {
+                self.waited.fetch_add(1, Ordering::SeqCst);
+                return Ok(None);
+            }
+            self.handed.fetch_add(1, Ordering::SeqCst);
+            into.clear();
+            into.extend([1u8; 16]);
+            Ok(Some(false))
+        }
+        fn fast(&self) -> bool {
+            true
+        }
+    }
+
+    /// P1-2: a screen that shows far more frames than the recording keeps is asked for a frame
+    /// only when one is due (a read-back and a copy each); the others are waited out.
+    #[test]
+    fn p1_2_a_frame_is_only_handed_over_when_one_is_due() {
+        let (handed, waited) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let src = Busy {
+            handed: handed.clone(),
+            waited: waited.clone(),
+        };
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        // 50 fps: a frame every 20 ms, a screen frame every 3 ms
+        let s = Session::start(
+            cfg(u64::MAX),
+            Some(Box::new(move || Box::new(src))),
+            vec![],
+            sink,
+        );
+        thread::sleep(Duration::from_millis(600));
+        let stats = s.stop().unwrap();
+        let (handed, waited) = (handed.load(Ordering::SeqCst), waited.load(Ordering::SeqCst));
+        assert!(stats.frames >= 10, "{stats:?}");
+        assert!(
+            handed <= stats.frames as usize + 4,
+            "{handed} read for {stats:?}"
+        );
+        assert!(waited >= handed, "{waited} waited, {handed} read");
+    }
+
+    /// P1-4: the first frame is a slow grab of the whole area; the time it took is not a recording
+    /// that fell behind (before, every 20 ms of it was counted as a lost frame).
+    #[test]
+    fn p1_4_a_slow_first_frame_is_not_counted_as_dropped() {
+        struct SlowStart(bool);
+        impl FrameSource for SlowStart {
+            fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+                let wait = if self.0 { 2 } else { 400 };
+                thread::sleep(Duration::from_millis(wait));
+                self.0 = true;
+                Ok(Some(vec![1; 16]))
+            }
+            fn fast(&self) -> bool {
+                true
+            }
+        }
+        let log = Arc::new(Log::default());
+        let sink = Box::new(FakeSink {
+            log: log.clone(),
+            slow: Duration::ZERO,
+        });
+        // 50 fps: the 400 ms start would be 20 lost frames
+        let s = Session::start(
+            cfg(u64::MAX),
+            Some(Box::new(|| Box::new(SlowStart(false)))),
+            vec![],
+            sink,
+        );
+        thread::sleep(Duration::from_millis(900));
+        let stats = s.stop().unwrap();
+        assert!(stats.frames >= 5, "{stats:?}");
+        assert!(stats.dropped < 5, "{stats:?}");
     }
 }

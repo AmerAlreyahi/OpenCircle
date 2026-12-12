@@ -158,9 +158,15 @@ pub fn round_handle(
         (0, 0, w, h)
     };
     let mut out = Vec::with_capacity(sw as usize * sh as usize * 4);
-    for y in sy..sy + sh {
-        let row = ((y * w + sx) * 4) as usize;
-        out.extend_from_slice(&pixels[row..row + sw as usize * 4]);
+    match (sx, sy, sw, sh) == (0, 0, w, h) {
+        // (the whole picture: one copy, not a row at a time)
+        true => out.extend_from_slice(&pixels[..w as usize * h as usize * 4]),
+        false => {
+            for y in sy..sy + sh {
+                let row = ((y * w + sx) * 4) as usize;
+                out.extend_from_slice(&pixels[row..row + sw as usize * 4]);
+            }
+        }
     }
     let rx = (corner * sw as f32 / box_size.width).min(sw as f32 * 0.5);
     let ry = (corner * sh as f32 / box_size.height).min(sh as f32 * 0.5);

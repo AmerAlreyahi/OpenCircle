@@ -31,7 +31,7 @@ pub fn search_png(crop: &Crop) -> Result<Vec<u8>, String> {
     if pixels.windows(2).all(|w| w[0] == w[1]) {
         return Err(BLANK.to_string());
     }
-    crate::shared::picture::encode_png(crop.width, crop.height, &rgba)
+    crate::shared::picture::encode_png_with(crop.width, crop.height, &rgba, png::Compression::Fast)
 }
 
 /// Serves the Lens page for `crop` once and opens it in the default browser.
@@ -47,8 +47,15 @@ pub fn open_asking(crop: &Crop, question: &str) -> Result<(), String> {
 }
 
 fn open_with(crop: &Crop, question: Option<&str>) -> Result<(), String> {
-    let png = search_png(crop)?;
-    page::open(&png, crop.width, crop.height, question).map_err(|e| {
+    // shrunk BEFORE it is encoded (the page caps the long edge anyway: it used to decode the full
+    // PNG again to do it)
+    let small =
+        crate::shared::picture::thumbnail_long_edge(crop, page::MAX_EDGE).ok_or_else(|| {
+            crate::log!("[lens] the crop's buffer does not match its size");
+            crate::t!(pill_no_browser).to_string()
+        })?;
+    let png = search_png(&small)?;
+    page::open(&png, small.width, small.height, question).map_err(|e| {
         crate::log!("[lens] browser not opened: {e}");
         crate::t!(pill_no_browser).to_string()
     })

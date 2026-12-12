@@ -27,7 +27,7 @@ use crate::shared::kit::thumb::{self, Look, STRIP_WELL};
 use crate::shared::kit::tokens::{radius, widget_e};
 use crate::shared::kit::tooltip::tip;
 use crate::shared::kit::{grip, scroll, toast};
-use crate::shared::picture::{Crop, encode_png, fit_long_edge};
+use crate::shared::picture::{Crop, fit_long_edge_par};
 use crate::shared::platform::monitor::{self, Place};
 use crate::shared::widget::{scale, screen, spot};
 
@@ -82,6 +82,12 @@ fn pitch() -> f32 {
 /// "Steps cleared · Undo" stays this long, then the steps are gone.
 pub const UNDO_MS: u64 = 5000;
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the PNG decodes this thread made (the UI thread must make none for a Copy).
+    pub(crate) static DECODES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// One step: its capture (annotated, flattened) as PNG, and its thumbnail.
 pub struct Step {
     png: Vec<u8>,
@@ -99,7 +105,13 @@ impl std::fmt::Debug for Step {
 impl Step {
     /// Packs `crop` (slow for a big one: off the UI thread).
     pub fn new(crop: &Crop) -> Result<Step, String> {
-        let png = encode_png(crop.width, crop.height, &crop.rgba)?;
+        // a step is for pasting and a folder of pictures, not an archive: written fast
+        let png = crate::shared::picture::encode_png_with(
+            crop.width,
+            crop.height,
+            &crop.rgba,
+            png::Compression::Fast,
+        )?;
         let thumb = thumbnail(crop);
         Ok(Step {
             png,
@@ -110,6 +122,8 @@ impl Step {
 
     /// The capture again.
     pub fn crop(&self) -> Option<Crop> {
+        #[cfg(test)]
+        DECODES.with(|n| n.set(n.get() + 1));
         let frame =
             crate::shared::platform::capture::decode_png(std::io::Cursor::new(&self.png)).ok()?;
         Some(Crop {
@@ -119,9 +133,16 @@ impl Step {
         })
     }
 
-    /// The capture as PNG (an export writes it as it is).
-    pub fn png(&self) -> &[u8] {
-        &self.png
+    /// The capture as the compact (balanced) PNG a folder export writes: the step is kept as a fast,
+    /// bigger PNG, so this decodes and packs it again. Blocking: off the UI thread.
+    pub fn balanced_png(&self) -> Option<Vec<u8>> {
+        let crop = self.crop()?;
+        crate::shared::picture::encode_png(crop.width, crop.height, &crop.rgba).ok()
+    }
+
+    /// About how many bytes `balanced_png` has (the kept fast PNG is ~1.8x that): for the size line.
+    pub fn png_estimate(&self) -> usize {
+        self.png.len() * 5 / 9
     }
 
     /// Its thumbnail (cheap to clone: shared pixels).
@@ -344,8 +365,19 @@ impl Strip {
     }
 
     /// Every step's capture, in order.
+    #[cfg(test)]
     pub fn crops(&self) -> Vec<Crop> {
         self.steps.iter().filter_map(|s| s.crop()).collect()
+    }
+
+    /// The `i`th step, to decode somewhere else than the UI thread.
+    pub fn step(&self, i: usize) -> Option<Arc<Step>> {
+        self.steps.get(i).cloned()
+    }
+
+    /// Every step, to decode somewhere else than the UI thread (`decode_all`).
+    pub fn held(&self) -> Vec<Arc<Step>> {
+        self.steps.clone()
     }
 
     /// What the steps hold in memory (with an undo's).
@@ -847,6 +879,12 @@ fn place(monitor: Place, work: Rectangle, left: bool, spot: Option<Point>, size:
     }
 }
 
+/// Every step's capture in order, decoded on all the cores (10 full-screen steps are ~1 s on
+/// one). Worker threads only.
+pub fn decode_all(steps: &[Arc<Step>]) -> Vec<Crop> {
+    crate::shared::picture::par_filter_map(steps, |s| s.crop())
+}
+
 /// Copy all's image (s5): one column on `ground`, 40 px round it; each step
 /// = a 44 px `accent` number disc at the start side, 16 px, then the capture
 /// (radius 8, a 1 px `rim` edge), 32 px between steps; narrower captures keep
@@ -876,8 +914,7 @@ pub fn stack_numbered(crops: &[Crop], colours: [[u8; 4]; 3], rtl: bool) -> Optio
             true => (width - SIDE - DISC, width - SIDE - DISC - GAP - crop.width),
         };
         // opaque captures: their pixels are already premultiplied
-        let size = tiny_skia::IntSize::from_wh(crop.width, crop.height)?;
-        let picture = Pixmap::from_vec(crop.rgba.clone(), size)?;
+        let picture = tiny_skia::PixmapRef::from_bytes(&crop.rgba, crop.width, crop.height)?;
         let frame = iced::Rectangle::new(
             Point::new(x as f32, y as f32),
             Size::new(crop.width as f32, crop.height as f32),
@@ -885,7 +922,7 @@ pub fn stack_numbered(crops: &[Crop], colours: [[u8; 4]; 3], rtl: bool) -> Optio
         if let Some(path) = crate::features::snip::annotate::rounded_path(frame, CORNER) {
             let paint = Paint {
                 shader: Pattern::new(
-                    picture.as_ref(),
+                    picture,
                     SpreadMode::Pad,
                     tiny_skia::FilterQuality::Nearest,
                     1.0,
@@ -912,7 +949,7 @@ pub fn stack_numbered(crops: &[Crop], colours: [[u8; 4]; 3], rtl: bool) -> Optio
             pm.draw_pixmap(
                 x as i32,
                 y as i32,
-                picture.as_ref(),
+                picture,
                 &PixmapPaint::default(),
                 Transform::identity(),
                 None,
@@ -923,8 +960,8 @@ pub fn stack_numbered(crops: &[Crop], colours: [[u8; 4]; 3], rtl: bool) -> Optio
         pm = crate::features::snip::annotate::badge(pm, at, r, i as u32 + 1, accent);
         y += crop.height.max(DISC) + BETWEEN;
     }
-    let rgba = pm.data().to_vec(); // opaque: premultiplied = straight
-    Some(fit_long_edge(
+    let rgba = pm.take(); // opaque: premultiplied = straight
+    Some(fit_long_edge_par(
         Crop {
             width,
             height,
@@ -939,6 +976,21 @@ mod tests {
     use super::*;
     use crate::shared::kit::scale::half;
     use crate::shared::kit::testing::golden;
+
+    /// P4 round 2: a step is kept as a fast PNG, a folder export writes the compact one (same
+    /// pixels), and the size line's estimate is the compact size.
+    #[test]
+    fn p4_r2_a_step_is_kept_fast_and_the_export_is_the_compact_png() {
+        let crop = crate::shared::picture::screenshot_like(640, 400, 3);
+        let step = Step::new(&crop).unwrap();
+        let compact = step.balanced_png().unwrap();
+        let base = crate::shared::picture::encode_png(640, 400, &crop.rgba).unwrap();
+        assert_eq!(compact, base, "the file in the folder is what Save writes");
+        assert!(step.png.len() > compact.len());
+        let (est, real) = (step.png_estimate() as f32, compact.len() as f32);
+        assert!((est / real - 1.0).abs() < 0.4, "{est} vs {real}");
+        assert_eq!(step.crop().unwrap().rgba, crop.rgba);
+    }
 
     /// A taskbar of 40 px at the bottom.
     const BAR40: [f32; 4] = [0.0, 0.0, 0.0, 40.0];

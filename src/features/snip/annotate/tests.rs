@@ -2114,6 +2114,19 @@ fn eyedropper_picks_a_colour_from_the_image() {
 
 // ---- drag-out ------------------------------------------------------------------------
 
+/// P4 round 2: the copy the drag worker draws from has the picture as drawn, not the undo history.
+#[test]
+fn p4_r2_a_snapshot_draws_the_same_picture_without_the_history() {
+    let mut e = editor(30, 20);
+    let crop = Rectangle::new(pt(2.0, 2.0), Size::new(20.0, 10.0));
+    e.doc.exec(Edit::Crop(None, Some(crop)));
+    let mut snap = e.doc.snapshot();
+    assert_eq!(render(&snap).rgba, render(&e.doc).rgba);
+    assert_eq!(snap.view(), e.doc.view());
+    assert!(!snap.undo(), "no history in the copy");
+    assert!(e.doc.undo(), "the editor keeps its own");
+}
+
 #[test]
 fn drag_out_writes_a_temp_png_that_goes_with_the_editor() {
     let crop = Crop {
@@ -2146,10 +2159,19 @@ fn drag_out_writes_a_temp_png_that_goes_with_the_editor() {
 
     // The editor keeps one file (the next drag replaces it) until it closes.
     let mut e = editor(30, 20);
-    e.update(Message::DragOut); // off Windows the OS drag reports "not yet"
+    // P4 item 7: the press asks the host for the file (made on a worker); its answer starts the drag
+    let drag_out = |e: &mut Annotator| {
+        let Some(Output::DragOut(doc, jpeg)) = e.update(Message::DragOut) else {
+            panic!("the press asks the host to make the file");
+        };
+        e.update(Message::DragReady(dragout::DragReady::new(dragout::make(
+            &doc, jpeg,
+        ))))
+    };
+    drag_out(&mut e); // off Windows the OS drag reports "not yet"
     let first = e.dragged.as_ref().unwrap().path().to_owned();
     assert!(first.exists());
-    e.update(Message::DragOut);
+    drag_out(&mut e);
     let second = e.dragged.as_ref().unwrap().path().to_owned();
     assert!(!first.exists() && second.exists());
     drop(e);

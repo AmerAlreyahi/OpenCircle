@@ -11,9 +11,10 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
-/// Media Foundation's RGB32 pixels (B, G, R, an unused byte) as opaque RGBA, in place. The unused
-/// byte is often 0: left as it is the picture would draw see-through.
-#[cfg_attr(not(windows), allow(dead_code))]
+/// B, G, R, an unused byte (Media Foundation's RGB32, a screen's BGRx) as opaque RGBA, in place:
+/// the red and blue bytes trade places (so it turns RGBA back into B, G, R, x as well). The
+/// unused byte is often 0: left as it is the picture would draw see-through. The one swap loop
+/// every capture and encode path uses.
 pub(crate) fn bgrx_to_rgba(pixels: &mut [u8]) {
     for px in pixels.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
@@ -234,18 +235,97 @@ pub fn wave_bars_pcm(samples: &[f32], bars: usize) -> Vec<f32> {
     wave_bars(&rms, bars)
 }
 
+/// Samples per level window of a streamed waveform (16 ms at the decoder's 8 kHz).
+#[cfg(any(target_os = "linux", test))]
+const LEVEL_WINDOW: u32 = 128;
+
+/// A track this short (10 s at 8 kHz) is kept as samples and cut into bars exactly as
+/// `wave_bars_pcm` does; a longer one is folded into windows (its length is not known while
+/// it streams, and a window is too coarse a cut for a short clip).
+#[cfg(any(target_os = "linux", test))]
+const SHORT_TRACK: usize = 80_000;
+
+/// The RMS of a track fed sample by sample: a short track as it is, a long one as one
+/// (sum of squares, count) per window of `LEVEL_WINDOW` samples, 1 KB a second of track (the
+/// decoded samples are 32 KB a second: 57 MB for 30 min) held for good.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct Levels {
+    short: Vec<f32>,
+    long: bool,
+    done: Vec<(f64, u32)>,
+    now: (f64, u32),
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl Levels {
+    /// (a sample is clamped as `rms_level` does: NaN and infinities are 0, the rest within +-1)
+    fn push(&mut self, v: f32) {
+        let v = super::clamp_sample(v);
+        if !self.long {
+            self.short.push(v);
+            if self.short.len() <= SHORT_TRACK {
+                return;
+            }
+            self.long = true;
+            for v in std::mem::take(&mut self.short) {
+                self.window(v);
+            }
+            return;
+        }
+        self.window(v);
+    }
+
+    fn window(&mut self, v: f32) {
+        self.now.0 += f64::from(v) * f64::from(v);
+        self.now.1 += 1;
+        if self.now.1 == LEVEL_WINDOW {
+            self.done.push(std::mem::take(&mut self.now));
+        }
+    }
+
+    /// `bars` heights: a short track as `wave_bars_pcm`; a long one each bar's RMS over its
+    /// share of the windows (to a window's edge).
+    fn bars(mut self, bars: usize) -> Vec<f32> {
+        if !self.long {
+            return wave_bars_pcm(&self.short, bars);
+        }
+        if self.now.1 > 0 {
+            self.done.push(self.now);
+        }
+        let len = self.done.len();
+        if bars == 0 || len == 0 {
+            return vec![FLOOR; bars];
+        }
+        let rms: Vec<f32> = (0..bars)
+            .map(|i| {
+                let lo = i * len / bars;
+                let hi = ((i + 1) * len / bars).max(lo + 1).min(len);
+                let (sum, n) = self.done[lo..hi]
+                    .iter()
+                    .fold((0.0, 0u64), |a, w| (a.0 + w.0, a.1 + u64::from(w.1)));
+                ((sum / n.max(1) as f64).sqrt() as f32).clamp(0.0, 1.0)
+            })
+            .collect();
+        wave_bars(&rms, bars)
+    }
+}
+
 /// Extracts a real `bars`-bar waveform from an audio file on disk (falling back to a flat quiet
-/// baseline if the file cannot be decoded). It decodes the whole file: call it on a worker
+/// baseline if the file cannot be decoded). It decodes the whole file (streamed, a level per
+/// window, never the samples): call it on a worker
 /// thread, never on the UI thread.
 pub fn waveform(path: &Path, bars: usize) -> Vec<f32> {
     #[cfg(target_os = "linux")]
     {
-        if let Some(gst) = crate::shared::platform::gst::Gst::get()
-            && let Some(samples) = gst.decode_mono_f32(path)
+        // each sample goes into a running level, never into a list of the whole track
+        let mut levels = Levels::default();
+        match crate::shared::platform::gst::Gst::get()
+            .is_some_and(|gst| gst.decode_mono_f32_each(path, |v| levels.push(v)))
         {
-            return wave_bars_pcm(&samples, bars);
+            true => levels.bars(bars),
+            false => vec![FLOOR; bars],
         }
-        vec![FLOOR; bars]
     }
     #[cfg(windows)]
     {
@@ -423,20 +503,109 @@ fn coalesce_seeks(first: VideoCmd, queued: impl Iterator<Item = VideoCmd>) -> Ve
         .collect()
 }
 
+/// The trim preview's widest picture (px): a longer recording is decoded already scaled to this.
+pub const PREVIEW_W: u32 = 1440;
+
+/// `w` x `h` scaled down to at most `max_w` wide, both sides even (video processors want that);
+/// as it is when it fits.
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fit_even(w: u32, h: u32, max_w: u32) -> (u32, u32) {
+    if w <= max_w || w == 0 {
+        return (w, h);
+    }
+    let nw = max_w & !1;
+    let nh = ((u64::from(h) * u64::from(nw) / u64::from(w)) as u32 & !1).max(2);
+    (nw, nh)
+}
+
+/// The first picture of a video file, at most `max_w` px wide, as RGBA: only the picture is
+/// read (no sound is decoded, no output device opened). A worker thread.
+pub fn first_frame(path: &Path, max_w: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::shared::platform::gst::Gst::get()
+            .ok_or_else(|| "GStreamer is not available".to_string())
+            .and_then(|gst| gst.first_frame(path, max_w))
+    }
+    #[cfg(windows)]
+    {
+        win::first_frame(path, max_w)
+    }
+}
+
+/// The sound queued for the speakers: interleaved stereo frames at the device rate. `epoch`
+/// counts the seeks: what the decoder read before the latest one is refused (`push`).
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Default)]
+struct Ring {
+    q: std::collections::VecDeque<f32>,
+    /// The decoder has queued the end of the file.
+    eof: bool,
+    epoch: u64,
+}
+
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+impl Ring {
+    fn frames(&self) -> usize {
+        self.q.len() / 2
+    }
+
+    /// Queues `pcm` when it was read for the current `epoch`.
+    fn push(&mut self, epoch: u64, pcm: &[f32]) -> bool {
+        if epoch != self.epoch {
+            return false;
+        }
+        self.q.extend(pcm);
+        true
+    }
+
+    fn pop(&mut self) -> Option<(f32, f32)> {
+        let l = self.q.pop_front()?;
+        Some((l, self.q.pop_front().unwrap_or(l)))
+    }
+
+    /// A seek: what is queued goes; the new epoch is what the decoder must read for.
+    fn seek(&mut self) -> u64 {
+        self.q.clear();
+        self.eof = false;
+        self.epoch += 1;
+        self.epoch
+    }
+
+    /// Everything played and nothing more is coming.
+    fn ended(&self) -> bool {
+        self.eof && self.q.is_empty()
+    }
+}
+
+/// Queues `item` last; when `cap` wait already the oldest go (the newest picture always lands).
+#[cfg(any(windows, test))]
+#[cfg_attr(not(windows), allow(dead_code))]
+fn keep_newest<T>(q: &mut std::collections::VecDeque<T>, cap: usize, item: T) {
+    while q.len() >= cap {
+        q.pop_front();
+    }
+    q.push_back(item);
+}
+
 #[cfg(windows)]
 mod win {
+    use std::collections::VecDeque;
     use std::path::Path;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-    use std::sync::mpsc::{self, Sender};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
-    use windows::core::HSTRING;
+    use windows::core::{HSTRING, Interface};
 
-    use super::{VideoCmd, coalesce_seeks};
+    use super::{Ring, VideoCmd, coalesce_seeks, fit_even};
     use crate::shared::platform::audio::resample::Resampler;
 
     /// COM for the worker thread that decodes (never the UI thread: OLE drag-out needs that one
@@ -457,153 +626,279 @@ mod win {
         }
     }
 
-    /// Decodes an audio file (`m4a`, `mp4`, `wav`, `mp3`, ...) with Windows Media Foundation
-    /// (`IMFSourceReader`), handing `chunk(rate, channels, interleaved f32 PCM)` each buffer as it
-    /// comes: the file is never held whole here. Worker threads only (COM + Media Foundation).
+    /// Media Foundation up for this scope (declare it BEFORE the readers it serves: they drop first).
+    struct MfDown;
+
+    impl MfDown {
+        fn start() -> Result<Self, String> {
+            unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }
+                .map_err(|e| format!("MFStartup: {e}"))?;
+            Ok(Self)
+        }
+    }
+
+    impl Drop for MfDown {
+        fn drop(&mut self) {
+            let _ = unsafe { MFShutdown() };
+        }
+    }
+
+    /// An audio file read buffer by buffer as `f32` PCM (Media Foundation's `IMFSourceReader`).
+    struct AudioReader {
+        reader: IMFSourceReader,
+        idx: u32,
+        rate: u32,
+        channels: u16,
+        /// The file's length (zero when the reader does not say).
+        length: Duration,
+    }
+
+    impl AudioReader {
+        fn open(path: &Path) -> Result<Self, String> {
+            let url = HSTRING::from(path.as_os_str());
+            let reader: IMFSourceReader = unsafe { MFCreateSourceReaderFromURL(&url, None) }
+                .map_err(|e| format!("MFCreateSourceReaderFromURL: {e}"))?;
+            let idx = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+            unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) }
+                .map_err(|e| format!("deselect streams: {e}"))?;
+            unsafe { reader.SetStreamSelection(idx, true) }
+                .map_err(|e| format!("select audio stream: {e}"))?;
+            let out_type: IMFMediaType =
+                unsafe { MFCreateMediaType() }.map_err(|e| format!("MFCreateMediaType: {e}"))?;
+            unsafe {
+                out_type
+                    .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
+                    .map_err(|e| format!("major type: {e}"))?;
+                out_type
+                    .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)
+                    .map_err(|e| format!("subtype float: {e}"))?;
+                reader
+                    .SetCurrentMediaType(idx, None, &out_type)
+                    .map_err(|e| format!("SetCurrentMediaType: {e}"))?;
+            }
+            let actual = unsafe { reader.GetCurrentMediaType(idx) }
+                .map_err(|e| format!("GetCurrentMediaType: {e}"))?;
+            let rate = unsafe { actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND) }
+                .unwrap_or(48_000)
+                .max(1);
+            let channels =
+                (unsafe { actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS) }.unwrap_or(2) as u16).max(1);
+            let length = unsafe {
+                reader.GetPresentationAttribute(
+                    MF_SOURCE_READER_MEDIASOURCE.0 as u32,
+                    &MF_PD_DURATION,
+                )
+            }
+            .ok()
+            .and_then(|v| u64::try_from(&v).ok())
+            .map_or(Duration::ZERO, |hns| {
+                Duration::from_nanos(hns.saturating_mul(100))
+            });
+            Ok(Self {
+                reader,
+                idx,
+                rate,
+                channels,
+                length,
+            })
+        }
+
+        /// The next buffer of interleaved PCM into `pcm` (replacing what it held); `false`: the
+        /// stream has ended.
+        fn read(&self, pcm: &mut Vec<f32>) -> Result<bool, String> {
+            loop {
+                let mut flags: u32 = 0;
+                let mut sample: Option<IMFSample> = None;
+                unsafe {
+                    self.reader
+                        .ReadSample(self.idx, 0, None, Some(&mut flags), None, Some(&mut sample))
+                        .map_err(|e| format!("ReadSample: {e}"))?;
+                }
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    return Ok(false);
+                }
+                let Some(sample) = sample else {
+                    continue;
+                };
+                let buf = unsafe { sample.ConvertToContiguousBuffer() }
+                    .map_err(|e| format!("ConvertToContiguousBuffer: {e}"))?;
+                let mut ptr: *mut u8 = std::ptr::null_mut();
+                let mut cur_len: u32 = 0;
+                pcm.clear();
+                unsafe {
+                    buf.Lock(&mut ptr, None, Some(&mut cur_len))
+                        .map_err(|e| format!("Lock: {e}"))?;
+                    if !ptr.is_null() && cur_len >= 4 {
+                        let bytes = std::slice::from_raw_parts(ptr, cur_len as usize);
+                        pcm.extend(
+                            bytes
+                                .as_chunks::<4>()
+                                .0
+                                .iter()
+                                .map(|b| f32::from_le_bytes(*b)),
+                        );
+                    }
+                    let _ = buf.Unlock();
+                }
+                return Ok(true);
+            }
+        }
+
+        /// The next `read` starts at `to` (or just before it).
+        fn seek(&self, to: Duration) {
+            let hns = (to.as_nanos() / 100).min(i64::MAX as u128) as i64;
+            let prop = windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(hns);
+            let _ = unsafe {
+                self.reader
+                    .SetCurrentPosition(&windows::core::GUID::zeroed(), &prop)
+            };
+        }
+    }
+
+    /// Decodes an audio file (`m4a`, `mp4`, `wav`, `mp3`, ...) with Windows Media Foundation,
+    /// handing `chunk(rate, channels, interleaved f32 PCM)` each buffer as it comes: the file is
+    /// never held whole here. Worker threads only (COM + Media Foundation).
     pub(super) fn decode(
         path: &Path,
         mut chunk: impl FnMut(u32, u16, &[f32]),
     ) -> Result<(), String> {
         let _com = Com::init();
-        unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }
-            .map_err(|e| format!("MFStartup: {e}"))?;
-        let res = decode_inner(path, &mut chunk);
-        let _ = unsafe { MFShutdown() };
-        res
-    }
-
-    fn decode_inner(path: &Path, chunk: &mut impl FnMut(u32, u16, &[f32])) -> Result<(), String> {
-        let url = HSTRING::from(path.as_os_str());
-        let reader: IMFSourceReader = unsafe { MFCreateSourceReaderFromURL(&url, None) }
-            .map_err(|e| format!("MFCreateSourceReaderFromURL: {e}"))?;
-        let stream_idx = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
-        unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) }
-            .map_err(|e| format!("deselect streams: {e}"))?;
-        unsafe { reader.SetStreamSelection(stream_idx, true) }
-            .map_err(|e| format!("select audio stream: {e}"))?;
-
-        let out_type: IMFMediaType =
-            unsafe { MFCreateMediaType() }.map_err(|e| format!("MFCreateMediaType: {e}"))?;
-        unsafe {
-            out_type
-                .SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)
-                .map_err(|e| format!("major type: {e}"))?;
-            out_type
-                .SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float)
-                .map_err(|e| format!("subtype float: {e}"))?;
-            reader
-                .SetCurrentMediaType(stream_idx, None, &out_type)
-                .map_err(|e| format!("SetCurrentMediaType: {e}"))?;
-        }
-        let actual = unsafe { reader.GetCurrentMediaType(stream_idx) }
-            .map_err(|e| format!("GetCurrentMediaType: {e}"))?;
-        let rate = unsafe { actual.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND) }
-            .unwrap_or(48_000)
-            .max(1);
-        let channels =
-            (unsafe { actual.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS) }.unwrap_or(2) as u16).max(1);
-
-        let mut pcm: Vec<f32> = Vec::new();
-        loop {
-            let mut flags: u32 = 0;
-            let mut sample: Option<IMFSample> = None;
-            unsafe {
-                reader
-                    .ReadSample(
-                        stream_idx,
-                        0,
-                        None,
-                        Some(&mut flags),
-                        None,
-                        Some(&mut sample),
-                    )
-                    .map_err(|e| format!("ReadSample: {e}"))?;
-            }
-            if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
-                break;
-            }
-            let Some(sample) = sample else {
-                continue;
-            };
-            let buf = unsafe { sample.ConvertToContiguousBuffer() }
-                .map_err(|e| format!("ConvertToContiguousBuffer: {e}"))?;
-            let mut ptr: *mut u8 = std::ptr::null_mut();
-            let mut cur_len: u32 = 0;
-            pcm.clear();
-            unsafe {
-                buf.Lock(&mut ptr, None, Some(&mut cur_len))
-                    .map_err(|e| format!("Lock: {e}"))?;
-                if !ptr.is_null() && cur_len >= 4 {
-                    let bytes = std::slice::from_raw_parts(ptr, cur_len as usize);
-                    pcm.extend(
-                        bytes
-                            .as_chunks::<4>()
-                            .0
-                            .iter()
-                            .map(|b| f32::from_le_bytes(*b)),
-                    );
-                }
-                let _ = buf.Unlock();
-            }
-            chunk(rate, channels, &pcm);
+        let _mf = MfDown::start()?;
+        let reader = AudioReader::open(path)?;
+        let mut pcm = Vec::new();
+        while reader.read(&mut pcm)? {
+            chunk(reader.rate, reader.channels, &pcm);
         }
         Ok(())
     }
 
+    /// How much decoded sound waits ahead of the speakers (seconds): the player's whole memory
+    /// for a file, however long it is.
+    const AHEAD_SECS: u32 = 2;
+
     struct State {
-        /// Interleaved stereo `f32` PCM at the output device's sample rate (decoded and resampled
-        /// buffer by buffer: the one copy of the file).
-        samples: Vec<f32>,
+        ring: Mutex<Ring>,
+        /// The output device's sample rate and channel count.
         rate: u32,
-        /// The output device's channel count.
         channels: usize,
-        /// Frames played.
-        cursor: AtomicUsize,
+        /// The file's length in device frames (0: unknown, a seek is not clamped).
+        total: u64,
+        /// Frames played (a seek sets it to its target).
+        pos: AtomicU64,
         playing: AtomicBool,
         finished: AtomicBool,
     }
 
-    /// The handle the UI thread keeps. The output stream (not `Send`) lives on the worker
-    /// thread, which ends (dropping the stream) when this is dropped.
+    impl State {
+        fn ring(&self) -> std::sync::MutexGuard<'_, Ring> {
+            self.ring.lock().unwrap_or_else(|e| e.into_inner())
+        }
+    }
+
+    /// The handle the UI thread keeps. The output stream (not `Send`) and the decoder live on the
+    /// worker thread, which ends (dropping the stream) when this is dropped.
     pub(crate) struct WinPlay {
         state: Arc<State>,
-        _stop: Sender<()>,
+        /// Where to start reading again, and the ring's epoch that makes it current.
+        seeks: Sender<(Duration, u64)>,
     }
 
-    /// Decodes `path` to stereo at the device rate (streaming through `Resampler`).
-    // ponytail: the whole file as one stereo f32 Vec at the device rate (~1.4 GB per hour);
-    // stream it into a ring buffer if long audio recordings become common.
-    fn decode_stereo(path: &Path, dst_rate: u32) -> Result<Vec<f32>, String> {
-        let mut out = Vec::new();
-        let mut resampler: Option<Resampler> = None;
-        decode(path, |rate, channels, pcm| {
-            resampler
-                .get_or_insert_with(|| Resampler::new(rate, channels, dst_rate))
-                .push(pcm.iter().copied(), &mut out);
-        })?;
-        if let Some(r) = &mut resampler {
-            r.flush(&mut out);
+    /// Reads, resamples to the device rate and queues the file's sound, a little ahead of play.
+    struct Decoder {
+        reader: AudioReader,
+        resampler: Option<Resampler>,
+        epoch: u64,
+        done: bool,
+        pcm: Vec<f32>,
+        out: Vec<f32>,
+    }
+
+    impl Decoder {
+        fn hungry(&self, st: &State) -> bool {
+            !self.done && st.ring().frames() < (st.rate * AHEAD_SECS) as usize
         }
-        Ok(out)
+
+        /// One more buffer into the ring (or the end of the file).
+        fn step(&mut self, st: &State) {
+            self.out.clear();
+            let more = self.reader.read(&mut self.pcm).unwrap_or_else(|e| {
+                crate::log!("[opencircle] audio decode stopped: {e}");
+                false
+            });
+            if more {
+                let (rate, channels, dst) = (self.reader.rate, self.reader.channels, st.rate);
+                self.resampler
+                    .get_or_insert_with(|| Resampler::new(rate, channels, dst))
+                    .push(self.pcm.iter().copied(), &mut self.out);
+                st.ring().push(self.epoch, &self.out);
+            } else {
+                if let Some(r) = &mut self.resampler {
+                    r.flush(&mut self.out);
+                }
+                let mut ring = st.ring();
+                if ring.push(self.epoch, &self.out) {
+                    ring.eof = true;
+                }
+                self.done = true;
+            }
+        }
+
+        fn seek(&mut self, to: Duration, epoch: u64) {
+            self.reader.seek(to);
+            self.resampler = None;
+            self.epoch = epoch;
+            self.done = false;
+        }
     }
 
-    /// The worker: decodes, opens the output, hands the UI thread its handle, then keeps the
-    /// stream alive until the handle is dropped.
+    /// The worker: opens the file and the output, queues the first quarter second, hands the UI
+    /// thread its handle, then keeps the sound coming (and seeks) until the handle is dropped.
     pub(super) fn run(path: &Path, tx: &Sender<Result<WinPlay, String>>) {
-        let (stop, stopped) = mpsc::channel::<()>();
-        match build(path) {
-            Ok((stream, state)) => {
-                let _ = tx.send(Ok(WinPlay { state, _stop: stop }));
-                let _ = stopped.recv(); // Err once the handle is dropped
-                drop(stream);
-            }
+        let _com = Com::init();
+        let _mf = match MfDown::start() {
+            Ok(m) => m,
             Err(e) => {
                 let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        let (stream, state, mut dec) = match build(path) {
+            Ok(b) => b,
+            Err(e) => {
+                let _ = tx.send(Err(e));
+                return;
+            }
+        };
+        while !dec.done && state.ring().frames() < (state.rate / 4) as usize {
+            dec.step(&state);
+        }
+        let (seeks, seek_rx) = mpsc::channel::<(Duration, u64)>();
+        state.playing.store(true, Ordering::SeqCst);
+        let _ = tx.send(Ok(WinPlay {
+            state: state.clone(),
+            seeks,
+        }));
+        loop {
+            let hungry = dec.hungry(&state);
+            let wait = if hungry {
+                Duration::ZERO
+            } else {
+                Duration::from_millis(15)
+            };
+            match seek_rx.recv_timeout(wait) {
+                Ok(first) => {
+                    let (to, epoch) = seek_rx.try_iter().last().unwrap_or(first);
+                    dec.seek(to, epoch);
+                }
+                Err(RecvTimeoutError::Disconnected) => break, // the handle is gone
+                Err(RecvTimeoutError::Timeout) if hungry => dec.step(&state),
+                Err(RecvTimeoutError::Timeout) => {}
             }
         }
+        drop(stream);
     }
 
-    fn build(path: &Path) -> Result<(cpal::Stream, Arc<State>), String> {
+    fn build(path: &Path) -> Result<(cpal::Stream, Arc<State>, Decoder), String> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -613,13 +908,15 @@ mod win {
             .map_err(|e| format!("output config: {e}"))?;
         let dst_rate = cfg.sample_rate();
         let dst_ch = (cfg.channels() as usize).max(1);
-        let samples = decode_stereo(path, dst_rate)?;
+        let reader = AudioReader::open(path)?;
         let state = Arc::new(State {
-            samples,
+            ring: Mutex::new(Ring::default()),
             rate: dst_rate.max(1),
             channels: dst_ch,
-            cursor: AtomicUsize::new(0),
-            playing: AtomicBool::new(true),
+            total: (reader.length.as_secs_f64() * f64::from(dst_rate.max(1))) as u64,
+            pos: AtomicU64::new(0),
+            // (silent while the first quarter second is queued: `run` starts it)
+            playing: AtomicBool::new(false),
             finished: AtomicBool::new(false),
         });
         let st = state.clone();
@@ -656,7 +953,15 @@ mod win {
         }
         .map_err(|e| format!("build_output_stream: {e}"))?;
         stream.play().map_err(|e| format!("stream.play: {e}"))?;
-        Ok((stream, state))
+        let dec = Decoder {
+            reader,
+            resampler: None,
+            epoch: 0,
+            done: false,
+            pcm: Vec::new(),
+            out: Vec::new(),
+        };
+        Ok((stream, state, dec))
     }
 
     impl WinPlay {
@@ -671,17 +976,20 @@ mod win {
         }
 
         pub(crate) fn restart(&mut self) {
-            self.state.cursor.store(0, Ordering::SeqCst);
-            self.state.finished.store(false, Ordering::SeqCst);
+            self.seek(Duration::ZERO);
             self.state.playing.store(true, Ordering::SeqCst);
         }
 
         pub(crate) fn seek(&mut self, to: Duration) {
-            let total_frames = self.state.samples.len() / 2;
-            let frame = ((to.as_secs_f64() * f64::from(self.state.rate)).round() as usize)
-                .min(total_frames);
-            self.state.cursor.store(frame, Ordering::SeqCst);
+            let epoch = self.state.ring().seek();
+            let mut frame = (to.as_secs_f64() * f64::from(self.state.rate)).round() as u64;
+            if self.state.total > 0 {
+                frame = frame.min(self.state.total);
+            }
+            let to = Duration::from_secs_f64(frame as f64 / f64::from(self.state.rate));
+            self.state.pos.store(frame, Ordering::SeqCst);
             self.state.finished.store(false, Ordering::SeqCst);
+            let _ = self.seeks.send((to, epoch));
         }
 
         pub(crate) fn is_playing(&self) -> bool {
@@ -689,7 +997,7 @@ mod win {
         }
 
         pub(crate) fn position(&self) -> Duration {
-            let frames = self.state.cursor.load(Ordering::Relaxed);
+            let frames = self.state.pos.load(Ordering::Relaxed);
             Duration::from_secs_f64(frames as f64 / f64::from(self.state.rate))
         }
 
@@ -698,51 +1006,292 @@ mod win {
         }
     }
 
+    /// The output callback: the queued sound for each frame, silence (and no progress) while the
+    /// decoder is behind or paused. Never waits for the decoder.
     fn fill<T: Copy>(st: &State, out: &mut [T], conv: impl Fn(f32) -> T) {
         let zero = conv(0.0);
         if !st.playing.load(Ordering::Relaxed) || st.finished.load(Ordering::Relaxed) {
             out.fill(zero);
             return;
         }
-        let mut cur = st.cursor.load(Ordering::Relaxed);
-        let frames = st.samples.len() / 2;
+        let Ok(mut ring) = st.ring.try_lock() else {
+            out.fill(zero);
+            return;
+        };
+        let mut played = 0u64;
         for frame in out.chunks_mut(st.channels) {
-            if cur < frames {
-                let (l, r) = (st.samples[cur * 2], st.samples[cur * 2 + 1]);
-                for (i, slot) in frame.iter_mut().enumerate() {
-                    *slot = conv(super::channel_sample(st.channels, i, l, r));
+            match ring.pop() {
+                Some((l, r)) => {
+                    for (i, slot) in frame.iter_mut().enumerate() {
+                        *slot = conv(super::channel_sample(st.channels, i, l, r));
+                    }
+                    played += 1;
                 }
-                cur += 1;
-            } else {
-                frame.fill(zero);
+                None => frame.fill(zero),
             }
         }
-        st.cursor.store(cur, Ordering::Relaxed);
-        if cur >= frames {
+        st.pos.fetch_add(played, Ordering::Relaxed);
+        if ring.ended() {
             st.playing.store(false, Ordering::SeqCst);
             st.finished.store(true, Ordering::SeqCst);
         }
     }
 
+    // ---- video ----
+
+    /// A picture sent to the UI: width, height, RGBA.
+    type Picture = (u32, u32, Vec<u8>);
+
+    /// The few pictures waiting for the UI (the newest last).
+    type Slots = Arc<Mutex<VecDeque<Picture>>>;
+
+    /// How many pictures wait for the UI at most.
+    const SLOTS: usize = 3;
+
+    /// What a video file is opened as: the reader (asked for RGB32 at `out` px) and what it gave.
+    struct VideoReader {
+        reader: IMFSourceReader,
+        idx: u32,
+        /// The file's own picture size.
+        source: (u32, u32),
+        /// The size of the pictures it hands out and their stride (bytes, negative = bottom-up).
+        out: (u32, u32),
+        stride: i32,
+        /// Which path opened: "GPU decoder" / "software decoder", "scaled by the reader" / "full size".
+        how: String,
+    }
+
+    /// The GPU's decoders for the reader: a Direct3D 11 device it can decode on (none: software).
+    fn d3d_manager() -> Option<IMFDXGIDeviceManager> {
+        use windows::Win32::Foundation::HMODULE;
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+        use windows::Win32::Graphics::Direct3D11::{
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
+            D3D11CreateDevice, ID3D11Device, ID3D11Multithread,
+        };
+        let mut device: Option<ID3D11Device> = None;
+        // SAFETY: an out pointer to a local; no adapter (the driver type picks).
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                None,
+            )
+        }
+        .ok()?;
+        let device = device?;
+        if let Ok(mt) = device.cast::<ID3D11Multithread>() {
+            let _ = unsafe { mt.SetMultithreadProtected(true) };
+        }
+        let (mut token, mut manager) = (0u32, None);
+        unsafe { MFCreateDXGIDeviceManager(&mut token, &mut manager) }.ok()?;
+        let manager = manager?;
+        unsafe { manager.ResetDevice(&device, token) }.ok()?;
+        Some(manager)
+    }
+
+    impl VideoReader {
+        /// Opens `path`'s first video stream as RGB32, scaled by the reader's own video processor
+        /// to at most `max_w` px wide (a smaller picture is never made bigger). `hardware`: the
+        /// GPU's decoder through a Direct3D 11 device when there is one.
+        fn open(path: &Path, max_w: u32, hardware: bool) -> Result<Self, String> {
+            let url = HSTRING::from(path.as_os_str());
+            // RGB32 out of an H.264 / HEVC file needs the reader's own colour conversion: without
+            // it SetCurrentMediaType fails and the worker used to end here silently, leaving the
+            // trim player on its first picture while the sound played (U-06 item 5).
+            // The plain ENABLE_VIDEO_PROCESSING does colour conversion and deinterlacing only;
+            // resizing (and a Direct3D device) needs the ADVANCED video processing.
+            let mut attrs = None;
+            unsafe { MFCreateAttributes(&mut attrs, 4) }.map_err(|e| format!("attributes: {e}"))?;
+            let attrs = attrs.ok_or("attributes")?;
+            unsafe { attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1) }
+                .map_err(|e| format!("advanced video processing: {e}"))?;
+            let mut gpu = false;
+            if hardware {
+                match d3d_manager() {
+                    Some(manager) => {
+                        gpu = unsafe { attrs.SetUnknown(&MF_SOURCE_READER_D3D_MANAGER, &manager) }
+                            .is_ok();
+                        let _ =
+                            unsafe { attrs.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1) };
+                    }
+                    None => crate::log!("[opencircle] video reader: no Direct3D 11 device"),
+                }
+            }
+            let reader = unsafe { MFCreateSourceReaderFromURL(&url, Some(&attrs)) }
+                .map_err(|e| format!("cannot open the file: {e}"))?;
+            let idx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+            let _ =
+                unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
+            unsafe { reader.SetStreamSelection(idx, true) }
+                .map_err(|e| format!("no video stream: {e}"))?;
+            let size_of = |t: &IMFMediaType| {
+                let packed = unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
+                ((packed >> 32) as u32, (packed & 0xFFFF_FFFF) as u32)
+            };
+            let native = unsafe { reader.GetNativeMediaType(idx, 0) }
+                .map_err(|e| format!("no picture size: {e}"))?;
+            let source = size_of(&native);
+            if source.0 == 0 || source.1 == 0 {
+                return Err("no picture size".into());
+            }
+            let want = fit_even(source.0, source.1, max_w);
+            let ask = |size: Option<(u32, u32)>| -> Result<(), String> {
+                let vtype = unsafe { MFCreateMediaType() }.map_err(|e| e.to_string())?;
+                unsafe {
+                    let _ = vtype.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+                    let _ = vtype.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32);
+                    if let Some((w, h)) = size {
+                        let _ =
+                            vtype.SetUINT64(&MF_MT_FRAME_SIZE, (u64::from(w) << 32) | u64::from(h));
+                    }
+                    reader
+                        .SetCurrentMediaType(idx, None, &vtype)
+                        .map_err(|e| e.to_string())
+                }
+            };
+            // the reader's own scaler first; the full size when this file's reader will not scale
+            let mut scaled = want != source;
+            if want == source {
+                ask(None).map_err(|e| format!("no RGB32 pictures from this file: {e}"))?;
+            } else if let Err(e) = ask(Some(want)) {
+                crate::log!(
+                    "[opencircle] video reader: will not scale to {}x{}: {e}",
+                    want.0,
+                    want.1
+                );
+                scaled = false;
+                ask(None).map_err(|e| format!("no RGB32 pictures from this file: {e}"))?;
+            }
+            let actual = unsafe { reader.GetCurrentMediaType(idx) }
+                .map_err(|e| format!("no picture type: {e}"))?;
+            let out = size_of(&actual);
+            let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
+            if out.0 == 0 || out.1 == 0 {
+                return Err("no picture size".into());
+            }
+            let how = format!(
+                "{}, {}",
+                if gpu {
+                    "GPU decoder"
+                } else {
+                    "software decoder"
+                },
+                if scaled {
+                    "scaled by the reader"
+                } else {
+                    "full size"
+                }
+            );
+            crate::log!(
+                "[opencircle] video reader: {}x{} decoded as {}x{} ({how})",
+                source.0,
+                source.1,
+                out.0,
+                out.1
+            );
+            Ok(Self {
+                reader,
+                idx,
+                source,
+                out,
+                stride,
+                how,
+            })
+        }
+
+        /// The next picture at or after `min_hns` (100 ns units): its time and RGBA pixels;
+        /// `None` at the end of the file (`ended` says so) or on an error.
+        fn read(&self, min_hns: Option<i64>, ended: &mut bool) -> Option<(i64, Vec<u8>)> {
+            let need = (self.out.0 as usize) * (self.out.1 as usize) * 4;
+            loop {
+                let mut flags: u32 = 0;
+                let mut ts: i64 = 0;
+                let mut samp: Option<IMFSample> = None;
+                unsafe {
+                    self.reader.ReadSample(
+                        self.idx,
+                        0,
+                        None,
+                        Some(&mut flags),
+                        Some(&mut ts),
+                        Some(&mut samp),
+                    )
+                }
+                .ok()?;
+                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
+                    *ended = true;
+                    return None;
+                }
+                let Some(samp) = samp else {
+                    continue;
+                };
+                if let Some(target) = min_hns
+                    && ts < target
+                {
+                    continue;
+                }
+                let rgba = super::sample_rgba(
+                    &samp,
+                    self.out.0 as usize,
+                    self.out.1 as usize,
+                    self.stride,
+                )
+                .unwrap_or_default();
+                if rgba.len() == need {
+                    return Some((ts, rgba));
+                }
+                // (a picture that does not convert: the caller reopens in software)
+                return None;
+            }
+        }
+    }
+
+    /// The first picture of `path` at most `max_w` px wide, no sound touched: what the result
+    /// widget's poster needs.
+    pub(super) fn first_frame(path: &Path, max_w: u32) -> Result<Picture, String> {
+        let _com = Com::init();
+        let _mf = MfDown::start()?;
+        // one picture does not pay for a GPU device: software, one open
+        let v = VideoReader::open(path, max_w, false)?;
+        let mut ended = false;
+        let (_, rgba) = v.read(None, &mut ended).ok_or("no picture")?;
+        Ok((v.out.0, v.out.1, rgba))
+    }
+
     pub(crate) struct WinVideoPlay {
         audio: Option<WinPlay>,
-        frames: mpsc::Receiver<(u32, u32, Vec<u8>)>,
+        frames: Slots,
         cmd: Sender<VideoCmd>,
         playing: Arc<AtomicBool>,
-        pos_ms: Arc<std::sync::atomic::AtomicU64>,
+        pos_ms: Arc<AtomicU64>,
         finished: Arc<AtomicBool>,
+        /// The file's own picture size, packed (width << 32 | height); 0 until the worker has it.
+        source: Arc<AtomicU64>,
     }
 
     pub(super) fn open_video(path: &Path) -> Result<WinVideoPlay, String> {
         let (cmd_tx, cmd_rx) = mpsc::channel();
-        let (frame_tx, frame_rx) = mpsc::channel();
+        // a few pictures at most: the player shows the newest, the oldest is dropped, never queued
+        let frame_tx: Slots = Arc::new(Mutex::new(VecDeque::new()));
+        let frame_rx = frame_tx.clone();
         let playing = Arc::new(AtomicBool::new(false));
-        let pos_ms = Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let pos_ms = Arc::new(AtomicU64::new(0));
         let finished = Arc::new(AtomicBool::new(false));
+        let source = Arc::new(AtomicU64::new(0));
 
-        let p_flag = playing.clone();
-        let p_ms = pos_ms.clone();
-        let p_fin = finished.clone();
+        let flags = (
+            playing.clone(),
+            pos_ms.clone(),
+            finished.clone(),
+            source.clone(),
+        );
         let path_buf = path.to_path_buf();
 
         // Try opening accompanying audio (silent recordings just have None).
@@ -758,9 +1307,7 @@ mod win {
 
         std::thread::Builder::new()
             .name("trim-video-decode".into())
-            .spawn(move || {
-                video_worker(&path_buf, cmd_rx, frame_tx, p_flag, p_ms, p_fin);
-            })
+            .spawn(move || video_worker(&path_buf, cmd_rx, frame_tx, flags))
             .map_err(|e| format!("video worker: {e}"))?;
 
         Ok(WinVideoPlay {
@@ -770,115 +1317,86 @@ mod win {
             playing,
             pos_ms,
             finished,
+            source,
         })
+    }
+
+    /// Hands a picture to the UI; when `SLOTS` wait already the oldest goes. `false`: the UI is
+    /// gone (its handle dropped).
+    fn deliver(tx: &Slots, pic: Picture) -> bool {
+        if Arc::strong_count(tx) < 2 {
+            return false;
+        }
+        let mut q = tx.lock().unwrap_or_else(|e| e.into_inner());
+        super::keep_newest(&mut q, SLOTS, pic);
+        true
     }
 
     fn video_worker(
         path: &Path,
         cmd_rx: mpsc::Receiver<VideoCmd>,
-        frame_tx: Sender<(u32, u32, Vec<u8>)>,
-        playing: Arc<AtomicBool>,
-        pos_ms: Arc<std::sync::atomic::AtomicU64>,
-        finished: Arc<AtomicBool>,
+        frame_tx: Slots,
+        (playing, pos_ms, finished, source): (
+            Arc<AtomicBool>,
+            Arc<AtomicU64>,
+            Arc<AtomicBool>,
+            Arc<AtomicU64>,
+        ),
     ) {
         let _com = Com::init();
-        if unsafe { MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) }.is_err() {
+        let Ok(_mf) = MfDown::start() else {
             return;
-        }
-        struct MfDown;
-        impl Drop for MfDown {
-            fn drop(&mut self) {
-                let _ = unsafe { MFShutdown() };
+        };
+        // the GPU's decoder first, the software one when it will not give a picture
+        let mut first = None;
+        let mut video = None;
+        for hardware in [true, false] {
+            match VideoReader::open(path, super::PREVIEW_W, hardware) {
+                Ok(v) => {
+                    let mut ended = false;
+                    if let Some(f) = v.read(None, &mut ended) {
+                        crate::log!(
+                            "[opencircle] trim video: {}x{} decoded as {}x{} ({})",
+                            v.source.0,
+                            v.source.1,
+                            v.out.0,
+                            v.out.1,
+                            v.how
+                        );
+                        first = Some(f);
+                        video = Some(v);
+                        break;
+                    }
+                    crate::log!(
+                        "[opencircle] trim video: no picture from the reader ({})",
+                        v.how
+                    );
+                }
+                Err(e) => crate::log!("[opencircle] trim video: {e}"),
             }
         }
-        let _mf = MfDown;
-
-        let url = HSTRING::from(path.as_os_str());
-        // RGB32 out of an H.264 / HEVC file needs the reader's own colour conversion: without
-        // it SetCurrentMediaType fails and the worker used to end here silently, leaving the
-        // trim player on its first picture while the sound played (U-06 item 5)
-        let mut attrs = None;
-        let on = unsafe { MFCreateAttributes(&mut attrs, 1) }.is_ok()
-            && attrs.as_ref().is_some_and(|a| {
-                unsafe { a.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1) }.is_ok()
-            });
-        let reader = unsafe { MFCreateSourceReaderFromURL(&url, attrs.as_ref().filter(|_| on)) };
-        let reader: IMFSourceReader = match reader {
-            Ok(r) => r,
-            Err(e) => {
-                crate::log!("[opencircle] trim video: cannot open the file: {e}");
-                return;
-            }
-        };
-        let vidx = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
-        let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
-        let _ = unsafe { reader.SetStreamSelection(vidx, true) };
-        let Ok(vtype) = (unsafe { MFCreateMediaType() }) else {
+        let (Some(video), Some((ts, rgba))) = (video, first) else {
             return;
         };
-        let _ = unsafe { vtype.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video) };
-        let _ = unsafe { vtype.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32) };
-        if let Err(e) = unsafe { reader.SetCurrentMediaType(vidx, None, &vtype) } {
-            crate::log!("[opencircle] trim video: no RGB32 pictures from this file: {e}");
-            return;
-        }
-        let Ok(actual) = (unsafe { reader.GetCurrentMediaType(vidx) }) else {
-            return;
-        };
-        let packed = unsafe { actual.GetUINT64(&MF_MT_FRAME_SIZE) }.unwrap_or(0);
-        let w = (packed >> 32) as u32;
-        let h = (packed & 0xFFFF_FFFF) as u32;
-        if w == 0 || h == 0 {
-            crate::log!("[opencircle] trim video: no picture size");
-            return;
-        }
-        let need = (w as usize) * (h as usize) * 4;
-        let stride = unsafe { actual.GetUINT32(&MF_MT_DEFAULT_STRIDE) }.unwrap_or(0) as i32;
-
+        source.store(
+            (u64::from(video.source.0) << 32) | u64::from(video.source.1),
+            Ordering::SeqCst,
+        );
+        let (w, h) = video.out;
         let read_next = |min_hns: Option<i64>| -> Option<(i64, Vec<u8>)> {
-            loop {
-                let mut flags: u32 = 0;
-                let mut ts: i64 = 0;
-                let mut samp: Option<IMFSample> = None;
-                if unsafe {
-                    reader.ReadSample(
-                        vidx,
-                        0,
-                        None,
-                        Some(&mut flags),
-                        Some(&mut ts),
-                        Some(&mut samp),
-                    )
-                }
-                .is_err()
-                {
-                    return None;
-                }
-                if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 {
-                    finished.store(true, Ordering::SeqCst);
-                    playing.store(false, Ordering::SeqCst);
-                    return None;
-                }
-                let Some(samp) = samp else {
-                    continue;
-                };
-                if let Some(target) = min_hns
-                    && ts < target
-                {
-                    continue;
-                }
-                let rgba =
-                    super::sample_rgba(&samp, w as usize, h as usize, stride).unwrap_or_default();
-                if rgba.len() == need {
-                    return Some((ts, rgba));
-                }
+            let mut ended = false;
+            let got = video.read(min_hns, &mut ended);
+            if ended {
+                finished.store(true, Ordering::SeqCst);
+                playing.store(false, Ordering::SeqCst);
             }
+            got
         };
 
         // Emit first frame immediately
-        if let Some((ts, rgba)) = read_next(None) {
-            pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
-            let _ = frame_tx.send((w, h, rgba));
+        pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
+        if !deliver(&frame_tx, (w, h, rgba)) {
+            return;
         }
 
         let mut is_play = false;
@@ -923,14 +1441,18 @@ mod win {
                                 target_hns,
                             );
                         let _ = unsafe {
-                            reader.SetCurrentPosition(&windows::core::GUID::zeroed(), &prop)
+                            video
+                                .reader
+                                .SetCurrentPosition(&windows::core::GUID::zeroed(), &prop)
                         };
                         finished.store(false, Ordering::SeqCst);
                         if let Some((ts, rgba)) = read_next(Some(target_hns)) {
                             pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
                             base_wall = std::time::Instant::now();
                             base_hns = ts;
-                            let _ = frame_tx.send((w, h, rgba));
+                            if !deliver(&frame_tx, (w, h, rgba)) {
+                                return;
+                            }
                         }
                     }
                 }
@@ -946,7 +1468,9 @@ mod win {
                         );
                     }
                     pos_ms.store((ts.max(0) / 10_000) as u64, Ordering::SeqCst);
-                    let _ = frame_tx.send((w, h, rgba));
+                    if !deliver(&frame_tx, (w, h, rgba)) {
+                        return;
+                    }
                 } else {
                     is_play = false;
                 }
@@ -989,12 +1513,18 @@ mod win {
             Duration::from_millis(self.pos_ms.load(Ordering::SeqCst))
         }
 
-        pub(crate) fn poll_frame(&mut self) -> Option<(u32, u32, Vec<u8>)> {
-            let mut latest = None;
-            while let Ok(f) = self.frames.try_recv() {
-                latest = Some(f);
-            }
-            latest
+        /// The file's own picture size (the pictures themselves come at most `PREVIEW_W` wide).
+        pub(crate) fn source_size(&self) -> Option<(u32, u32)> {
+            let v = self.source.load(Ordering::SeqCst);
+            (v != 0).then_some(((v >> 32) as u32, (v & 0xFFFF_FFFF) as u32))
+        }
+
+        pub(crate) fn poll_frame(&mut self) -> Option<Picture> {
+            self.frames
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .drain(..)
+                .next_back()
         }
 
         pub(crate) fn poll_finished(&mut self) -> bool {
@@ -1141,6 +1671,12 @@ impl VideoPlayer {
             .map_or(Duration::ZERO, VideoBackend::position)
     }
 
+    /// The file's own picture size (`poll_frame`'s pictures come at most `PREVIEW_W` wide);
+    /// none until the player knows it.
+    pub fn source_size(&self) -> Option<(u32, u32)> {
+        self.imp.as_ref().and_then(VideoBackend::source_size)
+    }
+
     pub fn poll_frame(&mut self) -> Option<(u32, u32, Vec<u8>)> {
         #[cfg(test)]
         if let Some((frames, playing)) = &mut self.script {
@@ -1165,8 +1701,112 @@ impl win::WinVideoPlay {
 mod tests {
     use super::*;
 
-    /// U-06 item 5: a decoded RGB32 frame becomes an opaque RGBA picture (a 0 in the unused byte
-    /// drew the video see-through).
+    /// v063 P3-7: the streamed waveform (a level per window, no sample list) gives the bars
+    /// the whole-track RMS gives, and holds 1 KB a second where the samples are 32 KB a second.
+    #[test]
+    fn p3_7_the_streamed_waveform_matches_the_whole_track_and_stays_small() {
+        // 5 minutes of 8 kHz: a tone swelling and fading, with a quiet gap
+        let n = 8000 * 300;
+        let pcm: Vec<f32> = (0..n)
+            .map(|i| {
+                let t = i as f32 / n as f32;
+                let env = if (0.4..0.5).contains(&t) {
+                    0.01
+                } else {
+                    (t * 9.0).sin().abs()
+                };
+                env * (i as f32 * 0.3).sin()
+            })
+            .collect();
+        let mut levels = Levels::default();
+        pcm.iter().for_each(|&v| levels.push(v));
+        assert!(levels.done.len() * std::mem::size_of::<(f64, u32)>() < 600_000);
+        let streamed = levels.bars(WAVE_BARS);
+        let whole = wave_bars_pcm(&pcm, WAVE_BARS);
+        for (a, b) in streamed.iter().zip(&whole) {
+            assert!((a - b).abs() < 0.01, "{streamed:?} vs {whole:?}");
+        }
+        assert_eq!(Levels::default().bars(4), vec![FLOOR; 4]);
+    }
+
+    /// v063 P3-7: NaN and values past 1 count as `rms_level` counts them, and a short clip is
+    /// cut into bars exactly as the whole-track function cuts it.
+    #[test]
+    fn p3_7_the_streamed_waveform_clamps_like_rms_level_and_keeps_short_clips_exact() {
+        let mut pcm: Vec<f32> = (0..8000 * 12)
+            .map(|i| (i as f32 * 0.2).sin() * 0.4)
+            .collect();
+        pcm[100] = f32::NAN;
+        pcm[5000] = f32::INFINITY;
+        pcm[9000..9100].fill(7.5); // far past full scale
+        pcm[20000..20100].fill(-40.0);
+        for track in [pcm.clone(), pcm[..37].to_vec(), pcm[..24_000].to_vec()] {
+            let mut levels = Levels::default();
+            track.iter().for_each(|&v| levels.push(v));
+            let streamed = levels.bars(WAVE_BARS);
+            let whole = wave_bars_pcm(&track, WAVE_BARS);
+            assert_eq!(streamed.len(), whole.len());
+            for (a, b) in streamed.iter().zip(&whole) {
+                assert!(a.is_finite() && (FLOOR..=1.0).contains(a), "{streamed:?}");
+                // (a short clip is exact; a long one only to the window's edge)
+                let tol = if track.len() <= SHORT_TRACK {
+                    1e-6
+                } else {
+                    0.05
+                };
+                assert!(
+                    (a - b).abs() <= tol,
+                    "{} samples: {streamed:?} vs {whole:?}",
+                    track.len()
+                );
+            }
+        }
+    }
+
+    /// P2 item 1: a full picture queue drops the oldest picture, never the newest.
+    #[test]
+    fn p2_1_a_full_picture_queue_drops_the_oldest() {
+        let mut q = std::collections::VecDeque::new();
+        for n in 0..5 {
+            keep_newest(&mut q, 3, n);
+        }
+        assert_eq!(q.into_iter().collect::<Vec<_>>(), [2, 3, 4]);
+    }
+
+    /// P2 item 1: the audio player queues a couple of seconds at most; a seek drops what was queued
+    /// and refuses what the decoder read before it; the end is only when it is all played.
+    #[test]
+    fn p2_1_the_ring_refuses_stale_sound_after_a_seek_and_ends_when_drained() {
+        let mut ring = Ring::default();
+        assert!(ring.push(0, &[0.1, 0.2, 0.3, 0.4]));
+        assert_eq!(ring.frames(), 2);
+        assert_eq!(ring.pop(), Some((0.1, 0.2)));
+        let epoch = ring.seek();
+        assert_eq!(ring.frames(), 0, "the queue went with the seek");
+        assert!(
+            !ring.push(epoch - 1, &[9.0, 9.0]),
+            "read before the seek: refused"
+        );
+        assert!(ring.push(epoch, &[0.5, 0.6]));
+        ring.eof = true;
+        assert!(!ring.ended(), "one frame still to play");
+        assert_eq!(ring.pop(), Some((0.5, 0.6)));
+        assert!(ring.ended());
+        ring.seek();
+        assert!(!ring.ended(), "a seek leaves the end behind");
+    }
+
+    /// P2: a wide picture is asked for at the preview width, both sides even, aspect kept; a small one as it is.
+    #[test]
+    fn p2_2_pictures_are_asked_for_at_the_preview_size() {
+        assert_eq!(fit_even(2880, 1800, PREVIEW_W), (1440, 900));
+        assert_eq!(fit_even(1920, 1080, PREVIEW_W), (1440, 810));
+        assert_eq!(fit_even(1000, 700, PREVIEW_W), (1000, 700));
+        let (w, h) = fit_even(3001, 1999, PREVIEW_W);
+        assert!(w % 2 == 0 && h % 2 == 0 && w <= PREVIEW_W);
+        assert!((h as f64 / w as f64 - 1999.0 / 3001.0).abs() < 0.005);
+    }
+
     #[test]
     fn a_padded_sample_gets_a_pitch_that_cuts_it_into_whole_rows() {
         let sz = 608 * 352 * 4;
@@ -1213,6 +1853,8 @@ mod tests {
         assert_eq!(span_2d(i32::MAX, usize::MAX), None);
     }
 
+    /// U-06 item 5: a decoded RGB32 frame becomes an opaque RGBA picture (a 0 in the unused byte
+    /// drew the video see-through).
     #[test]
     fn u06_5_decoded_frames_are_opaque_rgba() {
         let mut px = [10u8, 20, 30, 0, 1, 2, 3, 0];
@@ -1328,5 +1970,145 @@ mod tests {
             bars,
             wave_bars(&[super::super::rms_level(&pcm[..200]); 3], 3)
         );
+    }
+}
+
+/// Timings on real clips (`OC_P2_CLIP=<video file>`), run by hand on each OS:
+/// `opencircle p2_perf -- --ignored --nocapture` (a release test binary).
+#[cfg(test)]
+mod p2_perf {
+    use super::*;
+    use std::time::Instant;
+
+    /// This process's peak memory in MB (Linux: VmHWM; Windows: PeakWorkingSet64 by PowerShell).
+    fn peak_mb() -> u64 {
+        #[cfg(target_os = "linux")]
+        {
+            std::fs::read_to_string("/proc/self/status")
+                .ok()
+                .and_then(|s| {
+                    s.lines()
+                        .find(|l| l.starts_with("VmHWM"))
+                        .and_then(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok())
+                })
+                .map_or(0, |kb| kb / 1024)
+        }
+        #[cfg(windows)]
+        {
+            let out = std::process::Command::new("powershell")
+                .args([
+                    "-NoProfile",
+                    "-Command",
+                    &format!("(Get-Process -Id {}).PeakWorkingSet64", std::process::id()),
+                ])
+                .output();
+            out.ok()
+                .and_then(|o| {
+                    String::from_utf8_lossy(&o.stdout)
+                        .trim()
+                        .parse::<u64>()
+                        .ok()
+                })
+                .map_or(0, |b| b / (1024 * 1024))
+        }
+    }
+
+    fn clip() -> std::path::PathBuf {
+        std::env::var_os("OC_P2_CLIP")
+            .expect("OC_P2_CLIP names a video file")
+            .into()
+    }
+
+    #[test]
+    #[ignore = "timing run"]
+    fn p2_perf_poster_first_frame() {
+        let path = clip();
+        for _ in 0..3 {
+            let t = Instant::now();
+            let (w, h, px) = first_frame(&path, 960).unwrap();
+            println!(
+                "PERF first_frame {w}x{h}: {:?} ({} B)",
+                t.elapsed(),
+                px.len()
+            );
+        }
+        println!("PERF peak after first_frame: {} MB", peak_mb());
+    }
+
+    #[test]
+    #[ignore = "timing run"]
+    fn p2_perf_trim_player_open() {
+        let path = clip();
+        let t = Instant::now();
+        let mut p = VideoPlayer::open(&path);
+        let mut opened = None;
+        let until = Instant::now() + Duration::from_secs(120);
+        let picture = loop {
+            match p.poll_open() {
+                Open::Ready => {
+                    opened.get_or_insert(t.elapsed());
+                    if let Some(f) = p.poll_frame() {
+                        break f;
+                    }
+                }
+                Open::Failed(e) => panic!("{e}"),
+                Open::Loading => {}
+            }
+            assert!(Instant::now() < until, "no picture in 120 s");
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        println!(
+            "PERF VideoPlayer ready {:?}, first picture {:?} ({}x{}, source {:?})",
+            opened.unwrap_or_default(),
+            t.elapsed(),
+            picture.0,
+            picture.1,
+            p.source_size()
+        );
+        println!("PERF peak after open: {} MB", peak_mb());
+        // 5 s of playback: pictures per second the UI gets, and the memory it costs
+        p.play();
+        let (start, mut got, mut bytes) = (Instant::now(), 0u32, 0usize);
+        while start.elapsed() < Duration::from_secs(5) {
+            if let Some(f) = p.poll_frame() {
+                got += 1;
+                bytes += f.2.len();
+            }
+            std::thread::sleep(Duration::from_millis(4));
+        }
+        println!(
+            "PERF playing 5 s: {got} pictures seen, {} MB of pixels",
+            bytes / (1024 * 1024)
+        );
+        println!("PERF peak after playing: {} MB", peak_mb());
+    }
+
+    #[test]
+    #[ignore = "timing run"]
+    fn p2_perf_audio_player_open() {
+        let path = clip();
+        let t = Instant::now();
+        let mut p = Player::open(&path);
+        let until = Instant::now() + Duration::from_secs(120);
+        loop {
+            match p.poll_open() {
+                Open::Ready => break,
+                Open::Failed(e) => panic!("{e}"),
+                Open::Loading => {}
+            }
+            assert!(Instant::now() < until, "not open in 120 s");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        println!("PERF audio Player ready: {:?}", t.elapsed());
+        println!("PERF peak after audio open: {} MB", peak_mb());
+        std::thread::sleep(Duration::from_secs(2));
+        println!("PERF audio position after 2 s: {:?}", p.position());
+        p.seek(Duration::from_secs(900));
+        std::thread::sleep(Duration::from_secs(2));
+        println!(
+            "PERF audio position after seek to 900 s + 2 s: {:?}",
+            p.position()
+        );
+        println!("PERF peak after audio play: {} MB", peak_mb());
     }
 }

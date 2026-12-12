@@ -238,6 +238,16 @@ impl Shm {
         })
     }
 
+    /// The area now as the server has it, B, G, R, x, into `into` (a recording's frames: no
+    /// swap on this thread, the encoder's converter takes the order as it is).
+    pub fn grab_bgrx(&mut self, into: &mut Vec<u8>) -> Result<(), String> {
+        pace(&mut self.last);
+        let data = (self.seg).get(&self.conn, x::Drawable::Window(self.root), self.rect)?;
+        into.clear();
+        into.extend_from_slice(data);
+        Ok(())
+    }
+
     /// The area now, RGBA (after waiting out the pace).
     pub fn grab(&mut self) -> Result<Vec<u8>, String> {
         pace(&mut self.last);

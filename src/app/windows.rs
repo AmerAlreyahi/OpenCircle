@@ -38,7 +38,7 @@ use crate::{
 };
 // The helper is `platform::windows`; these names stay reachable as `windows::..` for the callers.
 use crate::features::circle::actions::{Action, Run, copy, save};
-use crate::features::snip::annotate::dragout::{self, DragFile};
+use crate::features::snip::annotate::dragout::{self, DragFile, DragReady};
 use crate::features::snip::capture::live;
 use crate::shared::app_language::S;
 use crate::shared::config::{self, Config, Theme};
@@ -139,6 +139,10 @@ pub enum Msg {
     /// A picture read for the Studio; a Save for it landed (`true`: what waited
     /// on its question goes on); a Copy landed (its pill).
     StudioRead(Result<Crop, String>),
+    /// The kept copy's picture, decoded for Restore.
+    StudioRestored(Result<Crop, String>),
+    /// A pin's drag-out file is written: the OS drag can start.
+    PinDragReady(window::Id, DragReady),
     /// The clipboard read for Ctrl+V (a picture, or none) and where to paste text.
     StudioPasted(Option<Crop>, Option<iced::Point>),
     /// Pictures read to join the Steps (several files, a drop, the clipboard).
@@ -421,23 +425,37 @@ impl Pin {
         };
     }
 
-    /// The pixels again, for Copy / Save.
+    #[cfg(test)]
     fn crop(&self) -> Option<Crop> {
-        let image::Handle::Rgba {
-            width,
-            height,
-            pixels,
-            ..
-        } = &self.image
-        else {
-            return None;
-        };
-        Some(Crop {
-            width: *width,
-            height: *height,
-            rgba: pixels.to_vec(),
-        })
+        crop_of(&self.image)
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: the pixel copies this thread made for a pin (the UI thread must make none).
+    static PIXEL_COPIES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// `image`'s pixels again, for a pin's Copy / Save / drag-out (a copy of up to 20 MB: never on
+/// the UI thread); `None`: not RGBA pixels.
+fn crop_of(image: &image::Handle) -> Option<Crop> {
+    #[cfg(test)]
+    PIXEL_COPIES.with(|n| n.set(n.get() + 1));
+    let image::Handle::Rgba {
+        width,
+        height,
+        pixels,
+        ..
+    } = image
+    else {
+        return None;
+    };
+    Some(Crop {
+        width: *width,
+        height: *height,
+        rgba: pixels.to_vec(),
+    })
 }
 
 /// The zoom a new pin starts at: 1, or less to fit `PIN_MAX`.
@@ -967,16 +985,22 @@ impl Windows {
             // the same Snip as the shortcut: its toolbar then offers "Add step N"
             (steps::Do::AddStep, _) => Task::done(start_snip()),
             (steps::Do::Edit(i), _) => Task::done(Msg::EditStep(i)),
+            // (decode + encode + clipboard all off the UI thread)
             (steps::Do::Copy(i), _) => {
-                let ok = strip.crop(i).is_some_and(copy_image);
-                self.steps_toast(ok)
+                let step = strip.step(i);
+                crate::app::background::background(move |tx| {
+                    let ok = step.and_then(|s| s.crop()).is_some_and(copy_image);
+                    let _ = tx.unbounded_send(ok);
+                })
+                .map(|ok| Msg::Steps(steps::Msg::Copied(ok)))
             }
             (steps::Do::CopyAll, _) => {
                 use crate::shared::kit::themes::c;
-                let crops = strip.crops();
+                let held = strip.held();
                 let colours = [c().bg, c().accent, c().rim].map(|c| c.into_rgba8());
                 let rtl = strip.rtl;
                 crate::app::background::background(move |tx| {
+                    let crops = steps::decode_all(&held);
                     let ok = steps::stack_numbered(&crops, colours, rtl).is_some_and(copy_image);
                     let _ = tx.unbounded_send(ok);
                 })
@@ -2074,6 +2098,17 @@ impl Windows {
             | Msg::TrimPlayer(_)
             | Msg::TrimKey(..)
             | Msg::RecordTick(_) => {}
+            Msg::PinDragReady(id, ready) => {
+                // (the pin may be gone, or the button up: then nothing is dragged)
+                if let Some(pin) = self.pins.iter_mut().find(|p| p.id == id)
+                    && let Some((mut file, crop)) = ready.take()
+                {
+                    if let Err(e) = dragout::start_if_held(&mut file, &crop, false) {
+                        crate::log!("[opencircle] {e}");
+                    }
+                    pin.dragged = Some(file);
+                }
+            }
             Msg::Studio(msg) => return self.on_studio(msg),
             Msg::StudioEvent(id, msg) if self.studio_window() == Some(id) => {
                 return self.on_studio(msg);
@@ -2088,6 +2123,7 @@ impl Windows {
             }
             Msg::StudioEvent(..) => {}
             Msg::StudioRead(read) => return self.studio_read(read),
+            Msg::StudioRestored(read) => return self.studio_restored(read),
             Msg::StudioPasted(image, at) => return self.studio_pasted(image, at),
             Msg::StudioAddPictures(crops) => return self.studio_add_pictures(crops),
             Msg::StudioStepPasted(image) => return self.studio_step_pasted(image),
@@ -2438,20 +2474,22 @@ impl Windows {
                 pin.reshape();
                 platform::monitor::resize(id, pin.size())
             }
+            // the file is written off the UI thread; the OS drag starts when it is there
+            // (`DragReady`; a button let go meanwhile is a click: nothing is dragged)
             PinMsg::DragOut => {
                 pin.dragged = None; // one temp file per pin
-                if let Some(crop) = pin.crop() {
-                    match DragFile::write(&crop) {
-                        Ok(mut file) => {
-                            if let Err(e) = dragout::start(&mut file, &crop, false) {
-                                crate::log!("[opencircle] {e}");
-                            }
-                            pin.dragged = Some(file);
+                let image = pin.image.clone();
+                crate::app::background::background(move |tx| {
+                    let made = crop_of(&image).and_then(|crop| match DragFile::write(&crop) {
+                        Ok(file) => Some((file, crop)),
+                        Err(e) => {
+                            crate::log!("[opencircle] drag-out: {e}");
+                            None
                         }
-                        Err(e) => crate::log!("[opencircle] drag-out: {e}"),
-                    }
-                }
-                Task::none()
+                    });
+                    let _ = tx.unbounded_send(DragReady::new(made));
+                })
+                .map(move |ready| Msg::PinDragReady(id, ready))
             }
             PinMsg::Copy | PinMsg::Save => {
                 let action = if matches!(msg, PinMsg::Copy) {
@@ -2459,10 +2497,13 @@ impl Windows {
                 } else {
                     &save::ACTION
                 };
-                if let Some(crop) = pin.crop() {
-                    finish(action, crop);
-                }
-                Task::none()
+                let image = pin.image.clone();
+                crate::app::background::background::<()>(move |_| {
+                    if let Some(crop) = crop_of(&image) {
+                        finish(action, crop);
+                    }
+                })
+                .discard()
             }
             PinMsg::Close => {
                 // the image goes when the window has (`Closed`): it fades out first

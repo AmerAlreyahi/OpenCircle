@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use std::ops::ControlFlow;
 
 use super::{
-    AiError, Event, HttpRequest, Message, Pending, Reply, Role, Tool, ToolCall, append, join_url,
-    png_b64, run_stream,
+    AiError, Event, HttpRequest, Message, Pending, Reply, Role, Tool, ToolCall, append, image_mime,
+    join_url, png_b64, run_stream,
 };
 use crate::shared::config::AiConfig;
 use crate::shared::secrets::Secret;
@@ -97,7 +97,7 @@ pub(crate) fn build_request(
                 // Text-only stays a plain string: the widest compatibility (Ollama, LM Studio).
                 None => json!(m.text),
                 Some(png) => {
-                    let mut parts = vec![json!({"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", png_b64(png))}})];
+                    let mut parts = vec![json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(png), png_b64(png))}})];
                     if !m.text.is_empty() {
                         parts.push(json!({"type": "text", "text": m.text}));
                     }

@@ -1158,30 +1158,8 @@ fn translate_with(
     );
     let crop = picture::crop(pixels, *width, *height, 1.0, rect)
         .ok_or_else(|| problem(t!(tx_nothing_there).into(), false))?;
-    // the area's result pasted into a copy of the whole frame
     let mut swap = std::time::Duration::ZERO;
-    let mut shown = |out: &pipeline::Translated| {
-        let t = std::time::Instant::now();
-        let mut full = pixels.to_vec();
-        paste(&mut full, *width, area, &out.rgba);
-        let blocks = (out.blocks.iter().cloned())
-            .map(|mut b| {
-                b.bounds[0] += x0 as f32;
-                b.bounds[1] += y0 as f32;
-                b
-            })
-            .collect();
-        swap += t.elapsed();
-        Shown {
-            image: image::Handle::from_rgba(*width, *height, full),
-            blocks,
-            offer: None,
-            outdated: Box::default(),
-            failed: 0,
-            local: false,
-        }
-    };
-    let out = pipeline::translate_until(
+    let mut out = pipeline::translate_until(
         &crop.rgba,
         crop.width,
         crop.height,
@@ -1207,7 +1185,25 @@ fn translate_with(
         stop,
     )
     .map_err(|e| problem_of(&e))?;
-    let mut result = shown(&out);
+    let t = std::time::Instant::now();
+    let blocks = (out.blocks.iter().cloned())
+        .map(|mut b| {
+            b.bounds[0] += x0 as f32;
+            b.bounds[1] += y0 as f32;
+            b
+        })
+        .collect();
+    // the area's result pasted into the whole frame (the whole frame: that result itself)
+    let full = whole(pixels, *width, area, std::mem::take(&mut out.rgba));
+    swap += t.elapsed();
+    let mut result = Shown {
+        image: image::Handle::from_rgba(*width, *height, full),
+        blocks,
+        offer: None,
+        outdated: Box::default(),
+        failed: 0,
+        local: false,
+    };
     if out.failed > 0 {
         crate::log!("[opencircle] {} part(s) stay untranslated", out.failed);
         result.failed = out.failed as u32;
@@ -1286,6 +1282,17 @@ pub(super) fn problem_with(e: &Error, damaged: impl Fn(&'static Pair) -> bool) -
         setup,
         redo,
     }
+}
+
+/// `pixels` (`width` wide) with `rgba` (the area's size) pasted in at `area`; when the area is
+/// the whole frame the result is `rgba` itself (no copy of the screen).
+fn whole(pixels: &[u8], width: u32, area: [u32; 4], rgba: Vec<u8>) -> Vec<u8> {
+    if rgba.len() == pixels.len() && area[0] == 0 && area[1] == 0 && area[2] == width {
+        return rgba;
+    }
+    let mut full = pixels.to_vec();
+    paste(&mut full, width, area, &rgba);
+    full
 }
 
 /// Copies `rgba` (the area's size) into `frame` (`width` wide) at `area`.

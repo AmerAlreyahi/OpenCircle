@@ -914,7 +914,10 @@ fn walk_estimate(s: &Studio, w: Walk, steps: &[Arc<Step>], n: usize) -> String {
                 .guess((size.width * size.height * 0.25) as usize)
                 * n
         }
-        _ => steps.iter().map(|x| w.how.movie.guess(x.png().len())).sum(),
+        _ => steps
+            .iter()
+            .map(|x| w.how.movie.guess(x.png_estimate()))
+            .sum(),
     };
     // the transitions' frames weigh like the average step
     let bytes = bytes + bytes / n.max(1) * w.how.mix_frames(n);

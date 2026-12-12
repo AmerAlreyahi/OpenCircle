@@ -16,7 +16,7 @@ use crate::shared::platform::capture::decode_png;
 /// Lens pages older versions wrote to the temp folder (still swept).
 const PREFIX: &str = "opencircle-lens-";
 /// Long edge cap for what we send. Lens does not need more, and the page stays small.
-const MAX_EDGE: u32 = 1600;
+pub const MAX_EDGE: u32 = 1600;
 /// A page younger than this is never swept (it may belong to a live instance).
 const SWEEP_AGE: Duration = Duration::from_secs(60);
 /// What the start-up sweep deletes: our Lens pages, drag-out and Share PNGs.

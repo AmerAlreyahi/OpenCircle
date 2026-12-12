@@ -286,6 +286,9 @@ enum State {
         /// Each turn's answer parsed as Markdown, and the text parsed so far
         /// (its formulas made readable, `ask_ai::math`).
         answers: Vec<(String, markdown::Content)>,
+        /// The answer text each of `answers` was made from (its hash): a turn whose answer is
+        /// the same is not made readable and compared again on every update.
+        seen: Vec<u64>,
         /// The selection goes with the next question (on by default).
         include: bool,
         /// The question being edited (its turn).
@@ -470,14 +473,33 @@ impl AiChat {
     /// taken back or replaced, or a formula that just closed (its LaTeX made
     /// readable, `ask_ai::math`), parsed anew.
     fn sync(&mut self) {
-        let State::Ask { chat, answers, .. } = &mut self.state else {
+        let State::Ask {
+            chat,
+            answers,
+            seen,
+            ..
+        } = &mut self.state
+        else {
             return;
         };
         answers.truncate(chat.turns.len());
+        seen.truncate(chat.turns.len());
         for (i, turn) in chat.turns.iter().enumerate() {
             if answers.len() == i {
                 answers.push((String::new(), markdown::Content::new()));
+                seen.push(0);
             }
+            let now = {
+                use std::hash::{Hash, Hasher};
+                let mut h = std::hash::DefaultHasher::new();
+                turn.answer.hash(&mut h);
+                h.finish()
+            };
+            // (a new turn's empty answer hashes to something else than its 0)
+            if seen[i] == now {
+                continue;
+            }
+            seen[i] = now;
             let (parsed, md) = &mut answers[i];
             let text = ask_ai::math::readable(&turn.answer);
             if !text.starts_with(parsed.as_str()) {
@@ -903,6 +925,7 @@ impl State {
             setup: None,
             chat,
             answers: Vec::new(),
+            seen: Vec::new(),
             include: true,
             editing: None,
         }

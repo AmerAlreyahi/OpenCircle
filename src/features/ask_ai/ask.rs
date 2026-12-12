@@ -115,8 +115,36 @@ fn setup_for(cfg: AiConfig, crop: &Crop) -> Result<Setup, String> {
         });
     }
     let (cfg, key) = credentials_for(cfg)?;
-    let png = crate::shared::picture::encode_png(crop.width, crop.height, &crop.rgba)?;
+    let png = ai_picture(crop, ai_edge(&cfg.provider))?;
     Ok(Setup { cfg, key, png })
+}
+
+/// The long edge each provider takes of a picture (it scales larger ones down itself): Anthropic
+/// 1568 px, an OpenAI-compatible one 2048 px.
+pub fn ai_edge(provider: &Provider) -> u32 {
+    match provider {
+        Provider::Anthropic => 1568,
+        _ => 2048,
+    }
+}
+
+/// The crop as the in-app chat sends it: scaled to `edge` and, when it is fully opaque, a JPEG (q88);
+/// one with see-through pixels stays a (fast) PNG, as JPEG would turn them white. Made ONCE per
+/// capture (`Setup::png`, which every later turn reuses), never the full-size RGBA PNG.
+/// `image_mime` tells the provider which it is.
+pub fn ai_picture(crop: &Crop, edge: u32) -> Result<Vec<u8>, String> {
+    let small = crate::shared::picture::thumbnail_long_edge(crop, edge)
+        .ok_or("the picture has the wrong size")?;
+    if crate::shared::picture::is_opaque(&small.rgba) {
+        crate::shared::picture::encode_jpeg(&small, 88)
+    } else {
+        crate::shared::picture::encode_png_with(
+            small.width,
+            small.height,
+            &small.rgba,
+            png::Compression::Fast,
+        )
+    }
 }
 
 /// The provider settings and the key, checked. Blocking (file, keyring): call
@@ -931,6 +959,45 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    /// P4 item 1: the chat's picture is the crop scaled to the providers' long edge, a JPEG made
+    /// once, sent as `image/jpeg`.
+    #[test]
+    fn p4_1_the_picture_is_scaled_and_a_jpeg_and_sent_as_one() {
+        let crop = crate::shared::picture::screenshot_like(2880, 1800, 1);
+        let jpeg = ai_picture(&crop, ai_edge(&Provider::Anthropic)).unwrap();
+        assert_eq!(&jpeg[..2], &[0xFF, 0xD8], "a JPEG");
+        let read = image::load_from_memory(&jpeg).unwrap();
+        assert_eq!((read.width(), read.height()), (1568, 980));
+        // an OpenAI-compatible provider keeps its 2048 px
+        let wide = ai_picture(&crop, ai_edge(&Provider::OpenaiCompatible)).unwrap();
+        assert_eq!(image::load_from_memory(&wide).unwrap().width(), 2048);
+        let full = crate::shared::picture::encode_png(2880, 1800, &crop.rgba).unwrap();
+        assert!(jpeg.len() < full.len(), "{} vs {}", jpeg.len(), full.len());
+        // a small crop stays as it is, in size
+        let small = crate::shared::picture::screenshot_like(300, 200, 2);
+        let read = image::load_from_memory(&ai_picture(&small, 2048).unwrap()).unwrap();
+        assert_eq!((read.width(), read.height()), (300, 200));
+        // see-through pixels stay a PNG (JPEG would turn them white) with their alpha
+        let mut clear = small.clone();
+        clear.rgba[3] = 0;
+        let png = ai_picture(&clear, 2048).unwrap();
+        assert!(png.starts_with(b"\x89PNG"));
+        assert_eq!(
+            image::load_from_memory(&png).unwrap().into_rgba8().as_raw()[3],
+            0
+        );
+        // what the request says it is
+        let (url, body) = capture();
+        let setup = Setup {
+            png: jpeg,
+            ..local_setup(url)
+        };
+        let messages = Chat::default().ask("What is this?", &setup.png).unwrap();
+        assert_eq!(stream(&setup, &messages, |_| true), Ok(()));
+        let body = body.recv().unwrap();
+        assert!(body.contains("data:image/jpeg;base64,"), "{body:.200}");
     }
 
     pub(crate) fn local_setup(base_url: String) -> Setup {

@@ -2026,6 +2026,7 @@ mod games;
 mod glossary_names;
 mod glossary_suggest;
 mod lab;
+mod perf;
 mod subtitles;
 
 /// W116 (owner item 13): where translating ONE selected word spends its time: the model

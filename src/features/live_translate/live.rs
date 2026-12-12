@@ -22,7 +22,7 @@ use crate::features::text_reading::TextBlock;
 use crate::features::translate::pipeline::{
     Cache, Deps, Error, cut_off, to_line, translate_blocks,
 };
-use crate::features::translate::{Block, Line, group_blocks, render};
+use crate::features::translate::{Block, Fonts, Line, Tweak, group_blocks, render_in};
 use crate::live_core::{Crop, Detector, Frame, Painter, Reader, Rect, TextBox, Translator};
 
 /// Rows between stacked crops in the OCR image.
@@ -323,7 +323,28 @@ impl Painter for Paint<'_> {
             bounds,
         };
         let mut out = src.clone();
-        render(&mut out, ww, wh, &[block], &[text.to_string()], self.rtl);
+        // The frame thread's fonts, kept for a bounded number of patches (the glyph cache
+        // grows with the text drawn, so a long session starts a fresh set now and then).
+        const PATCHES_PER_FONTS: u32 = 200;
+        thread_local!(static FONTS: RefCell<Option<(Fonts, u32)>> = const { RefCell::new(None) });
+        FONTS.with(|f| {
+            let mut f = f.borrow_mut();
+            if f.as_ref().is_some_and(|(_, n)| *n >= PATCHES_PER_FONTS) {
+                *f = None;
+            }
+            let (fonts, n) = f.get_or_insert_with(|| (Fonts::new(), 0));
+            *n += 1;
+            render_in(
+                fonts,
+                &mut out,
+                ww,
+                wh,
+                &[block],
+                &[text.to_string()],
+                self.rtl,
+                Tweak::default(),
+            )
+        });
         let count = |i: usize| self.found.lock().unwrap_or_else(|e| e.into_inner()).counts[i] += 1;
         let why = |w: &str| {
             if crate::shared::platform::sys::test_hook("OPENCIRCLE_LIVE_LOG").is_some() {

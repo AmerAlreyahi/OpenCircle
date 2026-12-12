@@ -766,6 +766,15 @@ pub(crate) fn join_url(base: &str, path: &str) -> String {
     format!("{}{path}", base.trim_end_matches('/'))
 }
 
+/// The media type of the picture a message carries (`image_png` holds a PNG or a JPEG: the
+/// chat's picture is scaled and sent as a JPEG, `ask::ai_picture`).
+pub(crate) fn image_mime(bytes: &[u8]) -> &'static str {
+    match bytes.starts_with(&[0xFF, 0xD8]) {
+        true => "image/jpeg",
+        false => "image/png",
+    }
+}
+
 pub(crate) fn png_b64(png: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(png)

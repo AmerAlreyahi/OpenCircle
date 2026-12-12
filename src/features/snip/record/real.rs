@@ -79,6 +79,16 @@ impl FrameSource for Screen {
     fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
         self.0.next(wait).map_err(|e| e.to_string())
     }
+    fn next_into(
+        &mut self,
+        wait: Duration,
+        read: bool,
+        into: &mut Vec<u8>,
+    ) -> Result<Option<bool>, String> {
+        self.0
+            .next_into(wait, read, into)
+            .map_err(|e| e.to_string())
+    }
     fn fast(&self) -> bool {
         self.0.fast()
     }

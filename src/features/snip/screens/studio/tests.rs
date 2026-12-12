@@ -1558,6 +1558,13 @@ fn v3_right_click_menu_acts_on_the_selection() {
     assert_eq!(s.editor.as_ref().unwrap().doc.items.len(), 1);
 }
 
+/// Restore as the host does it: the decode (a worker thread there), then `restore_decoded`.
+fn restore(s: &mut Studio) {
+    if let Outcome::Restore(png) = s.update(Msg::Restore) {
+        s.restore_decoded(decode_copy(&png));
+    }
+}
+
 /// Board 20: Discard drops the kept copy; Restore with none is nothing.
 #[test]
 fn v3_restore_sheet_buttons() {
@@ -1886,7 +1893,7 @@ fn v3_restore_waits_for_the_unsaved_question_and_cancel_keeps_the_copy() {
     let mut s = studio_on(64, 64);
     draw(&mut s);
     s.restorable = Some(copy());
-    let _ = s.update(Msg::Restore);
+    restore(&mut s);
     assert!(s.asking(), "the question comes first");
     assert!(s.restorable.is_none() && s.restoring.is_some());
     assert_eq!(
@@ -1897,7 +1904,7 @@ fn v3_restore_waits_for_the_unsaved_question_and_cancel_keeps_the_copy() {
     let _ = s.update(Msg::Cancel);
     assert!(s.restorable.is_some(), "Cancel gives the copy back");
     assert!(s.restoring.is_none() && !s.asking());
-    let _ = s.update(Msg::Restore);
+    restore(&mut s);
     let _ = s.update(Msg::DontSave);
     let e = s.editor.as_ref().unwrap();
     assert_eq!((e.doc.image.width, e.doc.image.height), (4, 3), "restored");
@@ -2138,7 +2145,7 @@ fn v3_restore_keeps_the_copy_until_the_document_is_saved() {
     let r = kept_copy("w87-restore-keep", &empty_notes());
     let mut s = studio_on(64, 64);
     s.restorable = Some(r);
-    let _ = s.update(Msg::Restore);
+    restore(&mut s);
     assert_eq!(s.editor.as_ref().unwrap().doc.image.width, 4, "restored");
     assert!(recovery::pending().is_some(), "the copy stays on disk");
     assert!(s.dirty(), "the restored document is unsaved");
@@ -2153,7 +2160,7 @@ fn v3_a_copy_that_cannot_be_restored_is_kept_and_says_so() {
     let r = kept_copy("w87-restore-fail", "not json");
     let mut s = studio_on(64, 64);
     s.restorable = Some(r);
-    let _ = s.update(Msg::Restore);
+    restore(&mut s);
     assert!(s.restorable.is_some() && s.restore_failed);
     assert!(recovery::pending().is_some());
 }
@@ -4876,4 +4883,49 @@ fn b2_the_selection_waits_for_the_unsaved_changes_question() {
     s.step_read_failed();
     s.open(Picture::Crop(crop(40, 40)));
     assert_eq!(s.step_selected(), None, "a failed read is not inherited");
+}
+
+/// P2 item 5: the sheet reads the kept copy's size from the PNG header (no decode), and Restore
+/// hands the decode to a worker (`Outcome::Restore`) instead of doing it in `update`.
+#[test]
+fn p2_5_the_restore_sheet_never_decodes_on_the_ui_thread() {
+    recovery::use_dir(crate::shared::paths::test_dir("p2-5-restore").join("studio-recovery"));
+    let mut png = crate::shared::picture::encode_png(40, 30, &[200; 40 * 30 * 4]).unwrap();
+    png.truncate(png.len() / 2); // a valid header, pixels that cannot be decoded
+    assert!(recovery::write_in(&recovery::dir(), true, &png, "[]").unwrap());
+    let mut cfg = crate::shared::config::current();
+    cfg.studio.keep_unsaved = true;
+    let r = crate::shared::config::with_test_config(cfg, pending_copy)
+        .expect("the sheet is offered from the header alone");
+    assert_eq!(r.size, (40, 30));
+    let mut s = studio_on(64, 64);
+    s.restorable = Some(r);
+    assert!(matches!(s.update(Msg::Restore), Outcome::Restore(p) if p == png));
+    assert_eq!(
+        s.editor.as_ref().unwrap().doc.image.width,
+        64,
+        "not opened by update"
+    );
+    assert!(matches!(s.update(Msg::Restore), Outcome::None), "once");
+    s.restore_decoded(Err("x".into()));
+    assert!(
+        s.restorable.is_some() && s.restore_failed,
+        "a bad decode keeps the copy"
+    );
+}
+
+/// P2 review: a decode that lands in a Studio that never asked for it (a newer window) is ignored.
+#[test]
+fn p2_5_a_late_decode_does_not_open_another_studio() {
+    let mut s = studio_on(64, 64);
+    s.restorable = Some(Restorable {
+        name: "x".into(),
+        size: (2, 2),
+        png: Vec::new(),
+        notes: String::new(),
+    });
+    let crop = crate::shared::picture::screenshot_like(8, 8, 1);
+    s.restore_decoded(Ok(crop));
+    assert_eq!(s.editor.as_ref().unwrap().doc.image.width, 64, "not opened");
+    assert!(s.restorable.is_some(), "the copy stays for its own Restore");
 }

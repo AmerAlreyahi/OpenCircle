@@ -183,19 +183,85 @@ impl Hook {
         self.zones.rects(self.origin, self.size, &mut self.lookup)
     }
 
-    /// A copy of `raw` with `rects` hidden.
+    /// A copy of `raw` with `rects` hidden (tests).
+    #[cfg(all(test, target_os = "linux"))]
     pub fn hidden(&mut self, raw: &[u8], rects: &[WinRect]) -> Vec<u8> {
         let mut frame = raw.to_vec();
+        self.hide_in_place(&mut frame, rects, &mut Under::default());
+        frame
+    }
+
+    /// `rects` hidden in `frame` itself (a frame the recording owns: no copy of it), what lay
+    /// under them kept in `under` to give back (`Under::give_back`) when a zone moves.
+    pub fn hide_in_place(&mut self, frame: &mut [u8], rects: &[WinRect], under: &mut Under) {
+        under.take(frame, self.size, rects);
         hide(
-            &mut frame,
+            frame,
             self.size,
             rects,
             self.seed,
             &mut self.cache,
             Instant::now(),
         );
-        frame
     }
+}
+
+/// A saved piece: its box (x0, y0, x1, y1) and the bytes under it.
+type Saved = ((usize, usize, usize, usize), Vec<u8>);
+
+/// The pieces of a frame that hiding painted over, kept to restore the frame as it was: a zone
+/// that moves on a still screen is hidden again from the raw picture without a copy of the
+/// whole frame kept beside the hidden one.
+#[derive(Default)]
+pub struct Under {
+    pieces: Vec<Saved>,
+    /// How many of `pieces` are in use (the rest keep their memory for the next frame).
+    used: usize,
+    /// The frame's width.
+    fw: usize,
+}
+
+impl Under {
+    fn take(&mut self, frame: &[u8], size: (u32, u32), rects: &[WinRect]) {
+        let (fw, fh) = (size.0 as usize, size.1 as usize);
+        (self.used, self.fw) = (0, fw);
+        if frame.len() != fw * fh * 4 {
+            return;
+        }
+        for &rect in rects {
+            let at @ (x0, y0, x1, y1) = bound_of(rect, (fw, fh));
+            if x0 >= x1 || y0 >= y1 {
+                continue;
+            }
+            if self.used == self.pieces.len() {
+                self.pieces.push((at, Vec::new()));
+            }
+            let (to, bytes) = &mut self.pieces[self.used];
+            (*to, self.used) = (at, self.used + 1);
+            bytes.clear();
+            for row in y0..y1 {
+                let from = (row * fw + x0) * 4;
+                bytes.extend_from_slice(&frame[from..from + (x1 - x0) * 4]);
+            }
+        }
+    }
+
+    /// The pieces back into `frame` (the one they were taken from, or a copy of it hidden).
+    pub fn give_back(&self, frame: &mut [u8]) {
+        for (at, bytes) in &self.pieces[..self.used] {
+            put(frame, self.fw, *at, bytes);
+        }
+    }
+}
+
+/// The zone and its feather (x0, y0, x1, y1): all that painting changes.
+fn bound_of((x, y, w, h): WinRect, (fw, fh): (usize, usize)) -> (usize, usize, usize, usize) {
+    (
+        (x - FEATHER).max(0) as usize,
+        (y - FEATHER).max(0) as usize,
+        ((x + w as i32 + FEATHER) as usize).min(fw),
+        ((y + h as i32 + FEATHER) as usize).min(fh),
+    )
 }
 
 /// Hides `rects` (frame px) in `frame` (`size` RGBA, opaque). `seed` is the recording's secret:
@@ -224,15 +290,8 @@ pub fn hide(
             .filter(|&(j, r)| j != i && *r != rect)
             .map(|(_, r)| *r)
             .collect();
-        let (x, y, w, h) = rect;
         let ring = ring_hash(frame, (fw, fh), rect, &others);
-        // the zone and its feather: all that painting changes
-        let bound = (
-            (x - FEATHER).max(0) as usize,
-            (y - FEATHER).max(0) as usize,
-            ((x + w as i32 + FEATHER) as usize).min(fw),
-            ((y + h as i32 + FEATHER) as usize).min(fh),
-        );
+        let bound = bound_of(rect, (fw, fh));
         let kept = (!cache.failed)
             .then(|| cache.looks.get(&rect))
             .flatten()
@@ -729,13 +788,15 @@ pub(crate) mod tests {
     }
 
     /// R06-7 (numbers, not a pass/fail: `cargo test --release r06_7 -- --ignored --nocapture`):
-    /// what hiding one zone costs per frame, with the copy `Hook::hidden` makes.
+    /// what hiding one zone costs per frame, in the frame the source just wrote (the frame
+    /// itself is not copied: the writing of `raw` into it is not counted).
     #[test]
     #[ignore = "measures; run in release"]
     fn r06_7_cost_per_frame() {
         use std::time::Instant;
-        for (w, h) in [(1920u32, 1080u32), (3840, 2160)] {
+        for (w, h) in [(1920u32, 1080u32), (2880, 1800), (3840, 2160)] {
             let raw = busy(w, h);
+            let mut frame = raw.clone();
             for (zw, zh) in [(400u32, 200u32), (w / 2, h / 2), (w - 40, h - 40)] {
                 let mut hook = Hook {
                     zones: Zones::default(),
@@ -745,29 +806,25 @@ pub(crate) mod tests {
                     lookup: Box::new(|_| None),
                     cache: Cache::default(),
                 };
+                let mut under = Under::default();
                 let rects = [(20, 20, zw, zh)];
                 let runs = 20;
-                let t = Instant::now();
-                for _ in 0..runs {
-                    hook.cache = Cache::default(); // the ring changed: a full repaint
-                    std::hint::black_box(hook.hidden(&raw, &rects));
-                }
-                let cold = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;
-                let t = Instant::now();
-                for _ in 0..runs {
-                    std::hint::black_box(hook.hidden(&raw, &rects)); // the ring is the same
-                }
-                let warm = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;
-                let t = Instant::now();
-                for _ in 0..runs {
-                    std::hint::black_box(raw.clone());
-                }
-                let copy = t.elapsed().as_secs_f64() * 1000.0 / runs as f64;
-                eprintln!(
-                    "{w}x{h} zone {zw}x{zh}: repaint {:.2} ms, same ring {:.2} ms (frame copy {copy:.2} ms of both)",
-                    cold - copy,
-                    warm - copy
-                );
+                let mut each = |hook: &mut Hook, fresh: bool| {
+                    let mut took = std::time::Duration::ZERO;
+                    for _ in 0..runs {
+                        frame.copy_from_slice(&raw);
+                        if fresh {
+                            hook.cache = Cache::default(); // the ring changed: a full repaint
+                        }
+                        let t = Instant::now();
+                        hook.hide_in_place(&mut frame, &rects, &mut under);
+                        took += t.elapsed();
+                    }
+                    took.as_secs_f64() * 1000.0 / runs as f64
+                };
+                let cold = each(&mut hook, true);
+                let warm = each(&mut hook, false);
+                eprintln!("{w}x{h} zone {zw}x{zh}: repaint {cold:.2} ms, same ring {warm:.2} ms");
             }
         }
     }
@@ -1224,5 +1281,75 @@ pub(crate) mod tests {
             "FEATHER ({FEATHER}) must cover blur::feather(CELL) ({})",
             blur::feather(CELL)
         );
+    }
+
+    /// P1-3: what a hide painted over is given back exactly, whatever overlaps: a zone that moves
+    /// on a still screen is hidden again from the raw picture, with no second copy of the frame
+    /// kept for it.
+    #[test]
+    fn p1_3_the_pieces_under_a_hide_are_given_back_exactly() {
+        let (w, h) = (200u32, 120u32);
+        let raw = busy(w, h);
+        let mut frame = raw.clone();
+        let mut hook = Hook {
+            zones: Zones::default(),
+            origin: (0, 0),
+            size: (w, h),
+            seed: 3,
+            lookup: Box::new(|_| None),
+            cache: Cache::default(),
+        };
+        let mut under = Under::default();
+        // two zones whose feathers overlap, one cut by the frame's edge
+        let rects = [(20, 20, 60, 40), (70, 30, 80, 50), (180, 100, 60, 40)];
+        hook.hide_in_place(&mut frame, &rects, &mut under);
+        assert_ne!(frame, raw, "something was hidden");
+        let mut direct = raw.clone();
+        hide(
+            &mut direct,
+            (w, h),
+            &rects,
+            3,
+            &mut Cache::default(),
+            Instant::now(),
+        );
+        assert_eq!(frame, direct, "in place is what the copy was");
+        under.give_back(&mut frame);
+        assert_eq!(frame, raw, "the raw picture again");
+    }
+
+    /// P1-1: hiding does not depend on which of red and blue comes first, so a recording may keep
+    /// the screen's B, G, R, A all the way (no swap of every frame in and back out).
+    #[test]
+    fn p1_1_hiding_gives_the_same_picture_in_either_channel_order() {
+        let (w, h) = (160u32, 100u32);
+        let swap = |f: &[u8]| -> Vec<u8> {
+            let mut v = f.to_vec();
+            v.as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .for_each(|p| p.swap(0, 2));
+            v
+        };
+        let raw = busy(w, h);
+        let rects = [(30, 20, 70, 50)];
+        let (mut rgba, mut bgra) = (raw.clone(), swap(&raw));
+        hide(
+            &mut rgba,
+            (w, h),
+            &rects,
+            5,
+            &mut Cache::default(),
+            Instant::now(),
+        );
+        hide(
+            &mut bgra,
+            (w, h),
+            &rects,
+            5,
+            &mut Cache::default(),
+            Instant::now(),
+        );
+        assert_eq!(swap(&rgba), bgra);
     }
 }

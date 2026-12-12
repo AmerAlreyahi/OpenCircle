@@ -266,10 +266,21 @@ impl Duplication {
         Err("the area is not on one monitor".into())
     }
 
-    /// The area as of the next frame the screen shows, waiting at most `wait`
+    /// The area as of the next frame the screen shows (RGBA), waiting at most `wait`
     /// ms for one; none when nothing new was shown (or only the pointer moved).
     /// An error ends it (a mode change, the secure desktop): grab another way.
     pub fn next(&mut self, wait: u32) -> Result<Option<Vec<u8>>, String> {
+        let mut frame = Vec::new();
+        if !self.next_bgra(wait, &mut frame)? {
+            return Ok(None);
+        }
+        bgra_to_rgba(&mut frame);
+        Ok(Some(frame))
+    }
+
+    /// `next` for a recording: the frame as the screen has it (B, G, R, A: no swap, no
+    /// allocation once `into` is as big as a frame). `true`: `into` holds it.
+    pub fn next_bgra(&mut self, wait: u32, into: &mut Vec<u8>) -> Result<bool, String> {
         use windows::Win32::Graphics::Direct3D11::{
             D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE, ID3D11Texture2D,
         };
@@ -283,7 +294,7 @@ impl Duplication {
         // `RowPitch` x height, then unmapped.
         unsafe {
             match self.dup.AcquireNextFrame(wait, &mut info, &mut resource) {
-                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
                 Err(e) => return Err(err(e)),
                 Ok(()) => {}
             }
@@ -299,29 +310,35 @@ impl Duplication {
             };
             let _ = self.dup.ReleaseFrame();
             if !copied.map_err(err)? {
-                return Ok(None);
+                return Ok(false);
             }
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
             (self.context)
                 .Map(&self.staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                 .map_err(err)?;
             let (w, h) = (self.size.0 as usize, self.size.1 as usize);
-            let mut rgba = Vec::with_capacity(w * h * 4);
-            for row in 0..h {
-                let from = (mapped.pData as *const u8).add(row * mapped.RowPitch as usize);
-                let bgra = std::slice::from_raw_parts(from, w * 4);
-                rgba.extend(
-                    bgra.as_chunks::<4>()
-                        .0
-                        .iter()
-                        .flat_map(|p| [p[2], p[1], p[0], 255]),
-                );
+            let (row, pitch) = (w * 4, mapped.RowPitch as usize);
+            into.clear();
+            into.reserve(row * h);
+            let from = mapped.pData as *const u8;
+            match pitch == row {
+                true => into.extend_from_slice(std::slice::from_raw_parts(from, row * h)),
+                false => (0..h).for_each(|y| {
+                    into.extend_from_slice(std::slice::from_raw_parts(from.add(y * pitch), row))
+                }),
             }
             self.context.Unmap(&self.staging, 0);
             self.age = since_present(info.LastPresentTime);
             self.frames += 1;
             self.copy += started.elapsed();
-            Ok(Some(rgba))
+            Ok(true)
         }
+    }
+}
+
+/// The screen's B, G, R, A as opaque R, G, B, A, in place.
+fn bgra_to_rgba(px: &mut [u8]) {
+    for p in px.as_chunks_mut::<4>().0 {
+        *p = [p[2], p[1], p[0], 255];
     }
 }
