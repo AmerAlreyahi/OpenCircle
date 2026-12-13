@@ -582,7 +582,7 @@ mod tests {
             assert_eq!(done.nothing, !kept, "{name}");
             assert_eq!(path.exists(), kept, "{name}");
             assert!(
-                !files::crashed(&path),
+                !files::awaiting_offer(&path),
                 "P-12: finish ends the session's note: {name}"
             );
         }
@@ -596,7 +596,7 @@ mod tests {
         let path = real.session_path().unwrap().to_path_buf();
         files::mark_live(&path);
         real.discard();
-        assert!(!files::crashed(&path));
+        assert!(!files::awaiting_offer(&path));
     }
 
     /// R-17: Request applies RecordQuality scaling (whole area kept in `from`) and fps.

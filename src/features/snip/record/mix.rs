@@ -251,6 +251,23 @@ impl Mixer {
         self.drain_frames(frames, out)
     }
 
+    /// Ends a stretch of recording at `now` (a pause): each enabled track is padded with silence
+    /// up to `now`, with no latency margin, then everything is flushed. What the margin held back
+    /// is the end of this stretch, not the start of the next one: a new mixer after the pause
+    /// would lose it, and the sound would end earlier than the picture (A/V drift per pause).
+    pub fn flush_up_to(&mut self, now: Instant, out: &mut Vec<f32>) -> usize {
+        if self.origin.is_some() {
+            let target = self.frame_at(now);
+            if self.has_mic {
+                self.mic.pad_to(target, self.gap_tol_frames);
+            }
+            if self.has_system {
+                self.system.pad_to(target, self.gap_tol_frames);
+            }
+        }
+        self.flush(out)
+    }
+
     fn drain_frames(&mut self, frames: usize, out: &mut Vec<f32>) -> usize {
         if frames == 0 {
             return 0;

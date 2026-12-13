@@ -13,6 +13,7 @@ pub(crate) mod on_screen;
 pub(crate) mod paths;
 pub(crate) mod picture;
 pub(crate) mod platform;
+pub(crate) mod replace;
 pub(crate) mod secrets;
 pub(crate) mod setup;
 pub(crate) mod store;

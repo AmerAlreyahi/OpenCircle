@@ -125,7 +125,7 @@ fn h2_the_write_failed_card_saves_what_was_kept() {
     });
     assert_eq!(names(&videos).len(), 1, "saved");
     assert!(
-        !file.exists() && !files::crashed(&file),
+        !file.exists() && !files::awaiting_offer(&file),
         "moved, and no leftover note"
     );
     assert_eq!(app.rec.state, State::Idle, "the card goes");
@@ -706,7 +706,10 @@ fn h1_a_flush_that_never_answers_is_offered_once() {
         config(&dir.join("Videos"), &dir.join("Music")),
         || app.record_shutdown_within(Duration::from_millis(100)),
     );
-    assert!(path.exists() && files::crashed(&path), "kept, still live");
+    assert!(
+        path.exists() && files::awaiting_offer(&path),
+        "kept, still live"
+    );
     assert_eq!(offered(&dir), Some(path), "offered at the next start");
     assert_eq!(offered(&dir), None, "once only");
     let _ = std::fs::remove_dir_all(&dir);
@@ -874,7 +877,10 @@ fn h2_quit_from_the_write_failed_card_still_offers_the_file_once() {
     let (mut app, file) = write_failed_in(&dir);
     app.rec.real = Some(Real::with_fault_at(Fault::Cancelled, "", file.clone()));
     app.record_shutdown_within(Duration::from_millis(100));
-    assert!(file.exists() && files::crashed(&file), "kept, still live");
+    assert!(
+        file.exists() && files::awaiting_offer(&file),
+        "kept, still live"
+    );
     assert_eq!(offered(&dir), Some(file), "offered at the next start");
     assert_eq!(offered(&dir), None, "once only");
     let _ = std::fs::remove_dir_all(&dir);

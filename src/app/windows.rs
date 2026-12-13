@@ -72,6 +72,12 @@ pub enum StepSource {
 #[derive(Debug, Clone)]
 pub enum Msg {
     Settings(settings::Message),
+    /// Settings > History cleared what it was asked to: what is kept, and the recordings that
+    /// wait behind the Undo pill (the App shows it).
+    HistoryTidied(
+        crate::shared::history::Counts,
+        Option<crate::shared::history::Aside>,
+    ),
     Onboarding(onboarding::Message),
     Permission(onboarding::Message),
     /// Any window closed (ours are forgotten; the overlay is `app::App`'s).
@@ -2074,6 +2080,9 @@ impl Windows {
 
     fn handle(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
+            Msg::HistoryTidied(kept, _) => {
+                return self.handle(Msg::Settings(settings::Message::Kept(kept)));
+            }
             Msg::Settings(settings::Message::Caption(caption)) => {
                 if let Some(id) = self.id(Kind::Settings) {
                     return self.on_chrome(id, chrome::Event::from(caption));
@@ -3193,7 +3202,7 @@ impl Windows {
                     let tidy = crate::app::background::background(move |tx| {
                         let _ = tx.unbounded_send(crate::shared::history::tidy(&clear));
                     });
-                    let kept = tidy.map(|k| Msg::Settings(settings::Message::Kept(k)));
+                    let kept = tidy.map(|(k, aside)| Msg::HistoryTidied(k, aside));
                     return Task::batch([keys, kept]);
                 }
                 settings::Outcome::Fetch(key, names) => {

@@ -105,8 +105,10 @@ pub fn end_live(file: &Path) {
     let _ = std::fs::remove_file(live_marker(file));
 }
 
-/// True when `file`'s session never ended cleanly (a crash left it).
-pub fn crashed(file: &Path) -> bool {
+/// True when `file` still has its session note and was not offered yet: a crash left it, or it
+/// was set aside for the next start (a new recording began, or the app quit, with Recent off).
+/// Either way the next start offers it once.
+pub fn awaiting_offer(file: &Path) -> bool {
     live_marker(file).exists()
 }
 
@@ -270,12 +272,14 @@ pub fn sweep_empty(dir: &Path) {
 }
 
 /// With Recent off nothing moves out of the temp folder: it keeps at most `keep` leftovers, the
-/// newest; the oldest beyond that are deleted (logged).
+/// newest; the oldest beyond that are deleted (logged). One that was never offered (it still has
+/// its `.live` note and no `.offered` one) is never deleted: the user has not seen it yet.
 pub fn cap_leftovers(dir: &Path, keep: usize) {
     // (a file with nothing in it is not one of them: the sweep owns it, and it may be a
     // recording still waiting at a desktop's dialog)
     let all: Vec<PathBuf> = (leftovers(dir).into_iter())
         .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() > 0))
+        .filter(|f| !awaiting_offer(f) || was_offered(f))
         .collect();
     for old in &all[..all.len().saturating_sub(keep)] {
         crate::log!(

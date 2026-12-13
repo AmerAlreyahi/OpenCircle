@@ -1857,6 +1857,8 @@ strings! {
         | "تراجع";
     rec_discarded: "Recording discarded"
         | "تم تجاهل التسجيل";
+    rec_cleared: "Recordings removed: {}"
+        | "أُزيلت التسجيلات: {}";
     sn_closed: "Snip closed"
         | "أُغلقت اللقطة";
     sn_redo: "Redo"

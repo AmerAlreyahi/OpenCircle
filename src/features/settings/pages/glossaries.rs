@@ -126,8 +126,16 @@ impl Job {
     }
 }
 
+/// The user's file is replaced only once the new one is fully written beside it (H-01).
 fn write(path: PathBuf, text: &str) -> Result<(), String> {
-    std::fs::write(path, text).map_err(|e| e.to_string())
+    write_with(&path, |f| std::io::Write::write_all(f, text.as_bytes()))
+}
+
+fn write_with(
+    path: &std::path::Path,
+    put: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> Result<(), String> {
+    crate::shared::replace::replace_file(path, put).map_err(|e| e.to_string())
 }
 
 /// What a message asks of the window.
@@ -656,4 +664,29 @@ fn code_of(shown: &str) -> Option<&'static str> {
     let base = shown.split(['-', '_']).next().unwrap_or_default();
     let find = |c: &str| (TARGETS.iter().map(|l| l.0.code)).find(|x| x.eq_ignore_ascii_case(c));
     find(shown).or_else(|| find(base))
+}
+
+#[cfg(test)]
+mod write_tests {
+    /// H-01: an export over an existing file that fails part way keeps the original whole and
+    /// leaves no temp file; a good one replaces it.
+    #[test]
+    fn a_failed_glossary_export_keeps_the_original() {
+        use std::io::Write;
+        let dir = crate::shared::paths::test_dir("hunt064-h01-gl");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.toml");
+        std::fs::write(&path, "old").unwrap();
+        let failed = super::write_with(&path, |f| {
+            f.write_all(b"half")?;
+            Err(std::io::Error::other("x"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        super::write(path.clone(), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
 }

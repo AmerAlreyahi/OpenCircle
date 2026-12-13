@@ -2285,3 +2285,7 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   deep studies of every feature (how established tools do each thing on Windows and Linux, what users expect as normal,
   what in OpenCircle is not normal today), written as findings with options; the owner then decides what to adjust. Studies
   first, no UX changes built before his decisions.
+- Unsaved recordings (owner, 2026-12-13, hunt H-02/H-03): clearing Recent pictures (Snip strip Clear, Recent off, a load with
+  Recent off) never deletes unsaved recordings; only an explicit recordings clear does, with an Undo. A recording set aside
+  "for the next start" is offered there once (Keep / Delete), whatever the Recent setting; it is never deleted unseen (the
+  leftover cap may not drop one that was never offered). The Settings History "Clear" keeps its counted confirm AND gets an Undo for the recordings it removes (owner, 2026-12-13).

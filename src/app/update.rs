@@ -108,6 +108,16 @@ impl App {
             Message::Windows(windows::Msg::StudioCutOut) => self.studio_cut_out(),
             Message::Windows(windows::Msg::StudioDownload) => self.studio_download(),
             Message::Windows(windows::Msg::StudioDismiss) => self.studio_dismissed(),
+            Message::Windows(windows::Msg::HistoryTidied(kept, aside)) => {
+                // (Settings is told what is kept: the message itself must not come back here)
+                let shown = self.update(Message::Windows(windows::Msg::Settings(
+                    crate::features::settings::Message::Kept(kept),
+                )));
+                match aside {
+                    Some(aside) => Task::batch([shown, self.record_history_aside(aside)]),
+                    None => shown,
+                }
+            }
             Message::Windows(windows::Msg::ToastAction) if self.rec_discard_pending() => {
                 self.record_discard_undo()
             }

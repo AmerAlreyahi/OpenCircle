@@ -719,19 +719,15 @@ fn write_file(
 }
 
 /// `write_file` with the writing given: a file made new that then fails to be written
-/// (a full disk) is removed, never left cut off.
+/// (a full disk) is removed, never left cut off; one written over keeps its original.
 fn write_file_with(
     path: &std::path::Path,
     confirmed: bool,
     put: impl Fn(&mut std::fs::File) -> std::io::Result<()>,
 ) -> std::io::Result<std::path::PathBuf> {
     if confirmed {
-        let mut file = std::fs::File::create(path)?;
-        if let Err(e) = put(&mut file) {
-            drop(file);
-            let _ = std::fs::remove_file(path); // (the user chose it: a cut-off file is no better than none)
-            return Err(e);
-        }
+        // Beside the target, then renamed over it: a write that fails leaves the original alone.
+        crate::shared::replace::replace_file(path, put)?;
         return Ok(path.to_path_buf());
     }
     let stem = path
@@ -1392,10 +1388,13 @@ mod tests {
         assert!(!path.exists(), "no cut-off file");
         std::fs::write(&path, b"old").unwrap();
         assert!(super::write_file_with(&path, true, fail).is_err());
-        assert!(
-            !path.exists(),
-            "a confirmed overwrite that fails is removed too"
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"old",
+            "a confirmed overwrite that fails keeps the original"
         );
+        let left: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().collect();
+        assert_eq!(left.len(), 1, "no temp file is left: {left:?}");
     }
 
     /// Exclusive creation: a name that appears meanwhile is never written over.
@@ -1662,5 +1661,28 @@ mod first_step_tests {
         assert_eq!(f(true, true, 2), None, "a picture was given");
         assert_eq!(f(false, false, 2), None, "a file is coming");
         assert_eq!(f(false, true, 0), None, "no steps");
+    }
+}
+
+/// hunt064 (stability pass, 0.6.4): regression proof for H-01 (the fix is `shared::replace::replace_file`).
+#[cfg(test)]
+mod hunt064 {
+    /// H-01: the user confirmed "Replace" in the Save dialog; the write then fails (a full disk).
+    /// The ORIGINAL file must survive (it was once truncated first, and the failure path deleted
+    /// it: the user lost both the old and the new picture).
+    #[test]
+    fn h01_a_failed_confirmed_overwrite_keeps_the_original() {
+        let dir = crate::shared::paths::test_dir("hunt064-h01");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("holiday.png");
+        std::fs::write(&path, b"the user's original picture").unwrap();
+        let fail = |_: &mut std::fs::File| Err(std::io::Error::other("disk full"));
+        assert!(super::write_file_with(&path, true, fail).is_err());
+        assert_eq!(
+            std::fs::read(&path).ok().as_deref(),
+            Some(&b"the user's original picture"[..]),
+            "a failed overwrite destroyed the original"
+        );
     }
 }

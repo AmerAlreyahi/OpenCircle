@@ -70,10 +70,15 @@ pub(crate) struct Recording {
     write_failed: bool,
     /// The thumbnail offers a recording an earlier run left: it is never deleted, only kept.
     offered: bool,
+    /// More set-aside recordings wait for their offer: the next shows when this card is answered.
+    offer_more: Option<(PathBuf, Option<PathBuf>, bool)>, // (the temp folder, Recent's, Recent on)
     /// A recording whose thumbnail slid away with Recent off: still on disk until the
     /// "Recording discarded . Undo" pill `.0` is over (`Message::RecDiscardGone`).
     discard: Option<(u32, PathBuf, bool)>, // (pill number, file, audio only)
     discards: u32,
+    /// The unsaved recordings the History page's Clear moved aside, until its Undo pill `.0` is
+    /// over (it shares the discard pill's count and end).
+    cleared: Option<(u32, crate::shared::history::Aside)>,
     /// That pill's count: its number and the time left (`App::lapse`).
     discard_count: Option<(u32, Countdown)>,
     /// What is hidden in the recording (R-06), shared with the recorder.
@@ -180,8 +185,10 @@ impl Default for Recording {
             flushing: None,
             write_failed: false,
             offered: false,
+            offer_more: None,
             discard: None,
             discards: 0,
+            cleared: None,
             discard_count: None,
             zones: Zones::default(),
             mic_silent_dismissed: false,
@@ -1122,7 +1129,9 @@ impl App {
                 tasks.push(self.windows.close_trim_player());
             }
         }
-        Task::batch([Task::batch(tasks).map(Message::Windows), wave])
+        // (a card was answered and more recordings wait: the next one shows now)
+        let next = self.record_offer_next();
+        Task::batch([Task::batch(tasks).map(Message::Windows), wave, next])
     }
 
     /// Decodes `file`'s waveform on a worker thread (`Message::RecWave`).
@@ -1685,6 +1694,10 @@ impl App {
         settle_unsaved(&file, recent.as_deref(), on, keep, RECENT_LIMIT);
         if !file.exists() {
             files::unmark_offered(&file);
+        } else if !on && !notify && !offered {
+            // set aside for the next start's offer (owner 2026-12-13, H-03): the note makes
+            // `record_offer_leftovers_in` show it once, Keep / Delete, whatever Recent says
+            files::mark_live(&file);
         }
         Task::none()
     }
@@ -1693,21 +1706,40 @@ impl App {
     /// "Recording discarded . Undo" pill, and is deleted only then. Quit meanwhile deletes
     /// nothing: the next start offers it.
     fn record_discard_later(&mut self, file: PathBuf, audio_only: bool) -> Task<Message> {
+        let (n, finished) = self.begin_discard();
+        self.rec.discard = Some((n, file, audio_only));
+        self.discard_pill(finished, t!(rec_discarded).to_string())
+    }
+
+    /// Settings > History's Clear moved the unsaved recordings aside: the same pill, Undo and
+    /// count as a discarded recording (Undo puts them back, the end deletes them).
+    pub(crate) fn record_history_aside(
+        &mut self,
+        aside: crate::shared::history::Aside,
+    ) -> Task<Message> {
+        let (n, finished) = self.begin_discard();
+        let words = crate::shared::app_language::fmt(
+            crate::shared::app_language::S::rec_cleared,
+            &[&aside.count],
+        );
+        self.rec.cleared = Some((n, aside));
+        self.discard_pill(finished, words)
+    }
+
+    /// A new discard pill: an older one is final (one pill, one Undo), and its number.
+    fn begin_discard(&mut self) -> (u32, Task<Message>) {
         let finished = self.record_discard_now(); // one pill at a time: an older discard is final
         self.snip_undo = None; // (and one Undo: a pending Snip undo's pill is replaced below)
         self.rec.saved_show = None; // (the discard pill's Undo is the one action)
         self.rec.discards = self.rec.discards.wrapping_add(1);
+        (self.rec.discards, finished)
+    }
+
+    fn discard_pill(&mut self, finished: Task<Message>, words: String) -> Task<Message> {
         let n = self.rec.discards;
-        self.rec.discard = Some((n, file, audio_only));
         let older = self.windows.close_action_toasts().map(Message::Windows);
         let pill = (self.windows)
-            .toast_with(
-                t!(rec_discarded),
-                Tone::Neutral,
-                None,
-                DISCARD_MS,
-                Some(t!(sn_undo)),
-            )
+            .toast_with(&words, Tone::Neutral, None, DISCARD_MS, Some(t!(sn_undo)))
             .map(Message::Windows);
         // (its time runs out on the beat: `App::lapse`)
         let rule = Dismiss::once(DISCARD_MS);
@@ -1737,12 +1769,14 @@ impl App {
 
     /// A "Recording discarded" pill is up (its Undo is the pill's word).
     pub(crate) fn rec_discard_pending(&self) -> bool {
-        self.rec.discard.is_some()
+        self.rec.discard.is_some() || self.rec.cleared.is_some()
     }
 
     /// The pill is over (`n` is its number: an older pill's end changes nothing): the file goes.
     pub(crate) fn record_discard_gone(&mut self, n: u32) -> Task<Message> {
-        match self.rec.discard.as_ref().is_some_and(|(k, ..)| *k == n) {
+        let this = self.rec.discard.as_ref().is_some_and(|(k, ..)| *k == n)
+            || self.rec.cleared.as_ref().is_some_and(|(k, _)| *k == n);
+        match this {
             true => self.record_discard_now(),
             false => Task::none(),
         }
@@ -1751,8 +1785,12 @@ impl App {
     /// Deletes a pending discard now (a failed delete leaves the file for the next start).
     /// Its pill goes with it (the returned task).
     pub(crate) fn record_discard_now(&mut self) -> Task<Message> {
+        let cleared = self.rec.cleared.take().map(|(_, a)| a.delete()).is_some();
         let Some((_, file, _)) = self.rec.discard.take() else {
-            return Task::none();
+            return match cleared {
+                true => self.windows.close_action_toasts().map(Message::Windows),
+                false => Task::none(),
+            };
         };
         if let Err(e) = std::fs::remove_file(&file) {
             crate::log!("[opencircle] recording could not be deleted: {e}");
@@ -1780,6 +1818,10 @@ impl App {
 
     /// The pill's Undo: the recording is back on the thumbnail (Save, Copy, ...).
     pub(crate) fn record_discard_undo(&mut self) -> Task<Message> {
+        if let Some((_, aside)) = self.rec.cleared.take() {
+            aside.undo();
+            return self.windows.close_action_toasts().map(Message::Windows);
+        }
         let Some((_, file, audio_only)) = self.rec.discard.take() else {
             return Task::none();
         };
@@ -1854,7 +1896,16 @@ impl App {
         {
             files::end_live(p); // (a slow `finish` must not leave it: that was the bug)
         }
+        // a finished recording still on its thumbnail, Recent off: set aside for the next start's
+        // offer (owner 2026-12-13, H-03): the note makes it show there once
+        let on_card = (!ran && !self.rec.in_use && !self.rec.offered)
+            .then(|| file.clone().filter(|f| f.exists()))
+            .flatten()
+            .filter(|_| !crate::shared::config::current().snip.history);
         self.rec.in_use = true;
+        if let Some(file) = on_card {
+            files::mark_live(&file);
+        }
         if ran && let Some(file) = file {
             let saved = answered
                 && !failed
@@ -1892,6 +1943,7 @@ impl App {
     /// again: into Recent when Recent is on and takes it, else it stays in temp quietly. Nothing
     /// is deleted. The ones the user discarded (a killed worker left them) are swept first.
     pub(crate) fn record_offer_leftovers(&mut self) -> Task<Message> {
+        crate::shared::history::restore_cleared(); // (recordings a Clear set aside, its pill lost to a quit)
         // the temp files of saves that never ended (a quit, a crash) in the save folders
         // (on a worker: a save folder on an offline network drive or a USB stick must not hold
         // the first frame; the folders are named here, the worker reads no config)
@@ -1937,7 +1989,7 @@ impl App {
             // ended recording, a trim's `rec-*-trimmed` copy, a file from before the note, one
             // seen already) is never shown: Recent on: into it; off or unable: it stays in temp,
             // quietly (capped above)
-            if !files::crashed(&f) || files::was_offered(&f) {
+            if !files::awaiting_offer(&f) || files::was_offered(&f) {
                 if recent_on
                     && settle_unsaved(&f, recent, true, false, RECENT_LIMIT) == Settled::Moved
                 {
@@ -1950,9 +2002,19 @@ impl App {
         let Some(newest) = fresh.pop() else {
             return Task::none();
         };
-        for old in fresh {
-            // Recent on: into it; off or unable: it stays in temp (asked about one per start)
-            settle_unsaved(&old, recent, recent_on, true, RECENT_LIMIT);
+        match recent_on {
+            // Recent on: the older ones go into it (it lists them)
+            true => {
+                for old in fresh {
+                    settle_unsaved(&old, recent, true, true, RECENT_LIMIT);
+                }
+            }
+            // Recent off: every one is offered, one after another (owner 2026-12-13, H-03): the
+            // next shows when this card is answered (`record_offer_next_in`)
+            false => {
+                self.rec.offer_more = (!fresh.is_empty())
+                    .then(|| (dir.to_path_buf(), recent.map(Path::to_path_buf), false))
+            }
         }
         let audio_only = matches!(
             newest.extension().and_then(|e| e.to_str()),
@@ -1978,6 +2040,23 @@ impl App {
         self.record_event(Event::Offer { audio_only }, Instant::now())
     }
 
+    /// The next waiting recording, once the card before it is answered (nothing shows, no pill
+    /// is up, nothing records): where to look was kept when the first was offered. Costs nothing
+    /// when none waits.
+    fn record_offer_next(&mut self) -> Task<Message> {
+        if self.rec.offer_more.is_none()
+            || self.rec.state != State::Idle
+            || self.rec.file.is_some()
+            || self.rec_discard_pending()
+        {
+            return Task::none();
+        }
+        let Some((dir, recent, on)) = self.rec.offer_more.take() else {
+            return Task::none();
+        };
+        self.record_offer_leftovers_in(&dir, recent.as_deref(), on)
+    }
+
     /// A press and drag on the thumbnail takes the file out into another app, where Snip's
     /// drag-out can (`dragout::SUPPORTED`). The file is R-05's: until it exists there is nothing
     /// to drag (logged); with a file the drag itself is R-05's too.
@@ -1999,6 +2078,13 @@ impl App {
 
     /// The beat: the bar's timer and the thumbnail's slide-away (`at` = when).
     pub(crate) fn on_record_tick(&mut self, at: Instant) -> Task<Message> {
+        let main = self.tick_record(at);
+        // (the fallback when a pill or a save kept the answer from showing the next one)
+        let next = self.record_offer_next();
+        Task::batch([main, next])
+    }
+
+    fn tick_record(&mut self, at: Instant) -> Task<Message> {
         let resumed = self.resume_after_hide(at);
         let dt = at.saturating_duration_since(self.rec.last_beat);
         self.rec.last_beat = at;
@@ -2130,6 +2216,7 @@ impl App {
     /// A recording is on (or being picked / counted down): the beat must run, bar or no bar.
     pub(crate) fn record_beating(&self) -> bool {
         !matches!(self.rec.state, State::Idle)
+            || self.rec.offer_more.is_some()
             || self.rec.moving.is_some()
             || self.rec.length_probe.is_some()
     }
@@ -3636,6 +3723,10 @@ mod tests {
         // (Recent off: never deleted without an Undo: it stays for the next start's offer)
         assert!(old.exists(), "the old one is kept, not deleted unasked");
         assert_eq!(app.rec.file, None);
+        // ... and the next start offers it once
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert_eq!(next.rec.state, State::Result { audio_only: false });
     }
 
     /// R04-58: Quit / Restart-to-update NEVER deletes: the file stays in the temp folder (the next
@@ -3657,6 +3748,10 @@ mod tests {
             b"film",
             "kept for the next start's offer"
         );
+        // ... and it is offered there (Recent off too)
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert_eq!(next.rec.state, State::Result { audio_only: false });
     }
 
     /// R04-59: after a failed Save the thumbnail's slide-away and Dismiss cannot delete the file
@@ -4193,9 +4288,9 @@ mod tests {
             .unwrap()
             .to_path_buf();
         files::mark_live(&path);
-        assert!(files::crashed(&path));
+        assert!(files::awaiting_offer(&path));
         app.record_shutdown(); // (the Restart's first step)
-        assert!(!files::crashed(&path), "the note is gone");
+        assert!(!files::awaiting_offer(&path), "the note is gone");
         let dir = path.parent().unwrap().join("oc-p12-restart");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -4301,10 +4396,10 @@ mod tests {
         let _ = app.update(Message::Windows(crate::app::windows::Msg::ToastAction));
         assert_eq!(app.rec.state, state, "Undo restores nothing");
         assert!(app.rec.file.is_none() && !pill(&app));
-        // ... and it stays quietly in temp: it ended cleanly, so the next start offers nothing (P-12)
+        // ... and it stays in temp: the next start offers it once (owner 2026-12-13, H-03)
         let mut next = App::idle(iced::window::Id::unique());
         let _ = next.record_offer_leftovers_in(&dir, None, false);
-        assert!(next.rec.file.is_none());
+        assert_eq!(next.rec.file, Some(open));
     }
 
     /// R04B-10: the discard pill's end, a replacement and the Snip pill hand back the task that
@@ -5822,5 +5917,194 @@ mod tests {
         assert_eq!((vf2.width, vf2.height), (1920, 1080));
         assert_eq!(vf2.fps, 60);
         assert_eq!(vf2.level, QualityLevel::High);
+    }
+}
+
+/// hunt064 (stability pass, 0.6.4): regression proofs for H-03.
+#[cfg(test)]
+mod hunt064 {
+    use super::*;
+    use crate::features::snip::screens::record_bar::Msg as B;
+
+    /// H-03: Recent off, a finished recording on its thumbnail, a NEW recording starts: the old
+    /// file is "kept for the next start's offer" (`record_begin`'s comment, r04_54's words) and
+    /// IS offered there (it once had no `.live` note, so the offer took it for a clean end and
+    /// left it hidden in the temp folder).
+    #[test]
+    fn a_recording_kept_for_the_next_start_is_offered_there() {
+        let dir = crate::shared::paths::test_dir("hunt064-h03");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::idle(iced::window::Id::unique());
+        let _ = app.record_start_on(false, Target::Area, true);
+        let _ = app.on_record_bar(B::Record);
+        let _ = app.on_record_bar(B::Stop);
+        let old = dir.join("rec-1-0.mp4");
+        std::fs::write(&old, b"film").unwrap();
+        app.rec.file = Some(old.clone());
+        let mut config = crate::shared::config::Config::default();
+        config.snip.history = false;
+        crate::shared::config::with_test_config(config, || {
+            let _ = app.record_begin(false, Target::Area, Some((0, 0, 640, 360)));
+        });
+        assert!(old.exists());
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert_eq!(
+            next.rec.state,
+            State::Result { audio_only: false },
+            "the kept recording is offered at the next start"
+        );
+    }
+
+    /// H-03b: the cap (Recent off) never deletes a set-aside file nobody has been shown (they
+    /// once went without a word once more than `LEFTOVERS_KEPT` piled up).
+    #[test]
+    fn the_leftover_cap_never_deletes_a_recording_that_was_never_offered() {
+        let dir = crate::shared::paths::test_dir("hunt064-h03b");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        let kept: Vec<PathBuf> = (0..6)
+            .map(|i| {
+                let f = dir.join(format!("rec-{i}-0.mp4"));
+                std::fs::write(&f, b"film").unwrap();
+                files::mark_live(&f); // (as `record_unsaved` sets a recording aside)
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&f)
+                    .unwrap()
+                    .set_modified(old + Duration::from_secs(i))
+                    .unwrap();
+                f
+            })
+            .collect();
+        let mut next = App::idle(iced::window::Id::unique());
+        let _ = next.record_offer_leftovers_in(&dir, None, false);
+        assert!(
+            kept[0].exists(),
+            "deleted at start without ever being shown"
+        );
+    }
+
+    /// H-03c: every set-aside recording waiting at a start is offered once, one after another
+    /// (the next when the card before is answered); a second start offers none, and the cap then
+    /// keeps `LEFTOVERS_KEPT`: the pile cannot grow without bound.
+    #[test]
+    fn every_waiting_recording_is_offered_once_in_turn() {
+        let dir = crate::shared::paths::test_dir("hunt064-h03c");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(3600);
+        for i in 0..7 {
+            let f = dir.join(format!("rec-{i}-0.mp4"));
+            std::fs::write(&f, b"film").unwrap();
+            files::mark_live(&f);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(&f)
+                .unwrap()
+                .set_modified(old + Duration::from_secs(i))
+                .unwrap();
+        }
+        let mut config = crate::shared::config::Config::default();
+        config.snip.history = false;
+        crate::shared::config::with_test_config(config, || {
+            let mut app = App::idle(iced::window::Id::unique());
+            let _ = app.record_offer_leftovers_in(&dir, None, false);
+            let mut shown: Vec<PathBuf> = Vec::new();
+            while let Some(f) = app.rec.file.clone() {
+                assert!(!shown.contains(&f), "offered twice: {f:?}");
+                assert!(files::was_offered(&f), "marked as shown");
+                shown.push(f);
+                // nothing moves on while the card is up, and a beat changes nothing
+                let _ = app.on_record_tick(Instant::now());
+                assert_eq!(app.rec.file, shown.last().cloned());
+                // answered the way the card does: its close button
+                let _ = app.update(Message::Windows(crate::app::windows::Msg::RecordResult(
+                    thumb::Msg::Close,
+                )));
+                assert!(shown.len() <= 7);
+            }
+            assert_eq!(shown.len(), 7, "all of them, one after another");
+            let mut next = App::idle(iced::window::Id::unique());
+            let _ = next.record_offer_leftovers_in(&dir, None, false);
+            assert!(next.rec.file.is_none(), "a second start offers none");
+            assert_eq!(files::leftovers(&dir).len(), LEFTOVERS_KEPT);
+        });
+    }
+
+    /// Settings > History's Clear (the message the window sends through `App::update`) moves the
+    /// unsaved recordings aside behind an Undo pill: Undo brings them back, the pill's end
+    /// deletes them, and no temp folder is left either way.
+    #[test]
+    fn history_clear_keeps_the_recordings_until_its_undo_pill_is_over() {
+        use crate::app::windows::Msg;
+        use crate::shared::history::{Counts, Kind, tidy_in};
+        let make = |tag: &str, names: [&str; 2]| {
+            let dir = crate::shared::paths::test_dir(tag);
+            let rec = dir.join("recordings");
+            std::fs::create_dir_all(&rec).unwrap();
+            for n in names {
+                std::fs::write(rec.join(n), b"film").unwrap();
+            }
+            dir
+        };
+        let count = |p: &Path| std::fs::read_dir(p).map_or(0, |d| d.count());
+        let clear = |app: &mut App, dir: &Path| {
+            let (_, aside) = tidy_in(Some(dir), None, &[Kind::Captures]);
+            let _ = app.update(Message::Windows(Msg::HistoryTidied(
+                Counts::default(),
+                aside,
+            )));
+        };
+        let base = |dir: &Path| dir.with_file_name("recent-cleared");
+        let mut app = App::idle(iced::window::Id::unique());
+        // Clear, then Undo: they are back
+        let dir = make("hunt064-hist-undo", ["rec-0.mp4", "rec-1.mp4"]);
+        clear(&mut app, &dir);
+        assert_eq!(count(&dir.join("recordings")), 0, "set aside, not here");
+        assert_eq!(count(&base(&dir)), 1);
+        assert!(app.rec_discard_pending() && app.rec_discard_counting());
+        let _ = app.update(Message::Windows(Msg::ToastAction));
+        assert_eq!(count(&dir.join("recordings")), 2, "Undo puts them back");
+        assert!(!base(&dir).exists(), "no temp folder is left");
+        assert!(!app.rec_discard_pending());
+        // Clear, then the pill's time runs out: gone
+        let dir = make("hunt064-hist-gone", ["rec-0.mp4", "rec-1.mp4"]);
+        clear(&mut app, &dir);
+        let n = app.rec.cleared.as_ref().unwrap().0;
+        let _ = app.update(Message::RecDiscardGone(n));
+        assert!(!dir.join("recordings").exists(), "the recordings are gone");
+        assert!(!base(&dir).exists(), "no temp folder is left");
+        assert!(!app.rec_discard_pending());
+        // Clear, Clear again, then Undo: the second batch is back; the first went with its pill
+        let dir = make("hunt064-hist-twice", ["rec-a.mp4", "rec-b.mp4"]);
+        clear(&mut app, &dir);
+        let first = std::fs::read_dir(base(&dir))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        std::fs::create_dir_all(dir.join("recordings")).unwrap();
+        for n in ["rec-c.mp4", "rec-d.mp4"] {
+            std::fs::write(dir.join("recordings").join(n), b"film").unwrap();
+        }
+        clear(&mut app, &dir);
+        assert!(!first.exists(), "the first batch ended with its own pill");
+        assert_eq!(count(&base(&dir)), 1, "the second batch waits");
+        let _ = app.update(Message::Windows(Msg::ToastAction));
+        let back: Vec<_> = std::fs::read_dir(dir.join("recordings"))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(back.len(), 2);
+        assert!(
+            back.iter().all(|n| n == "rec-c.mp4" || n == "rec-d.mp4"),
+            "{back:?}"
+        );
+        assert!(!base(&dir).exists());
     }
 }

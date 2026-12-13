@@ -225,13 +225,14 @@ impl Session {
                 }));
             }
         }
-        let sh = shared.clone();
+        let (sh, clock_w) = (shared.clone(), clock.clone());
         let writer_faults = fault_tx.clone();
         let sink = thread::spawn(move || {
             write(
                 cfg,
                 sink,
                 origin,
+                &clock_w,
                 &sh,
                 (has_mic, has_sound),
                 frames_rx,
@@ -634,6 +635,7 @@ fn write(
     cfg: Config,
     mut sink: Box<dyn Sink>,
     origin: Instant,
+    clock: &Mutex<Clock>,
     shared: &Shared,
     (has_mic, has_sound): (bool, bool),
     frames: Receiver<Frame>,
@@ -685,8 +687,7 @@ fn write(
                 *w = compacted;
             }
         }
-        let at = shared.audio_frames.fetch_add(n as u64, Ordering::SeqCst);
-        sink.audio(mixed, Duration::from_secs_f64(at as f64 / 48_000.0))
+        put_audio(shared, sink, mixed)
     };
     let mut stopping = false;
     // the sound starts with the recording (`Shared::live`), from a mixer started then
@@ -794,6 +795,24 @@ fn write(
                 Msg::Pause(true) => {
                     mic_silent_frames = 0;
                     shared.mic_silent.store(false, Ordering::Relaxed);
+                    // the sound up to this instant is written NOW: the mixer is swapped on resume
+                    // and whatever it still held would be lost (the sound would run short of the
+                    // picture by that much, per pause)
+                    mixed.clear();
+                    if live && failed.is_none() && (has_mic_now || has_sound) {
+                        mixer.flush_up_to(Instant::now(), &mut mixed);
+                        let flushed = match mixed.is_empty() {
+                            true => Ok(()),
+                            false => put_audio(shared, &mut sink, &mixed),
+                        };
+                        // ... and the sound is brought to the picture's clock: what the packets
+                        // dropped at the pause took away is silence, so the drift cannot add up
+                        let want = clock.lock().unwrap().elapsed(origin.elapsed());
+                        if let Err(e) = flushed.and_then(|()| put_silence(shared, &mut sink, want))
+                        {
+                            fail(&mut failed, e);
+                        }
+                    }
                     sink.pause(true);
                 }
                 Msg::Pause(false) => {
@@ -834,15 +853,13 @@ fn write(
             fail(&mut failed, e);
         }
     }
-    let _ = origin;
     mixed.clear();
-    if live && mixer.flush(&mut mixed) > 0 && failed.is_none() {
-        let at = shared
-            .audio_frames
-            .fetch_add((mixed.len() / 2) as u64, Ordering::SeqCst);
-        if let Err(e) = sink.audio(&mixed, Duration::from_secs_f64(at as f64 / 48_000.0)) {
-            fail(&mut failed, e);
-        }
+    if live
+        && mixer.flush(&mut mixed) > 0
+        && failed.is_none()
+        && let Err(e) = put_audio(shared, &mut sink, &mixed)
+    {
+        fail(&mut failed, e);
     }
     if has_mic_now || has_sound {
         crate::log!(
@@ -862,6 +879,34 @@ fn write(
         (_, Err(e)) => Err(e),
         (Some(e), _) => Err(e),
         _ => Ok(()),
+    }
+}
+
+/// Mixed stereo `pcm` into the file, stamped at the sound written so far.
+fn put_audio(shared: &Shared, sink: &mut Box<dyn Sink>, pcm: &[f32]) -> Result<(), String> {
+    let at = shared
+        .audio_frames
+        .fetch_add((pcm.len() / 2) as u64, Ordering::SeqCst);
+    sink.audio(pcm, Duration::from_secs_f64(at as f64 / 48_000.0))
+}
+
+/// Silence in blocks of `SILENCE_BLOCK` frames until the sound written reaches `want` (the
+/// picture's time): never one buffer the length of the recording. Nothing when the sound is
+/// already there.
+fn put_silence(shared: &Shared, sink: &mut Box<dyn Sink>, want: Duration) -> Result<(), String> {
+    const SILENCE_BLOCK: u64 = 48_000; // 1 s
+    let want = (want.as_secs_f64() * 48_000.0) as u64;
+    let block = vec![0.0f32; SILENCE_BLOCK as usize * 2];
+    loop {
+        let short = want.saturating_sub(shared.audio_frames.load(Ordering::SeqCst));
+        if short == 0 {
+            return Ok(());
+        }
+        put_audio(
+            shared,
+            sink,
+            &block[..short.min(SILENCE_BLOCK) as usize * 2],
+        )?;
     }
 }
 
@@ -948,6 +993,9 @@ mod tests {
         audio_frames: AtomicUsize,
         /// The loudest sample the sink was given (`f32` bits).
         peak: AtomicU32,
+        /// Sum of squares and count of every sample the sink was given (the energy, whatever
+        /// the phase of the sources).
+        energy: Mutex<(f64, u64)>,
         pauses: Mutex<Vec<bool>>,
         finished: AtomicBool,
         /// The pictures the sink was given (R-06).
@@ -1011,6 +1059,11 @@ mod tests {
                 .audio_frames
                 .fetch_add(pcm.len() / 2, Ordering::SeqCst);
             let loud = pcm.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            {
+                let mut e = self.log.energy.lock().unwrap();
+                e.0 += pcm.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+                e.1 += pcm.len() as u64;
+            }
             let seen = f32::from_bits(self.log.peak.load(Ordering::SeqCst));
             self.log
                 .peak
@@ -1341,6 +1394,7 @@ mod tests {
     /// stamped with the packet's start, as `AudioSender` does; else with its end).
     struct Sine {
         n: u64,
+        hz: f32,
         amp: f32,
         stamp_start: bool,
     }
@@ -1350,7 +1404,8 @@ mod tests {
             let now = Instant::now();
             let mut pcm = Vec::with_capacity(1920);
             for _ in 0..960 {
-                let v = (self.n as f32 * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * self.amp;
+                let v =
+                    (self.n as f32 * self.hz * std::f32::consts::TAU / 48_000.0).sin() * self.amp;
                 pcm.extend([v, v]);
                 self.n += 1;
             }
@@ -1363,6 +1418,11 @@ mod tests {
     }
 
     fn peak_of(inputs: Vec<(Chan, Box<dyn AudioIn>)>, mute: impl Fn(&Session)) -> f32 {
+        levels_of(inputs, mute).0
+    }
+
+    /// (peak, RMS) of what the sink was given.
+    fn levels_of(inputs: Vec<(Chan, Box<dyn AudioIn>)>, mute: impl Fn(&Session)) -> (f32, f32) {
         let log = Arc::new(Log::default());
         let sink = Box::new(FakeSink {
             log: log.clone(),
@@ -1372,7 +1432,11 @@ mod tests {
         mute(&s);
         thread::sleep(Duration::from_millis(600));
         s.stop().unwrap();
-        f32::from_bits(log.peak.load(Ordering::SeqCst))
+        let (sq, n) = *log.energy.lock().unwrap();
+        (
+            f32::from_bits(log.peak.load(Ordering::SeqCst)),
+            (sq / n.max(1) as f64).sqrt() as f32,
+        )
     }
 
     /// R04B-4: a tone from the microphone and/or the system sound reaches the sink as a tone,
@@ -1386,6 +1450,7 @@ mod tests {
                 Chan::Mic,
                 Box::new(Sine {
                     n: 0,
+                    hz: 440.0,
                     amp: 0.5,
                     stamp_start: start,
                 }),
@@ -1396,6 +1461,7 @@ mod tests {
                 Chan::Sound,
                 Box::new(Sine {
                     n: 0,
+                    hz: 660.0, // (another pitch: the energies add whatever the phase)
                     amp: 0.25,
                     stamp_start: start,
                 }),
@@ -1406,10 +1472,14 @@ mod tests {
             assert!(m > 0.4, "mic only (stamp at start: {start}): peak {m}");
             let s = peak_of(vec![sys(start)], |_| {});
             assert!(s > 0.2, "system only (stamp at start: {start}): peak {s}");
-            let both = peak_of(vec![mic(start), sys(start)], |_| {});
+            // (RMS, not peak: two real-time threads drift a part of a period under load, so
+            // the peaks of two tones do not always meet. Mic alone is 0.354, both 0.395: a
+            // silent source leaves the mic's own level)
+            let (_, mic_rms) = levels_of(vec![mic(start)], |_| {});
+            let (_, both) = levels_of(vec![mic(start), sys(start)], |_| {});
             assert!(
-                both > 0.6,
-                "both add up (stamp at start: {start}): peak {both}"
+                both > mic_rms * 1.07,
+                "both add up (stamp at start: {start}): rms {both} vs the mic's {mic_rms}"
             );
         }
         assert_eq!(peak_of(vec![mic(true)], |s| s.mute_mic(true)), 0.0, "muted");
@@ -1428,6 +1498,7 @@ mod tests {
         });
         let sys: Box<dyn AudioIn> = Box::new(Sine {
             n: 0,
+            hz: 440.0,
             amp: 0.5,
             stamp_start: true,
         });
@@ -1971,5 +2042,157 @@ mod tests {
         let stats = s.stop().unwrap();
         assert!(stats.frames >= 5, "{stats:?}");
         assert!(stats.dropped < 5, "{stats:?}");
+    }
+}
+
+/// hunt064 (stability pass, 0.6.4): regression proofs for H-04.
+#[cfg(test)]
+mod hunt064 {
+    use super::*;
+
+    struct Still;
+    impl FrameSource for Still {
+        fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
+            thread::sleep(wait.min(Duration::from_millis(2)));
+            Ok(Some(vec![1; 16]))
+        }
+        fn fast(&self) -> bool {
+            true
+        }
+    }
+
+    /// 20 ms packets of real time, stamped at their start (as the capture does).
+    struct Mic;
+    impl AudioIn for Mic {
+        fn read(&mut self, _: Duration) -> Result<Option<(Vec<f32>, Instant)>, String> {
+            thread::sleep(Duration::from_millis(20));
+            Ok(Some((
+                vec![0.1; 1920],
+                Instant::now() - Duration::from_millis(20),
+            )))
+        }
+    }
+
+    #[derive(Default)]
+    struct Seen {
+        last_video: Mutex<Duration>,
+        audio_frames: AtomicU64,
+    }
+    struct Sink2(Arc<Seen>);
+    impl Sink for Sink2 {
+        fn video(&mut self, _: &[u8], pts: Duration) -> Result<(), String> {
+            *self.0.last_video.lock().unwrap() = pts;
+            Ok(())
+        }
+        fn audio(&mut self, pcm: &[f32], _: Duration) -> Result<(), String> {
+            self.0
+                .audio_frames
+                .fetch_add(pcm.len() as u64 / 2, Ordering::SeqCst);
+            Ok(())
+        }
+        fn finish(self: Box<Self>) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// What the sink was given at each pause (settled): the picture's time minus the sound's.
+    fn lag_at_pause(pauses: u32) -> i64 {
+        let seen = Arc::new(Seen::default());
+        let mut cfg = Config::new(30, Box::new(|| None));
+        cfg.frame_bytes = Some(16);
+        let s = Session::start(
+            cfg,
+            Some(Box::new(|| Box::new(Still) as Box<dyn FrameSource>)),
+            vec![(Chan::Mic, Box::new(Mic))],
+            Box::new(Sink2(seen.clone())),
+        );
+        thread::sleep(Duration::from_millis(500));
+        let mut lag = 0;
+        for _ in 0..pauses {
+            s.pause();
+            // (the writer answers the pause: wait until the sound written stands still)
+            let mut last = u64::MAX;
+            let mut calm = 0;
+            for _ in 0..400 {
+                thread::sleep(Duration::from_millis(5));
+                let now = seen.audio_frames.load(Ordering::SeqCst);
+                calm = if now == last { calm + 1 } else { 0 };
+                last = now;
+                if calm >= 12 {
+                    break;
+                }
+            }
+            lag = s.elapsed().as_millis() as i64 - (last * 1000 / 48_000) as i64;
+            s.resume();
+            thread::sleep(Duration::from_millis(150));
+        }
+        s.stop().unwrap();
+        lag
+    }
+
+    /// H-04: every pause/resume shifted the sound against the picture (the writer started a fresh
+    /// mixer on resume and the packets in flight at the pause were dropped), so lip-sync drifted
+    /// with the number of pauses (about 7 ms each). At a pause the sound now stands at the
+    /// picture's time however many came before (measured at the pauses themselves: the end of a
+    /// recording depends on how loaded the machine is).
+    #[test]
+    fn pauses_do_not_drift_the_sound_against_the_picture() {
+        let first = lag_at_pause(1);
+        let many = lag_at_pause(20);
+        assert!(
+            first.abs() < 60,
+            "sound off the picture at the first pause: {first} ms"
+        );
+        assert!(
+            (many - first).abs() < 50,
+            "A/V offset: {first} ms at the first pause, {many} ms at the 20th"
+        );
+    }
+
+    /// H-04: a recording with no sound source writes no silence at its pause (it once allocated
+    /// the whole recording's length of zeros), and a long gap is written in blocks of one second.
+    #[test]
+    fn silence_is_written_in_blocks_and_never_without_a_sound_source() {
+        struct Blocks(Arc<Mutex<Vec<usize>>>);
+        impl Sink for Blocks {
+            fn video(&mut self, _: &[u8], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn audio(&mut self, pcm: &[f32], _: Duration) -> Result<(), String> {
+                self.0.lock().unwrap().push(pcm.len() / 2);
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        // no sound source: a long active time before the pause, a pause, nothing written
+        let seen = Arc::new(Seen::default());
+        let mut cfg = Config::new(30, Box::new(|| None));
+        cfg.frame_bytes = Some(16);
+        let s = Session::start(
+            cfg,
+            Some(Box::new(|| Box::new(Still) as Box<dyn FrameSource>)),
+            vec![],
+            Box::new(Sink2(seen.clone())),
+        );
+        thread::sleep(Duration::from_millis(600));
+        s.pause();
+        thread::sleep(Duration::from_millis(300));
+        s.resume();
+        s.stop().unwrap();
+        assert_eq!(seen.audio_frames.load(Ordering::SeqCst), 0, "no silence");
+        // 2.5 s short of the picture: 1 s, 1 s, 0.5 s
+        let shared = Shared::default();
+        let blocks = Arc::new(Mutex::new(Vec::new()));
+        let mut sink: Box<dyn Sink> = Box::new(Blocks(blocks.clone()));
+        put_silence(&shared, &mut sink, Duration::from_millis(2500)).unwrap();
+        assert_eq!(*blocks.lock().unwrap(), [48_000, 48_000, 24_000]);
+        put_silence(&shared, &mut sink, Duration::from_millis(2500)).unwrap();
+        assert_eq!(
+            blocks.lock().unwrap().len(),
+            3,
+            "already there: nothing more"
+        );
     }
 }

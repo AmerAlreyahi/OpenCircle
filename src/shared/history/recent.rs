@@ -123,7 +123,7 @@ pub fn recordings_dir() -> Option<PathBuf> {
     dir().map(|d| recordings_in(&d))
 }
 
-fn recordings_in(dir: &Path) -> PathBuf {
+pub(super) fn recordings_in(dir: &Path) -> PathBuf {
     dir.join("recordings")
 }
 
@@ -174,7 +174,8 @@ pub(crate) fn list(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// Blocking: the Recent strip (newest `STRIP`, as thumbnails). With history off,
-/// whatever an earlier "on" left is deleted instead: off = nothing on disk.
+/// whatever an earlier "on" left is deleted instead (the pictures and the thumbnail cache; the
+/// unsaved recordings in `recordings` stay, owner 2026-12-13): off = no pictures on disk.
 pub fn load() -> Vec<(PathBuf, image::Handle)> {
     let Some(dir) = dir() else {
         return Vec::new();
@@ -210,13 +211,69 @@ pub fn clear() {
     }
 }
 
+/// The folder beside `dir` where the recordings of the History page's Clear wait for its Undo,
+/// each Clear in a folder of its own (a second Clear never touches the first one's).
+pub(super) fn held_in(dir: &Path) -> PathBuf {
+    dir.with_file_name("recent-cleared")
+}
+
+/// Moves every file of `from` into `to` (made if needed); `from` goes when it is empty. A name
+/// already there is kept as it is (a recording is never written over). How many moved.
+pub(super) fn move_files(from: &Path, to: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return 0;
+    };
+    let _ = std::fs::create_dir_all(to);
+    let mut moved = 0;
+    for e in entries.flatten() {
+        let target = to.join(e.file_name());
+        if !target.exists() && std::fs::rename(e.path(), &target).is_ok() {
+            moved += 1;
+        }
+    }
+    let _ = std::fs::remove_dir(from);
+    moved
+}
+
+/// The History page's own Clear (it counts the waiting recordings and asks first): they are
+/// moved aside, not deleted, until its Undo pill is over (`Aside`).
+pub(super) fn set_recordings_aside(dir: &Path) -> Option<super::Aside> {
+    static CLEARS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = CLEARS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let held = held_in(dir).join(format!("{nanos}-{}-{n}", std::process::id()));
+    let count = move_files(&recordings_in(dir), &held);
+    (count > 0).then(|| super::Aside {
+        recordings: recordings_in(dir),
+        held,
+        count,
+    })
+}
+
+/// Pictures and the thumbnail cache go; `recordings` (unsaved recordings, owner 2026-12-13)
+/// never does: only an explicit recordings clear with an Undo removes those.
 pub(super) fn clear_dir(dir: &Path) {
     thumbs().retain(|(p, _)| !p.starts_with(dir));
-    if dir.exists()
-        && let Err(e) = std::fs::remove_dir_all(dir)
-    {
-        crate::log!("[opencircle] recent captures not cleared: {e}");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let keep = recordings_in(dir);
+    for e in entries.flatten() {
+        let p = e.path();
+        if p == keep {
+            continue;
+        }
+        let gone = match p.is_dir() {
+            true => std::fs::remove_dir_all(&p),
+            false => std::fs::remove_file(&p),
+        };
+        if let Err(e) = gone {
+            crate::log!("[opencircle] recent captures not cleared: {e}");
+        }
     }
+    let _ = std::fs::remove_dir(dir); // (only when nothing is left in it)
 }
 
 #[cfg(test)]
@@ -273,7 +330,10 @@ mod tests {
             "the recordings folder is not a picture"
         );
         clear_dir(&dir);
-        assert!(!rec.exists());
+        assert!(
+            rec.exists(),
+            "Clear never takes the unsaved recordings (H-02)"
+        );
     }
 
     #[test]
@@ -503,5 +563,37 @@ mod p2_perf {
             t.elapsed()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// hunt064 (stability pass, 0.6.4): regression proof for H-02.
+#[cfg(test)]
+mod hunt064 {
+    use super::*;
+
+    /// H-02: the Snip strip's "Clear" (and Settings' Recent off, and any `load()` with Recent
+    /// off, e.g. opening the Studio) clears the PICTURES strip only: the unsaved screen
+    /// recordings waiting in `<recent>/recordings` (the Studio's "Show recordings") stay (they
+    /// were once deleted with the folder, with no question and no Undo).
+    #[test]
+    fn clearing_recent_pictures_keeps_unsaved_recordings() {
+        let dir = crate::shared::paths::test_dir("hunt064-h02");
+        let _ = std::fs::remove_dir_all(&dir);
+        let shot = Crop {
+            width: 2,
+            height: 2,
+            rgba: vec![9; 16],
+        };
+        keep(&dir, &shot, HISTORY).unwrap();
+        let rec = recordings_in(&dir);
+        std::fs::create_dir_all(&rec).unwrap();
+        let film = rec.join("rec-1-0.mp4");
+        std::fs::write(&film, b"a 20-minute meeting nobody saved yet").unwrap();
+        clear_dir(&dir);
+        assert!(list(&dir).is_empty(), "the pictures are cleared");
+        assert!(
+            film.exists(),
+            "the unsaved recording was deleted with the pictures"
+        );
     }
 }
