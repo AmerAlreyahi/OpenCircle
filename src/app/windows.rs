@@ -91,6 +91,8 @@ pub enum Msg {
     Resized(window::Id, Size),
     /// Whether a normal window is maximised now (asked after every resize).
     Maximised(window::Id, bool),
+    /// A normal window's scale (asked when it opens, again when it moves to another monitor).
+    Rescaled(window::Id, f32),
     /// Test hook step (see `test_hook`).
     Test(usize, String),
     TestShot(usize, &'static str, window::Screenshot),
@@ -324,6 +326,8 @@ struct Out {
 #[derive(Debug, Default, Clone, Copy)]
 struct Chrome {
     maximised: bool,
+    /// Physical px per logical px of the monitor the window is on (0: not asked yet).
+    scale: f32,
     /// When the header was last pressed (a second press soon after = double-click).
     last_press: Option<Instant>,
 }
@@ -749,6 +753,14 @@ pub(crate) fn strip_key(
         _ => return None,
     };
     step_key(named, letter, ctrl, false)
+}
+
+/// A window moved to a monitor of another scale (per-monitor DPI): its lift follows (`Msg::Rescaled`).
+fn rescale_events() -> Subscription<Msg> {
+    iced::event::listen_with(|event, _, window| match event {
+        iced::Event::Window(window::Event::Rescaled(s)) => Some(Msg::Rescaled(window, s)),
+        _ => None,
+    })
 }
 
 /// Every window's moves: the Steps strip docks once it stops, a dragged recording bar or result
@@ -2041,6 +2053,8 @@ impl Windows {
         let height = window::size(id).map(|s| Msg::Settings(settings::Message::Height(s.height)));
         let width = window::size(id).map(|s| Msg::Settings(settings::Message::Width(s.width)));
         let open = open.discard().chain(window::gain_focus(id));
+        let rescaled = window::scale_factor(id).map(move |s| Msg::Rescaled(id, s));
+        let open = open.chain(rescaled);
         match kind {
             Kind::Settings => open.chain(scale).chain(height).chain(width),
             _ => open,
@@ -2327,6 +2341,11 @@ impl Windows {
                 }
                 return reshape(id);
             }
+            Msg::Rescaled(id, scale) => {
+                if let Some(c) = self.chrome.get_mut(&id) {
+                    c.scale = scale;
+                }
+            }
             Msg::Maximised(id, on) => {
                 if let Some(c) = self.chrome.get_mut(&id) {
                     c.maximised = on;
@@ -2605,7 +2624,30 @@ impl Windows {
         }
     }
 
+    /// Every window's view. A normal window's (Settings, onboarding, the permission prompt, the
+    /// Studio: the ones with a `Chrome`) is lifted off the row Windows cuts from its bottom
+    /// (`shape::shift_for`): the ONE place, in that window's own scale and maximised state.
     pub fn view(&self, window: window::Id) -> Option<Element<'_, Msg>> {
+        self.view_cut(window, cfg!(windows))
+    }
+
+    /// The logical px a normal window's view is lifted by (0: not a normal window).
+    fn lift(&self, window: window::Id, windows: bool) -> f32 {
+        self.chrome
+            .get(&window)
+            .map_or(0.0, |c| shape::shift_for(windows, c.maximised, c.scale))
+    }
+
+    fn view_cut(&self, window: window::Id, windows: bool) -> Option<Element<'_, Msg>> {
+        let lift = self.lift(window, windows);
+        let view = self.view_of(window)?;
+        Some(match lift > 0.0 {
+            true => crate::shared::kit::floating_card::lifted(view, lift),
+            false => view,
+        })
+    }
+
+    fn view_of(&self, window: window::Id) -> Option<Element<'_, Msg>> {
         if let Some(rec) = self.record_bar_view(window) {
             return Some(rec);
         }
@@ -2824,6 +2866,7 @@ impl Windows {
             window::close_events().map(Msg::Closed),
             window::close_requests().map(Msg::CloseRequest),
             window::resize_events().map(|(id, size)| Msg::Resized(id, size)),
+            rescale_events(),
             iced::system::theme_changes().map(Msg::OsTheme),
             keys,
             match self.settings {

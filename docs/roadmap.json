@@ -473,7 +473,7 @@
     },
     {
       "version": "0.6.3",
-      "name": "Speed + bug fixes",
+      "name": "Bug fixes, stability + UX enhancements",
       "status": "in-progress",
       "why": "Owner 2026-12-12: the reviewed speed work and the bug-hunt fixes ship as a patch before 0.7.0.",
       "outcome": "Faster recording, trim, translate and exports; 26 bug-hunt fixes; #169 Wayland HiDPI capture; softer window buttons, borderless main cards, inner padding on scrolling cards.",
@@ -504,9 +504,36 @@
           "status": "done"
         },
         {
+          "id": "B-06",
+          "title": "Release-gate fixes: AppImage no longer bundles system libraries (Ubuntu 24.04 recording/tray/long capture), PulseAudio 256-byte cookie, window bottom rim on Windows (all normal windows, physical px), What's new scrollbar room + capital",
+          "status": "done"
+        },
+        {
           "id": "B-05",
           "title": "Known issue: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
           "status": "todo"
+        }
+      ]
+    },
+    {
+      "version": "0.6.4",
+      "name": "Normaliser: what users expect",
+      "status": "planned",
+      "why": "Owner 2026-12-13: after 0.6.3, study every feature against what is normal for users before changing UX; stability stays first.",
+      "outcome": "One study per feature (how established tools do it on Windows and Linux, expected behaviour, what is not normal in OpenCircle today, options); the owner picks the adjustments.",
+      "items": [
+        {
+          "id": "U-01",
+          "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
+          "status": "todo"
+        },
+        {
+          "id": "U-02",
+          "title": "Build the adjustments the owner picks from U-01",
+          "status": "todo",
+          "depends": [
+            "U-01"
+          ]
         }
       ]
     },

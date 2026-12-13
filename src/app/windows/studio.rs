@@ -110,6 +110,7 @@ impl Windows {
         self.chrome.insert(id, Default::default());
         let to = |m: studio::Msg| Msg::Studio(m);
         let scale = window::scale_factor(id).map(move |f| to(studio::Msg::Scale(f)));
+        let rescaled = window::scale_factor(id).map(move |f| Msg::Rescaled(id, f));
         let size = window::size(id).map(move |s| to(studio::Msg::Resized(s)));
         // the list and each file's size and age: read once, off the UI thread
         let recent = background(|tx| {
@@ -126,7 +127,8 @@ impl Windows {
             open.discard()
                 .chain(placed)
                 .chain(window::gain_focus(id))
-                .chain(scale),
+                .chain(scale)
+                .chain(rescaled),
             size,
             recent,
             strip,

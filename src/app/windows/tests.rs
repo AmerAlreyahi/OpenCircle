@@ -160,6 +160,65 @@ fn the_permission_prompt_closes_once_allowed() {
     assert_eq!(windows.id(Kind::Permission), None);
 }
 
+/// The four normal windows, opened: (Settings, onboarding, the permission prompt, the Studio).
+fn normal_windows() -> (Windows, [window::Id; 4]) {
+    let mut windows = Windows::default();
+    let _ = windows.open(Kind::Settings);
+    let _ = windows.open(Kind::Onboarding);
+    let _ = windows.open(Kind::Permission);
+    let _ = windows.open(Kind::Studio);
+    let ids = [
+        Kind::Settings,
+        Kind::Onboarding,
+        Kind::Permission,
+        Kind::Studio,
+    ]
+    .map(|k| windows.id(k).expect("opened"));
+    (windows, ids)
+}
+
+/// F2 (v0.6.3 review): every window that `normal_at` opens, not only Settings, is lifted off the
+/// row Windows cuts; by 1 PHYSICAL px at the window's own scale (150 %, 200 %), 0 maximised, 0 off Windows.
+#[test]
+fn every_normal_window_is_lifted_one_physical_px_in_its_own_scale() {
+    let (mut windows, ids) = normal_windows();
+    for id in ids {
+        for (scale, logical) in [(1.0, 1.0), (1.5, 2.0 / 3.0), (2.0, 0.5)] {
+            let _ = windows.update(Msg::Rescaled(id, scale));
+            assert!((windows.lift(id, true) - logical).abs() < 1e-6, "{scale}");
+            assert_eq!(windows.lift(id, false), 0.0, "not on Windows");
+        }
+        let _ = windows.update(Msg::Maximised(id, true));
+        assert_eq!(windows.lift(id, true), 0.0, "maximised");
+    }
+    // each window has its OWN scale (per-monitor DPI)
+    for id in ids {
+        let _ = windows.update(Msg::Maximised(id, false));
+    }
+    let _ = windows.update(Msg::Rescaled(ids[0], 2.0));
+    let _ = windows.update(Msg::Rescaled(ids[1], 1.0));
+    assert_eq!(windows.lift(ids[0], true), 0.5);
+    assert_eq!(windows.lift(ids[1], true), 1.0);
+    assert_eq!(
+        windows.lift(window::Id::unique(), true),
+        0.0,
+        "not a normal window"
+    );
+}
+
+/// F2: the view itself moves up (a window at scale 0.5 hangs 2 logical px: its last 2 rows differ).
+#[test]
+fn every_normal_window_view_is_drawn_above_the_cut_row() {
+    let (mut windows, ids) = normal_windows();
+    for id in ids {
+        let _ = windows.update(Msg::Rescaled(id, 0.5));
+        let draw = |on| shot::render(windows.view_cut(id, on).unwrap(), 300, 200);
+        let (cut, whole) = (draw(true), draw(false));
+        let last = 199 * 300 * 4..;
+        assert_ne!(cut[last.clone()], whole[last], "{id:?}: nothing lifted");
+    }
+}
+
 #[test]
 fn closing_frees_the_state() {
     let mut windows = Windows::default();

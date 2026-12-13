@@ -203,7 +203,23 @@ files = { "packaging/com.opencircle.app.metainfo.xml" = "usr/share/metainfo/com.
 # A raw AppImage writes its own ~/.local/share/applications/com.opencircle.app.desktop
 # on first start under Wayland (capture/portal.rs).
 [package.metadata.packager.appimage]
-excludedLibs = ["libwayland-client*"]
+# System libraries never bundled (AppImage excludelist practice): the image's usr/lib is first on
+# LD_LIBRARY_PATH, so a bundled older GLib broke the system's GStreamer / PipeWire / appindicator
+# plugins on a newer distro (undefined symbol g_string_free_and_steal on Ubuntu 24.04). The whole GTK
+# stack goes too: GTK is always on a desktop that runs this and must match its own GLib.
+excludedLibs = [
+    "libwayland-client*",
+    "libglib-2.0*", "libgobject-2.0*", "libgio-2.0*", "libgmodule-2.0*", "libgthread-2.0*",
+    "libgstreamer*", "libgst*", "libpipewire*", "libspa*",
+    "libayatana*", "libappindicator*", "libindicator*", "libdbusmenu*",
+    "libgtk*", "libgdk*", "libatk*", "libatspi*", "libcairo*", "libpango*",
+    # what GLib / GTK load at run time from the system: a bundled copy of these breaks the system's newer GLib the same way
+    "libmount*", "libblkid*", "libselinux*", "libsystemd*", "libffi*", "libpcre*", "libdbus-1*",
+    # what only the excluded libraries above need (linuxdeploy still follows their links): an old copy first on
+    # LD_LIBRARY_PATH would meet the system's newer GTK / systemd the same way (excludelist: libthai vs pango)
+    "libgcrypt*", "libzstd*", "liblz4*", "liblzma*", "libcap.so*", "libpixman-1*", "libpng16*", "libjpeg*",
+    "libepoxy*", "libthai*", "libdatrie*", "libgraphite2*", "libbrotli*", "libbz2*",
+]
 # winit dlopens these on X11 (linuxdeploy only follows linked libs): a minimal system lacks them
 # and the app panicked at start (xkbcommon-dl).
 libs = ["libxkbcommon-x11.so*", "libxcb-xkb.so*"]

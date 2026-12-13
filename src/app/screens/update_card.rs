@@ -6,7 +6,7 @@
 //! update installs. Links open in the browser only when clicked. Pressing the
 //! heading drags it.
 use crate::shared::kit::scale::{half, len};
-use iced::widget::{column, row};
+use iced::widget::{column, container, row};
 use iced::{Center, Element, Size};
 
 use crate::dir_row;
@@ -23,7 +23,9 @@ use crate::t;
 
 /// The card's width (the design: 520) and its body's (padding 22).
 pub const WIDTH: f32 = 520.0;
-const BODY: f32 = WIDTH - 2.0 * PADDING;
+/// The room the body's scrollbar gets on its end side: the notes wrap before it, never under it.
+const BAR_ROOM: f32 = crate::shared::kit::scroll::WIDTH + 8.0;
+const BODY: f32 = WIDTH - 2.0 * PADDING - BAR_ROOM;
 /// The tallest the card grows (logical px); longer notes scroll.
 const MAX_HEIGHT: f32 = 600.0;
 /// The corners the window is cut to (`.as-card`).
@@ -219,6 +221,7 @@ pub fn view(c: &Card, radius: f32) -> Element<'_, Msg> {
         true => (Icon::Check, Some(t!(wn_installed))),
         false => (Icon::Download, None),
     };
+    let body = container(body).padding(dir::pad(iced::Padding::ZERO.right(BAR_ROOM)));
     frame(glyph, &c.title, aside, body, actions, radius, Msg::Drag)
 }
 
@@ -279,6 +282,30 @@ mod tests {
                 .iter()
                 .any(|t| t == "Updated just now")
         );
+    }
+
+    /// F3 (v0.6.3 gate): the notes wrap before the card's scrollbar (the bar's lane is on the
+    /// body's end side), so no line runs under it. Before: the text ran to the body's edge.
+    #[test]
+    fn the_notes_keep_clear_of_the_scrollbar() {
+        let mut c = Card::installed("0.1.5", NOTES, "https://e.x/r");
+        c.fold(0);
+        let size = c.size();
+        assert_eq!(size.height, MAX_HEIGHT, "it scrolls");
+        let (w, h) = (size.width as usize, size.height as usize);
+        let img = shot::render(view(&c, RADIUS), w as u32, h as u32);
+        let at = |x: usize, y: usize| img[(y * w + x) * 4..][..3].to_vec();
+        let bar = w - PADDING as usize - crate::shared::kit::scroll::WIDTH as usize;
+        // the 8 px before the bar hold the card's fill only, on every row of the body
+        for y in 70..h - 100 {
+            for x in bar - 8..bar {
+                assert_eq!(
+                    at(x, y),
+                    at(w - 8, y),
+                    "ink at ({x}, {y}), left of the scrollbar"
+                );
+            }
+        }
     }
 
     /// A fold opens in place (its lines show, the card grows) and closes again;

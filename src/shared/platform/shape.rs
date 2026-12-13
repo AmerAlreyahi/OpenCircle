@@ -412,6 +412,18 @@ pub fn fade(
     }
 }
 
+/// How many LOGICAL px of a window's client area hang below the visible window, at `scale`
+/// (physical px per logical px, the window's own monitor's; `windows`: we are on Windows): there winit's undecorated-shadow
+/// window moves its client rect down 1 PHYSICAL px (`WM_NCCALCSIZE`: top and bottom `+= 1`), so
+/// the last row is cut off, except maximised (the work area). Elsewhere 0.
+pub(crate) fn shift_for(windows: bool, maximised: bool, scale: f32) -> f32 {
+    match windows && !maximised {
+        // <= 0.1: the scale is not known yet (taken as 1)
+        true => 1.0 / if scale > 0.1 { scale } else { 1.0 },
+        false => 0.0,
+    }
+}
+
 /// Windows: the system never paints its classic title bar over the window behind
 /// `handle` (`win::no_caption`). Called once by `platform/windows.rs` for every window it
 /// opens. Elsewhere nothing.
@@ -1259,6 +1271,18 @@ mod x11 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F2: only a Windows window that is not maximised has its last row cut off, and it is 1
+    /// PHYSICAL px: 1 logical at 100 %, two thirds at 150 %, half at 200 %.
+    #[test]
+    fn only_a_windows_window_that_is_not_maximised_hangs_one_physical_px_below() {
+        assert_eq!(shift_for(true, false, 1.0), 1.0);
+        assert!((shift_for(true, false, 1.5) - 2.0 / 3.0).abs() < 1e-6);
+        assert_eq!(shift_for(true, false, 2.0), 0.5);
+        assert_eq!(shift_for(true, false, 0.0), 1.0);
+        assert_eq!(shift_for(true, true, 2.0), 0.0);
+        assert_eq!(shift_for(false, false, 2.0), 0.0);
+    }
 
     /// W61: a panel cut shows the panel's part of its window, against its anchor.
     #[test]

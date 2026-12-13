@@ -231,6 +231,21 @@ fn record_stream_params(source: CString) -> protocol::RecordStreamParams {
     }
 }
 
+/// Length of the native-protocol auth cookie (`PA_NATIVE_COOKIE_LENGTH`).
+const COOKIE_LEN: usize = 256;
+
+/// The cookie to send in the auth command: always exactly 256 bytes, the length both
+/// servers require (PipeWire's pulse server ignores the contents and answered "Invalid" to
+/// the empty cookie we sent before). A longer file is cut (libpulse reads 256 bytes); a
+/// shorter one, or none, is zero-padded (libpulse would write a fresh random file instead).
+/// Real PulseAudio may also accept unix-socket clients by uid; not tested here. We never
+/// create `~/.config/pulse/cookie`.
+fn cookie_or_default(file: Option<Vec<u8>>) -> Vec<u8> {
+    let mut cookie = file.unwrap_or_default();
+    cookie.resize(COOKIE_LEN, 0);
+    cookie
+}
+
 /// Connects, authenticates and sets the client name. Returns `(sock, protocol_version)`.
 fn connect() -> Result<(BufReader<UnixStream>, u16), Error> {
     let fail =
@@ -241,9 +256,8 @@ fn connect() -> Result<(BufReader<UnixStream>, u16), Error> {
     let _ = stream.set_read_timeout(Some(BODY_TIMEOUT));
     let mut sock = BufReader::new(stream);
 
-    let cookie = pulseaudio::cookie_path_from_env()
-        .and_then(|p| std::fs::read(p).ok())
-        .unwrap_or_default();
+    let cookie =
+        cookie_or_default(pulseaudio::cookie_path_from_env().and_then(|p| std::fs::read(p).ok()));
     let auth = protocol::AuthParams {
         version: protocol::MAX_VERSION,
         supports_shm: false,
@@ -277,6 +291,16 @@ fn map_proto_err(err: ProtocolError, source: &str) -> Error {
 mod tests {
     use super::*;
     use crate::shared::platform::audio::map_devices;
+
+    #[test]
+    fn cookie_is_always_256_bytes_like_libpulse() {
+        assert_eq!(cookie_or_default(None), vec![0; 256]);
+        assert_eq!(cookie_or_default(Some(vec![])), vec![0; 256]);
+        let short = cookie_or_default(Some(vec![7; 10]));
+        assert_eq!((short.len(), short[9], short[10]), (256, 7, 0));
+        assert_eq!(cookie_or_default(Some(vec![5; 300])), vec![5; 256]);
+        assert_eq!(cookie_or_default(Some(vec![9; 256])), vec![9; 256]);
+    }
 
     fn source(
         name: &str,

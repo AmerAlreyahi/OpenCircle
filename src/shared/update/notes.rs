@@ -127,7 +127,7 @@ pub fn parse(markdown: &str) -> Notes {
 }
 
 /// "**OpenCircle v0.1.4: Ask AI ...**" -> "**Ask AI ...**": the card's title
-/// already names the version.
+/// already names the version. What is left starts with a capital again.
 fn drop_title(p: &str) -> String {
     let (marks, rest) = match p.strip_prefix("**") {
         Some(rest) => ("**", rest),
@@ -142,7 +142,11 @@ fn drop_title(p: &str) -> String {
                 && !version.contains(' ')
         });
     match tail {
-        Some((_, tail)) => format!("{marks}{tail}"),
+        Some((_, tail)) => {
+            let mut chars = tail.chars();
+            let first = chars.next().map(|c| c.to_uppercase().collect::<String>());
+            format!("{marks}{}{}", first.unwrap_or_default(), chars.as_str())
+        }
         None => p.to_string(),
     }
 }
@@ -285,6 +289,21 @@ mod tests {
             plain(&n.highlights[5]),
             "Every screen: drag the picture out onto any screen."
         );
+    }
+
+    /// F4 (v0.6.3 gate): "**OpenCircle v0.6.3: faster everywhere, ...**" drops the title and the
+    /// summary still starts with a capital. Before: "faster everywhere, ..." in lower case.
+    #[test]
+    fn the_summary_starts_with_a_capital_once_the_title_is_dropped() {
+        let n = parse(
+            "**OpenCircle v0.6.3: faster everywhere, safer saves.**\n\n## Highlights\n- One.",
+        );
+        assert_eq!(
+            n.summary,
+            vec![span("Faster everywhere, safer saves.", Style::Bold)]
+        );
+        let n = parse("OpenCircle v0.6.3: faster everywhere.");
+        assert_eq!(plain(&n.summary), "Faster everywhere.");
     }
 
     /// Bold labels and keys stay bold, code is code, a bare issue link shows

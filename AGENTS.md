@@ -2276,3 +2276,12 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   set first. Record (the bar's button, the tray's Record row, or the same record key) runs the countdown (Off/3/5/10 s) and starts;
   Esc / Cancel in Ready keeps nothing. Audio (Alt+Shift+M) still starts at once. A Hide pick during an ACTIVE recording still
   auto-pauses and resumes.
+- AppImage libraries (lead, 2026-12-13, 0.6.3 gate F1): the AppImage never bundles system libraries (GLib, GTK, GStreamer,
+  PipeWire, appindicator and what only they need): Cargo.toml `excludedLibs` is the one list and the release workflow fails if
+  any of them is in the image. So the AppImage needs the system's GTK3 (GLib 2.72+), like the .deb and .rpm.
+
+- Release focus (owner, 2026-12-13): v0.6.3 = bug fixes + UX enhancements only. What the owner cares about most: bug fixes
+  and stability, the app rock solid in every possible way. The NEXT release (number given at release) is the "normaliser":
+  deep studies of every feature (how established tools do each thing on Windows and Linux, what users expect as normal,
+  what in OpenCircle is not normal today), written as findings with options; the owner then decides what to adjust. Studies
+  first, no UX changes built before his decisions.

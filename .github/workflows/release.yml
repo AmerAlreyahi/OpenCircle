@@ -215,6 +215,13 @@ jobs:
           test -x "$RUNNER_TEMP/squashfs-root/usr/bin/opencircle"
           if find "$RUNNER_TEMP/squashfs-root" -name 'libwebkit2gtk*' | grep -q .; then echo "::error::the AppImage bundles WebKitGTK"; exit 1; fi
           if find "$RUNNER_TEMP/squashfs-root" -name 'libwayland-client*' | grep -q .; then echo "::error::the AppImage bundles libwayland-client (the system's must be used)"; exit 1; fi
+          # F1 (0.6.3 gate): a bundled system library (GLib, GTK, GStreamer, PipeWire, appindicator, ...) breaks the
+          # system's plugins on a newer distro. The list is Cargo.toml's excludedLibs itself (one source).
+          globs=$(awk '/^excludedLibs = \[/{on=1;next} on&&/^\]/{exit} on' Cargo.toml | grep -o '"[^"]*"' | tr -d '"')
+          [ "$(echo "$globs" | wc -l)" -gt 30 ] || { echo "::error::could not read excludedLibs from Cargo.toml"; exit 1; }
+          bad=""
+          set -f; for g in $globs; do bad="$bad$(find "$RUNNER_TEMP/squashfs-root" -name "$g" -printf '%f ')"; done; set +f
+          if [ -n "$bad" ]; then echo "::error::the AppImage bundles system libraries (the system's must be used): $bad"; exit 1; fi
           for lib in libxkbcommon-x11 libxcb-xkb; do
             find "$RUNNER_TEMP/squashfs-root" -name "$lib.so*" | grep -q . || { echo "::error::the AppImage lacks $lib (X11 start panics without it)"; exit 1; }
           done
