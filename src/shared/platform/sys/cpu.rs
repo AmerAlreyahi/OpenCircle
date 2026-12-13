@@ -106,6 +106,12 @@ impl Load {
         let (busy, total) = system()?;
         let theirs: u64 = (helpers.iter()).filter_map(|&p| process(Some(p))).sum();
         let ours = process(None)? + theirs;
+        self.fold(busy, total, ours, helpers)
+    }
+
+    /// `sample` over the readings it took: the system's busy and total time, ours and the
+    /// helpers' (with these `helpers` in it).
+    fn fold(&mut self, busy: u64, total: u64, ours: u64, helpers: &[u32]) -> Option<f32> {
         let last = self.last.replace((busy, total, ours, helpers.to_vec()))?;
         // (another helper since: its time so far isn't in the last sample)
         let ours_then = if last.3 == helpers { last.2 } else { ours };
@@ -135,21 +141,41 @@ fn reads_the_cpu_lines_of_proc() {
 }
 
 /// Every helper of ours is left out (live translate: the OCR helper AND the
-/// graphics card's translator): a busy one never reads as a busy PC.
-#[cfg(target_os = "linux")]
+/// graphics card's translator): a busy one never reads as a busy PC. The arithmetic, over
+/// fixed readings (it does not depend on how loaded the machine running the test is).
 #[test]
 fn every_helper_of_ours_is_left_out() {
+    // the system: 500 busy of 1000 ticks, of which a helper (pid 7) used 400 and we 50
+    let (mut theirs, mut ours) = (Load::default(), Load::default());
+    assert_eq!(theirs.fold(100, 1000, 10, &[]), None);
+    assert_eq!(ours.fold(100, 1000, 10, &[7]), None);
+    let with = theirs.fold(600, 2000, 60, &[]).unwrap(); // our own 50 only
+    let without = ours.fold(600, 2000, 460, &[7]).unwrap(); // and the helper's 400
+    assert!((with - 0.45).abs() < 1e-6, "{with}");
+    assert!((without - 0.05).abs() < 1e-6, "{without}");
+    // a helper that appears later: its time so far is not in the last sample
+    let mut late = Load::default();
+    late.fold(100, 1000, 10, &[]);
+    let l = late.fold(600, 2000, 460, &[7]).unwrap();
+    assert!((l - 0.5).abs() < 1e-6, "{l}");
+}
+
+/// A helper's own CPU time is read by its pid (the part of the above that touches the OS):
+/// a busy child shows time, however loaded the PC is, once it has run at all.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_helpers_cpu_time_is_read_by_its_pid() {
     let mut busy = std::process::Command::new("sh")
         .args(["-c", "while :; do :; done"])
         .spawn()
         .unwrap();
-    let helpers = [busy.id()];
-    let (mut theirs, mut ours) = (Load::default(), Load::default());
-    let _ = (theirs.sample(&[]), ours.sample(&helpers));
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    let (with, without) = (theirs.sample(&[]).unwrap(), ours.sample(&helpers).unwrap());
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let mut ticks = process(Some(busy.id()));
+    while ticks.is_some_and(|t| t == 0) && std::time::Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        ticks = process(Some(busy.id()));
+    }
     let _ = busy.kill();
     let _ = busy.wait();
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) as f32;
-    assert!(with - without > 0.5 / cores, "{with} vs {without}");
+    assert!(ticks.is_some_and(|t| t > 0), "{ticks:?}");
 }

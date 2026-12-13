@@ -453,7 +453,8 @@ impl Decode {
             return None;
         }
         let raw = self.gst.pull_sample(sink, wait);
-        (!raw.is_null()).then_some(Sample { gst: self.gst, raw })
+        // (lazily: a Sample built for a timeout would unref NULL when dropped)
+        (!raw.is_null()).then(|| Sample { gst: self.gst, raw })
     }
 
     /// That sink has no more samples to give (or the line has no such sink).
@@ -498,12 +499,18 @@ impl Decode {
                 if ok != 0 {
                     return Ok(());
                 }
+                // a pipeline that failed says so: its words now, not after the whole wait
+                if let Some(why) = self.error() {
+                    return Err(why);
+                }
                 // not ready for a seek yet (the demuxer has not exposed its streams): wait a
                 // little for the state change, then try again
                 let (mut state, mut pending) = (0, 0);
                 let ret = (g.get_state)(self.pipe, &mut state, &mut pending, 50_000_000);
                 if ret == STATE_CHANGE_FAILURE || std::time::Instant::now() >= deadline {
-                    return Err("the recording cannot be cut without re-encoding".into());
+                    return Err(self.error().unwrap_or_else(|| {
+                        "the recording cannot be cut without re-encoding".into()
+                    }));
                 }
             }
         }
@@ -684,9 +691,16 @@ impl Feed {
     }
 
     /// One buffer of `bytes` into the appsrc `name`, stamped `pts` (the recording's own clock:
-    /// pauses are not in it, so one timing model serves both OSes); waits while the pipeline
-    /// is behind.
-    pub(crate) fn push(&self, name: &str, bytes: &[u8], pts: Duration) -> Result<(), String> {
+    /// pauses are not in it, so one timing model serves both OSes) and lasting `dur` (zero:
+    /// unknown); waits while the pipeline is behind. Without a duration the muxer cannot say
+    /// where the last buffer ends, and the file's edit list hides the last picture.
+    pub(crate) fn push(
+        &self,
+        name: &str,
+        bytes: &[u8],
+        pts: Duration,
+        dur: Duration,
+    ) -> Result<(), String> {
         let src = self.src(name).ok_or("no such source")?;
         let g = self.gst;
         // SAFETY: a fresh buffer we fill and unref (the signal takes its own reference);
@@ -710,6 +724,12 @@ impl Feed {
                 .add(BUFFER_PTS)
                 .cast::<u64>()
                 .write(pts.as_nanos() as u64);
+            if !dur.is_zero() {
+                (buf as *mut u8)
+                    .add(BUFFER_PTS + 16)
+                    .cast::<u64>()
+                    .write(dur.as_nanos() as u64);
+            }
             self.emit(src, buf)
         }
     }
@@ -1090,16 +1110,20 @@ impl Gst {
             "filesrc location={loc} ! decodebin ! audioconvert ! audioresample ! autoaudiosink"
         );
         let pipe = self.parse(&line)?;
-        // SAFETY: `pipe` is a live pipeline owned by `Play` and unreffed on drop.
-        unsafe {
-            (self.set_state)(pipe, STATE_PLAYING);
-        }
-        Ok(Play {
+        // (a `Play` first: its drop frees the pipeline on the error return too)
+        let play = Play {
             gst: self,
             pipe,
             playing: true,
             eos: false,
-        })
+        };
+        // SAFETY: `pipe` is a live pipeline owned by `play`.
+        if unsafe { (self.set_state)(pipe, STATE_PLAYING) } == STATE_CHANGE_FAILURE {
+            return Err(self
+                .bus_error(pipe)
+                .unwrap_or_else(|| "GStreamer could not play the file".into()));
+        }
+        Ok(play)
     }
 
     /// Decodes an audio file to mono 8 kHz `f32` samples, handing each to `each` as it

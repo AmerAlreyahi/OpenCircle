@@ -46,6 +46,11 @@ pub(super) struct Imp {
     audio_pushed_to_current: bool,
     /// True once the first video buffer reached `mux` and the pipeline reached `STATE_PLAYING`.
     confirmed: bool,
+    /// The sound lane was ended (`lane_ended`): nothing more can be pushed to it.
+    audio_ended: bool,
+    /// When the current pipeline was first asked whether its picture reached `mux`: the
+    /// `MUX_PROBE_WAIT` is spent once per pipeline from here, not once per frame.
+    probe_since: Option<std::time::Instant>,
 }
 
 /// H.264 encoders in preference order: hardware first, `x264enc` software fallback (R-17).
@@ -655,6 +660,78 @@ fn wants_audio(audio_only: bool, no_sound: bool, file_has: impl FnOnce() -> bool
     audio_only || (!no_sound && file_has())
 }
 
+/// The time of the last keyframe at or before `start`, found by reading the picture's
+/// compressed stream from the start (no seek: for a file the demuxer cannot seek in).
+/// `Err("cancelled")` when `cancel` is raised.
+fn key_before(
+    gst: &'static Gst,
+    src: &Path,
+    ext: &str,
+    start: Duration,
+    cancel: &AtomicBool,
+) -> Result<Option<Duration>, String> {
+    let line = copy_demux_line(|e| gst.has(e), src, ext, false, false)?;
+    let dec = gst.decode(&line)?;
+    let (mut key, mut idle) = (None, std::time::Instant::now());
+    while !dec.ended(false) && idle.elapsed() < STALL {
+        if cancel.load(Ordering::Relaxed) {
+            return Err("cancelled".into());
+        }
+        let Some(s) = dec.pull(false, Duration::from_millis(20)) else {
+            continue;
+        };
+        idle = std::time::Instant::now();
+        let Some(t) = s.pts() else { continue };
+        if t > start {
+            break;
+        }
+        if !s.is_delta() {
+            key = Some(t);
+        }
+    }
+    Ok(key)
+}
+
+/// Whether `src` is an MP4 that was never finished: it has `moof` fragments and its last 16
+/// bytes are not the `mfro` box that closes an `mfra` index. A crash leftover of the recorder is
+/// the first fragment's `moov`, then `moof` fragments, no index: a seek in it lands on the second
+/// fragment whatever the time. Not unfinished: a file without fragments (the recorder's own
+/// finished files are ftyp, mdat, moov), one that ends with `mfro`, anything unreadable.
+fn mp4_unfinished(src: &Path) -> bool {
+    std::fs::File::open(src).is_ok_and(|mut f| unfinished_in(&mut f))
+}
+
+fn unfinished_in(f: &mut (impl std::io::Read + std::io::Seek)) -> bool {
+    use std::io::SeekFrom;
+    let mut tail = [0u8; 16];
+    if f.seek(SeekFrom::End(-16)).is_ok()
+        && f.read_exact(&mut tail).is_ok()
+        && &tail[4..8] == b"mfro"
+    {
+        return false;
+    }
+    let mut at = 0u64;
+    for _ in 0..64 {
+        let mut h = [0u8; 16];
+        if f.seek(SeekFrom::Start(at)).is_err() || f.read(&mut h).unwrap_or(0) < 16 {
+            return false;
+        }
+        if &h[4..8] == b"moof" {
+            return true;
+        }
+        let size = match u32::from_be_bytes([h[0], h[1], h[2], h[3]]) {
+            1 => u64::from_be_bytes(h[8..16].try_into().expect("8 bytes")),
+            n => u64::from(n),
+        };
+        // (size 0: the box runs to the end of the file; under 8: not a box)
+        match at.checked_add(size) {
+            Some(next) if size >= 8 => at = next,
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Cuts `[start, end]` by copying the compressed streams (no encoder, no decoder): the demuxer
 /// is moved to the keyframe at or before `start` and stopped at `end`, its buffers are written to
 /// the same container again with their times moved so the file starts at 0.
@@ -674,53 +751,81 @@ pub(super) fn trim_copy(
     // the demuxer is the SOURCE's (a sound taken out of an .mp4 into an .ogg is read by qtdemux)
     let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("");
     let line = copy_demux_line(|e| gst.has(e), src, ext, audio_only, audio)?;
-    let dec = gst.decode(&line)?;
-    dec.seek_cut(start, end, Duration::from_secs(10), cancel)?;
     let check = || match cancel.load(Ordering::Relaxed) {
         true => Err("cancelled".to_string()),
         false => Ok(()),
     };
-    let mut video = Lane {
-        held: None,
-        done: audio_only,
-        past: false,
-    };
-    let mut sound = Lane {
-        held: None,
-        done: !audio,
-        past: false,
-    };
-    progress(0.0);
-    // the first buffer of each stream: its caps build the muxer side, and the picture's time is
-    // where the file starts (the keyframe at or before `start`)
-    let since = std::time::Instant::now();
-    let caps_of = |lane: &Lane| lane.held.as_ref().and_then(|(s, _)| s.caps_text());
-    let (mut v_caps, mut a_caps) = (None, None);
-    while (video.held.is_none() && !video.done) || (sound.held.is_none() && !sound.done) {
-        check()?;
-        video.fill(&dec, false)?;
-        sound.fill(&dec, true)?;
-        v_caps = v_caps.or_else(|| caps_of(&video));
-        a_caps = a_caps.or_else(|| caps_of(&sound));
-        // the demuxer may hand out a frame or two from before the keyframe: a copy begins on
-        // the keyframe itself
-        if video.held.as_ref().is_some_and(|(s, _)| s.is_delta()) {
-            video.held = None;
-        }
-        // a sound alone has no keyframes: its copy begins at the in-point (the demuxer starts
-        // on the page before it)
-        if audio_only && sound.held.as_ref().is_some_and(|(_, t)| *t < start) {
-            sound.held = None;
-        }
-        if since.elapsed() > STALL {
-            return Err("the recording gave no data to copy".into());
-        }
+    // `floor`: the keyframe to begin on when the demuxer could not seek to the in-point (a
+    // fragmented file that was never finished lands on its second fragment whatever the
+    // in-point): then the file is read from its start and the pictures before it are dropped
+    let mut floor: Option<Duration> = None;
+    // (a file that was never finished is known beforehand; any other that did not seek well
+    // is found out below, by its first picture)
+    if !audio_only && start > Duration::ZERO && ext == "mp4" && mp4_unfinished(src) {
+        floor = key_before(gst, src, ext, start, cancel)?;
     }
-    let base = match audio_only {
-        true => sound.held.as_ref().map(|(_, t)| *t),
-        false => video.held.as_ref().map(|(_, t)| *t),
-    }
-    .ok_or("the recording has nothing to copy")?;
+    let (dec, mut video, mut sound, v_caps, a_caps, base) = loop {
+        let dec = gst.decode(&line)?;
+        if floor.is_none() {
+            dec.seek_cut(start, end, Duration::from_secs(10), cancel)?;
+        }
+        let mut video = Lane {
+            held: None,
+            done: audio_only,
+            past: false,
+        };
+        let mut sound = Lane {
+            held: None,
+            done: !audio,
+            past: false,
+        };
+        progress(0.0);
+        // the first buffer of each stream: its caps build the muxer side, and the picture's
+        // time is where the file starts (the keyframe at or before `start`)
+        let mut since = std::time::Instant::now();
+        let caps_of = |lane: &Lane| lane.held.as_ref().and_then(|(s, _)| s.caps_text());
+        let (mut v_caps, mut a_caps) = (None, None);
+        while (video.held.is_none() && !video.done) || (sound.held.is_none() && !sound.done) {
+            check()?;
+            video.fill(&dec, false)?;
+            sound.fill(&dec, true)?;
+            v_caps = v_caps.or_else(|| caps_of(&video));
+            a_caps = a_caps.or_else(|| caps_of(&sound));
+            // the demuxer may hand out a frame or two from before the keyframe: a copy begins
+            // on the keyframe itself
+            if video
+                .held
+                .as_ref()
+                .is_some_and(|(s, t)| s.is_delta() || floor.is_some_and(|k| *t < k))
+            {
+                video.held = None;
+                since = std::time::Instant::now();
+            }
+            // a sound alone has no keyframes: its copy begins at the in-point (the demuxer
+            // starts on the page before it)
+            if audio_only && sound.held.as_ref().is_some_and(|(_, t)| *t < start) {
+                sound.held = None;
+            }
+            if since.elapsed() > STALL {
+                return Err("the recording gave no data to copy".into());
+            }
+        }
+        let base = match audio_only {
+            true => sound.held.as_ref().map(|(_, t)| *t),
+            false => video.held.as_ref().map(|(_, t)| *t),
+        }
+        .ok_or("the recording has nothing to copy")?;
+        // a picture that begins after the in-point was not the keyframe before it
+        if floor.is_none()
+            && !audio_only
+            && base > start
+            && let Some(key) = key_before(gst, src, ext, start, cancel)?.filter(|k| *k < base)
+        {
+            floor = Some(key);
+            continue;
+        }
+        break (dec, video, sound, v_caps, a_caps, base);
+    };
     let mux = copy_mux_line(|e| gst.has(e), dst, v_caps.as_deref(), a_caps.as_deref())?;
     let names: &[&'static str] = match (v_caps.is_some(), a_caps.is_some()) {
         (true, true) => &["vsrc", "asrc"],
@@ -865,6 +970,11 @@ fn pipeline(path: &Path, video: Option<VideoFmt>, audio: bool, threads: u32) -> 
     pipeline_with(path, video, audio, threads, H264Enc::X264)
 }
 
+/// How long `bytes` of the recorder's sound last (F32 stereo at 48 kHz: 8 bytes a frame).
+fn sound_len(bytes: &[u8]) -> Duration {
+    Duration::from_nanos(bytes.len() as u64 / 8 * 1_000_000_000 / 48_000)
+}
+
 fn source_names(video: bool, audio: bool) -> &'static [&'static str] {
     match (video, audio) {
         (true, true) => &["vsrc", "asrc"],
@@ -934,6 +1044,8 @@ impl Imp {
                         pending_audio: Vec::new(),
                         audio_pushed_to_current: false,
                         confirmed,
+                        audio_ended: false,
+                        probe_since: None,
                     });
                 }
                 Err(why) => {
@@ -1002,7 +1114,10 @@ impl Imp {
             if feed.video_reached_mux() {
                 true
             } else {
-                feed.wait_for_video_at_mux(MUX_PROBE_WAIT)?
+                // the wait is spent once: later frames only look (an encoder with frames of
+                // latency would otherwise hold the capture for half a second a frame)
+                let since = *self.probe_since.get_or_insert_with(std::time::Instant::now);
+                feed.wait_for_video_at_mux(MUX_PROBE_WAIT.saturating_sub(since.elapsed()))?
             }
         };
         if !video_at_mux {
@@ -1010,11 +1125,11 @@ impl Imp {
         }
         if self.audio {
             if !self.audio_pushed_to_current && !self.pending_audio.is_empty() {
-                let feed = self.feed.as_ref().ok_or("the writer is closed")?;
-                for (bytes, pts) in &self.pending_audio {
-                    feed.push("asrc", bytes, *pts)?;
-                }
+                self.push_pending_audio()?;
                 self.audio_pushed_to_current = true;
+                if self.audio_ended {
+                    self.lane_ended(true, Duration::ZERO);
+                }
             }
             if self.audio_pushed_to_current {
                 let playing = self
@@ -1039,6 +1154,22 @@ impl Imp {
         Ok(())
     }
 
+    /// How long one picture lasts (the muxer closes the last one with it).
+    fn frame_len(&self) -> Duration {
+        self.video.map_or(Duration::ZERO, |v| {
+            Duration::from_nanos(1_000_000_000 / u64::from(v.fps.max(1)))
+        })
+    }
+
+    /// Pushes the held sound to the current pipeline.
+    fn push_pending_audio(&self) -> Result<(), String> {
+        let feed = self.feed.as_ref().ok_or("the writer is closed")?;
+        for (bytes, pts) in &self.pending_audio {
+            feed.push("asrc", bytes, *pts, sound_len(bytes))?;
+        }
+        Ok(())
+    }
+
     /// Switches to the next fallback pipeline, replaying all buffered early video frames (and early
     /// audio once video reaches `mux`) until one pipeline confirms or all fallbacks fail.
     fn try_fallbacks(&mut self, mut last_err: String) -> Result<(), String> {
@@ -1052,17 +1183,18 @@ impl Imp {
             drop(self.feed.take());
             let _ = std::fs::remove_file(&self.path);
             self.audio_pushed_to_current = false;
+            self.probe_since = None;
             match gst.feed(&line, names) {
                 Ok(feed) => {
                     self.feed = Some(feed);
                     let mut push_err = None;
                     for (frame, pts) in &self.pending_video {
-                        if let Err(why) = self
-                            .feed
-                            .as_ref()
-                            .ok_or("the writer is closed")?
-                            .push("vsrc", frame, *pts)
-                        {
+                        if let Err(why) = self.feed.as_ref().ok_or("the writer is closed")?.push(
+                            "vsrc",
+                            frame,
+                            *pts,
+                            self.frame_len(),
+                        ) {
                             push_err = Some(why);
                             break;
                         }
@@ -1109,7 +1241,7 @@ impl Imp {
         }
         if self.confirmed || self.fallbacks.is_empty() {
             let feed = self.feed.as_ref().ok_or("the writer is closed")?;
-            feed.push("vsrc", bgrx, pts)?;
+            feed.push("vsrc", bgrx, pts, self.frame_len())?;
             if let Some(err) = feed.error() {
                 return Err(err);
             }
@@ -1120,7 +1252,7 @@ impl Imp {
             .feed
             .as_ref()
             .ok_or("the writer is closed")?
-            .push("vsrc", bgrx, pts)
+            .push("vsrc", bgrx, pts, self.frame_len())
             .and_then(|()| self.check_and_confirm_current());
         if let Err(err) = step {
             return self.try_fallbacks(err);
@@ -1152,11 +1284,11 @@ impl Imp {
                 let feed = self.feed.as_ref().ok_or("the writer is closed")?;
                 if !self.audio_pushed_to_current {
                     for (buf, t) in &self.pending_audio {
-                        feed.push("asrc", buf, *t)?;
+                        feed.push("asrc", buf, *t, sound_len(buf))?;
                     }
                     self.audio_pushed_to_current = true;
                 } else {
-                    feed.push("asrc", bytes, pts)?;
+                    feed.push("asrc", bytes, pts, sound_len(bytes))?;
                 }
                 if feed.wait_for_playing(PLAYING_WAIT)? {
                     self.mark_confirmed();
@@ -1169,7 +1301,7 @@ impl Imp {
             return Ok(());
         }
         let feed = self.feed.as_ref().ok_or("the writer is closed")?;
-        feed.push("asrc", bytes, pts)?;
+        feed.push("asrc", bytes, pts, sound_len(bytes))?;
         if let Some(err) = feed.error() {
             return Err(err);
         }
@@ -1181,6 +1313,18 @@ impl Imp {
 
     /// That source has nothing more: it is ended, the muxer stops waiting for it.
     pub(super) fn lane_ended(&mut self, audio: bool, _at: Duration) {
+        self.audio_ended |= audio;
+        // the sound held back for a fallback goes in before its lane is closed: an ended lane
+        // that never got a buffer leaves a track the file cannot be opened with
+        if audio && self.audio && !self.audio_pushed_to_current {
+            match self.push_pending_audio() {
+                Ok(()) => self.audio_pushed_to_current = true,
+                // (`finish` tries again and reports it)
+                Err(why) => crate::log!(
+                    "[opencircle] recording: the held sound could not be written before its lane ended: {why}"
+                ),
+            }
+        }
         let Some(feed) = &self.feed else { return };
         match (audio, self.audio, self.video.is_some()) {
             (true, true, _) => feed.end("asrc"),
@@ -1193,18 +1337,32 @@ impl Imp {
     pub(super) fn abandon(self) {}
 
     pub(super) fn finish(mut self) -> Result<(), String> {
-        if self.audio && !self.audio_pushed_to_current && !self.pending_audio.is_empty() {
+        // a push that fails (the sound lane was ended while its sound was held) must not keep
+        // the end of stream from the muxer: the file would be empty
+        let mut first_err = None;
+        if self.audio && !self.audio_pushed_to_current {
             let pending = std::mem::take(&mut self.pending_audio);
             self.pending_audio_bytes = 0;
             if let Some(feed) = self.feed.as_ref() {
                 for (bytes, pts) in pending {
-                    feed.push("asrc", &bytes, pts)?;
+                    if let Err(why) = feed.push("asrc", &bytes, pts, sound_len(&bytes)) {
+                        first_err = Some(why);
+                        break;
+                    }
+                }
+                // (a lane that was ended while its sound was held still gets the sound first)
+                if first_err.is_none() && self.audio_ended {
+                    feed.end("asrc");
                 }
             }
         }
-        match self.feed.take() {
+        let done = match self.feed.take() {
             Some(feed) => feed.finish(CLOSE, &self.path),
             None => Err("the writer is closed".into()),
+        };
+        match first_err {
+            Some(why) => done.and(Err(why)),
+            None => done,
         }
     }
 }
@@ -1932,12 +2090,14 @@ mod tests {
         let out = dir.join("rec.mp4");
         let fmt = VideoFmt::of(64, 64, 30);
         let good = pipeline_with(&out, Some(fmt), true, 2, H264Enc::X264);
-        // Deliberately broken caps between queue and x264enc: parse_launch succeeds,
-        // set_state(PLAYING) returns ASYNC, appsrc push returns OK while queued, and then
-        // `not-negotiated` arrives asynchronously on the bus.
+        // Caps the pictures cannot meet (a 16 x 16 size for 64 x 64 pictures) between queue and
+        // x264enc: the line links and starts (an unlinkable format such as GRAY16_LE is refused
+        // when the line is built, and `try_fallbacks` never runs), set_state(PLAYING) returns
+        // ASYNC, appsrc push returns OK while queued, and then `not-negotiated` arrives
+        // asynchronously on the bus.
         let bad = good.replace(
             "video/x-raw,format=I420 ! queue ! x264enc",
-            "video/x-raw,format=GRAY16_LE ! queue ! x264enc",
+            "video/x-raw,format=I420,width=16,height=16 ! queue ! x264enc",
         );
         assert_ne!(bad, good);
 
@@ -1974,6 +2134,14 @@ mod tests {
         }
         imp.video(&frame, Duration::ZERO)
             .expect("fallback to x264enc succeeds");
+        // (the encoder gives its first buffer a frame or two later: the next frames confirm it)
+        for i in 1..30u64 {
+            if imp.confirmed {
+                break;
+            }
+            imp.video(&frame, Duration::from_millis(i * 33))
+                .expect("frame after the fallback");
+        }
         assert!(
             imp.confirmed,
             "confirmed once first buffer reached mux and pipeline is PLAYING"
@@ -1986,7 +2154,7 @@ mod tests {
         assert!(imp.pending_audio.is_empty());
 
         // Write a few more frames + audio and finish cleanly.
-        for i in 1..5u64 {
+        for i in 30..35u64 {
             let pts = Duration::from_millis(i * 33);
             imp.video(&frame, pts).expect("video frame");
             imp.audio(&pcm, pts).expect("audio chunk");
@@ -2031,6 +2199,8 @@ mod tests {
             pending_audio: Vec::new(),
             audio_pushed_to_current: false,
             confirmed: false,
+            audio_ended: false,
+            probe_since: None,
         };
         let frame_4k = vec![0u8; 3840 * 2160 * 4]; // 33,177,600 bytes (~31.6 MiB)
         let mut kept = 0usize;
@@ -2083,6 +2253,8 @@ mod tests {
             pending_audio: Vec::new(),
             audio_pushed_to_current: false,
             confirmed: false,
+            audio_ended: false,
+            probe_since: None,
         };
         let chunk = vec![0u8; 1024 * 1024];
         let kept = (0..20u64)
@@ -2092,5 +2264,449 @@ mod tests {
         assert_eq!(imp.pending_audio_bytes, MAX_PENDING_AUDIO_BYTES);
         imp.mark_confirmed();
         assert_eq!(imp.pending_audio_bytes, 0);
+    }
+
+    // ---- hunt 064 regressions: the real recorder and copy cut (skipped without the plugins) ----
+
+    /// The real plugins the recorder and the copy cut need, or `None` (CI has none: skipped).
+    fn real_plugins() -> Option<&'static Gst> {
+        Gst::get().filter(|g| {
+            [
+                "x264enc",
+                "mp4mux",
+                "opusenc",
+                "qtdemux",
+                "appsrc",
+                "decodebin",
+            ]
+            .iter()
+            .all(|e| g.has(e))
+        })
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("oc-h064-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A 320 x 240 BGRx picture; its green byte is the frame number (mod 200).
+    fn tagged_frame(n: u32) -> Vec<u8> {
+        let mut f = vec![0u8; 320 * 240 * 4];
+        for (i, px) in f.chunks_mut(4).enumerate() {
+            let top = i / 320 < 120;
+            px.copy_from_slice(&if top {
+                [30, (n % 200) as u8, 220, 255]
+            } else {
+                [220, (n % 200) as u8, 30, 255]
+            });
+        }
+        f
+    }
+
+    /// 1600 stereo frames (33 ms) of a tone.
+    fn tone_of(n: u32) -> Vec<f32> {
+        (0..1600u32)
+            .flat_map(|k| {
+                let t = (n * 1600 + k) as f32;
+                let s = (t * 440.0 * std::f32::consts::TAU / 48_000.0).sin() * 0.3;
+                [s, s]
+            })
+            .collect()
+    }
+
+    fn at_frame(n: u32) -> Duration {
+        Duration::from_nanos(u64::from(n) * 1_000_000_000 / 30)
+    }
+
+    /// Records `frames` frames of picture and sound into `imp`; the wall time it took.
+    fn drive(imp: &mut Imp, frames: std::ops::Range<u32>) -> Duration {
+        let start = std::time::Instant::now();
+        for n in frames {
+            imp.video_bgrx(&tagged_frame(n), at_frame(n)).unwrap();
+            imp.audio(&tone_of(n), at_frame(n)).unwrap();
+        }
+        start.elapsed()
+    }
+
+    fn drive_video(imp: &mut Imp, frames: std::ops::Range<u32>) {
+        for n in frames {
+            imp.video_bgrx(&tagged_frame(n), at_frame(n)).unwrap();
+        }
+    }
+
+    /// Two candidates for a recording to `path`: the first has `lookahead` frames of latency (a
+    /// hardware encoder warming up), the second is the plain software one.
+    fn slow_then_x264(path: &Path, lookahead: u32) -> Vec<(String, String)> {
+        let v = VideoFmt::of(320, 240, 30);
+        let good = pipeline_with(path, Some(v), true, 2, H264Enc::X264);
+        let slow = good.replacen(
+            "tune=zerolatency",
+            &format!("rc-lookahead={lookahead} sync-lookahead=0"),
+            1,
+        );
+        assert_ne!(slow, good);
+        vec![("slow".into(), slow), ("x264".into(), good)]
+    }
+
+    /// Whether the MP4 at `out` has a sound buffer (read through the copy demux, no decoder).
+    fn has_sound(gst: &'static Gst, out: &Path) -> bool {
+        let line = copy_demux_line(|e| gst.has(e), out, "mp4", false, true).unwrap();
+        let dec = gst.decode(&line).unwrap();
+        let t = std::time::Instant::now();
+        let mut sound = false;
+        while !sound && !dec.ended(true) && t.elapsed() < Duration::from_secs(5) {
+            let _ = dec.pull(false, Duration::from_millis(10));
+            sound = dec.pull(true, Duration::from_millis(20)).is_some();
+        }
+        sound
+    }
+
+    /// Hunt 064 gst-1: a push that fails in `finish` (the sound lane ended while its sound was
+    /// still held, the encoder not yet confirmed) must not keep the end of stream from the muxer:
+    /// the file stays playable.
+    #[test]
+    fn h064_1_finish_sends_the_end_of_stream_when_the_held_sound_cannot_be_pushed() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("finish");
+        let out = dir.join("rec.mp4");
+        let pipes = slow_then_x264(&out, 60);
+        let mut imp =
+            Imp::open_pipelines(gst, &out, Some(VideoFmt::of(320, 240, 30)), true, pipes).unwrap();
+        // (a sound under a fifth of the picture's length is dropped by the demuxer as a preview)
+        drive(&mut imp, 0..20);
+        assert!(
+            !imp.confirmed && !imp.pending_audio.is_empty(),
+            "sound is held"
+        );
+        imp.lane_ended(true, at_frame(20));
+        drive_video(&mut imp, 20..60);
+        imp.finish().expect("finish");
+        assert!(
+            picture_of(&out).is_some_and(|(n, ..)| n > 0),
+            "a playable picture"
+        );
+        assert!(has_sound(gst, &out), "the held sound is in the file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hunt 064 gst-1: whatever fails pushing the held sound, `finish` still ends the stream: the
+    /// muxer closes the file (it used to stay 0 bytes) and the failure is still reported.
+    #[test]
+    fn h064_1_finish_closes_the_file_after_a_failed_push_and_reports_it() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("finish2");
+        let out = dir.join("rec.mp4");
+        let pipes = slow_then_x264(&out, 60);
+        let mut imp =
+            Imp::open_pipelines(gst, &out, Some(VideoFmt::of(320, 240, 30)), true, pipes).unwrap();
+        drive(&mut imp, 0..10);
+        // the sound lane is ended behind the recorder's back: the held sound cannot be pushed
+        imp.feed.as_ref().unwrap().end("asrc");
+        assert!(imp.finish().is_err(), "the failed push is reported");
+        assert!(
+            std::fs::metadata(&out).is_ok_and(|m| m.len() > 0),
+            "the stream was ended"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hunt 064 gst-2: an encoder with frames of latency in front of a fallback must not hold the
+    /// caller for `MUX_PROBE_WAIT` on every frame (the capture's queue then drops frames): the
+    /// wait is spent once.
+    #[test]
+    fn h064_2_a_slow_first_encoder_does_not_block_every_frame() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("slow");
+        let out = dir.join("rec.mp4");
+        let pipes = slow_then_x264(&out, 20);
+        let mut imp =
+            Imp::open_pipelines(gst, &out, Some(VideoFmt::of(320, 240, 30)), true, pipes).unwrap();
+        let wall = drive(&mut imp, 0..60);
+        imp.finish().expect("finish");
+        // 2 s of frames: one wait of 0.5 s at most, never 13 s
+        assert!(wall < Duration::from_secs(4), "60 frames took {wall:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    /// A recording of `frames` frames (2 s fragments), finished or left as a crash leaves it.
+    fn record_clip(path: &Path, gst: &'static Gst, frames: u32, finish: bool) {
+        let v = VideoFmt::of(320, 240, 30);
+        let good = pipeline_with(path, Some(v), true, 2, H264Enc::X264);
+        let mut imp =
+            Imp::open_pipelines(gst, path, Some(v), true, vec![("x264".into(), good)]).unwrap();
+        drive(&mut imp, 0..frames);
+        match finish {
+            true => imp.finish().unwrap(),
+            false => {
+                std::thread::sleep(Duration::from_millis(500));
+                imp.abandon()
+            }
+        }
+    }
+
+    /// Hunt 064 gst-4: a file the demuxer cannot read fails the copy at once with the pipeline's
+    /// own words, not after the 10 s wait with "cannot be cut without re-encoding".
+    #[test]
+    fn h064_4_copy_cut_of_an_unreadable_file_fails_fast_with_the_cause() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("seek");
+        let whole = dir.join("whole.mp4");
+        record_clip(&whole, gst, 90, true);
+        let bytes = std::fs::read(&whole).unwrap();
+        let cut = dir.join("truncated.mp4");
+        std::fs::write(&cut, &bytes[..bytes.len() / 3]).unwrap();
+        let stop = AtomicBool::new(false);
+        let t = std::time::Instant::now();
+        let r = trim_copy(
+            &cut,
+            &dir.join("out.mp4"),
+            Duration::from_secs(1),
+            Duration::from_secs(2),
+            false,
+            false,
+            &stop,
+            &mut |_| {},
+        );
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "took {:?}",
+            t.elapsed()
+        );
+        let why = r.expect_err("a truncated file cannot be cut");
+        assert!(!why.contains("re-encoding"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hunt 064 gst-5: a pull that times out builds no sample, so nothing is unreffed: no
+    /// GStreamer-CRITICAL ("gst_mini_object_unref: assertion 'mini_object != NULL' failed").
+    #[test]
+    fn h064_5_a_timed_out_pull_logs_no_critical() {
+        let Some(gst) = Gst::get().filter(|g| g.has("appsrc") && g.has("appsink")) else {
+            return eprintln!("GStreamer app elements missing, not run");
+        };
+        static CRITICALS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let handler = gtk::glib::log_set_handler(
+            Some("GStreamer"),
+            gtk::glib::LogLevels::all(),
+            false,
+            false,
+            |_, _, msg| {
+                if msg.contains("mini_object") {
+                    CRITICALS.fetch_add(1, Ordering::SeqCst);
+                }
+            },
+        );
+        // nothing is ever pushed into the source: every pull times out
+        let dec = gst.decode("appsrc name=none ! appsink name=vsink").unwrap();
+        for _ in 0..3 {
+            assert!(dec.pull(false, Duration::from_millis(30)).is_none());
+        }
+        drop(dec);
+        gtk::glib::log_remove_handler(Some("GStreamer"), handler);
+        assert_eq!(
+            CRITICALS.load(Ordering::SeqCst),
+            0,
+            "a NULL sample was unreffed"
+        );
+    }
+    /// Hunt 064 gst-3: a copy cut begins on the keyframe at or before the in-point, also of a
+    /// fragmented file that was never finished (it used to begin on its second fragment, whatever
+    /// the in-point).
+    #[test]
+    fn h064_3_copy_cut_of_a_crash_leftover_honours_the_in_point() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("inpoint");
+        for finished in [true, false] {
+            let src = dir.join(format!("rec-{finished}.mp4"));
+            record_clip(&src, gst, 240, finished);
+            let keys = keyframes_of(&src);
+            for start in [1.0f64, 2.5, 4.0] {
+                let end = start + 2.0;
+                let out = dir.join(format!("cut-{finished}-{start}.mp4"));
+                let stop = AtomicBool::new(false);
+                trim_copy(
+                    &src,
+                    &out,
+                    Duration::from_secs_f64(start),
+                    Duration::from_secs_f64(end),
+                    false,
+                    false,
+                    &stop,
+                    &mut |_| {},
+                )
+                .unwrap();
+                let key = keys
+                    .iter()
+                    .rev()
+                    .find(|k| **k <= start + 1e-6)
+                    .copied()
+                    .unwrap_or(0.0);
+                let kept = length_of(&out).expect("a cut with a length").as_secs_f64();
+                assert!(
+                    kept + 0.1 >= end - key - 1.0 / 30.0 && kept <= end - key + 0.1,
+                    "finished={finished} {start}-{end}: kept {kept:.3} s, the key is at {key:.3}"
+                );
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hunt 064 gst-6: every picture a recording was given is shown by a player that honours the
+    /// MP4's edit list (the last one used to be cut off: 89 of 90).
+    #[test]
+    fn h064_6_a_recording_shows_every_frame_it_was_given() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        if std::process::Command::new("ffprobe")
+            .arg("-version")
+            .output()
+            .is_err()
+        {
+            return eprintln!("ffprobe missing, not run");
+        }
+        let dir = scratch("frames");
+        let out = dir.join("rec.mp4");
+        record_clip(&out, gst, 90, true);
+        let probe = std::process::Command::new("ffprobe")
+            .args(["-v", "error", "-count_frames", "-select_streams", "v:0"])
+            .args(["-show_entries", "stream=nb_read_frames", "-of", "csv=p=0"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&probe.stdout).trim().to_string();
+        assert_eq!(shown, "90", "frames a player shows out of 90 pushed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Hunt 064 gst-1 (review): a sound lane that was ended while its sound was still held back
+    /// (after a late fallback the new pipeline has had none of it) gets the sound before the end
+    /// of stream: the track is not empty.
+    #[test]
+    fn h064_1_finish_pushes_the_held_sound_of_an_ended_lane_first() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("finish3");
+        let out = dir.join("rec.mp4");
+        let pipes = slow_then_x264(&out, 60);
+        let mut imp =
+            Imp::open_pipelines(gst, &out, Some(VideoFmt::of(320, 240, 30)), true, pipes).unwrap();
+        drive(&mut imp, 0..20);
+        assert!(!imp.audio_pushed_to_current && !imp.pending_audio.is_empty());
+        imp.audio_ended = true;
+        drive_video(&mut imp, 20..60);
+        imp.finish().expect("finish");
+        assert!(has_sound(gst, &out), "the held sound is in the file");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An MP4 box of `kind` with `body` bytes of payload.
+    fn bx(kind: &[u8; 4], body: usize) -> Vec<u8> {
+        let mut b = ((body + 8) as u32).to_be_bytes().to_vec();
+        b.extend(kind);
+        b.resize(body + 8, 0);
+        b
+    }
+
+    fn unfinished(parts: &[Vec<u8>]) -> bool {
+        unfinished_in(&mut std::io::Cursor::new(parts.concat()))
+    }
+
+    /// Review of hunt 064 gst-3: which MP4s are "never finished" (read from their start).
+    #[test]
+    fn h064_3_mp4_unfinished_tells_a_crash_leftover_from_the_other_layouts() {
+        let (ftyp, mdat, moov, moof) = (
+            bx(b"ftyp", 16),
+            bx(b"mdat", 64),
+            bx(b"moov", 32),
+            bx(b"moof", 32),
+        );
+        // our finished file: no fragments
+        assert!(!unfinished(&[ftyp.clone(), mdat.clone(), moov.clone()]));
+        // a crash leftover: the first fragment's moov, then fragments, no index
+        assert!(unfinished(&[
+            ftyp.clone(),
+            mdat.clone(),
+            moov.clone(),
+            moof.clone(),
+            mdat.clone()
+        ]));
+        // fragments with the index closed by mfro (another tool's finished file)
+        let mfro = [&16u32.to_be_bytes()[..], b"mfro", &[0; 8]].concat();
+        assert!(!unfinished(&[
+            ftyp.clone(),
+            moov.clone(),
+            moof.clone(),
+            mdat.clone(),
+            bx(b"mfra", 8),
+            mfro
+        ]));
+        // a file cut short, or empty
+        assert!(!unfinished(&[ftyp.clone(), bx(b"mdat", 64)[..20].to_vec()]));
+        assert!(!unfinished(&[]));
+        // a leftover cut inside its last fragment is still a leftover
+        let cut = [ftyp.clone(), moov.clone(), moof.clone(), mdat.clone()].concat();
+        assert!(unfinished_in(&mut std::io::Cursor::new(
+            cut[..cut.len() - 10].to_vec()
+        )));
+        // a size of 0 (to the end of the file) and a size under a header end the walk
+        assert!(!unfinished(&[
+            ftyp.clone(),
+            vec![0; 4],
+            b"mdat".to_vec(),
+            vec![0; 40],
+            moof.clone()
+        ]));
+        assert!(!unfinished(&[
+            ftyp.clone(),
+            vec![0, 0, 0, 4],
+            b"free".to_vec(),
+            vec![0; 40],
+            moof.clone()
+        ]));
+        // garbage, and 64-bit sizes that overflow the walk
+        assert!(!unfinished(&[vec![0x42; 200]]));
+        let big = [&1u32.to_be_bytes()[..], b"mdat", &u64::MAX.to_be_bytes()].concat();
+        assert!(!unfinished(&[ftyp.clone(), big, vec![0; 40], moof.clone()]));
+        let near = [
+            &1u32.to_be_bytes()[..],
+            b"mdat",
+            &(u64::MAX - 20).to_be_bytes(),
+        ]
+        .concat();
+        assert!(!unfinished(&[ftyp, near, vec![0; 40]]));
+    }
+
+    /// Review of hunt 064 gst-3: the scan for the keyframe before the in-point stops when cancelled.
+    #[test]
+    fn h064_3_key_before_stops_when_cancelled() {
+        let Some(gst) = real_plugins() else {
+            return eprintln!("GStreamer plugins missing, not run");
+        };
+        let dir = scratch("keycancel");
+        let src = dir.join("rec.mp4");
+        record_clip(&src, gst, 60, true);
+        let stop = AtomicBool::new(true);
+        let r = key_before(gst, &src, "mp4", Duration::from_secs(1), &stop);
+        assert_eq!(r, Err("cancelled".to_string()));
+        let go = AtomicBool::new(false);
+        assert!(
+            key_before(gst, &src, "mp4", Duration::from_secs(1), &go)
+                .unwrap()
+                .is_some()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

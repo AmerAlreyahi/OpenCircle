@@ -319,7 +319,9 @@ mod tests {
         crate::shared::config::with_test_config(Config::default(), || {
             let mut app = session();
             assert_eq!(app.tips.active, Some(Tip::Bar));
+            // the fade counts from a known start, so a slow session() under load can't eat the margin
             let t0 = Instant::now();
+            app.tips.fade = Some(Countdown::new(Dismiss::once(tips::FADE_MS), t0));
             let _ = app.tip_beat(t0 + Duration::from_secs(7));
             assert_eq!(app.tips.active, Some(Tip::Bar), "still there at 7 s");
             let _ = app.tip_beat(t0 + Duration::from_secs(9));
