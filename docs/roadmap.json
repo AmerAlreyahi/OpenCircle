@@ -474,7 +474,7 @@
     {
       "version": "0.6.3",
       "name": "Bug fixes, stability + UX enhancements",
-      "status": "in-progress",
+      "status": "shipped",
       "why": "Owner 2026-12-12: the reviewed speed work and the bug-hunt fixes ship as a patch before 0.7.0.",
       "outcome": "Faster recording, trim, translate and exports; 26 bug-hunt fixes; #169 Wayland HiDPI capture; softer window buttons, borderless main cards, inner padding on scrolling cards.",
       "items": [
@@ -507,13 +507,9 @@
           "id": "B-06",
           "title": "Release-gate fixes: AppImage no longer bundles system libraries (Ubuntu 24.04 recording/tray/long capture), PulseAudio 256-byte cookie, window bottom rim on Windows (all normal windows, physical px), What's new scrollbar room + capital",
           "status": "done"
-        },
-        {
-          "id": "B-05",
-          "title": "Known issue: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
-          "status": "todo"
         }
-      ]
+      ],
+      "shipped": "2026-12-13"
     },
     {
       "version": "0.6.4",
@@ -534,6 +530,11 @@
           "depends": [
             "U-01"
           ]
+        },
+        {
+          "id": "B-07",
+          "title": "Carried from 0.6.3: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
+          "status": "todo"
         }
       ]
     },
