@@ -6041,8 +6041,9 @@ mod hunt064 {
     fn history_clear_keeps_the_recordings_until_its_undo_pill_is_over() {
         use crate::app::windows::Msg;
         use crate::shared::history::{Counts, Kind, tidy_in};
+        // `recent` sits in its own test folder, so its `recent-cleared` sibling is this test's alone
         let make = |tag: &str, names: [&str; 2]| {
-            let dir = crate::shared::paths::test_dir(tag);
+            let dir = crate::shared::paths::test_dir(tag).join("recent");
             let rec = dir.join("recordings");
             std::fs::create_dir_all(&rec).unwrap();
             for n in names {

@@ -2299,3 +2299,11 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   Version (owner, 2026-12-15): the Store refuses a version starting with 0, so the NEXT release is v1.0.0 for every
   package (app, Setup, portable, Linux, Store 1.0.0.0); it carries the stability pass + the MSIX. The Normaliser studies
   move to the release after it (number given at release).
+  Store updates (owner, 2026-12-15: "when a new release comes, no matter the install method, all users should have the
+  latest version"): automatic. When the owner PUBLISHES a GitHub release, a workflow uploads that version's MSIX to Partner
+  Center with Microsoft's msstore CLI (Entra app credentials in GitHub Actions secrets, set by the owner) and the Store
+  publishes it after certification. The first submission is the owner's, by hand. No secrets in the repo or chat.
+  UPDATE (owner, 2026-12-15): the free Entra directory path asked for a business tax number (TIN), which the owner
+  (an individual developer) doesn't have, so it was stopped. Store updates are uploaded BY HAND for now: at every published
+  release the lead hands the owner that version's MSIX and reminds him to submit it (new submission -> Packages -> Submit).
+  The automatic msstore job stays in the workflow and skips while the secrets are missing.

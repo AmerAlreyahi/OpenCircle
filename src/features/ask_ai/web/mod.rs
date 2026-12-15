@@ -361,7 +361,7 @@ pub(crate) fn answer(
     cfg: &AiConfig,
     key: Option<&Secret>,
     messages: &[Message],
-    mut on_delta: impl FnMut(&str) -> ControlFlow<()>,
+    on_delta: impl FnMut(&str) -> ControlFlow<()>,
     mut on_web: impl FnMut(Web),
     search: impl Fn(&str) -> Option<Vec<Hit>>,
     open: impl Fn(&str) -> Result<String, String>,
@@ -374,7 +374,11 @@ pub(crate) fn answer(
     convo.insert(at, Message::new(Role::System, GUIDE));
     let tools = tools();
     let (mut stopped, mut down) = (false, false);
+    let fresh = std::cell::Cell::new(false);
+    let mut on_delta = paragraphs(on_delta, &fresh);
     for round in 0..=ROUNDS {
+        // text after a tool round is a new paragraph
+        fresh.set(round > 0);
         let reply = super::ask_tools(cfg, key, &convo, &tools, |p| {
             said.push_str(p);
             let flow = on_delta(p);
@@ -472,6 +476,7 @@ pub(crate) fn answer(
     if stopped {
         return Ok(());
     }
+    fresh.set(true);
     // no answer yet (rounds ran out, a round failed, the model said nothing)
     let note = match (sources.is_empty(), down) {
         (false, _) => with_results(&sources),
@@ -481,6 +486,26 @@ pub(crate) fn answer(
     plain(
         cfg, key, messages, note, &sources, &opened, on_delta, on_web,
     )
+}
+
+/// `on_delta`, but the first text while `fresh` is set (a new block or tool
+/// round) starts a new paragraph: "\n\n" first, unless the text so far is
+/// empty or already ends in a newline. Deltas within a block pass unchanged.
+pub(crate) fn paragraphs<'a>(
+    mut on_delta: impl FnMut(&str) -> ControlFlow<()> + 'a,
+    fresh: &'a std::cell::Cell<bool>,
+) -> impl FnMut(&str) -> ControlFlow<()> + 'a {
+    let mut tail = None::<char>;
+    move |p| {
+        if p.is_empty() {
+            return on_delta(p);
+        }
+        if fresh.replace(false) && tail.is_some_and(|c| c != '\n') {
+            on_delta("\n\n")?;
+        }
+        tail = p.chars().last();
+        on_delta(p)
+    }
 }
 
 /// The note that carries search results to a model answering without tools.

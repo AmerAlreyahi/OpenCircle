@@ -199,6 +199,67 @@ fn cfg(url: String) -> AiConfig {
     }
 }
 
+/// A round that writes `said`, then calls the search tool.
+fn said_then_call(said: &str) -> String {
+    let say =
+        format!("data: {{\"choices\":[{{\"index\":0,\"delta\":{{\"content\":\"{said}\"}}}}]}}\n\n");
+    say + &call("c1", "web_search", r#"{"query":"q"}"#)
+}
+
+/// Streams a text + tool round, then the answer; returns what the chat shows.
+fn two_texts(first: &str, second: &str) -> String {
+    let (url, _) = mock::serve(vec![
+        mock::stream(&said_then_call(first)),
+        mock::stream(&text(second)),
+    ]);
+    let mut got = String::new();
+    answer(
+        &cfg(url),
+        None,
+        &[Message::user("what is it?")],
+        |p| {
+            got.push_str(p);
+            ControlFlow::Continue(())
+        },
+        |_| {},
+        |_| Some(vec![hit("1")]),
+        |_| Err("no".into()),
+    )
+    .unwrap();
+    got
+}
+
+/// Text after a tool round starts a new paragraph (no "details.OpenCircle").
+#[test]
+fn text_after_a_tool_round_starts_a_new_paragraph() {
+    assert_eq!(
+        two_texts("details.", "OpenCircle is"),
+        "details.\n\nOpenCircle is"
+    );
+    // already ends in a newline: nothing added
+    assert_eq!(two_texts("a\\n", "b"), "a\nb");
+}
+
+#[test]
+fn deltas_within_one_block_join_exactly() {
+    let fresh = std::cell::Cell::new(false);
+    let mut got = String::new();
+    let mut f = paragraphs(
+        |p| {
+            got.push_str(p);
+            ControlFlow::Continue(())
+        },
+        &fresh,
+    );
+    for p in ["Hel", "", "lo", " there"] {
+        let _ = f(p);
+    }
+    fresh.set(true);
+    let _ = f("Next");
+    drop(f);
+    assert_eq!(got, "Hello there\n\nNext");
+}
+
 /// The model searches, opens a result, is refused a URL it made up, then
 /// answers; the chat gets the sources. Only the search words leave.
 #[test]
