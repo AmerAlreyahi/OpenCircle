@@ -135,7 +135,8 @@ impl TrimRange {
     pub fn time_at(&self, visual_frac: f32, rtl: bool) -> Duration {
         let f = visual_frac.clamp(0.0, 1.0);
         let logical = if rtl { 1.0 - f } else { f };
-        Duration::from_secs_f64(self.duration.as_secs_f64() * f64::from(logical))
+        Duration::try_from_secs_f64(self.duration.as_secs_f64() * f64::from(logical))
+            .unwrap_or(self.duration)
     }
 
     /// Normalised logical fraction `0..=1` for `t`.
@@ -428,5 +429,46 @@ mod tests {
         );
         assert_eq!(ok.unwrap(), orig);
         assert_eq!(std::fs::read(&orig).unwrap(), b"trimmed-bytes");
+    }
+}
+
+/// fuzz064: any sequence of drags / nudges keeps 0 <= start <= playhead <= end <= length.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_trim_range_invariants() {
+        prop("trim", 5_000, |r| {
+            let len = Duration::from_millis(r.below(4 * 3600 * 1000) as u64 + 1);
+            let mut t = TrimRange::full(len);
+            for _ in 0..30 {
+                let h = if r.below(2) == 0 {
+                    Handle::Start
+                } else {
+                    Handle::End
+                };
+                match r.below(4) {
+                    // (finite: the timeline widget never sends NaN; `time_at` copes with it anyway)
+                    0 => t.set_handle(h, t.time_at(r.f32_in(-2.0, 3.0), r.below(2) == 0)),
+                    1 => t.nudge(
+                        h,
+                        r.below(2) == 0,
+                        r.below(2) == 0,
+                        Duration::from_millis(r.below(100_000) as u64),
+                    ),
+                    2 => t.set_playhead(Duration::from_millis(r.below(5 * 3600 * 1000) as u64)),
+                    _ => t.set_handle(h, Duration::from_millis(r.next() % (1 << 40))),
+                }
+                assert!(
+                    t.start <= t.playhead && t.playhead <= t.end && t.end <= t.duration,
+                    "{t:?}"
+                );
+                assert!(t.keeping() >= t.min_len(), "{t:?}");
+                let f = t.frac(t.playhead);
+                assert!((0.0..=1.0).contains(&f));
+            }
+        });
     }
 }

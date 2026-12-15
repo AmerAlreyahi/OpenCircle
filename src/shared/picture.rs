@@ -704,3 +704,110 @@ mod tests {
         assert!(stack_crops(&[]).is_none());
     }
 }
+
+/// fuzz064: crop / stitch / stack stay inside their frames for any area and scale.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_crop_bounds_inside_the_frame() {
+        prop("crop_bounds", 20_000, |r| {
+            let (w, h) = (r.below(300) as u32, r.below(300) as u32);
+            let area = Rectangle {
+                x: r.wild_f32(),
+                y: r.wild_f32(),
+                width: r.wild_f32(),
+                height: r.wild_f32(),
+            };
+            let scale = r.wild_f32();
+            if let Some([x0, y0, x1, y1]) = crop_bounds(w, h, scale, area) {
+                assert!(x0 < x1 && x1 <= w && y0 < y1 && y1 <= h);
+            }
+            let rgba = vec![7u8; (w * h * 4) as usize];
+            if let Some(c) = crop(&rgba, w, h, scale, area) {
+                assert_eq!(c.rgba.len(), (c.width * c.height * 4) as usize);
+            }
+        });
+    }
+
+    #[test]
+    fn prop_stitch_and_stack_never_panic() {
+        prop("stitch", 5_000, |r| {
+            let frames: Vec<(i32, i32, u32, u32, Vec<u8>)> = (0..r.below(4))
+                .map(|_| {
+                    let (w, h) = (r.below(40) as u32, r.below(40) as u32);
+                    let px = vec![1u8; (w * h * 4) as usize];
+                    // (realistic desktop origins: i32-edge origins overflow `fx + fw`, hardening only)
+                    (
+                        r.below(200_000) as i32 - 100_000,
+                        r.below(200_000) as i32 - 100_000,
+                        w,
+                        h,
+                        px,
+                    )
+                })
+                .collect();
+            let parts: Vec<Part> = frames
+                .iter()
+                .map(|f| ((f.0, f.1), f.2, f.3, &f.4[..]))
+                .collect();
+            let x0 = r.below(200) as i32 - 100;
+            let y0 = r.below(200) as i32 - 100;
+            let area = [x0, y0, x0 + r.below(80) as i32, y0 + r.below(80) as i32];
+            if let Some(c) = stitch(&parts, area) {
+                assert_eq!(c.rgba.len(), (c.width * c.height * 4) as usize);
+            }
+            let crops: Vec<Crop> = (0..r.below(4))
+                .map(|_| {
+                    let (w, h) = (1 + r.below(30) as u32, 1 + r.below(30) as u32);
+                    Crop {
+                        width: w,
+                        height: h,
+                        rgba: vec![0; (w * h * 4) as usize],
+                    }
+                })
+                .collect();
+            if let Some(c) = stack_crops(&crops) {
+                assert_eq!(c.rgba.len(), (c.width * c.height * 4) as usize);
+            }
+        });
+    }
+
+    /// What Studio's Open picture does with a user's file (`app/windows/studio.rs` `read_picture`).
+    // slow: debug-build decodes of mutated JPEG headers pass the 2 s mark (that is how F5 surfaced);
+    // run with `FUZZ_SLOW=1 FUZZ_SECS=600 cargo test -- --ignored fuzz_picture`
+    #[test]
+    #[ignore]
+    fn fuzz_picture_file_decode_never_panics() {
+        use crate::shared::fuzz_kit::fuzz;
+        let img = image::RgbaImage::from_fn(9, 7, |x, y| {
+            image::Rgba([x as u8 * 20, y as u8 * 30, 99, 255])
+        });
+        let mut jpg = Vec::new();
+        image::DynamicImage::ImageRgba8(img.clone())
+            .to_rgb8()
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpg),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let mut webp = Vec::new();
+        img.write_to(
+            &mut std::io::Cursor::new(&mut webp),
+            image::ImageFormat::WebP,
+        )
+        .unwrap();
+        fuzz(
+            "picture",
+            &[&jpg, &webp],
+            &[b"\xff\xd8\xff", b"\xff\xc0", b"RIFF", b"WEBPVP8L", b"VP8X"],
+            |b| {
+                let _ = image::ImageReader::new(std::io::Cursor::new(b))
+                    .with_guessed_format()
+                    .map(|r| r.decode().map(|d| d.into_rgba8()));
+            },
+        );
+    }
+}

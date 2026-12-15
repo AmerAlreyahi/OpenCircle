@@ -740,3 +740,42 @@ mod tests {
         assert!(matches!(rx.recv(), Ok(Event::Failed(_))));
     }
 }
+
+/// fuzz064: a pick's crop is always inside the captured texture, whatever the window does.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_live_crop_inside_the_texture() {
+        // (real DPIs: a DPI near u32::MAX overflows `meet` in i64, hardening only)
+        let dpi =
+            |r: &mut crate::shared::fuzz_kit::Rng| [0, 96, 120, 144, 192, 288, 480][r.below(7)];
+        prop("live crop", 20_000, |r| {
+            let rect = |r: &mut crate::shared::fuzz_kit::Rng| {
+                (r.wild_i32(), r.wild_i32(), r.wild_u32(), r.wild_u32())
+            };
+            let g = Geom {
+                frame: rect(r),
+                client: rect(r),
+                dpi: dpi(r),
+            };
+            let region = rect(r);
+            let Some(p) = pick(region, &g) else { return };
+            let g2 = Geom {
+                frame: rect(r),
+                client: rect(r),
+                dpi: dpi(r),
+            };
+            let content = (r.wild_u32(), r.wild_u32());
+            if let Some([x, y, w, h]) = crop(&p, &g2, content) {
+                assert!(w > 0 && h > 0);
+                assert!(
+                    x as u64 + w as u64 <= content.0 as u64
+                        && y as u64 + h as u64 <= content.1 as u64
+                );
+            }
+        });
+    }
+}

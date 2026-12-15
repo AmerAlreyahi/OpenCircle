@@ -39,11 +39,12 @@ pub fn effective(outputs: &[Output]) -> Vec<Logical> {
 /// Physical px per logical px of a PNG of `png` px over the logical `outputs`; 1.0 (as
 /// before) when nothing is known or the sizes do not agree. Snapped to Wayland's 1/120 steps.
 pub fn scale_of(png: (u32, u32), outputs: &[Logical]) -> f32 {
-    let right = |o: &Logical| o.0 + o.2;
-    let bottom = |o: &Logical| o.1 + o.3;
+    // i64: a compositor's rectangle near the i32 edges must not overflow the extent
+    let right = |o: &Logical| i64::from(o.0) + i64::from(o.2);
+    let bottom = |o: &Logical| i64::from(o.1) + i64::from(o.3);
     let (Some(x0), Some(y0)) = (
-        outputs.iter().map(|o| o.0).min(),
-        outputs.iter().map(|o| o.1).min(),
+        outputs.iter().map(|o| i64::from(o.0)).min(),
+        outputs.iter().map(|o| i64::from(o.1)).min(),
     ) else {
         return 1.0;
     };
@@ -272,5 +273,41 @@ mod tests {
             scale((1000, 1000), &[out((0, 0, 1922, 848), (1922, 848), 2)]),
             1.0
         );
+    }
+}
+
+/// fuzz064: whatever the compositor reports, the scale is a sane number and nothing panics.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_wayland_scale_is_sane_for_any_outputs() {
+        prop("wl scale", 20_000, |r| {
+            let n = r.below(4);
+            let outs: Vec<Output> = (0..n)
+                .map(|_| Output {
+                    logical: (r.wild_i32(), r.wild_i32(), r.wild_i32(), r.wild_i32()),
+                    mode: (r.wild_i32(), r.wild_i32()),
+                    scale: r.wild_i32(),
+                })
+                .collect();
+            let eff = effective(&outs);
+            let s = scale_of((r.wild_u32(), r.wild_u32()), &eff);
+            assert!(s.is_finite() && (1.0..=8.0).contains(&s), "scale {s}");
+        });
+    }
+
+    /// fuzz064 F4: an output at the far right of i32 (a compositor's bogus `xdg-output`)
+    /// overflows `x + width` and panics the capture in debug builds. Fails today.
+    #[test]
+    fn fuzz064_scale_of_does_not_overflow_on_far_outputs() {
+        let outs = [(i32::MAX - 10, 0, 1920, 1080)];
+        let s = std::panic::catch_unwind(|| scale_of((1920, 1080), &outs));
+        assert_eq!(s.ok(), Some(1.0));
+        let wide = [(i32::MIN, 0, 10, 10), (i32::MAX - 20, 0, 10, 10)];
+        let s = std::panic::catch_unwind(|| scale_of((1920, 1080), &wide));
+        assert_eq!(s.ok(), Some(1.0));
     }
 }

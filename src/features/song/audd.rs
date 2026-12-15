@@ -231,3 +231,26 @@ mod tests {
         assert!(!song.title.is_empty());
     }
 }
+
+/// fuzz064: whatever the song service answers.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_audd_answer_never_panics() {
+        let seed = r#"{"status":"success","result":{"artist":"A","title":"T","album":"X","release_date":"2020","song_link":"https://lis.tn/x","spotify":{"album":{"images":[{"url":"https://i/x.jpg"}]}},"apple_music":{"artwork":{"url":"https://a/{w}x{h}bb.jpg"}}}}"#;
+        fuzz(
+            "audd",
+            &[
+                seed.as_bytes(),
+                br#"{"status":"error","error":{"error_code":901,"error_message":"x"}}"#,
+            ],
+            &[b"{w}", b"{h}", b"null", b"[]"],
+            |b| {
+                let _ = super::parse(&String::from_utf8_lossy(b));
+                let _ = super::cover(&String::from_utf8_lossy(b));
+            },
+        );
+    }
+}

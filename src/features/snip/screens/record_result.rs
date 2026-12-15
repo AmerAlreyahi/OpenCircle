@@ -176,7 +176,7 @@ impl Thumb {
                 let frac = (mille.min(1000) as f32) / 1000.0;
                 let secs =
                     (self.duration.as_secs_f32() * frac).clamp(0.0, self.duration.as_secs_f32());
-                self.play_pos = Duration::from_secs_f32(secs);
+                self.play_pos = Duration::try_from_secs_f32(secs).unwrap_or(self.duration);
                 self.shown = Duration::ZERO;
             }
             _ => {}
@@ -891,5 +891,13 @@ mod tests {
             .filter(|&(x, y)| is_pink(x, y))
             .count();
         assert_eq!(below, 0, "no poster under its box");
+    }
+
+    /// fuzz064 F1 (audio): a click on the waveform of a card with a huge length must not panic
+    /// (`Duration::from_secs_f32` overflowed).
+    #[test]
+    fn fuzz064_huge_length_does_not_panic_the_result_card_seek() {
+        let mut card = Thumb::new(true, Duration::MAX);
+        card.update(Msg::Seek(1000));
     }
 }

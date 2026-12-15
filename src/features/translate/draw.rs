@@ -895,3 +895,21 @@ mod tests {
         }
     }
 }
+
+/// fuzz064: translated text with any markers never panics the span splitter.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_parse_marked_never_panics() {
+        fuzz(
+            "marked",
+            &[b"a **b** c", "مرحبا **عالم**".as_bytes()],
+            &[b"**", b"*", b"\xe2\x80\x8f"],
+            |b| {
+                let _ = super::parse_marked(&String::from_utf8_lossy(b), [0; 3], [255; 3]);
+            },
+        );
+    }
+}

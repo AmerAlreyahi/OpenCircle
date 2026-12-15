@@ -149,3 +149,33 @@ bCZq7D3cwe5DAF0R6TSagJIqwC0BZO+vusSZAFC6bxzBa8ibUFgdu9kHymlpIuimT93TuzkI1b5jcg7S
         assert_eq!(sum_for("zz  a", "a"), None);
     }
 }
+
+/// fuzz064: a server's checksums file and signature never panic the updater.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_sums_and_signature_never_panic() {
+        let sums = format!(
+            "{}  OpenCircle_0.6.1_x64-setup.exe\n{} *opencircle\n",
+            "ab".repeat(32),
+            "0f".repeat(32)
+        );
+        fuzz("sums", &[sums.as_bytes()], &[b"  ", b" *", b"\r\n"], |b| {
+            let s = String::from_utf8_lossy(b);
+            let _ = sum_for(&s, "opencircle");
+            let _ = parse_hex(&s);
+        });
+        let sig = "untrusted comment: signature\nRUQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3r7BC0jUgnGdGt3sqKDMvDHCsJHM18lBfLuG7bpFv0QY=\ntrusted comment: OpenCircle v0.6.1\nE12Gh3T6ptpE+R6M2bkTsW91MaPKMH1A3vh9BC9zTSv7OTZK3iWLn2D3Bq5lNt6P1z8C2Y8EnzABA0DUkyHGBg==\n";
+        fuzz("minisig", &[sig.as_bytes()], &[b"\n", b"="], |b| {
+            let _ = signed(
+                b"x",
+                &String::from_utf8_lossy(b),
+                RELEASE_PUBLIC_KEY,
+                "0.6.1",
+            );
+        });
+    }
+}

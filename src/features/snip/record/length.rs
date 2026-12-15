@@ -39,13 +39,17 @@ fn be(b: &[u8]) -> u64 {
     b.iter().fold(0, |a, &x| (a << 8) | x as u64)
 }
 
-/// `units / rate` seconds in integer math (no float: nothing can panic on a huge value).
+/// A longer length than this is a damaged header, not a recording (one week).
+const MAX_LEN: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// `units / rate` seconds in integer math (no float: nothing can panic on a huge value);
+/// `None` past `MAX_LEN`.
 fn secs(units: u64, rate: u64) -> Option<Duration> {
     if rate == 0 {
         return None;
     }
     let nanos = (units % rate) as u128 * 1_000_000_000 / rate as u128;
-    Some(Duration::new(units / rate, nanos as u32))
+    Some(Duration::new(units / rate, nanos as u32)).filter(|d| *d <= MAX_LEN)
 }
 
 /// A box header from `b` (up to 16 bytes) with `avail` bytes left: (kind, header length, size).
@@ -490,7 +494,8 @@ pub(crate) mod tests {
         v1.extend((u64::MAX - 1).to_be_bytes());
         v1.extend([0u8; 40]);
         let f = bx(b"moov", &bx(b"mvhd", &v1));
-        assert!(mp4(&mut Cursor::new(f)).is_some());
+        // F1: ~2^64 seconds is a damaged header, not a length
+        assert_eq!(mp4(&mut Cursor::new(f)), None);
         let f = bx(b"moov", &mvhd0(0, 5));
         assert_eq!(mp4(&mut Cursor::new(f)), None);
     }
@@ -671,5 +676,64 @@ pub(crate) mod tests {
         std::fs::write(&f, bx(b"moov", &mvhd0(1000, 0))).unwrap();
         assert_eq!(of_file(&f), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // fuzz064: arbitrary bytes as a leftover recording (the box walk, fragments, Ogg pages).
+    #[test]
+    fn fuzz_mp4_and_ogg_readers_never_panic() {
+        use crate::shared::fuzz_kit::fuzz;
+        let ogg_seed = [
+            page(7, 0, &opus_head()),
+            page(7, 48_000 * 3 + 312, &[0; 10]),
+        ]
+        .concat();
+        let (a, b, c) = (mp4_with(0), mp4_with(1), fmp4());
+        fuzz(
+            "length",
+            &[&a, &b, &c, &ogg_seed],
+            &[
+                b"moov",
+                b"moof",
+                b"traf",
+                b"trun",
+                b"tfhd",
+                b"tfdt",
+                b"mvhd",
+                b"mvex",
+                b"mehd",
+                b"trex",
+                b"trak",
+                b"mdia",
+                b"mdhd",
+                b"hdlr",
+                b"OggS",
+                b"OpusHead",
+                b"\x01vorbis",
+            ],
+            |b| {
+                let _ = mp4(&mut Cursor::new(b.to_vec()));
+                let _ = ogg(&mut Cursor::new(b.to_vec()));
+            },
+        );
+    }
+
+    /// fuzz064 F1: a damaged MP4 whose `mvhd` says ~2^64 seconds (scale 1, duration
+    /// u64::MAX - 1) is read as that length, and the trim player's timeline then panics on the
+    /// first drag (`Duration::from_secs_f64` overflows). Fails today.
+    #[test]
+    fn fuzz064_huge_mvhd_length_does_not_panic_the_trim_timeline() {
+        use crate::features::snip::record::trim::TrimRange;
+        let mut v1 = vec![1u8, 0, 0, 0];
+        v1.extend([0u8; 16]);
+        v1.extend(1u32.to_be_bytes());
+        v1.extend((u64::MAX - 1).to_be_bytes());
+        v1.extend([0u8; 40]);
+        assert_eq!(mp4(&mut Cursor::new(bx(b"moov", &bx(b"mvhd", &v1)))), None);
+        // and the maths holds even if a huge length got in by another road
+        let len = Duration::MAX;
+        // what `record_trim` opens with (thumb.duration = rec.kept), then a drag to the end
+        let r = TrimRange::full(len.max(Duration::from_secs(1)));
+        let t = std::panic::catch_unwind(|| r.time_at(1.0, false));
+        assert!(t.is_ok(), "trim timeline panics on a {len:?} recording");
     }
 }

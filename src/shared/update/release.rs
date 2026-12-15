@@ -1035,3 +1035,25 @@ pub(crate) mod tests {
         );
     }
 }
+
+/// fuzz064: the release JSON's tag and the marker file never panic the updater.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_tag_marker_and_scrub_never_panic() {
+        fuzz(
+            "release",
+            &[b"v0.6.1", b"winget\n", b"GET https://x/y?token=1 failed"],
+            &[b".", b"v", b"?", b" "],
+            |b| {
+                let s = String::from_utf8_lossy(b);
+                let _ = version(&s);
+                let _ = Manager::parse(&s);
+                assert!(!scrub(&s).contains('?'), "a URL query survives scrub");
+            },
+        );
+    }
+}

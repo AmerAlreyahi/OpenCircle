@@ -5,6 +5,8 @@
 pub(crate) mod app_language;
 pub(crate) mod config;
 pub(crate) mod diagnostics;
+#[cfg(test)]
+pub(crate) mod fuzz_kit;
 pub(crate) mod history;
 pub(crate) mod kit;
 pub(crate) mod log;

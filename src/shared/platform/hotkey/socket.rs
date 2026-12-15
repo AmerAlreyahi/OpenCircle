@@ -1027,3 +1027,38 @@ mod tests {
         );
     }
 }
+
+/// fuzz064: whatever another local process writes to the control socket.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_control_socket_lines_never_panic() {
+        fuzz(
+            "socket",
+            &[
+                b"run translate\n",
+                b"studio 2f746d702f612e706e67\n",
+                b"activate abc\n",
+                b"version\n",
+            ],
+            &[
+                b"run ",
+                b"studio ",
+                b"\n",
+                b"capture",
+                b"quit",
+                b"activate ",
+            ],
+            |b| {
+                let s = String::from_utf8_lossy(b);
+                let _ = parse_command(&s);
+                let _ = parse_token_line(&s);
+                let _ = read_command(b);
+                let _ = is_older(Some(&s), "0.6.4");
+            },
+        );
+    }
+}

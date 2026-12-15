@@ -2709,4 +2709,29 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    // fuzz064: arbitrary bytes as a recording to trim.
+    #[test]
+    fn fuzz_unfinished_in_never_panics() {
+        use crate::shared::fuzz_kit::fuzz;
+        let seed = [
+            &16u32.to_be_bytes()[..],
+            b"ftypisom\0\0\0\0",
+            &8u32.to_be_bytes()[..],
+            b"moov",
+            &8u32.to_be_bytes()[..],
+            b"moof",
+            &16u32.to_be_bytes()[..],
+            b"mfro\0\0\0\0\0\0\0\x10",
+        ]
+        .concat();
+        fuzz(
+            "unfinished_in",
+            &[&seed],
+            &[b"moof", b"mfro", b"\0\0\0\x01"],
+            |b| {
+                let _ = super::unfinished_in(&mut std::io::Cursor::new(b.to_vec()));
+            },
+        );
+    }
 }

@@ -1353,3 +1353,30 @@ pub(crate) mod tests {
         assert_eq!(swap(&rgba), bgra);
     }
 }
+
+/// fuzz064: the union of two window rects holds both, for any rects the OS reports.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_zone_union_holds_both() {
+        prop("zones union", 20_000, |r| {
+            let mut rect = || {
+                (
+                    r.below(20_000) as i32 - 10_000,
+                    r.below(20_000) as i32 - 10_000,
+                    r.below(8000) as u32,
+                    r.below(8000) as u32,
+                )
+            };
+            let (a, b) = (rect(), rect());
+            let (x, y, w, h) = super::union(a, b, 0);
+            for (rx, ry, rw, rh) in [a, b] {
+                assert!(x <= rx && y <= ry);
+                assert!(x as i64 + w as i64 >= rx as i64 + rw as i64);
+                assert!(y as i64 + h as i64 >= ry as i64 + rh as i64);
+            }
+        });
+    }
+}

@@ -166,10 +166,17 @@ pub(crate) fn parse_into(data: &str, pending: &mut Pending) -> Result<Event, AiE
     let index = v["index"].as_u64().unwrap_or(0) as usize;
     match v["type"].as_str() {
         Some("content_block_start") => {
-            *pending.at(index, || Value::Null) = v["content_block"].clone();
+            if let Some(b) = pending.at(index, || Value::Null) {
+                // only an object can be written into by the deltas that follow
+                *b = Some(&v["content_block"])
+                    .filter(|c| c.is_object())
+                    .map_or_else(|| json!({}), Clone::clone);
+            }
         }
         Some("content_block_delta") => {
-            let block = pending.at(index, || json!({}));
+            let Some(block) = pending.at(index, || json!({})) else {
+                return Ok(Event::Skip);
+            };
             let d = &v["delta"];
             match d["type"].as_str() {
                 Some("text_delta") => append(block, "text", d["text"].as_str().unwrap_or_default()),
@@ -188,7 +195,9 @@ pub(crate) fn parse_into(data: &str, pending: &mut Pending) -> Result<Event, AiE
             }
         }
         Some("content_block_stop") => {
-            let block = pending.at(index, || json!({}));
+            let Some(block) = pending.at(index, || json!({})) else {
+                return Ok(Event::Skip);
+            };
             if block["type"] == "tool_use" {
                 let partial = block["partial"].as_str().unwrap_or_default().to_string();
                 block["input"] = serde_json::from_str(&partial).unwrap_or_else(|_| json!({}));

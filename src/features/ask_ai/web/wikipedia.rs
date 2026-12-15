@@ -56,3 +56,16 @@ mod tests {
         assert!(parse("q", "<html>").is_empty());
     }
 }
+
+/// fuzz064: whatever Wikipedia's API answers.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_wikipedia_answer_never_panics() {
+        fuzz("wiki", &[br#"{"query":{"search":[{"title":"Rust","snippet":"<span class=\"searchmatch\">Rust</span> is &amp; a"}]}}"#], &[b"<", b">", b"&", b"\"title\":"], |b| {
+            let _ = super::parse("rust", &String::from_utf8_lossy(b));
+        });
+    }
+}

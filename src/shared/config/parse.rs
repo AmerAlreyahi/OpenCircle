@@ -784,3 +784,48 @@ fn schema_of(root: &Table) -> Option<i64> {
         Some(_) => Some(VERSION as i64),
     }
 }
+
+/// fuzz064: hostile config text never panics, and what `parse` returns survives the writer.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    fn seed() -> String {
+        toml::to_string_pretty(&Config::default()).unwrap()
+    }
+
+    #[test]
+    fn fuzz_config_parse_never_panics_and_round_trips() {
+        let s = seed();
+        let old = "version = 1\n[general]\nlanguage = \"ar\"\n[hotkeys]\ncapture = \"Ctrl+Shift+Space\"\n";
+        fuzz(
+            "config",
+            &[s.as_bytes(), old.as_bytes()],
+            &[
+                b"version = ",
+                b"[ai]\n",
+                b"= 1e999\n",
+                b"= -9223372036854775808\n",
+                b"= [[]]\n",
+                b"= {}\n",
+                b"= \"\"\n",
+                b"= nan\n",
+                b"= inf\n",
+            ],
+            |b| {
+                let (c, w) = Config::parse(&String::from_utf8_lossy(b));
+                // not TOML at all: `unreadable()` refuses to be written on purpose
+                if w.first()
+                    .is_some_and(|w| w.starts_with("config is not valid TOML"))
+                {
+                    return;
+                }
+                let text = toml::to_string_pretty(&c).expect("a parsed config always writes");
+                // (a refused provider is kept and warns again on purpose: AI stays off)
+                let (back, _) = Config::parse(&text);
+                assert_eq!(back, c, "written config reads back different");
+            },
+        );
+    }
+}

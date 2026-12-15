@@ -288,3 +288,23 @@ mod tests {
         );
     }
 }
+
+/// fuzz064: whatever the online translator answers.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_online_answer_never_panics() {
+        fuzz(
+            "online",
+            &[br#"[[["Hallo\n","Hello\n",null],["Welt","World",null]],null,"en"]"#],
+            &[b"\\n", b"null", b"[]"],
+            |b| {
+                let s = String::from_utf8_lossy(b);
+                let _ = super::parse(&s, 1);
+                let _ = super::parse(&s, 2);
+            },
+        );
+    }
+}

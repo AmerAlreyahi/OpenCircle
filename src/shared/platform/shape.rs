@@ -1764,3 +1764,17 @@ mod tests {
         assert_eq!(reply.value::<x::Window>(), &[overlay]);
     }
 }
+
+/// fuzz064: the Windows 1-px shift is finite, never negative, at most 10 logical px.
+#[cfg(test)]
+mod fuzz064 {
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_shift_for_is_bounded() {
+        prop("shift_for", 20_000, |r| {
+            let s = super::shift_for(r.below(2) == 0, r.below(2) == 0, r.wild_f32());
+            assert!(s.is_finite() && (0.0..=10.0).contains(&s), "shift {s}");
+        });
+    }
+}

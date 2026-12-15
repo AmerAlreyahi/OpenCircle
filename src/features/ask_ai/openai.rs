@@ -190,10 +190,12 @@ pub(crate) fn parse_into(data: &str, pending: &mut Pending) -> Result<Event, AiE
     let delta = &choice["delta"];
     for piece in delta["tool_calls"].as_array().into_iter().flatten() {
         let index = piece["index"].as_u64().unwrap_or(0) as usize;
-        let call = pending.at(
+        let Some(call) = pending.at(
             index,
             || json!({"id": "", "type": "function", "function": {"name": "", "arguments": ""}}),
-        );
+        ) else {
+            continue;
+        };
         if let Some(id) = piece["id"].as_str() {
             append(call, "id", id);
         }

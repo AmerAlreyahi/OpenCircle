@@ -636,3 +636,21 @@ mod tests {
         assert_eq!(mixer.peak, 0.0);
     }
 }
+
+/// fuzz064 (H-04 padding maths): frame counts are monotonic and never panic.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::prop;
+
+    #[test]
+    fn prop_frames_for_duration_monotonic() {
+        prop("frames", 20_000, |r| {
+            let rate = [8_000, 44_100, 48_000, 96_000, r.wild_u32()][r.below(5)];
+            let a = Duration::new(r.next() % (1 << 40), (r.next() % 1_000_000_000) as u32);
+            let b = a + Duration::from_nanos(r.next() % 10_000_000_000);
+            assert!(frames_for_duration(a, rate) <= frames_for_duration(b, rate));
+            let _ = frames_for_duration(Duration::MAX, rate);
+        });
+    }
+}

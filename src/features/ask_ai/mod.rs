@@ -324,15 +324,29 @@ pub(crate) struct Reply {
 #[derive(Debug, Default)]
 pub(crate) struct Pending {
     pub blocks: Vec<Value>,
+    /// An ignored index was logged already (once per stream).
+    warned: bool,
 }
 
+/// How far past the last block a stream event may point (real streams count 0, 1, 2, ...).
+const MAX_GAP: usize = 64;
+/// The most blocks one answer may hold, however slowly a server grows them.
+const MAX_BLOCKS: usize = 1024;
+
 impl Pending {
-    /// The block at `index`, created as `empty` when new.
-    pub fn at(&mut self, index: usize, empty: impl Fn() -> Value) -> &mut Value {
+    /// The block at `index`, created as `empty` when new. A provider's `index` is untrusted: one
+    /// far past the end (`4000000000`) would reserve gigabytes, so it is ignored (None) and logged.
+    pub fn at(&mut self, index: usize, empty: impl Fn() -> Value) -> Option<&mut Value> {
+        if index >= MAX_BLOCKS || index > self.blocks.len() + MAX_GAP {
+            if !std::mem::replace(&mut self.warned, true) {
+                crate::log!("ask ai: stream index {index} ignored");
+            }
+            return None;
+        }
         while self.blocks.len() <= index {
             self.blocks.push(empty());
         }
-        &mut self.blocks[index]
+        self.blocks.get_mut(index)
     }
 }
 
@@ -1329,5 +1343,121 @@ mod tests {
         let m = Message::user("hi").with_image(vec![1, 2, 3]);
         let shown = format!("{m:?}");
         assert!(shown.contains("<3 bytes>"), "{shown}");
+    }
+}
+
+/// fuzz064: whatever an AI provider (or a custom OpenAI-compatible server) streams back.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    const ANTHROPIC: [&str; 6] = [
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t","name":"web_search","input":{}}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"q\":"}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"s"}}"#,
+        r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hi"}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"error","error":{"type":"overloaded_error","message":"busy"}}"#,
+    ];
+    const OPENAI: [&str; 2] = [
+        r#"{"choices":[{"index":0,"delta":{"content":"Hel","tool_calls":[{"index":0,"id":"c","function":{"name":"f","arguments":"{"},"extra_content":{"g":1}}]},"finish_reason":null}]}"#,
+        r#"{"error":{"message":"bad key sk-123"}}"#,
+    ];
+    const DICT: [&[u8]; 12] = [
+        b"\"index\":",
+        b"7",
+        b"\"type\":",
+        b"\"content_block_start\"",
+        b"\"content_block_delta\"",
+        b"\"content_block_stop\"",
+        b"\"tool_use\"",
+        b"\"signature_delta\"",
+        b"\"text_delta\"",
+        b"\"x\"",
+        b"[]",
+        b"null",
+    ];
+
+    #[test]
+    fn fuzz_ai_stream_events_never_panic() {
+        let seeds: Vec<&[u8]> = ANTHROPIC
+            .iter()
+            .chain(&OPENAI)
+            .map(|s| s.as_bytes())
+            .collect();
+        fuzz("ai stream", &seeds, &DICT, |b| {
+            let s = String::from_utf8_lossy(b).to_string();
+            // one stream: earlier events shape the blocks later ones write into
+            let mut p = Pending::default();
+            for e in ANTHROPIC.iter().take(1) {
+                let _ = anthropic::parse_into(e, &mut p);
+            }
+            let _ = anthropic::parse_into(&s, &mut p);
+            for e in &ANTHROPIC {
+                let _ = anthropic::parse_into(e, &mut p);
+            }
+            let mut p = Pending::default();
+            let _ = openai::parse_into(&s, &mut p);
+            let _ = openai::parse_into(OPENAI[0], &mut p);
+            let _ = parse_translation(&s, 2);
+            let _ = reason(&s);
+        });
+    }
+
+    /// fuzz064 F2: one stream event with a large `index` makes `Pending::at` push that many
+    /// blocks: `"index": 4000000000` is ~128 GB and aborts the whole app (out of memory).
+    /// Here a 2 million index already holds 2 million blocks. Fails today.
+    #[test]
+    fn fuzz064_a_huge_stream_index_does_not_grow_pending_without_bound() {
+        let mut p = Pending::default();
+        let _ = anthropic::parse_into(
+            r#"{"type":"content_block_start","index":2000000,"content_block":{"type":"text","text":""}}"#,
+            &mut p,
+        );
+        assert!(
+            p.blocks.len() <= 1024,
+            "anthropic: {} blocks",
+            p.blocks.len()
+        );
+        let mut p = Pending::default();
+        let _ = openai::parse_into(
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":2000000,"id":"x"}]}}]}"#,
+            &mut p,
+        );
+        assert!(p.blocks.len() <= 1024, "openai: {} blocks", p.blocks.len());
+    }
+
+    /// fuzz064 F3: a `content_block_start` whose block is not an object (a string, a number,
+    /// an array), then any delta or stop for it, panics the stream thread (serde_json's
+    /// `IndexMut` on a non-object). Fails today.
+    #[test]
+    fn fuzz064_a_non_object_content_block_does_not_panic() {
+        for block in ["\"x\"", "1", "[]", "true"] {
+            let mut p = Pending::default();
+            let start =
+                format!(r#"{{"type":"content_block_start","index":0,"content_block":{block}}}"#);
+            let _ = anthropic::parse_into(&start, &mut p);
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                anthropic::parse_into(
+                    ANTHROPIC[3].replace("\"index\":1", "\"index\":0").as_str(),
+                    &mut p,
+                )
+            }));
+            assert!(r.is_ok(), "content_block {block} then a text delta panics");
+        }
+    }
+
+    /// fuzz064 F2: a server that grows the blocks 64 at a time stops at the total cap.
+    #[test]
+    fn fuzz064_blocks_stop_at_a_total_cap() {
+        let mut p = Pending::default();
+        for i in (0..100_000).step_by(60) {
+            let e = format!(
+                r#"{{"type":"content_block_start","index":{i},"content_block":{{"type":"text","text":""}}}}"#
+            );
+            let _ = anthropic::parse_into(&e, &mut p);
+        }
+        assert!(p.blocks.len() <= 1024, "{} blocks", p.blocks.len());
     }
 }

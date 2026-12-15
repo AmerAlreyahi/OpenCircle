@@ -491,3 +491,26 @@ mod tests {
         assert!(err.to_string().contains("HTTP 401: bad key"), "{err}");
     }
 }
+
+/// fuzz064: whatever a provider's model list answers.
+#[cfg(test)]
+mod fuzz064 {
+    use super::super::providers::PRESETS;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_model_list_never_panics() {
+        let seed = r#"{"data":[{"id":"models/gemini-x","pricing":{"prompt":"0.000001","completion":"-1"},"output_modalities":["text"],"capabilities":{"completion_chat":true}}]}"#;
+        fuzz(
+            "models",
+            &[seed.as_bytes()],
+            &[b"\"id\":", b"\"pricing\":", b"1e400", b"\"NaN\"", b"null"],
+            |b| {
+                let s = String::from_utf8_lossy(b);
+                for p in PRESETS {
+                    let _ = super::parse(p, &s);
+                }
+            },
+        );
+    }
+}

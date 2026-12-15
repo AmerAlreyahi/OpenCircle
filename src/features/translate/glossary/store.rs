@@ -307,3 +307,35 @@ pub fn current() -> Option<Glossary> {
     *c = Some((Instant::now(), key, g.clone()));
     g
 }
+
+/// fuzz064: an imported glossary never panics, and an accepted one exports and imports back.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_glossary_import_never_panics_and_exports_back() {
+        let seed = "name = \"Elden\"\nwindows = [\"ELDEN RING\"]\nremoved = [\"x\"]\nrejected = [\"y\"]\n[[term]]\ntext = \"Tarnished\"\ncase = true\nar = \"الملطخ\"\nfr = \"Sans-éclat\"\n[term.base]\nen = \"Tarnished\"\n";
+        fuzz(
+            "glossary",
+            &[seed.as_bytes()],
+            &[
+                b"[[term]]\n",
+                b"text = ",
+                b"ar = ",
+                b"name = ",
+                b"\"\\u0000\"",
+                b"'''",
+                b"case = 1\n",
+            ],
+            |b| {
+                let Ok(g) = parse(&String::from_utf8_lossy(b)) else {
+                    return;
+                };
+                let text = render(&g);
+                assert_eq!(parse(&text).as_ref(), Ok(&g), "export: {text:?}");
+            },
+        );
+    }
+}

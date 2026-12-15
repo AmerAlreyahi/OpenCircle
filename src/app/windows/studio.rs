@@ -926,6 +926,10 @@ fn read_and_add(
     )
 }
 
+/// The image crate's own default `max_alloc` (512 MiB): a picture whose RGBA is bigger than this
+/// fails to decode anyway, so it is refused up front from its header, cheaply.
+const MAX_PICTURE_BYTES: u64 = 512 << 20;
+
 /// Blocking: a picture file, any format the image crate reads here.
 fn read_picture(path: &std::path::Path) -> Result<Crop, String> {
     #[cfg(test)]
@@ -933,12 +937,25 @@ fn read_picture(path: &std::path::Path) -> Result<Crop, String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(path.into());
-    let picture = image::ImageReader::open(path)
-        .and_then(|r| r.with_guessed_format())
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?
-        .into_rgba8();
+    let open = || {
+        image::ImageReader::open(path)
+            .and_then(|r| r.with_guessed_format())
+            .map_err(|e| e.to_string())
+    };
+    // A header can claim any size: a 600-byte JPEG saying 12000 x 12000 decodes to ~1 GB.
+    // ponytail: no cap on how many pictures open at once; add one if several big files hurt.
+    if let Ok((w, h)) = open()?.into_dimensions()
+        && u64::from(w) * u64::from(h) * 4 > MAX_PICTURE_BYTES
+    {
+        // the decoder's own refusal, shown like any other unreadable picture
+        return Err(
+            image::ImageError::Limits(image::error::LimitError::from_kind(
+                image::error::LimitErrorKind::DimensionError,
+            ))
+            .to_string(),
+        );
+    }
+    let picture = open()?.decode().map_err(|e| e.to_string())?.into_rgba8();
     Ok(Crop {
         width: picture.width(),
         height: picture.height(),
@@ -1684,5 +1701,53 @@ mod hunt064 {
             Some(&b"the user's original picture"[..]),
             "a failed overwrite destroyed the original"
         );
+    }
+}
+
+/// fuzz064 F5: Studio's Open picture decodes whatever size a file's header claims.
+#[cfg(test)]
+mod fuzz064 {
+    /// A 631-byte JPEG (one 8x8 block of data) whose header says 12000 x 12000 px is decoded
+    /// in full: ~1 GB peak and ~1 s in a release build per file (several files open at once,
+    /// up to 8 in parallel). The picture's claimed pixels are not weighed against the file.
+    /// Fails today (slowly in a debug build: ~20 s).
+    #[test]
+    fn fuzz064_a_tiny_jpeg_claiming_a_huge_size_is_refused() {
+        let img = image::RgbImage::from_pixel(8, 8, image::Rgb([200, 10, 10]));
+        let mut jpg = Vec::new();
+        img.write_to(
+            &mut std::io::Cursor::new(&mut jpg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+        // SOF0: FF C0, length (2), precision (1), height (2), width (2)
+        let sof = jpg.windows(2).position(|w| w == [0xFF, 0xC0]).unwrap();
+        jpg[sof + 5..sof + 7].copy_from_slice(&12000u16.to_be_bytes());
+        jpg[sof + 7..sof + 9].copy_from_slice(&12000u16.to_be_bytes());
+        let dir = std::env::temp_dir().join(format!("oc-fuzz064-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("bomb.jpg");
+        std::fs::write(&path, &jpg).unwrap();
+        let read = super::read_picture(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(
+            read.is_err(),
+            "a {} byte file became a {:?} px picture",
+            jpg.len(),
+            read.map(|c| (c.width, c.height)).ok()
+        );
+    }
+
+    /// A big but ordinary picture (a flat 10000 x 6000 diagram, tiny on disk) still opens.
+    #[test]
+    fn a_big_flat_png_opens() {
+        let img = image::GrayImage::from_pixel(10_000, 6_000, image::Luma([255]));
+        let dir = std::env::temp_dir().join(format!("oc-fuzz064-flat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flat.png");
+        img.save(&path).unwrap();
+        let read = super::read_picture(&path);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read.map(|c| (c.width, c.height)), Ok((10_000, 6_000)));
     }
 }

@@ -2289,3 +2289,10 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   Recent off) never deletes unsaved recordings; only an explicit recordings clear does, with an Undo. A recording set aside
   "for the next start" is offered there once (Keep / Delete), whatever the Recent setting; it is never deleted unseen (the
   leftover cap may not drop one that was never offered). The Settings History "Clear" keeps its counted confirm AND gets an Undo for the recordings it removes (owner, 2026-12-13).
+- Microsoft Store (owner, 2026-12-15): the next release ships an MSIX for the Store. Partner Center product "Open Circle"
+  (Store ID 9P2SD5QMXQ35, MSIX app, in draft). Identity (public values, read from the owner's Partner Center screenshot):
+  Name `AmerAlreyahi.250627D672972`, Publisher `CN=658C22F3-C82E-4F84-82B5-7503977789C2`, PublisherDisplayName
+  `Amer Alreyahi`, Package Family Name `AmerAlreyahi.250627D672972_4ywyx2kvm9z1y`. The manifest must match exactly. The
+  Store build never updates itself (the Store does). The owner submits in Partner Center himself.
+  Store name (owner, 2026-12-15): "OpenCircle" is taken in the Store, so the MSIX manifest's DisplayName (and the Store
+  listing) is the reserved "Open Circle"; the app itself, the Setup exe, portable, winget/Scoop and Linux keep "OpenCircle".

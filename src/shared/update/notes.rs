@@ -349,3 +349,44 @@ mod tests {
         assert_eq!(parse(&"- x\n".repeat(500)).more, MAX_ITEMS - HIGHLIGHTS);
     }
 }
+
+/// fuzz064: release notes from the server never panic the What's new card.
+#[cfg(test)]
+mod fuzz064 {
+    use super::*;
+    use crate::shared::fuzz_kit::fuzz;
+
+    #[test]
+    fn fuzz_release_notes_never_panic() {
+        let seed = "**OpenCircle 0.6.1 fixes recording.**\n\n## Highlights\n- **Trim** keeps `Ctrl+S` ([#153](https://github.com/x/y/issues/153))\n  wrapped line\n* b\n## Fixes\n- [site](https://example.com/a?b) fix\n## Upgrade notes\n+ one\n### Install\n";
+        fuzz(
+            "notes",
+            &[seed.as_bytes()],
+            &[
+                b"**",
+                b"`",
+                b"[",
+                b"](",
+                b")",
+                b"](http://",
+                b"## ",
+                b"- ",
+                b"\n",
+                b"\\",
+                b"<",
+                b"&amp;",
+            ],
+            |b| {
+                let n = parse(&String::from_utf8_lossy(b));
+                for l in [&n.summary]
+                    .into_iter()
+                    .chain(&n.highlights)
+                    .chain(&n.fixes)
+                    .chain(&n.upgrade)
+                {
+                    let _ = plain(l);
+                }
+            },
+        );
+    }
+}
