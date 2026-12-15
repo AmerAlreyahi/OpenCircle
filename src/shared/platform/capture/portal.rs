@@ -436,6 +436,10 @@ pub fn request(
                 timer.destroy();
             }
             conn.signal_unsubscribe(sub);
+            // GLib frees the handler through an idle on this context; the handler holds
+            // `main_loop`, which holds `ctx`. Run it now or the context (and its wake-up
+            // eventfd) is never freed.
+            while ctx.iteration(false) {}
             if called.is_ok() && answer.borrow().is_none() {
                 // Timed out: end the request and its dialog (no Response follows).
                 let _ = conn.call_sync(
@@ -496,6 +500,85 @@ mod tests {
         assert_eq!(
             handle_path("session", ":1.7", "oc"),
             "/org/freedesktop/portal/desktop/session/1_7/oc"
+        );
+    }
+
+    fn eventfds() -> usize {
+        std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(|e| std::fs::read_link(e.ok()?.path()).ok())
+            .filter(|t| t.to_string_lossy().contains("eventfd"))
+            .count()
+    }
+
+    /// A private session bus; killed and reaped on drop, even if the test panics.
+    struct Bus(std::process::Child);
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// Starts a private bus; `None` (skip) if dbus-daemon is missing or won't start.
+    fn private_bus() -> Option<(Bus, String)> {
+        use std::io::BufRead;
+        let mut child = std::process::Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address=1"])
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .ok()?;
+        let mut addr = String::new();
+        let read = std::io::BufReader::new(child.stdout.take()?).read_line(&mut addr);
+        let bus = Bus(child);
+        let addr = addr.trim().to_string();
+        (read.is_ok() && !addr.is_empty()).then_some((bus, addr))
+    }
+
+    fn daemons() -> usize {
+        let out = std::process::Command::new("pgrep")
+            .args(["-fc", "dbus-daemon --session --nofork --print-address=1"])
+            .output();
+        out.map_or(0, |o| {
+            String::from_utf8_lossy(&o.stdout)
+                .trim()
+                .parse()
+                .unwrap_or(0)
+        })
+    }
+
+    /// Leak 064: every portal request left its GLib context (and wake-up eventfd) behind.
+    #[test]
+    fn request_leaves_no_eventfd_behind() {
+        let daemons_before = daemons();
+        {
+            let Some((_bus, addr)) = private_bus() else {
+                return; // no usable dbus-daemon here
+            };
+            let conn = gio::DBusConnection::for_address_sync(
+                &addr,
+                gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                    | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+                None,
+                None::<&Cancellable>,
+            )
+            .unwrap();
+            let run = || {
+                let _ = request(&conn, "x.Y", "Nope", Duration::from_millis(10), |_| {
+                    ().to_variant()
+                });
+            };
+            run(); // warm-up: one-time fds
+            let before = eventfds();
+            for _ in 0..20 {
+                run();
+            }
+            assert_eq!(eventfds(), before, "eventfds leaked by request()");
+        }
+        // other tests may run their own bus, so only ours must be gone: never more than before
+        assert!(
+            daemons() <= daemons_before,
+            "test left a dbus-daemon running"
         );
     }
 

@@ -2296,3 +2296,6 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   Store build never updates itself (the Store does). The owner submits in Partner Center himself.
   Store name (owner, 2026-12-15): "OpenCircle" is taken in the Store, so the MSIX manifest's DisplayName (and the Store
   listing) is the reserved "Open Circle"; the app itself, the Setup exe, portable, winget/Scoop and Linux keep "OpenCircle".
+  Version (owner, 2026-12-15): the Store refuses a version starting with 0, so the NEXT release is v1.0.0 for every
+  package (app, Setup, portable, Linux, Store 1.0.0.0); it carries the stability pass + the MSIX. The Normaliser studies
+  move to the release after it (number given at release).
