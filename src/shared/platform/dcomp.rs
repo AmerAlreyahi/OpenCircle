@@ -2,9 +2,11 @@
 //! redirection bitmap (`iced_winit::NO_REDIRECTION`) shows what is put into a DirectComposition
 //! surface: the CPU renderer's premultiplied frame, copied in on every present (only the redrawn
 //! rectangles). Unlike a layered window it accepts `WDA_EXCLUDEFROMCAPTURE` (lab, W74: GDI and
-//! DXGI captures leave it out). The D3D / DirectComposition devices live only while such a window
-//! does (a few MB), made when the first one is about to open. If they can't be made (no D3D at all)
-//! widgets stay cut windows (`shape`), as before.
+//! DXGI captures leave it out). The D3D / DirectComposition devices are made once, when the first
+//! such window is about to open, and stay for the run (`MadeOnce`): making and dropping a device
+//! pair for every toast leaked ~7 MB of private bytes each time on Windows 10 (soak 064 bisect:
+//! Snip + Copy/Save, a toast per snip). If they can't be made (no D3D at all) widgets stay cut
+//! windows (`shape`), as before.
 //! Part of the UI (a window; `app::arch_tests`).
 
 /// What one present of a DirectComposition window must do (pure: the decision tests pin down).
@@ -26,6 +28,48 @@ pub fn plan(have: Option<(u32, u32)>, want: (u32, u32)) -> Plan {
         None => Plan::Fresh,
         Some(size) if size != want => Plan::NewSurface,
         Some(_) => Plan::Update,
+    }
+}
+
+/// A value made on first use and kept, with a count of how often it was made (the probe that
+/// pins "once per run, not once per window" down in tests). `reset` drops it (a lost device).
+pub struct MadeOnce<T> {
+    value: Option<T>,
+    made: u32,
+}
+
+impl<T> Default for MadeOnce<T> {
+    fn default() -> Self {
+        Self {
+            value: None,
+            made: 0,
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+impl<T> MadeOnce<T> {
+    /// The value, made by `make` first if there is none.
+    pub fn get_or_make<E>(&mut self, make: impl FnOnce() -> Result<T, E>) -> Result<&T, E> {
+        if self.value.is_none() {
+            self.value = Some(make()?);
+            self.made += 1;
+        }
+        Ok(self.value.as_ref().expect("made above"))
+    }
+
+    pub fn get(&self) -> Option<&T> {
+        self.value.as_ref()
+    }
+
+    pub fn reset(&mut self) {
+        self.value = None;
+    }
+
+    /// How many times `make` has produced a value.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn made(&self) -> u32 {
+        self.made
     }
 }
 
@@ -58,6 +102,8 @@ pub fn gave_up() -> bool {
     GAVE_UP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+#[cfg(all(windows, test))]
+pub use win::devices_made;
 #[cfg(windows)]
 pub use win::{forget, is_dcomp, prepare};
 
@@ -67,7 +113,7 @@ mod win {
     use std::collections::HashMap;
     use std::sync::atomic::Ordering;
 
-    use super::{Failure, GAVE_UP, Plan, gave_up, on_failure, plan};
+    use super::{Failure, GAVE_UP, MadeOnce, Plan, gave_up, on_failure, plan};
     use iced::window::raw_window_handle::RawWindowHandle;
     use iced_tiny_skia::window::compositor::DamageRect;
     use windows::Win32::Foundation::{HMODULE, HWND, POINT, RECT};
@@ -106,7 +152,7 @@ mod win {
 
     #[derive(Default)]
     struct State {
-        devices: Option<Devices>,
+        devices: MadeOnce<Devices>,
         windows: HashMap<isize, Win>,
     }
 
@@ -160,19 +206,16 @@ mod win {
         let _ = iced_tiny_skia::window::compositor::ALPHA_PRESENT.set(present);
         let ok = STATE.with(|s| {
             let mut s = s.borrow_mut();
-            if s.devices.is_none() {
-                match devices() {
-                    Ok(d) => s.devices = Some(d),
-                    Err(e) => crate::log!("[opencircle] DirectComposition unavailable: {e}"),
-                }
+            if let Err(e) = s.devices.get_or_make(devices) {
+                crate::log!("[opencircle] DirectComposition unavailable: {e}");
             }
-            s.devices.is_some()
+            s.devices.get().is_some()
         });
         iced_winit::NO_REDIRECTION.store(ok, Ordering::Relaxed);
     }
 
-    /// A window closed: its surface goes (and any other closed window's); the devices go with
-    /// the last one, so nothing stays resident while no widget shows.
+    /// A window closed: its surface goes (and any other closed window's). The devices stay:
+    /// making them again for the next widget leaked ~7 MB each time (`MadeOnce`).
     pub fn forget(hwnd: isize) {
         STATE.with(|s| {
             let mut s = s.borrow_mut();
@@ -180,11 +223,23 @@ mod win {
             // SAFETY: asking whether a handle is still a window.
             s.windows
                 .retain(|h, _| unsafe { IsWindow(Some(HWND(*h as *mut _))) }.as_bool());
-            if s.windows.is_empty() {
-                s.devices = None;
-                iced_winit::NO_REDIRECTION.store(false, Ordering::Relaxed);
+            // the last one gone: let DirectComposition and D3D really free its surface
+            if s.windows.is_empty()
+                && let Some(d) = s.devices.get()
+            {
+                // SAFETY: COM calls on devices made by this thread.
+                unsafe {
+                    let _ = d.dc.Commit();
+                    d.ctx.Flush();
+                }
             }
         });
+    }
+
+    /// Tests: how many times the devices were made in this thread.
+    #[cfg(test)]
+    pub fn devices_made() -> u32 {
+        STATE.with(|s| s.borrow().devices.made())
     }
 
     /// Whether `hwnd` is drawn through DirectComposition (made without a redirection bitmap).
@@ -218,17 +273,16 @@ mod win {
             let mut s = s.borrow_mut();
             let mut retried = false;
             loop {
-                let tried = match s.devices {
-                    Some(_) => draw(&mut s, hwnd, px, (w, h), rects),
-                    None => devices().map(|d| s.devices = Some(d)).and_then(|()| {
-                        draw(&mut s, hwnd, px, (w, h), rects)
-                    }),
+                let made = s.devices.get_or_make(devices).map(|_| ());
+                let tried = match made {
+                    Ok(()) => draw(&mut s, hwnd, px, (w, h), rects),
+                    Err(e) => Err(e),
                 };
                 let Err(e) = tried else { return true };
                 // lost device or a broken surface: everything is made again (the old
                 // targets first: a window takes one target)
                 s.windows.clear();
-                s.devices = None;
+                s.devices.reset();
                 match on_failure(retried) {
                     Failure::Reset => {
                         crate::log!("[opencircle] DirectComposition: {e}; resetting");
@@ -257,7 +311,7 @@ mod win {
     ) -> Result<(), String> {
         let e = |e: windows::core::Error| e.to_string();
         let State { devices, windows } = s;
-        let d = devices.as_ref().ok_or("no devices")?;
+        let d = devices.get().ok_or("no devices")?;
         let step = plan(windows.get(&hwnd).map(|win| win.size), (w, h));
         // SAFETY: COM calls on devices made by this thread; `px` holds `w * h` pixels.
         unsafe {
@@ -353,6 +407,39 @@ mod tests {
         assert_eq!(plan(Some((100, 40)), (100, 40)), Plan::Update);
         // a second target on the same window fails (the widget went blank)
         assert_eq!(plan(Some((100, 40)), (140, 40)), Plan::NewSurface);
+    }
+
+    /// Soak 064: Snip + Copy (a toast window per snip) grew private bytes ~7 MB per snip because
+    /// the devices were made and dropped with every widget. They are made once.
+    #[test]
+    fn devices_are_made_once_however_many_widgets_open_and_close() {
+        let mut devices = MadeOnce::<u32>::default();
+        for _ in 0..200 {
+            // a widget opens (`prepare`), shows, closes (`forget` leaves the devices)
+            assert!(devices.get_or_make(|| Ok::<_, ()>(7)).is_ok());
+        }
+        assert_eq!(devices.made(), 1);
+        // a lost device is made again, once
+        devices.reset();
+        assert!(devices.get().is_none());
+        assert!(devices.get_or_make(|| Ok::<_, ()>(7)).is_ok());
+        assert_eq!(devices.made(), 2);
+        // a failed make is not counted and leaves nothing
+        let mut none = MadeOnce::<u32>::default();
+        assert!(none.get_or_make(|| Err::<u32, _>("no D3D")).is_err());
+        assert_eq!((none.made(), none.get().is_none()), (0, true));
+    }
+
+    /// The real thing, where D3D exists (the Windows CI runner has WARP): 50 widgets open and
+    /// close, the devices are made at most once.
+    #[cfg(windows)]
+    #[test]
+    fn closing_the_last_widget_keeps_the_real_devices() {
+        for n in 0..50 {
+            prepare();
+            forget(n);
+        }
+        assert_eq!(devices_made(), 1, "made once (the CI runner has WARP)");
     }
 
     #[test]
