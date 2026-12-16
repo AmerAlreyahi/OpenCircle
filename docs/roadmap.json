@@ -597,6 +597,11 @@
           "id": "B-10",
           "title": "Recording (Windows, v1.0.0): the video plays about 2x too fast; all frames are there. Likely cause: the fragmented MP4 writer takes each sample's duration (fixed 1/fps in mf.rs video_with) instead of the gap to the next timestamp, so when capture falls behind the nominal fps the timeline is squeezed. Fix: duration = next pts - this pts; prove on the VM with a stopwatch clip. Owner report 2026-12-16",
           "status": "todo"
+        },
+        {
+          "id": "B-11",
+          "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16",
+          "status": "todo"
         }
       ]
     },
