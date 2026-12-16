@@ -582,6 +582,11 @@
           "id": "B-07",
           "title": "Carried from 0.6.3: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
           "status": "todo"
+        },
+        {
+          "id": "B-08",
+          "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16",
+          "status": "todo"
         }
       ]
     },
