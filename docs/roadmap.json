@@ -514,7 +514,7 @@
     {
       "version": "1.0.0",
       "name": "Rock solid + Microsoft Store",
-      "status": "in-progress",
+      "status": "shipped",
       "why": "Owner 2026-12-13/15: stability first (bug fixes, rock solid); the Store refuses a 0.x version, so this release is 1.0.0 and adds the MSIX.",
       "outcome": "The stability pass's fixes (hunt, GStreamer, fuzz crashes, leaks) and an MSIX for the Microsoft Store (\"Open Circle\").",
       "items": [
@@ -547,6 +547,36 @@
           "id": "S-06",
           "title": "Mutation tests for Recent history and recording files; Ask AI paragraph after a web search",
           "status": "done"
+        }
+      ],
+      "shipped": "2026-12-16"
+    },
+    {
+      "version": "1.0.1",
+      "name": "Languages + fixes",
+      "status": "planned",
+      "why": "Owner 2026-12-16: Spanish, French, German and Portuguese UI (Gemini-translated table) right after 1.0.0, plus the 1.0.0 gate findings.",
+      "outcome": "The app speaks English, Arabic, Spanish, French, German and Portuguese; Settings > General scrolls fully on small screens.",
+      "items": [
+        {
+          "id": "L-01",
+          "title": "UI languages es/fr/de/pt from the owner's translated table (widen the string table to 6 columns, Settings + onboarding pickers, overflow checks, goldens)",
+          "status": "todo"
+        },
+        {
+          "id": "F-01",
+          "title": "Settings > General cannot scroll to the Updates rows at 1280x720 default size (gate F1)",
+          "status": "todo"
+        },
+        {
+          "id": "F-02",
+          "title": "Linux: stopping a recording while GNOME's Share Screen dialog is open leaves the dialog (gate F2)",
+          "status": "todo"
+        },
+        {
+          "id": "F-03",
+          "title": "Small leftovers: build.rs stamp rerun on branch commits, the glow image freed with Settings, Snip Ctrl+C missed once in 131 (watch)",
+          "status": "todo"
         },
         {
           "id": "B-07",
