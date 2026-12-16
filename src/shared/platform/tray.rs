@@ -925,7 +925,7 @@ fn build(tx: Triggers) -> Option<TrayIcon> {
     let clear = delete_icon;
     #[cfg(not(windows))]
     let clear = |_| {};
-    let tray = add_with_fallback(guid_for(&exe), clear, |guid| {
+    let tray = add_with_fallback(guid_for(&super::package::tray_key(&exe)), clear, |guid| {
         let builder = TrayIconBuilder::new()
             .with_tooltip("OpenCircle")
             .with_icon(icon.clone());

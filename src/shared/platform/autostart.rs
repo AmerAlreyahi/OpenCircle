@@ -9,6 +9,18 @@ use std::io;
 use std::path::Path;
 
 use crate::shared::config::Config;
+use crate::shared::platform::package;
+
+/// The argument the OS entry (Run key / `.desktop`) starts us with: a start at sign-in. When another
+/// copy already runs it exits silently instead of opening Settings (a second start by hand does open
+/// them). A Store copy's startup task has no argument: its activation kind says the same
+/// (`package::started_by_windows`). Additive: the CLI is untouched.
+pub const ARG: &str = "--autostart";
+
+/// This launch is the OS starting us at sign-in.
+pub fn launched_by_autostart(args: &[String], by_windows: impl FnOnce() -> bool) -> bool {
+    args.first().map(String::as_str) == Some(ARG) || by_windows()
+}
 
 /// Brings the OS entry in line with the setting (errors are logged, never fatal).
 pub fn apply(config: &Config) {
@@ -17,6 +29,14 @@ pub fn apply(config: &Config) {
     }
     // No config file, or onboarding still pending = it is not finished: no entry yet.
     let onboarded = config.onboarded(Config::path().is_some_and(|p| p.exists()));
+    // The Store copy: the Run key is virtualised in a package (Windows never reads it), so the
+    // manifest's startup task is the entry.
+    if package::packaged() {
+        if onboarded && let Err(e) = package::sync_startup(config.general.autostart) {
+            crate::log!("[opencircle] start with the OS (startup task): {e}");
+        }
+        return;
+    }
     let result = crate::shared::platform::sys::launcher().and_then(|exe| {
         sync_when_onboarded(&Store::real(), &exe, config.general.autostart, onboarded)
     });
@@ -38,7 +58,8 @@ pub fn forget(exe: &Path) -> io::Result<()> {
 
 fn forget_in(store: &Store, exe: &Path) -> io::Result<()> {
     match store.read() {
-        Some(have) if have == store.entry(exe) => store.remove(),
+        // (an entry from before `ARG` is ours too)
+        Some(have) if have == store.entry(exe) || have == store.old_entry(exe) => store.remove(),
         _ => Ok(()),
     }
 }
@@ -96,8 +117,13 @@ mod os {
             Store { subkey: RUN.into() }
         }
 
-        /// The Run value: the quoted path.
+        /// The Run value: the quoted path and the sign-in argument.
         pub fn entry(&self, exe: &Path) -> String {
+            format!("\"{}\" {}", exe.display(), super::ARG)
+        }
+
+        /// What copies before `ARG` wrote.
+        pub fn old_entry(&self, exe: &Path) -> String {
             format!("\"{}\"", exe.display())
         }
 
@@ -192,11 +218,20 @@ mod os {
         }
 
         pub fn entry(&self, exe: &Path) -> String {
+            self.desktop(exe, &format!(" {}", super::ARG))
+        }
+
+        /// What copies before `ARG` wrote.
+        pub fn old_entry(&self, exe: &Path) -> String {
+            self.desktop(exe, "")
+        }
+
+        fn desktop(&self, exe: &Path, args: &str) -> String {
             let exe =
                 crate::shared::platform::desktop_entry::exec_quote(&exe.display().to_string());
             format!(
                 "[Desktop Entry]\nType=Application\nName=OpenCircle\n\
-                 Comment=Circle anything on screen\nExec={exe}\n\
+                 Comment=Circle anything on screen\nExec={exe}{args}\n\
                  Icon=com.opencircle.app\nTerminal=false\n\
                  X-GNOME-Autostart-enabled=true\n"
             )
@@ -282,7 +317,7 @@ mod tests {
         assert!(
             entry
                 .lines()
-                .any(|l| l == r#"Exec="/Apps 100%%/\\$HOME/OC""#),
+                .any(|l| l == r#"Exec="/Apps 100%%/\\$HOME/OC" --autostart"#),
             "{entry}"
         );
         os::drop_temp(&store);
@@ -310,6 +345,53 @@ mod tests {
         assert_eq!(store.read(), None);
         forget_in(&store, mine).unwrap(); // none: fine
         os::drop_temp(&store);
+    }
+
+    /// F1 (VM test): a sign-in start that finds a running copy must not open Settings, so the
+    /// OS entry carries the argument, and an old entry (none) is still ours to rewrite / forget.
+    #[test]
+    fn the_sign_in_entry_carries_the_autostart_argument_and_the_old_one_is_still_ours() {
+        let store = os::temp_store("arg");
+        let exe = Path::new(if cfg!(windows) {
+            r"C:\oc\opencircle.exe"
+        } else {
+            "/opt/oc/opencircle"
+        });
+        assert!(store.entry(exe).contains(ARG), "{}", store.entry(exe));
+        assert!(!store.old_entry(exe).contains(ARG));
+        // an entry from before the argument is rewritten with it at the next start ...
+        store.write(&store.old_entry(exe)).unwrap();
+        sync(&store, exe, true).unwrap();
+        assert_eq!(store.read(), Some(store.entry(exe)));
+        // ... and an uninstall removes either form
+        store.write(&store.old_entry(exe)).unwrap();
+        forget_in(&store, exe).unwrap();
+        assert_eq!(store.read(), None);
+        os::drop_temp(&store);
+    }
+
+    #[test]
+    fn a_launch_is_a_sign_in_start_by_its_argument_or_by_windows() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let asked = std::cell::Cell::new(false);
+        let windows = |said: bool| {
+            let asked = &asked;
+            move || {
+                asked.set(true);
+                said
+            }
+        };
+        assert!(launched_by_autostart(&a(&["--autostart"]), windows(false)));
+        assert!(!asked.get(), "the argument answers: Windows is not asked");
+        assert!(
+            launched_by_autostart(&a(&[]), windows(true)),
+            "the Store copy's startup task has no argument"
+        );
+        assert!(
+            !launched_by_autostart(&a(&[]), windows(false)),
+            "a double-click opens Settings when running"
+        );
+        assert!(!launched_by_autostart(&a(&["capture"]), windows(false)));
     }
 
     #[test]

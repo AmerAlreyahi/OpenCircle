@@ -15,7 +15,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
     column![
         super::logo_card(LOGO, t!(o_title), t!(o_welcome_desc), None,),
         Space::new().height(Fill),
-        Element::from(column![rows::update_row(s)]).map(Message::Settings),
+        // the Store copy has no switch: the Store updates it
+        Element::from(if crate::shared::platform::package::packaged() {
+            column![]
+        } else {
+            column![rows::update_row(s)]
+        })
+        .map(Message::Settings),
     ]
     .into()
 }

@@ -129,6 +129,14 @@ fn main() -> ExitCode {
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let relaunched = args.first().map(String::as_str) == Some(crate::shared::update::RELAUNCH_ARG);
+    // the OS starting us at sign-in (Run key / .desktop argument, or the Store copy's startup task);
+    // asked only where another copy already runs (the startup task's check is a WinRT call)
+    let autostart = || {
+        crate::shared::platform::autostart::launched_by_autostart(
+            &args,
+            crate::shared::platform::package::started_by_windows,
+        )
+    };
     let command = match args.first().map(String::as_str) {
         None => None,
         Some(crate::features::text_reading::WORKER_ARG) => {
@@ -184,6 +192,8 @@ fn main() -> ExitCode {
                 }
             }
         }
+        // hidden: the sign-in entry's own start (a bare launch that never opens Settings)
+        Some(crate::shared::platform::autostart::ARG) => None,
         Some(_) => {
             crate::log!("{USAGE}");
             return ExitCode::from(2);
@@ -222,6 +232,12 @@ fn main() -> ExitCode {
             crate::log!("OpenCircle is already running (just updated); nothing opened");
             return ExitCode::SUCCESS;
         }
+        // Started at sign-in while another copy runs (a Store and a Setup copy both have an entry):
+        // the first one is the app; this one leaves without a word, never a Settings window.
+        Ok(_) if autostart() => {
+            crate::log!("OpenCircle is already running (started at sign-in); nothing opened");
+            return ExitCode::SUCCESS;
+        }
         Ok(_)
             if crate::shared::platform::hotkey::forward(
                 &crate::shared::platform::hotkey::Command::OpenSettings.line(),
@@ -249,6 +265,10 @@ fn main() -> ExitCode {
     if let Err(e) = crate::shared::platform::hotkey::listen(tx.clone()) {
         // another copy took the lock a moment ago (two launches at once): it is the
         // instance; this launch only asks it to show Settings, as a second launch does
+        if e.kind() == std::io::ErrorKind::AddrInUse && autostart() {
+            crate::log!("OpenCircle is already starting (started at sign-in); nothing opened");
+            return ExitCode::SUCCESS;
+        }
         if e.kind() == std::io::ErrorKind::AddrInUse {
             let open = crate::shared::platform::hotkey::Command::OpenSettings.line();
             if crate::shared::platform::hotkey::forward_or_start(&open, || Ok(())).is_ok() {
@@ -282,6 +302,7 @@ fn main() -> ExitCode {
     });
     crate::shared::config::set_current(config);
     let _tray = crate::shared::platform::tray::start(tx.clone());
+    crate::shared::platform::package::register_restart();
     crate::shared::update::start(tx.clone());
 
     let ran = crate::app::shell::run(rx);

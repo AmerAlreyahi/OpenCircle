@@ -395,8 +395,18 @@ pub fn boolean<'a, Message: Clone + 'a>(
     on: bool,
     pick: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a, Message> {
+    boolean_with(name, labels, on, Some(pick(!on)))
+}
+
+/// `boolean` that shows its state and answers no click (`None`): something else holds it.
+pub fn boolean_with<'a, Message: Clone + 'a>(
+    name: &str,
+    labels: [&str; 2],
+    on: bool,
+    click: Option<Message>,
+) -> Element<'a, Message> {
     let named = format!("{name}: {}", labels[usize::from(on)]);
-    let switch = container(super::button::toggle(on, Some(pick(!on))))
+    let switch = container(super::button::toggle(on, click))
         .width(Fill)
         .align_x(super::dir::end());
     super::tooltip::tip(switch, named, iced::widget::tooltip::Position::Bottom)

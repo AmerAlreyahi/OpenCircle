@@ -20,7 +20,7 @@ pub(crate) mod worker;
 
 // (R-16: the Studio's selectable text uses main mode's word selection, `Picked` and `Line`.)
 pub(crate) use app::word as words;
-pub(crate) use models::{ModelFile, ORT, ensure, missing_bytes, retrying};
+pub(crate) use models::{ModelFile, ORT, ensure, missing_bytes, ort_path, retrying};
 pub use models::{download_size, ensure_models, models_dir, ready};
 pub(crate) use ppocr::session as ort_session;
 pub(crate) use screens::model_download;
@@ -461,7 +461,7 @@ impl From<std::io::Error> for OcrError {
 /// `LoadLibraryExW` (read as a missing VC++ runtime) and a later ORT call
 /// panicked ("OrtGetApiBase must be present"), killing the helper.
 pub(crate) fn init_ort(dir: &Path) -> Result<(), OcrError> {
-    let path = dir.join(models::ORT.name);
+    let path = models::ort_path(dir);
     if !path.is_file() {
         return Err(OcrError::Missing("the text-recognition model".into()));
     }

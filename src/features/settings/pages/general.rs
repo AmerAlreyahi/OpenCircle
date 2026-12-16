@@ -13,7 +13,7 @@ use crate::shared::kit::choice_card::{Choice, Mark, choice_cards};
 use crate::shared::kit::field::field;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::section::section;
-use crate::shared::kit::segmented::{boolean, segmented};
+use crate::shared::kit::segmented::{boolean, boolean_with, segmented};
 use crate::shared::kit::setting_row::{self, title};
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, space};
@@ -75,7 +75,12 @@ pub fn view(state: &State) -> Element<'_, Message> {
         ]
     });
     let updates = section(Some(t!(us_updates)), None, || {
-        vec![updates_row(state), update_row(state)]
+        // the Store copy has no switch: the Store updates it
+        let mut rows = vec![updates_row(state)];
+        if !crate::shared::platform::package::packaged() {
+            rows.push(update_row(state));
+        }
+        rows
     });
     column![basics, tips_card(state), updates]
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
@@ -208,6 +213,8 @@ fn updates_row(state: &State) -> Element<'_, Message> {
     let waiting = (state.update_waiting.as_ref()).map(|(v, how)| (v.as_str(), *how));
     let (head, line) = updates_words(state);
     let control: Element<'_, Message> = match waiting {
+        // the Store copy has nothing to check (the Store updates it): no button
+        None if crate::shared::platform::package::packaged() => iced::widget::Space::new().into(),
         None => setting_row::action(
             t!(g_updates_check),
             Kind::Elevated,
@@ -246,6 +253,7 @@ fn managed_words(by: Option<crate::shared::update::Manager>) -> &'static str {
     match by {
         Some(Manager::Winget) => t!(up_managed_winget),
         Some(Manager::Scoop) => t!(up_managed_scoop),
+        Some(Manager::Store) => t!(up_managed_store),
         _ => t!(up_managed_other),
     }
 }
@@ -281,6 +289,7 @@ fn answer_words(a: &crate::shared::update::Answer) -> String {
         Answer::Ready(v) => fmt(S::ua_ready, &[v]),
         Answer::UpToDate(v) => fmt(S::ua_current, &[v]),
         Answer::DevBuild => t!(ua_dev).into(),
+        Answer::Store => t!(up_managed_store).into(),
         Answer::NoFolder => t!(ua_nofolder).into(),
         Answer::Unverified(v) => fmt(S::ua_unverified, &[v]),
     }
@@ -292,14 +301,26 @@ fn switch<'a>(name: &str, on: bool, m: fn(bool) -> Message) -> Element<'a, Messa
 
 /// Start with the OS (Settings, and onboarding's last step).
 pub fn start_row(state: &State) -> Element<'_, Message> {
+    // the Store copy: Windows can hold the startup task off (Settings > Apps > Startup)
+    use crate::shared::platform::package::{Held, startup_held};
+    let held = startup_held();
     setting_row::row(
         title(tr(START_LABEL)),
-        t!(g_start_desc),
-        switch(
-            tr(START_LABEL),
-            state.draft.general.autostart,
-            Message::Autostart,
-        ),
+        match held {
+            Held::No => t!(g_start_desc),
+            Held::Off => t!(g_start_blocked),
+            Held::On => t!(g_start_policy),
+        },
+        match held {
+            Held::No => switch(
+                tr(START_LABEL),
+                state.draft.general.autostart,
+                Message::Autostart,
+            ),
+            // Windows holds it (the user in Startup settings, or a policy): shown as it is, read-only
+            Held::Off => boolean_with(tr(START_LABEL), off_on(), false, None),
+            Held::On => boolean_with(tr(START_LABEL), off_on(), true, None),
+        },
     )
 }
 

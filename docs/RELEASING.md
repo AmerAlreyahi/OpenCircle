@@ -24,12 +24,14 @@ and signs everything and creates a **draft**; it never publishes.
    without WebView2 and run the release gate (capture, search, copy text,
    translate, snip, settings, install and uninstall).
 4. **Version.** `Cargo.toml` stays at `0.0.0` in git: the workflow stamps the
-   version from the tag on the runner only. Nothing to bump; pick the tag.
+   version from the tag on the runner only. Nothing to bump; pick the tag. The Store
+   refuses a version starting with 0, so the first Store release is the tag `v1.0.0`
+   (package version `1.0.0.0`); a 0.x tag builds no Store package.
 5. **Tag.** `git tag v<ver>` and push the tag (for example `v0.2.0`). A manual
    "Run workflow" is a dry run: it builds and uploads workflow artifacts and
    creates no release.
 6. **The workflow** builds Windows (setup exe, portable exe; the MSI is built only to sit inside the setup and is not uploaded) and Linux
-   (AppImage, deb, rpm), writes `SHA256SUMS.txt`, signs it with minisign
+   (AppImage, deb, rpm), builds the Store package (below; a separate artifact), writes `SHA256SUMS.txt`, signs it with minisign
    (`SHA256SUMS.txt.minisig`, trusted comment `OpenCircle v<ver>`, checked by
    the app; this format is frozen), and creates a draft release.
 7. **Code signing.** When available (SignPath is not active yet), sign the
@@ -69,6 +71,80 @@ and signs everything and creates a **draft**; it never publishes.
     - Re-download the published assets; verify them against `SHA256SUMS.txt`
       and verify the signature of `SHA256SUMS.txt` with the public key in
       `src/shared/update/verify.rs`.
+
+## Microsoft Store (MSIX)
+
+The same `opencircle.exe` as the portable build, packaged (`packaging/msix/AppxManifest.xml.in`,
+logos baked by `scripts/app-icon.py --msix`) with `onnxruntime.dll` inside. The Store copy never
+updates itself and never asks GitHub (`shared/platform/package.rs`: Settings says "Updates come
+from the Microsoft Store"); autostart uses the manifest's startup task. The package is **not** a
+GitHub release asset and **not** in `SHA256SUMS.txt` (the update channel is frozen).
+
+Identity (Partner Center > Product identity; the manifest must match exactly): Name
+`AmerAlreyahi.250627D672972`, Publisher `CN=658C22F3-C82E-4F84-82B5-7503977789C2`,
+PublisherDisplayName `Amer Alreyahi`, DisplayName `Open Circle` (the Store's reserved name; the
+app itself stays "OpenCircle"). The package version is `X.Y.Z.0` (`scripts/msix-version.sh`;
+a 0.x release builds no package).
+
+**What the workflow gives you** (every run of the `build` job: a tag, or a manual dry run):
+- artifact `store-msix`: `OpenCircle-<ver>-x64.msix`, **unsigned**: this is the Store upload
+  (the Store signs it). MakeAppx validated the manifest while packing, and the job unpacked it
+  and checked the identity, version and name.
+- artifact `store-msix-test`: the same package signed with a throwaway certificate (made in the
+  job, the private key is not kept) + `OpenCircle-test.cer`. For the Windows test VM only.
+
+**Test on the VM** (Windows 10 22H2), elevated PowerShell:
+1. `Import-Certificate OpenCircle-test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople`, then
+   `Add-AppxPackage OpenCircle-<ver>-x64-test.msix`. Start menu: "Open Circle" and "OpenCircle Studio".
+2. Run the checks in `docs/internal/reports-064/msix-study.md` section 5 (autostart through Task
+   Manager's Startup tab, `opencircle --version/capture/quit`, OCR + Translate with the package's
+   ORT, recording then Open with / Show in folder on the unsaved file, Open with > Studio from
+   Explorer, no GitHub request in the log, uninstall removes
+   `%LOCALAPPDATA%\Packages\AmerAlreyahi.250627D672972_4ywyx2kvm9z1y`). Put back the VM's
+   HKCU `Run\OpenCircle` afterwards.
+3. Optional: the Windows App Certification Kit on the unsigned package
+   (`appcert.exe test -appxpackagepath <msix> -reportoutputpath report.xml`).
+
+**The owner, in Partner Center** (product "Open Circle", Store ID 9P2SD5QMXQ35):
+1. Pricing and availability: free, markets; category Productivity or Utilities & tools.
+2. Properties: privacy policy URL (`docs/privacy.md` on GitHub), website, support contact.
+3. Age ratings questionnaire (no violence, no user-generated content; the AI chat sends the user's
+   text to the provider the user picks).
+4. Store listing: description (Search in browser "opens Google Lens in your browser"), at least one
+   desktop screenshot of 1366x768 or more (four to eight are better; no Windows 10 identity
+   visible), the 1:1 tile icon 300x300 (bake it from `assets/logo`), optional 16:9 hero.
+5. Submission options > restricted capabilities, `runFullTrust`: "A desktop screen-capture and OCR
+   app packaged from Win32; runs as a full-trust desktop app." Notes for certification: "Tray app:
+   press Ctrl+Shift+Space or click the tray icon; AI keys are optional."
+6. Packages (**by hand, every release for now**): `gh run download <release.yml run of the tag> -n store-msix`
+   (or the Actions run page, artifact `store-msix`, kept 30 days), then Partner Center > Open Circle >
+   Update > Packages > upload `OpenCircle-<ver>-x64.msix` > Submit. The Store publishes it after
+   certification. The 1.0.0 package is always uploaded by hand.
+7. After the first publish, check a Store update of a running copy with a package flight (the
+   app asks Windows to restart it, `RegisterApplicationRestart`).
+
+### Automatic submission (optional, off until the secrets exist)
+
+`.github/workflows/store-submit.yml` runs when a release is **published** (never on the draft or a
+pre-release): it takes the tag's commit (annotated tags dereferenced), accepts only the release workflow's
+**tag-push** run on exactly that commit (never a manual run or a same-named branch), checks the
+package against the sha256 file in the artifact, refuses (job fails, nothing sent) on no match,
+several different packages or a hash mismatch, and submits it with Microsoft's `msstore` CLI (`msstore reconfigure`, then
+`msstore publish <msix> -id 9P2SD5QMXQ35`); the Store publishes it after certification. The action
+and the CLI version are pinned. **Without the four secrets the job ends with a notice and succeeds**
+(`scripts/store-submit.sh`; also when the tag is a 0.x or the artifact has expired), and it is a
+separate workflow, so it can never fail or change a release.
+
+One-time setup (owner): Partner Center > Account settings > User management > Microsoft Entra
+applications: add (or create) an application and give it the **Manager** role. Then add the
+repository secrets `MSSTORE_TENANT_ID`, `MSSTORE_CLIENT_ID`, `MSSTORE_CLIENT_SECRET` (the app's
+tenant, client ID and a client secret) and `MSSTORE_SELLER_ID` (Account settings > Organization
+profile > Legal info > Seller ID). Check the first run's log; if a submission is already in progress
+the CLI refuses, and the package is uploaded by hand.
+
+Downgrades: an old build does not know `--autostart`, so after going back to an older copy over a
+1.0.0 autostart entry it fails to auto-start until that old copy is started by hand once (it
+rewrites its own entry).
 
 ## Frozen: the update channel
 

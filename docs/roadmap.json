@@ -536,12 +536,17 @@
         {
           "id": "S-05",
           "title": "Leaks from the soak: Linux eventfds per Snip/recording, Windows memory growth",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "M-01",
           "title": "MSIX for the Microsoft Store: package, startup task, no self-update in the Store copy, CI build, VM test",
-          "status": "todo"
+          "status": "done"
+        },
+        {
+          "id": "S-06",
+          "title": "Mutation tests for Recent history and recording files; Ask AI paragraph after a web search",
+          "status": "done"
         },
         {
           "id": "B-07",

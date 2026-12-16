@@ -238,8 +238,24 @@ pub(crate) fn ocr_files(rec: &'static Recognizer) -> Vec<(PathBuf, &'static Mode
     let dir = models_dir();
     [&ORT, &DET, &rec.model, &rec.dict]
         .iter()
-        .map(|f| (dir.join(f.name), *f))
+        .map(|f| (file_path(&dir, f), *f))
         .collect()
+}
+
+/// Where `f` lives: in `dir`, except ORT in the Store package, which ships it beside the exe
+/// (code is never downloaded there; `ensure` still verifies its checksum).
+pub(crate) fn file_path(dir: &Path, f: &ModelFile) -> PathBuf {
+    if f.name == ORT.name
+        && let Some(bundled) = crate::shared::platform::package::bundled(ORT.name)
+    {
+        return bundled;
+    }
+    dir.join(f.name)
+}
+
+/// ORT's library for models folder `dir`.
+pub(crate) fn ort_path(dir: &Path) -> PathBuf {
+    file_path(dir, &ORT)
 }
 
 /// The files of every reader for another script than Latin (Arabic,

@@ -35,7 +35,10 @@ pub(crate) const ISNET: ModelFile = ModelFile::plain(
 /// What the cut needs on disk: ONNX Runtime (if OCR never fetched it) and the model.
 pub(crate) fn files() -> Vec<(PathBuf, &'static ModelFile)> {
     let dir = text_reading::models_dir();
-    vec![(dir.join(ORT.name), &ORT), (dir.join(ISNET.name), &ISNET)]
+    vec![
+        (text_reading::ort_path(&dir), &ORT),
+        (dir.join(ISNET.name), &ISNET),
+    ]
 }
 
 /// Bytes the cut would still download (0 = ready), by size.

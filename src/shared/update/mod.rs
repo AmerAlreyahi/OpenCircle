@@ -71,6 +71,8 @@ pub enum Answer {
     Ready(String),
     UpToDate(String),
     DevBuild,
+    /// The Microsoft Store copy: the Store updates it, nothing is checked.
+    Store,
     NoFolder,
     Unverified(String),
 }
@@ -92,6 +94,9 @@ impl std::fmt::Display for Answer {
             Answer::UpToDate(v) => write!(f, "OpenCircle {v} is up to date"),
             Answer::DevBuild => {
                 f.write_str("this is a development build: it does not update itself")
+            }
+            Answer::Store => {
+                f.write_str("updates come from the Microsoft Store: nothing is checked")
             }
             Answer::NoFolder => f.write_str("no data folder: not installed"),
             Answer::Unverified(v) => {
@@ -164,6 +169,9 @@ pub fn check_now() {
 }
 
 fn run(now: &mpsc::Receiver<()>, tx: &Triggers) {
+    if crate::shared::platform::package::packaged() {
+        return run_store(now, tx);
+    }
     remove_stale_downloads();
     let mut memo = Memo::default();
     let mut handled: Option<String> = None;
@@ -189,6 +197,14 @@ fn run(now: &mpsc::Receiver<()>, tx: &Triggers) {
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => return,
         };
+    }
+}
+
+/// The Microsoft Store copy: no check, no request, no download, ever (the Store updates it).
+/// Settings > Check now only gets the answer that says so.
+fn run_store(now: &mpsc::Receiver<()>, tx: &Triggers) {
+    while now.recv().is_ok() {
+        let _ = tx.unbounded_send(Trigger::Update(Event::Status(Answer::Store)));
     }
 }
 
@@ -684,6 +700,22 @@ mod tests {
             install,
             key,
         }
+    }
+
+    /// The Store copy asks nothing and downloads nothing: Check now answers `Store` and only that.
+    #[test]
+    fn the_store_copy_never_checks_github() {
+        let (tx, mut rx) = fmpsc::unbounded();
+        let (now_tx, now_rx) = mpsc::channel();
+        now_tx.send(()).unwrap();
+        drop(now_tx);
+        run_store(&now_rx, &tx);
+        drop(tx);
+        let got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(matches!(
+            got.as_slice(),
+            [Trigger::Update(Event::Status(Answer::Store))]
+        ));
     }
 
     #[test]

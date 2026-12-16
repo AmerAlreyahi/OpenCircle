@@ -1248,6 +1248,8 @@ impl State {
         let (config, warnings) = Config::load();
         let mut s = Self::new(config, warnings, None, Box::new(Keyring));
         s.auto = true;
+        // the Store copy: the startup task may have been changed in Windows' own list
+        crate::shared::platform::package::refresh_startup();
         // asked for before the window existed (the pill's Edit glossaries)
         if EDITOR_ASKED.swap(false, std::sync::atomic::Ordering::Relaxed) {
             update(&mut s, Message::GlossaryEditor);
@@ -2086,6 +2088,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 state.moved = Some((state.section, Instant::now()));
             }
             state.section = s;
+            if s == Section::General {
+                crate::shared::platform::package::refresh_startup();
+            }
             state.preview_max = None;
             state.pause(false);
             state.play();

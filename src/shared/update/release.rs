@@ -98,6 +98,8 @@ pub const MANAGED_FILE: &str = "opencircle.managed";
 pub enum Manager {
     Winget,
     Scoop,
+    /// The Microsoft Store (an MSIX package): it updates the app, we never check.
+    Store,
     Other,
 }
 
@@ -116,12 +118,16 @@ impl Manager {
 /// features entry (HKLM, admin-only; the MSI writes it from `MANAGEDBY=<name>`, which
 /// the setup's `/managed=<name>` passes) for a setup install, or `MANAGED_FILE` beside
 /// the exe (portable / Scoop: the writer is the user's own process).
+/// A packaged copy (the Microsoft Store's MSIX) is `Store`, before any marker.
 /// An unreadable marker counts as managed: a store-managed copy must never start
 /// updating itself because a read failed (the worst case is a missed self-update).
 pub fn managed_by() -> Option<Manager> {
     // read once: the marker never changes while the app runs
     static MANAGED: std::sync::OnceLock<Option<Manager>> = std::sync::OnceLock::new();
     *MANAGED.get_or_init(|| {
+        if crate::shared::platform::package::packaged() {
+            return Some(Manager::Store);
+        }
         let exe = std::env::current_exe().ok()?;
         if by_setup(&exe, setup_folder().as_deref())
             && let Some(by) = arp_managed()
@@ -688,6 +694,13 @@ pub(crate) mod tests {
         assert!(!is_newer(&r, "0.10.0"));
         assert!(!is_newer(&r, "0.11.0"));
         assert!(!is_newer(&r, "garbage"));
+        // the 1.0.0 release (Store-forced renumbering) is newer than every 0.x copy
+        let first = Release {
+            tag_name: "v1.0.0".into(),
+            ..r.clone()
+        };
+        assert!(is_newer(&first, "0.6.3") && is_newer(&first, "0.99.99"));
+        assert!(!is_newer(&first, "1.0.0") && !is_newer(&first, "1.0.1"));
         r.prerelease = true;
         assert!(!is_newer(&r, "0.9.9"));
         r.prerelease = false;
@@ -830,7 +843,12 @@ pub(crate) mod tests {
             Install::Manual,
         ];
         for kind in kinds {
-            for m in [Manager::Winget, Manager::Scoop, Manager::Other] {
+            for m in [
+                Manager::Winget,
+                Manager::Scoop,
+                Manager::Store,
+                Manager::Other,
+            ] {
                 assert_eq!(Install::resolve(Some(m), kind.clone()), Install::Manual);
             }
             assert_eq!(Install::resolve(None, kind.clone()), kind);

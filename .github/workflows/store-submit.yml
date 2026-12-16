@@ -1,0 +1,39 @@
+# Every user ends up on the latest version, whatever the install method: when the owner PUBLISHES
+# a release (not on the draft), its Store package is submitted to Partner Center and the Store
+# publishes it after certification. The FIRST package (1.0.0) is uploaded by hand.
+# Secrets (the owner, docs/RELEASING.md "Microsoft Store"): MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID,
+# MSSTORE_CLIENT_SECRET, MSSTORE_SELLER_ID. Not set = this job ends with a notice. The release
+# itself is never touched (this is its own workflow).
+name: Store submit
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  actions: read   # download the package from the release workflow's run
+
+jobs:
+  submit:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      # microsoft/setup-msstore-cli v1.4; the CLI itself is pinned too
+      - uses: microsoft/setup-msstore-cli@cc9910a8d59f2eb55cbb83df0a3800cf3b5300e0
+        with:
+          version: v0.4.5
+      - name: Submit the package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+          MSSTORE_TENANT_ID: ${{ secrets.MSSTORE_TENANT_ID }}
+          MSSTORE_CLIENT_ID: ${{ secrets.MSSTORE_CLIENT_ID }}
+          MSSTORE_CLIENT_SECRET: ${{ secrets.MSSTORE_CLIENT_SECRET }}
+          MSSTORE_SELLER_ID: ${{ secrets.MSSTORE_SELLER_ID }}
+        run: scripts/store-submit.sh "$TAG"

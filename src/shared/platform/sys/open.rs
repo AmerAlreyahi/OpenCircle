@@ -57,7 +57,7 @@ pub fn open_link(url: &str) -> io::Result<()> {
 
 /// Open a file or folder we wrote in its default app (the "Exported" card's Open).
 pub fn open_file(path: &std::path::Path) -> io::Result<()> {
-    spawn(path.as_os_str())
+    spawn(super::super::package::shareable(path).as_os_str())
 }
 
 /// "Open with..." (owner, 2026-11-24): the SYSTEM's own chooser for `path`, like right-clicking
@@ -65,6 +65,7 @@ pub fn open_file(path: &std::path::Path) -> io::Result<()> {
 /// OpenURI portal with `ask` (the desktop's app chooser). No list of ours. Blocks while the
 /// dialog is up on Windows: call it off the UI thread.
 pub fn open_with(path: &std::path::Path) -> io::Result<()> {
+    let path = &super::super::package::shareable(path); // a packaged copy's private file, as others see it
     #[cfg(test)]
     {
         LAUNCHED
@@ -125,6 +126,7 @@ pub fn open_with(path: &std::path::Path) -> io::Result<()> {
 /// FileManager1 D-Bus service on Linux, else (or when that fails) the folder that
 /// holds it (a folder `path` is shown inside its parent).
 pub fn show_in_folder(path: &std::path::Path) -> io::Result<()> {
+    let path = &super::super::package::shareable(path);
     #[cfg(all(windows, not(test)))]
     if test_browser().is_none() {
         use std::os::windows::process::CommandExt;

@@ -1201,6 +1201,12 @@ strings! {
         | "تُدار التحديثات بواسطة winget: شغّل winget upgrade OpenCircle";
     up_managed_scoop: "Updates are managed by Scoop: run scoop update opencircle"
         | "تُدار التحديثات بواسطة Scoop: شغّل scoop update opencircle";
+    up_managed_store: "Updates come from the Microsoft Store"
+        | "تأتي التحديثات من Microsoft Store";
+    g_start_policy: "Turned on by your organisation"
+        | "تم تشغيله بواسطة مؤسستك";
+    g_start_blocked: "Turned off in Windows Settings > Apps > Startup"
+        | "تم إيقافه في إعدادات Windows > التطبيقات > بدء التشغيل";
     up_managed_other: "Updates are managed by your package manager"
         | "تُدار التحديثات بواسطة مدير الحزم لديك";
     up_line_back: "Back in a few seconds"

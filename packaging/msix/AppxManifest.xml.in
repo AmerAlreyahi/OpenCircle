@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package of OpenCircle (docs/RELEASING.md "Microsoft Store").
+     @VERSION@ is replaced by the release workflow (X.Y.Z -> X.Y.Z.0). The Identity and
+     PublisherDisplayName are Partner Center's values for the product and must match exactly
+     (case, spaces); DisplayName is the Store's reserved name "Open Circle" (the app itself,
+     its windows, tray and every other package stay "OpenCircle"). -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap2="http://schemas.microsoft.com/appx/manifest/uap/windows10/2"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap6="http://schemas.microsoft.com/appx/manifest/uap/windows10/6"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:uap11="http://schemas.microsoft.com/appx/manifest/uap/windows10/11"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap2 uap3 uap5 uap6 uap10 uap11 desktop rescap">
+  <Identity Name="AmerAlreyahi.250627D672972" ProcessorArchitecture="x64"
+            Publisher="CN=658C22F3-C82E-4F84-82B5-7503977789C2" Version="@VERSION@" />
+  <Properties>
+    <DisplayName>Open Circle</DisplayName>
+    <PublisherDisplayName>Amer Alreyahi</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="OpenCircle" Executable="opencircle.exe"
+                 uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="Open Circle"
+          Description="Circle anything on screen to search, read or translate it"
+          BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- `opencircle capture | run | quit | studio` from any terminal (the frozen CLI) -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="opencircle.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="opencircle.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+        <!-- Start with Windows: off until the app's own setting (onboarding, Settings) turns it on -->
+        <uap5:Extension Category="windows.startupTask" Executable="opencircle.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap5:StartupTask TaskId="OpenCircleStartup" Enabled="false" DisplayName="Open Circle" />
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+    <Application Id="Studio" Executable="opencircle.exe" uap10:Parameters="studio"
+                 uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
+      <uap:VisualElements DisplayName="OpenCircle Studio" Description="Edit and annotate a picture"
+          BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
+          Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!-- "Open with" for pictures (never the default): the Studio opens the file -->
+        <uap3:Extension Category="windows.fileTypeAssociation">
+          <uap3:FileTypeAssociation Name="opencircle.image">
+            <uap:DisplayName>OpenCircle Studio</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.png</uap:FileType>
+              <uap:FileType>.jpg</uap:FileType>
+              <uap:FileType>.jpeg</uap:FileType>
+              <uap:FileType>.webp</uap:FileType>
+              <uap:FileType>.bmp</uap:FileType>
+              <uap:FileType>.gif</uap:FileType>
+            </uap:SupportedFileTypes>
+            <uap2:SupportedVerbs>
+              <uap3:Verb Id="open" Parameters="studio &quot;%1&quot;">Edit in OpenCircle Studio</uap3:Verb>
+            </uap2:SupportedVerbs>
+          </uap3:FileTypeAssociation>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+    <uap6:Capability Name="graphicsCapture" />
+    <uap11:Capability Name="graphicsCaptureWithoutBorder" />
+    <uap11:Capability Name="graphicsCaptureProgrammatic" />
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

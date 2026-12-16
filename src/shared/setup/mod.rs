@@ -652,6 +652,10 @@ pub fn forget_user_data(quiet: bool) -> std::process::ExitCode {
 
 /// The user's settings, downloaded models, histories and saved keys: gone.
 pub fn remove_user_data() {
+    // a Store copy reads through to a Setup copy's real folders: never delete them from here
+    if crate::shared::platform::package::packaged() {
+        return;
+    }
     crate::shared::platform::hotkey::forget_desktop_shortcuts();
     remove_dirs(&user_data());
     let owners = (crate::features::ask_ai::providers::PRESETS.iter())

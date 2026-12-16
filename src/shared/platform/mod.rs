@@ -14,6 +14,7 @@ pub(crate) mod gst;
 pub(crate) mod hotkey;
 pub(crate) mod layer_shell;
 pub(crate) mod monitor;
+pub(crate) mod package;
 pub(crate) mod shape;
 pub(crate) mod sys;
 pub(crate) mod tray;
