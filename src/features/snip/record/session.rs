@@ -1487,11 +1487,12 @@ mod tests {
             assert!(s > 0.2, "system only (stamp at start: {start}): peak {s}");
             // (RMS, not peak: two real-time threads drift a part of a period under load, so
             // the peaks of two tones do not always meet. Mic alone is 0.354, both 0.395: a
-            // silent source leaves the mic's own level)
+            // silent source leaves the mic's own level (x1.00); a busy runner delivers part of the
+            // second tone late, so the bar is x1.025: Windows CI once measured x1.055)
             let (_, mic_rms) = levels_of(vec![mic(start)], |_| {});
             let (_, both) = levels_of(vec![mic(start), sys(start)], |_| {});
             assert!(
-                both > mic_rms * 1.07,
+                both > mic_rms * 1.025,
                 "both add up (stamp at start: {start}): rms {both} vs the mic's {mic_rms}"
             );
         }
