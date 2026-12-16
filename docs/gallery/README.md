@@ -26,5 +26,23 @@ the top of its Settings page. Third-party material in them is credited in
 | ![Long capture of a page.](../../assets/previews/snip-long.webp)<br>Long capture | ![Ask AI with a provider: a chat with markdown.](../../assets/previews/ai-chat.webp)<br>AI chat |
 | ![Ask AI with the browser provider.](../../assets/previews/ai-browser.webp)<br>Ask AI in your browser | |
 
+## Microsoft Store set (1.0)
+
+The pictures and trailer of the Microsoft Store listing ("Open Circle"). Real captures of
+the app; some are composed from several real captures or from the app's own widget renders
+(the Snip modes and Steps pictures), with short labels added.
+
+| | |
+|---|---|
+| ![Circle a bird, Search in browser highlighted.](store/01-circle.webp)<br>Circle, then search in your browser | ![The Studio's walkthrough export.](store/02-studio.webp)<br>Studio: turn steps into a walkthrough |
+| ![A page before and after translation into Arabic.](store/03-translate.webp)<br>Translate in place | ![Ask AI beside the selection.](store/04-ask-ai.webp)<br>Ask AI about what you see |
+| ![Text on a street sign selected, with the right-click menu.](store/05-copy-text.webp)<br>Copy text from any picture | ![A snip with steps, a legend and markup.](store/06-snip-markup.webp)<br>Snip and mark up |
+| ![Long capture with the stitched preview.](store/07-long-capture.webp)<br>Long capture | ![Snip: picture, video and audio.](store/08-snip-modes.webp)<br>One key: picture, video or sound |
+| ![Three snips in the Steps strip.](store/10-steps.webp)<br>Steps: a numbered guide | ![Store hero image.](store/hero-1920x1080.webp)<br>Hero art |
+
+Trailer: [OpenCircle-trailer.mp4](store/OpenCircle-trailer.mp4) (captions:
+[OpenCircle-trailer.en.vtt](store/OpenCircle-trailer.en.vtt)). Poster and box art:
+[poster](store/poster-9x16-1440x2160.webp), [box art](store/boxart-1x1-2160x2160.webp).
+
 Song search, search history, live pins and live translate are unfinished Labs
 features, off by default and not shown here.
