@@ -73,6 +73,8 @@ fn version(v: &str) -> (bool, String) {
     )
 }
 
+// the scripts and workflow files run on the Linux runner (bash, LF line ends)
+#[cfg(unix)]
 #[test]
 fn the_store_version_is_x_y_z_0_and_never_starts_with_0() {
     assert_eq!(version("1.0.0"), (true, "1.0.0.0".into()));
@@ -115,6 +117,8 @@ fn the_bundled_runtime_has_the_apps_own_pin() {
 
 /// The automatic Store submission is off until the owner adds the secrets: without them the script
 /// ends with a notice and success, whatever the tag is, and the workflow is its own file.
+// the scripts and workflow files run on the Linux runner (bash, LF line ends)
+#[cfg(unix)]
 #[test]
 fn the_store_submission_skips_cleanly_without_secrets() {
     let run = |tag: &str| {
@@ -284,6 +288,8 @@ fn the_store_submission_takes_only_the_tags_own_push_run_and_a_matching_package(
     assert!(out.status.success() && log.contains("publish"), "{out:?}");
 }
 
+// the scripts and workflow files run on the Linux runner (bash, LF line ends)
+#[cfg(unix)]
 #[test]
 fn the_package_has_its_sha256_file_in_the_same_artifact() {
     assert!(
