@@ -378,9 +378,12 @@ mod tests {
         d
     }
 
+    static NEW_TEMP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// R04-40: temp names are unique even within one millisecond, and never one that exists.
     #[test]
     fn r04_40_temp_names_never_meet() {
+        let _guard = NEW_TEMP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = dir("rec-names");
         let first = new_temp(&d, "webm");
         std::fs::write(&first, b"x").unwrap();
@@ -501,5 +504,80 @@ mod tests {
         assert_eq!(e.kind(), io::ErrorKind::Interrupted);
         assert!(from.exists() && !to.exists());
         assert!(!d.join("saved.mp4.part").exists(), "no partial file left");
+    }
+
+    #[test]
+    fn save_folder_prefers_custom_and_falls_back_to_default_when_blank() {
+        let mut cfg = crate::shared::config::RecordingConfig::default();
+        for audio_only in [false, true] {
+            assert_eq!(save_folder(audio_only, &cfg), default_folder(audio_only));
+        }
+        cfg.video_folder = "   ".into();
+        cfg.audio_folder = "\t\n".into();
+        for audio_only in [false, true] {
+            assert_eq!(save_folder(audio_only, &cfg), default_folder(audio_only));
+        }
+        cfg.video_folder = "/custom/video".into();
+        cfg.audio_folder = "/custom/audio".into();
+        assert_eq!(
+            save_folder(false, &cfg),
+            Some(PathBuf::from("/custom/video"))
+        );
+        assert_eq!(
+            save_folder(true, &cfg),
+            Some(PathBuf::from("/custom/audio"))
+        );
+    }
+
+    #[test]
+    fn unmark_removes_the_discard_marker() {
+        let d = dir("rec-unmark");
+        let f = d.join("rec-1.mp4");
+        std::fs::write(&f, b"x").unwrap();
+        mark_discarded(&f);
+        assert!(marker(&f).exists());
+        unmark(&f);
+        assert!(
+            !marker(&f).exists(),
+            "unmark must delete the discard marker"
+        );
+    }
+
+    #[test]
+    fn new_temp_skips_an_existing_file_without_a_discard_marker() {
+        let _guard = NEW_TEMP_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = dir("rec-collide");
+        let mut collided = false;
+        for _ in 0..5 {
+            let probe = new_temp(&d, "mp4");
+            let stem = probe.file_stem().unwrap().to_str().unwrap();
+            let mut parts = stem.split('-');
+            let _ = parts.next();
+            let ms: u128 = parts.next().unwrap().parse().unwrap();
+            let n: u32 = parts.next().unwrap().parse().unwrap();
+            let target_n = n.wrapping_add(1);
+            for dt in 0..=100u128 {
+                let p = d.join(format!("rec-{}-{target_n}.mp4", ms + dt));
+                let _ = std::fs::write(&p, b"taken");
+            }
+            let next = new_temp(&d, "mp4");
+            assert!(!next.exists(), "new_temp must not return an existing file");
+            assert!(!marker(&next).exists());
+            let next_n: u32 = next
+                .file_stem()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .rsplit('-')
+                .next()
+                .unwrap()
+                .parse()
+                .unwrap();
+            if next_n > target_n {
+                collided = true;
+                break;
+            }
+        }
+        assert!(collided, "expected new_temp to skip pre-created file");
     }
 }

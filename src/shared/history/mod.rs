@@ -144,6 +144,7 @@ mod tests {
 
     #[test]
     fn tidy_counts_each_kind_and_clears_only_what_it_is_asked() {
+        let _cache = recent::cache_lock();
         let root = std::env::temp_dir().join(format!("oc-history-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (dir, db) = (root.join("recent"), root.join("opencircle.db"));

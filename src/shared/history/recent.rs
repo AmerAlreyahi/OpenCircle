@@ -16,6 +16,15 @@ static THUMBS: std::sync::Mutex<Vec<(PathBuf, image::Handle)>> = std::sync::Mute
 #[cfg(test)]
 static DECODED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
+/// Serializes tests that touch the shared `THUMBS` cache.
+#[cfg(test)]
+static CACHE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub(super) fn cache_lock() -> std::sync::MutexGuard<'static, ()> {
+    CACHE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn thumbs() -> std::sync::MutexGuard<'static, Vec<(PathBuf, image::Handle)>> {
     THUMBS.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -282,6 +291,7 @@ mod tests {
 
     #[test]
     fn recent_keeps_the_newest_twenty_and_clears() {
+        let _cache = cache_lock();
         let dir = std::env::temp_dir().join(format!("oc-recent-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let shot = |v: u8| Crop {
@@ -308,6 +318,7 @@ mod tests {
     /// out first), and a clear takes it too.
     #[test]
     fn r04_64_recordings_are_pruned_with_the_pictures() {
+        let _cache = cache_lock();
         let dir = std::env::temp_dir().join(format!("oc-recent-rec-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let rec = recordings_in(&dir);
@@ -338,6 +349,7 @@ mod tests {
 
     #[test]
     fn rapid_captures_with_pruning_stay_newest_first() {
+        let _cache = cache_lock();
         let dir = std::env::temp_dir().join(format!("oc-recent-burst-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let shot = |v: u8| Crop {
@@ -356,6 +368,7 @@ mod tests {
 
     #[test]
     fn recent_is_off_by_default_and_never_written_then() {
+        let _cache = cache_lock();
         assert!(!crate::shared::config::Config::default().snip.history);
         // Off: `remember` writes nothing (the running config has the default).
         let before = dir().map(|d| list(&d).len());
@@ -366,6 +379,99 @@ mod tests {
         });
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert_eq!(dir().map(|d| list(&d).len()), before);
+    }
+
+    #[test]
+    fn thumbnail_cache_caps_at_twice_history_and_matches_exact_path() {
+        let _cache = cache_lock();
+        let dir = crate::shared::paths::test_dir("recent-cache-cap");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let shot = |v: u8| Crop {
+            width: 2,
+            height: 2,
+            rgba: vec![v; 16],
+        };
+        thumbs().clear();
+        let h = small(&shot(1)).unwrap();
+        let cap = 2 * HISTORY;
+        let mut files = Vec::new();
+        for i in 0..(cap + 4) {
+            let f = dir.join(format!("{i:016}.png"));
+            std::fs::write(&f, b"x").unwrap();
+            cache(&f, h.clone());
+            files.push(f);
+        }
+        assert_eq!(thumbs().len(), cap);
+        assert!(!thumbs().iter().any(|(q, _)| q == &files[0]));
+        assert!(thumbs().iter().any(|(q, _)| q == files.last().unwrap()));
+        clear_dir(&dir);
+
+        // thumb() must decode an uncached path instead of returning another cached entry.
+        let a = keep(&dir, &shot(10), HISTORY).unwrap();
+        let b = keep(&dir, &shot(20), HISTORY).unwrap();
+        thumbs().retain(|(q, _)| q != &b);
+        let before = DECODED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|q| *q == &b)
+            .count();
+        assert!(thumb(&b).is_some());
+        let after = DECODED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|q| *q == &b)
+            .count();
+        assert_eq!(
+            after,
+            before + 1,
+            "uncached path must be decoded instead of matching {a:?}"
+        );
+        clear_dir(&dir);
+    }
+
+    #[test]
+    fn pruning_evicts_only_the_dropped_capture_from_thumbnail_cache() {
+        let _cache = cache_lock();
+        let dir = crate::shared::paths::test_dir("recent-prune-cache");
+        let _ = std::fs::remove_dir_all(&dir);
+        thumbs().clear();
+        let shot = |v: u8| Crop {
+            width: 2,
+            height: 2,
+            rgba: vec![v; 16],
+        };
+        let p0 = keep(&dir, &shot(1), 2).unwrap();
+        let p1 = keep(&dir, &shot(2), 2).unwrap();
+        let p2 = keep(&dir, &shot(3), 2).unwrap();
+        let t = thumbs();
+        assert_eq!(t.len(), 2);
+        assert!(!t.iter().any(|(q, _)| q == &p0), "pruned capture evicted");
+        assert!(t.iter().any(|(q, _)| q == &p1), "kept capture stays cached");
+        assert!(
+            t.iter().any(|(q, _)| q == &p2),
+            "newest capture stays cached"
+        );
+        drop(t);
+        clear_dir(&dir);
+    }
+
+    #[test]
+    fn recordings_dir_sits_under_recent_dir_and_history_off_reports_no_recordings() {
+        let d = dir().expect("recent dir");
+        assert!(!d.as_os_str().is_empty());
+        let rec = recordings_dir().expect("recordings dir");
+        assert_eq!(rec.parent(), Some(d.as_path()));
+        assert_eq!(rec.file_name().and_then(|n| n.to_str()), Some("recordings"));
+
+        let mut off = crate::shared::config::Config::default();
+        off.snip.history = false;
+        assert!(!crate::shared::config::with_test_config(
+            off,
+            has_recordings
+        ));
     }
 }
 
@@ -390,6 +496,7 @@ mod p2_tests {
     /// cache stays bounded.
     #[test]
     fn p2_6_the_thumbnail_cache_has_one_entry_per_path_and_is_bounded() {
+        let _cache = cache_lock();
         let dir = std::env::temp_dir().join(format!("oc-recent-p2c-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = keep(&dir, &shot(1), HISTORY).unwrap();
@@ -408,6 +515,7 @@ mod p2_tests {
     /// a new capture's thumbnail is ready when it is kept; a cold start decodes each file once.
     #[test]
     fn p2_6_the_strip_decodes_each_capture_once_and_scaled() {
+        let _cache = cache_lock();
         let dir = std::env::temp_dir().join(format!("oc-recent-p2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for i in 0..3 {
@@ -577,6 +685,7 @@ mod hunt064 {
     /// were once deleted with the folder, with no question and no Undo).
     #[test]
     fn clearing_recent_pictures_keeps_unsaved_recordings() {
+        let _cache = cache_lock();
         let dir = crate::shared::paths::test_dir("hunt064-h02");
         let _ = std::fs::remove_dir_all(&dir);
         let shot = Crop {
