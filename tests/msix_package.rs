@@ -2,6 +2,7 @@
 //! Center says, every logo it names exists, the version rule holds, and the package stays out of
 //! the frozen update channel. (MakeAppx validates the manifest itself in CI.)
 use std::path::Path;
+#[cfg(unix)]
 use std::process::Command;
 
 const MANIFEST: &str = include_str!("../packaging/msix/AppxManifest.xml.in");
@@ -58,6 +59,7 @@ fn every_logo_the_manifest_names_is_baked() {
     }
 }
 
+#[cfg(unix)]
 fn version(v: &str) -> (bool, String) {
     let out = Command::new("bash")
         .arg(concat!(
