@@ -121,12 +121,17 @@ pub enum Icon {
     Camera,
     /// lucide "focus" (Circle to Search: brackets round a small square).
     Focus,
-    Globe,
+    /// lucide "code" (About: Source code).
+    Code,
+    /// lucide "file-text" (About: Licence).
+    FileText,
+    /// lucide "heart" (About: Credits).
+    Heart,
 }
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 63] = [
+    pub const ALL: [Icon; 65] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -189,7 +194,9 @@ impl Icon {
         Icon::Plus,
         Icon::Camera,
         Icon::Focus,
-        Icon::Globe,
+        Icon::Code,
+        Icon::FileText,
+        Icon::Heart,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward
@@ -266,7 +273,9 @@ impl Icon {
             Icon::VolumeX => '\u{e1ab}',
             Icon::Plus => '\u{e140}',
             Icon::Camera => '\u{e068}',
-            Icon::Globe => '\u{e0eb}',
+            Icon::Code => '\u{e097}',
+            Icon::FileText => '\u{e0d0}',
+            Icon::Heart => '\u{e0f5}',
         }
     }
 }

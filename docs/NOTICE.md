@@ -1,9 +1,27 @@
 # Notices
 
-OpenCircle is MIT-licensed (see [LICENSE](../LICENSE.md)). Apart from a small built-in
+OpenCircle is MIT licensed. Copyright (c) Amer Alreyahi. (See [LICENSE](../LICENSE.md).) Apart from a small built-in
 language detector (below), it ships no third-party models; the files below
 are downloaded on first use, after you agree, and are covered by their own
 licences.
+
+## Made by others
+
+Downloaded on first use, under their own licences. Settings > About > Credits opens this file.
+
+| What | Made by | Licence |
+|---|---|---|
+| Text recognition | PaddleOCR PP-OCRv5, Baidu | Apache-2.0 |
+| OCR ONNX export | oar-ocr, GreatV | Apache-2.0 |
+| ONNX Runtime | Microsoft | MIT |
+| Local translation | OPUS-MT, Helsinki-NLP; ONNX by Xenova; lighter decoders: OptimaMT | CC BY 4.0 / Apache-2.0 |
+| iced | The iced contributors | MIT |
+| tiny-skia | Yevhenii Reizner | BSD-3-Clause |
+| cosmic-text | System76 | MIT / Apache-2.0 |
+| Lucide icons | Lucide contributors | ISC |
+| Inter font | Rasmus Andersson | OFL-1.1 |
+| Noto Sans Arabic | Google | OFL-1.1 |
+| JetBrains Mono | JetBrains | OFL-1.1 |
 
 ## Offline translation
 
@@ -190,14 +208,15 @@ are the owner's approved edits. They show third-party material under
 its own terms; the app's MIT licence does not relicense it. CC0 credits are
 courtesy credits. OpenCircle's code remains MIT; the media exceptions below
 (Unsplash License for the COFFEE photo, CC BY-SA 4.0 for the web-page
-translation preview) apply only to the named clips. The credits identify sources; they do not clear unrelated
-search-result thumbnails, third-party interfaces or data-provider terms shown
-in the clips.
+translation preview) apply only to the named clips. Credits are for source identification; they do not clear unrelated
+search-result thumbnails, third-party interfaces or data-provider terms shown in
+the clips.
 
-Each clip has its own section below (Settings > About > Preview clip credits
-links to it).
+Each clip has its own section below; the first line of each section is its credit line.
 
 ### Succulent photograph (circle-1)
+
+Succulent photo · José Gabriel Jara Porras, WordPress Photo Directory · CC0 1.0
 
 José Gabriel Jara Porras, WordPress Photo Directory, CC0 1.0. Cropped and
 shown in an edited OpenCircle screen recording.
@@ -206,6 +225,8 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 ### Lotus photograph (circle-2)
 
+Lotus photo · Shubham Patil, WordPress Photo Directory · CC0 1.0
+
 Shubham Patil, WordPress Photo Directory, CC0 1.0. Cropped and shown in an
 edited OpenCircle screen recording.
 https://wordpress.org/photos/photo/4766ac73e9/
@@ -213,12 +234,16 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 ### Kingfisher photograph (circle-3)
 
+Kingfisher photo · sebascordero15, WordPress Photo Directory · CC0 1.0
+
 sebascordero15, WordPress Photo Directory, CC0 1.0. Cropped and shown in an
 edited OpenCircle screen recording.
 https://wordpress.org/photos/photo/11669e53a4/
 https://creativecommons.org/publicdomain/zero/1.0/
 
 ### COFFEE photograph (text)
+
+COFFEE photo · Tim Mossholder on Unsplash · Unsplash License
 
 Tim Mossholder on Unsplash, photo jozE5L60Aj4, used under the Unsplash
 License. Shown in an edited OpenCircle screen recording. No endorsement
@@ -228,6 +253,8 @@ https://unsplash.com/photos/a-sign-on-a-brick-wall-that-says-coffee-jozE5L60Aj4
 https://unsplash.com/license
 
 ### Wikipedia translation (translate-page)
+
+“Plante d’intérieur” · Wikipedia contributors; photo “Her, IFA 2018, Berlin” © Matti Blume · CC BY-SA 4.0 · machine-translated and edited; this clip is CC BY-SA 4.0
 
 Based on "Plante d'intérieur" by Wikipedia contributors, CC BY-SA 4.0.
 Machine translation into English, German, Arabic and Spanish shown by
@@ -252,9 +279,13 @@ exact recorded Wikipedia revision has not been established.
 
 ### Game screens (translate-2, translate-3)
 
+Game screens · original images made for OpenCircle (no real game)
+
 Original images made for OpenCircle's previews (no real game).
 
 ### Solar photovoltaic panel prices (ai-chat, ai-browser)
+
+“Solar photovoltaic panel prices” · Our World in Data, IRENA (2025) and other sources · CC BY 4.0 · cropped and edited
 
 The same chart in both clips: Our World in Data; IRENA (2025) and other
 sources, processed by Our World in Data, as credited in the recording. OWID
@@ -264,6 +295,8 @@ https://ourworldindata.org/grapher/solar-pv-prices
 https://creativecommons.org/licenses/by/4.0/
 
 ### Tourism (snip-long)
+
+“Tourism” · Bastian Herre and Veronika Samborska, Our World in Data · CC BY 4.0 · cropped and edited
 
 Bastian Herre and Veronika Samborska (2023), "Tourism", Our World in Data, CC
 BY 4.0 for OWID-produced article and visualizations. Cropped, time-edited

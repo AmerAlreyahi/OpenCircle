@@ -21,6 +21,28 @@ pub fn card<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Elemen
     shell(content, [PAD, PAD], |t| (t.card_idle, t.divider))
 }
 
+/// A pill card (About's creator): fully rounded ends, `hover` fill, no edge, as wide as its content;
+/// less room at its start side (the round avatar sits in it).
+pub fn pill<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    container(content)
+        .padding(super::dir::pad(iced::Padding {
+            top: PILL_PAD_Y,
+            bottom: PILL_PAD_Y,
+            left: PILL_PAD_START,
+            right: PILL_PAD_END,
+        }))
+        .style(|_| container::Style {
+            background: Some(c().hover.into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+const PILL_PAD_Y: f32 = 8.0;
+const PILL_PAD_START: f32 = 8.0;
+const PILL_PAD_END: f32 = 26.0;
+
 /// The one card surface: radius 12, a 1 px edge, `fill_edge` picks the fill and the edge.
 fn shell<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,

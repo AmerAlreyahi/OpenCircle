@@ -57,6 +57,10 @@ pub mod settings {
     pub const CONTENT_PAD: [f32; 2] = [28.0, 36.0];
     /// Between a page's sections.
     pub const SECTION_GAP: f32 = 18.0;
+    /// About's hero: the column's width, the space over the logo (from the card's edge), the logo's side.
+    pub const ABOUT_W: f32 = 560.0;
+    pub const ABOUT_TOP: f32 = 96.0;
+    pub const ABOUT_LOGO: f32 = 112.0;
     /// The title bar's search, at its widest.
     pub const SEARCH_W: f32 = 560.0;
     /// The page header's icon tile.
@@ -186,6 +190,8 @@ pub mod size {
     pub const HANDLE: (f32, f32) = (22.0, 64.0);
     pub const HANDLE_ARROW: f32 = 14.0;
     pub const ICON_SMALL: f32 = 14.0;
+    /// About's link and button icons.
+    pub const ICON_LINK: f32 = 18.0;
     pub const DOT: f32 = 6.0;
     pub const TOAST_DOT: f32 = 8.0;
 }
@@ -264,6 +270,12 @@ impl Role {
     /// Upper case, muted text (`kit::text` applies both).
     pub const SECTION: Role = role(10.5, Weight::Semibold);
     pub const APP_NAME: Role = role(18.0, Weight::Semibold);
+    /// About's hero: the name, and the line under it.
+    pub const HERO_NAME: Role = role(34.0, Weight::Bold);
+    pub const HERO_TAG: Role = role(14.5, Weight::Normal);
+    /// About's links (accent), and the creator card's name.
+    pub const HERO_LINK: Role = role(16.0, Weight::Normal);
+    pub const CREATOR_NAME: Role = role(14.5, Weight::Semibold);
 }
 
 /// Colours that stay the same in every theme.

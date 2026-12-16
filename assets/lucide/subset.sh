@@ -99,7 +99,6 @@ ICONS=$(printf '%s,' \
   U+E17B `# sun (Settings round 2)` \
   U+E121 `# moon (Settings round 2)` \
   U+E120 `# monitor (Settings round 2)` \
-  U+E0EB `# globe (Settings round 2)` \
   U+E1B3 `# zap (Settings round 2)` \
   U+E183 `# target (Settings round 2)` \
   U+E13F `# play (Settings round 2)` \
@@ -117,6 +116,9 @@ ICONS=$(printf '%s,' \
   U+E1AB `# volume-x (recording bar: PC sound off)` \
   U+E044 `# aperture (Capture: the Settings page, the bar button)` \
   U+E116 `# maximize-2 (Settings preview: show bigger)` \
+  U+E097 `# code (About: Source code)` \
+  U+E0D0 `# file-text (About: Licence)` \
+  U+E0F5 `# heart (About: Credits)` \
 )
 uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

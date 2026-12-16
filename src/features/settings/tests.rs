@@ -1641,29 +1641,79 @@ fn general_switches_updates_and_checks_now() {
     assert_eq!(Config::load_from(&path).0.update.auto, Some(false));
 }
 
+/// The point in the middle of the page's (not the sidebar's) text `word`.
+fn page_text(s: &State, size: Size, word: &str) -> iced::Point {
+    let sidebar =
+        crate::shared::kit::tokens::settings::NAV + crate::shared::kit::tokens::settings::GUTTER;
+    let at = shot::texts_at(view(s), size);
+    let (rect, _) = at
+        .iter()
+        .find(|(r, t)| t == word && r.x > sidebar)
+        .unwrap_or_else(|| panic!("{word}: {at:?}"));
+    iced::Point::new(rect.x + rect.width / 2.0, rect.y + rect.height / 2.0)
+}
+
+/// What a click on the page's text `word` asks for.
+fn click_word(s: &State, size: Size, word: &str) -> Vec<Message> {
+    shot::click(view(s), size, page_text(s, size, word))
+}
+
+const ABOUT_SIZE: Size = Size::new(WINDOW_SIZE.width, 900.0);
+
+/// The About hero shows the name, tagline, the Version / Build / MIT chips, the three links, the
+/// creator and the help row; nothing opens until a click, and each link asks for its own URL or page.
 #[test]
-fn about_shows_version_license_project_and_no_telemetry() {
+fn about_shows_the_hero_and_each_link_opens_its_url_or_page() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::About));
     let texts = shot::texts(view(&s));
-    let no_telemetry = "No telemetry. Nothing leaves this PC unless you choose an action.";
-    for want in ["MIT licence", no_telemetry, "Amer Alreyahi"] {
+    let version = format!("Version {}", env!("CARGO_PKG_VERSION"));
+    for want in [
+        "OpenCircle",
+        "Open-source Circle to Search for Windows and Linux.",
+        version.as_str(),
+        "Build a1b2c3d",
+        "MIT",
+        "Source code",
+        "Licence",
+        "Credits",
+        "Amer Alreyahi",
+        "Solution Architect",
+        "GitHub",
+    ] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
-    let version = format!("v{}", env!("CARGO_PKG_VERSION"));
-    assert!(texts.contains(&version), "{texts:?}");
-    // Nothing opens until a link is clicked; the click asks the shell to open it.
+    // the old page head and cards are gone
+    for gone in [
+        "Made by others",
+        "No telemetry. Nothing leaves this PC unless you choose an action.",
+    ] {
+        assert!(!texts.iter().any(|t| t == gone), "{gone}: {texts:?}");
+    }
+    let opens = |word: &str, url: &str| {
+        let got = click_word(&s, ABOUT_SIZE, word);
+        assert!(
+            matches!(got.as_slice(), [Message::OpenLink(u)] if u == url),
+            "{word}: {got:?}"
+        );
+    };
+    opens("Source code", pages::about::PROJECT);
+    opens("Licence", pages::about::LICENSE);
+    opens("GitHub", pages::about::PROFILE_URL);
+    // Credits opens docs/NOTICE.md on GitHub
+    opens("Credits", pages::about::NOTICE);
+    // the shell opens a link; opening one changes nothing
     let url = pages::about::PROJECT.to_string();
     assert_eq!(
         update(&mut s, Message::OpenLink(url.clone())),
         Outcome::OpenLink(url)
     );
     assert!(!s.dirty(), "About changes nothing");
-    // F9 (#214): no card on About; the dialog holds the two buttons
-    for gone in ["Copy diagnostics", "Something not working?"] {
+    // no help row on the page: reporting is the sidebar's, and its dialog copies the diagnostics
+    for gone in ["Something not working?", "Copy diagnostics"] {
         assert!(!texts.iter().any(|t| t == gone), "{gone}: {texts:?}");
     }
-    assert!(copy_key(&s).is_none(), "no Copy button on About any more");
+    assert!(copy_key(&s).is_none(), "Ctrl+C copies only in the dialog");
     update(&mut s, Message::ReportOpen);
     assert!(s.reporting);
     let open = shot::texts(view(&s));
@@ -3746,18 +3796,17 @@ fn every_page_keeps_its_content_width_on_a_wide_window() {
     app_language::set(Lang::En);
 }
 
-// ---- About, clean and minimal (planning #177) ----
+// ---- About v2 (design about-v2, owner 2026-12-16) ----
 
-/// The About page in English and Arabic, Sapphire and Daylight: at the
-/// default size, on a wide window (1920), with the clip credits unfolded and
-/// with "Made by others" in full; no text past its box, nothing out of reach.
+/// The About hero in English and Arabic, Sapphire and Daylight, at the default size and on a wide
+/// window (1920): no text past its box, nothing out of reach.
 #[test]
 fn about_matches_its_golden_images_in_every_state() {
     use crate::shared::app_language::{self, Choice, Lang};
     use crate::shared::kit::testing::golden;
     use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
     type Setup = fn(&mut State);
-    let cases: [(&str, f32, f32, Setup); 4] = [
+    let cases: [(&str, f32, f32, Setup); 2] = [
         // the size the window really opens at: the sidebar (Studio too) is taller than the design's 560, and the window opens as tall as it
         (
             "default",
@@ -3766,12 +3815,6 @@ fn about_matches_its_golden_images_in_every_state() {
             |_| {},
         ),
         ("wide", 1920.0, 1040.0, |_| {}),
-        ("credits", WINDOW_SIZE.width, 1500.0, |s| {
-            update(s, Message::Credits(true));
-        }),
-        ("all", WINDOW_SIZE.width, 1300.0, |s| {
-            update(s, Message::MadeByAll(true));
-        }),
     ];
     let mut failed = Vec::new();
     for language in ["en", "ar"] {
@@ -3797,8 +3840,8 @@ fn about_matches_its_golden_images_in_every_state() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-/// About at the four widths (smallest, usual, 1920, 3440): no text past its
-/// box, in English and Arabic, folded and unfolded.
+/// About at the four widths (smallest, usual, 1920, 3440): no text past its box, in
+/// English and Arabic.
 #[test]
 fn about_draws_no_text_past_its_box_at_any_width() {
     use crate::features::settings::state::MIN_WIDTH;
@@ -3808,63 +3851,17 @@ fn about_draws_no_text_past_its_box_at_any_width() {
         let (mut s, _) = state(None);
         update(&mut s, Message::AppLanguage(Choice(language)));
         update(&mut s, Message::Section(Section::About));
-        for open in [false, true] {
-            update(&mut s, Message::Credits(open));
-            update(&mut s, Message::MadeByAll(open));
-            for width in [MIN_WIDTH, WINDOW_SIZE.width, 1920.0, 3440.0] {
-                let found = shot::drawn_past_their_box(view(&s), Size::new(width, 3000.0));
-                past.extend(
-                    found
-                        .into_iter()
-                        .map(|f| format!("{language} {width} {open}: {f}")),
-                );
-            }
+        for width in [MIN_WIDTH, WINDOW_SIZE.width, 1920.0, 3440.0] {
+            let found = shot::drawn_past_their_box(view(&s), Size::new(width, 3000.0));
+            past.extend(
+                found
+                    .into_iter()
+                    .map(|f| format!("{language} {width}: {f}")),
+            );
         }
     }
     app_language::set(Lang::En);
     assert!(past.is_empty(), "{past:#?}");
-}
-
-/// The credits are folded when Settings opens (the heading, the count and the
-/// Google line show); unfolded, one line per bundled clip and the caveat; the
-/// fold is no setting. "Made by others" shows the first six, then all.
-#[test]
-fn about_folds_the_credits_and_shows_the_first_names() {
-    use super::pages::about::{CAVEAT, CLIP_CREDITS, MADE_BY_FIRST, NOT_AFFILIATED, made_by};
-    let (mut s, _) = state(None);
-    let texts = page(&mut s, Section::About);
-    let has = |t: &[String], w: &str| t.iter().any(|x| x == w);
-    assert!(has(&texts, "Preview clip credits"), "{texts:?}");
-    assert!(has(&texts, NOT_AFFILIATED), "the Google line, folded");
-    assert!(!has(&texts, CAVEAT) && !has(&texts, CLIP_CREDITS[0].line));
-    // every row of the old page is gone or moved: no Problems / Telemetry rows
-    for gone in ["Problems", "Telemetry", "None", "Pure Rust · iced"] {
-        assert!(!has(&texts, gone), "{gone}: {texts:?}");
-    }
-    let want = "No telemetry. Nothing leaves this PC unless you choose an action.";
-    assert!(has(&texts, want), "{want}: {texts:?}");
-    let names = made_by();
-    assert!(has(&texts, names[MADE_BY_FIRST - 1].0));
-    assert!(!has(&texts, names[MADE_BY_FIRST].0), "{texts:?}");
-    assert!(has(&texts, "Show all (11)"));
-    update(&mut s, Message::Credits(true));
-    update(&mut s, Message::MadeByAll(true));
-    let texts = shot::texts(view(&s));
-    for c in &CLIP_CREDITS {
-        assert!(has(&texts, c.line), "{}", c.line);
-    }
-    assert!(has(&texts, CAVEAT) && has(&texts, NOT_AFFILIATED));
-    assert!(names.iter().all(|n| has(&texts, n.0)) && has(&texts, "Show fewer"));
-    assert!(!s.dirty(), "folding is no setting change");
-    // a credit's link opens its section of NOTICE
-    let url = super::pages::about::credit_url(&CLIP_CREDITS[4]);
-    assert_eq!(
-        update(&mut s, Message::OpenLink(url.clone())),
-        Outcome::OpenLink(url)
-    );
-    // a new window starts folded
-    let (s, _) = state(None);
-    assert!(!s.credits_open && !s.made_by_all);
 }
 
 /// Every page's sidebar has the quiet "Report a problem" link over the

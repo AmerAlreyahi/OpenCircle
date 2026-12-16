@@ -335,7 +335,8 @@ fn page(state: &State) -> Element<'_, Message> {
         true => (None, clip),
         false => (clip, None),
     };
-    let body = column![head]
+    let body = column![]
+        .push((!page.splash).then_some(head))
         .push(above)
         .push(
             container(crate::shared::kit::setting_row::highlighting(
@@ -411,6 +412,11 @@ fn page(state: &State) -> Element<'_, Message> {
         }
     };
     let inside: Element<'_, Message> = crate::shared::kit::scroll::inset(inside).into();
+    // (a splash page: the glow behind, the scroll over it)
+    let inside = match page.splash {
+        true => iced::widget::stack![super::pages::about::glow(), inside].into(),
+        false => inside,
+    };
     let content: Element<'_, Message> = match previews::maximised(state) {
         Some(ov) => iced::widget::stack![inside, ov]
             .width(Fill)

@@ -2307,3 +2307,8 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   (an individual developer) doesn't have, so it was stopped. Store updates are uploaded BY HAND for now: at every published
   release the lead hands the owner that version's MSIX and reminds him to submit it (new submission -> Packages -> Submit).
   The automatic msstore job stays in the workflow and skips while the secrets are missing.
+- About credits (owner, 2026-12-16, SUPERSEDES "the per-clip credit stays in the app" of "About page, clean and minimal"):
+  About shows NO credits page; its "Credits" link opens docs/NOTICE.md on GitHub, which holds every credit (Made by
+  others, each preview clip's credit and licence, the Google non-affiliation line verbatim).
+  About has no "Something not working? / Copy diagnostics / Report a problem" row (owner, 2026-12-16): reporting lives in
+  the Settings sidebar's "Report a problem" only.

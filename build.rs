@@ -30,8 +30,25 @@ fn previews() {
     std::fs::write(to, out).expect("write previews.rs");
 }
 
+/// The build's short commit (`OPENCIRCLE_BUILD`, About's Build chip); "dev" without git.
+fn build_stamp() {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8(out.stdout).ok())?
+    };
+    let sha =
+        git(&["rev-parse", "--short=7", "HEAD"]).map_or("dev".into(), |s| s.trim().to_string());
+    println!("cargo::rustc-env=OPENCIRCLE_BUILD={sha}");
+    if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
+        println!("cargo::rerun-if-changed={}", head.trim());
+    }
+}
+
 fn main() {
     previews();
+    build_stamp();
     println!("cargo::rerun-if-changed=assets/icons/opencircle.ico");
     println!("cargo::rustc-check-cfg=cfg(setup_payload)");
     // The DLLs the exe imports load from System32 only, never from its own folder (the

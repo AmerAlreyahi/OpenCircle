@@ -1932,6 +1932,21 @@ fn slide_pages_sheet() {
     sheet("slide_pages", Size::new(160.0, 90.0), &rows);
 }
 
+/// `glow`: About's glow in the Sapphire look (the pair is its own; the theme sets the strength).
+#[test]
+fn glow_sheet() {
+    use iced::Color;
+    let rows = vec![row("sapphire look", Act::Rest, |_| {
+        iced::widget::container(super::super::glow::glow(
+            Color::from_rgb8(10, 132, 255),
+            Color::from_rgb8(94, 92, 230),
+        ))
+        .clip(true)
+        .into()
+    })];
+    sheet("glow", Size::new(360.0, 240.0), &rows);
+}
+
 /// `edge_slide`: a panel coming in over its window (out, halfway, in) and the closed panel's
 /// handle (with and without a count).
 #[test]

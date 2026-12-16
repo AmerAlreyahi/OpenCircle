@@ -29,6 +29,7 @@ pub mod error_card;
 pub mod field;
 pub mod floating_card;
 pub mod focus;
+pub mod glow;
 pub mod grip;
 pub mod header;
 pub mod hero;

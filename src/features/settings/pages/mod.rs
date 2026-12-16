@@ -62,6 +62,8 @@ pub struct Page {
     /// The view lays out its own `section`s (the default); false = the shell frames its rows in one (a
     /// page not yet rebuilt into sections: Appearance, AI and Search, Translate, Song search, About).
     pub sectioned: bool,
+    /// A splash page (About): no header over it, the look's glow behind it.
+    pub splash: bool,
 }
 
 const fn page(
@@ -83,6 +85,7 @@ const fn page(
         line,
         nav: true,
         sectioned: true,
+        splash: false,
     }
 }
 
@@ -207,6 +210,7 @@ pub const PAGES: [Page; 14] = [
         )
     },
     Page {
+        splash: true,
         ..page(
             Section::About,
             S::nav_about,

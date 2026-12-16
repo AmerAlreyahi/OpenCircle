@@ -776,10 +776,6 @@ pub struct State {
     pub(super) reset_undo: Option<(String, Vec<String>)>,
     /// Ask AI's Model list.
     pub(super) model_list: super::model_list::ModelList,
-    /// About: the preview clip credits unfolded, "Made by others" in full
-    /// (for this window only, never saved).
-    pub(super) credits_open: bool,
-    pub(super) made_by_all: bool,
     /// Translate's model row: the installed pairs still on the v1 decoder
     /// (counted at open and at each visit), and the update of them.
     pub(super) models: super::pages::translate::Models,
@@ -878,10 +874,6 @@ pub enum Message {
     ReportProblem,
     /// The sidebar's Report a problem item: open its dialog.
     ReportOpen,
-    /// About: unfold / fold the preview clip credits; show all / fewer of
-    /// "Made by others".
-    Credits(bool),
-    MadeByAll(bool),
     /// The OS mode: System / Light / Dark.
     Theme(Theme),
     /// A theme card (a `kit::themes` id): its mode's pick, shown at once.
@@ -1436,8 +1428,6 @@ impl State {
             reporting: false,
             reset_undo: None,
             model_list: Default::default(),
-            credits_open: false,
-            made_by_all: false,
             models: super::pages::translate::Models::count(),
             glossaries: super::pages::glossaries::Page::load(""),
         };
@@ -2462,8 +2452,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.reporting = false;
             return Outcome::OpenLink(crate::shared::diagnostics::issue_url());
         }
-        Message::Credits(open) => state.credits_open = open,
-        Message::MadeByAll(all) => state.made_by_all = all,
         Message::AutoUpdate(on) => state.draft.update.auto = Some(on),
         Message::CheckUpdate => {
             state.update_status = Some(UpdateLine::Checking);

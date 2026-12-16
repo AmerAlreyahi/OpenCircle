@@ -641,44 +641,26 @@ strings! {
         | "«البحث بالدائرة» مفتوح المصدر لـ Windows وLinux.";
     ab_github: "GitHub"
         | "GitHub";
-    ab_website: "Website"
-        | "الموقع";
-    ab_licence: "MIT licence"
-        | "رخصة MIT";
+    // About v2 (owner, 2026-12-16): the hero, its links, the creator card, the Credits page
+    ab_version: "Version {}"
+        | "الإصدار {}";
+    ab_build: "Build {}"
+        | "البناء {}";
+    ab_src: "Source code"
+        | "الشيفرة المصدرية";
+    ab_lic: "Licence"
+        | "الرخصة";
+    ab_cred: "Credits"
+        | "شكر وتقدير";
+    // (the Arabic is a draft: the owner checks it)
+    ab_role: "Solution Architect"
+        | "مهندس حلول";
     // English: the bio of assets/about/profile.toml ({}); Arabic: the draft
     // (the owner corrects it). The name stays as the profile writes it.
     ab_dev_name: "Amer Alreyahi"
         | "عامر زهير الرياحي";
     ab_bio: "{}"
         | "مهندس حلول في الذكاء الاصطناعي وإدارة المحافظ والمشاريع";
-    ab_profile: "GitHub profile"
-        | "الملف على GitHub";
-    ab_star: "Star OpenCircle"
-        | "ضع نجمة لـ OpenCircle";
-    ab_others: "Made by others"
-        | "من صنع الآخرين";
-    ab_others_desc: "Downloaded on first use, under their own licences"
-        | "تُنزَّل عند أول استخدام، بتراخيصها الخاصة";
-    ab_all: "All licences"
-        | "كل التراخيص";
-    ab_n1: "Text recognition"
-        | "التعرّف على النص";
-    ab_n2: "OCR ONNX export"
-        | "تصدير OCR بصيغة ONNX";
-    ab_n3: "ONNX Runtime"
-        | "ONNX Runtime";
-    ab_n4: "Local translation"
-        | "الترجمة المحلية";
-    ab_n4b: "OPUS-MT, Helsinki-NLP; ONNX by Xenova; lighter decoders: OptimaMT"
-        | "OPUS-MT من Helsinki-NLP؛ وONNX من Xenova؛ والمفكّكات الأخف: OptimaMT";
-    ab_n5b: "The iced contributors"
-        | "المساهمون في iced";
-    ab_n8: "Lucide icons"
-        | "أيقونات Lucide";
-    ab_n8b: "Lucide contributors"
-        | "المساهمون في Lucide";
-    ab_n9: "Inter font"
-        | "خط Inter";
     ab_diag: "Copy diagnostics"
         | "نسخ التشخيص";
     ab_report: "Report a problem"
@@ -688,16 +670,6 @@ strings! {
         | "هل هناك ما لا يعمل؟";
     ab_trouble_desc: "Copies your version, OS, screens, a settings summary and recent log lines (no keys or folders). Nothing is sent until you paste it."
         | "ينسخ الإصدار والنظام والشاشات وملخص الإعدادات وآخر سطور السجل (دون مفاتيح أو مجلدات). لا يُرسَل شيء حتى تلصقه بنفسك.";
-    ab_show_all: "Show all ({})"
-        | "عرض الكل ({})";
-    ab_show_fewer: "Show fewer"
-        | "عرض أقل";
-    ab_clip_credits: "Preview clip credits"
-        | "حقوق مقاطع المعاينة";
-    ab_credit_open: "Full credit on GitHub"
-        | "الإشارة الكاملة على GitHub";
-    ab_no_telemetry: "No telemetry. Nothing leaves this PC unless you choose an action."
-        | "لا قياس عن بُعد. لا يغادر شيء هذا الجهاز إلا حين تختار إجراءً.";
     lb_note: "All off by default · Hidden when off"
         | "كلها متوقفة افتراضيًا · تختفي عند إيقافها";
     lb_tag: "Experimental"
