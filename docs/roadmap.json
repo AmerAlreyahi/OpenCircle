@@ -587,6 +587,16 @@
           "id": "B-08",
           "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16",
           "status": "todo"
+        },
+        {
+          "id": "B-09",
+          "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16",
+          "status": "todo"
+        },
+        {
+          "id": "B-10",
+          "title": "Recording (Windows, v1.0.0): the video plays about 2x too fast; all frames are there. Likely cause: the fragmented MP4 writer takes each sample's duration (fixed 1/fps in mf.rs video_with) instead of the gap to the next timestamp, so when capture falls behind the nominal fps the timeline is squeezed. Fix: duration = next pts - this pts; prove on the VM with a stopwatch clip. Owner report 2026-12-16",
+          "status": "todo"
         }
       ]
     },
