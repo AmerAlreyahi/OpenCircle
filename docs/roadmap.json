@@ -557,7 +557,7 @@
       "status": "planned",
       "why": "Owner 2026-12-16: Spanish, French, German and Portuguese UI (Gemini-translated table) right after 1.0.0, plus the 1.0.0 gate findings.",
       "outcome": "The app speaks English, Arabic, Spanish, French, German and Portuguese; Settings > General scrolls fully on small screens.",
-      "estimate": "2026-12-17: ~50-70 agent hours (bugs B-09/B-10/B-11/F-01 ~12-18, L-01 ~12-16, F-02/F-03/B-07/B-08 ~12-22, release train incl. reviews + VM passes ~15-18); ~2-3 working days wall clock with 2 Claude + 1 Neon, plus owner waits (ab_* strings, publish OK). Board: OpenCircle-planning #230-#239.",
+      "estimate": "2026-12-17: ~50-70 agent hours (bugs B-09/B-10/B-11/F-01 ~12-18, L-01 ~12-16, F-02/F-03/B-07/B-08 ~12-22, release train incl. reviews + VM passes ~15-18); ~2-3 working days wall clock with 2 Claude + 1 Neon, plus owner waits (ab_* strings, publish OK). Board: OpenCircle-planning #230-#239. G-02 glass study (added 2026-12-17) adds ~4-6.",
       "items": [
         {
           "id": "L-01",
@@ -603,6 +603,11 @@
           "id": "B-11",
           "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16",
           "status": "todo"
+        },
+        {
+          "id": "G-02",
+          "status": "todo",
+          "title": "Glass for the floating widgets, study first (owner 2026-12-17; REPLACES the old glass plan: glass library #114/#121/#122, L-14): understand how Nyra (../Apps/Nyra, lucidra-kit glass, ADR 0008, specs/float-glass.md) builds its glass and whether it can work on OpenCircle's widgets that float DIRECTLY over other apps (bar, Snip toolbar, record bar, pills, Steps strip), not only on its own windows. Nyra glass frosts a snapshot of its own window on wgpu; over another app the widget has no backdrop, so the study compares: OS material (Windows 11 Acrylic/Mica, KDE blur), a capture of what lies behind (cost, privacy, Wayland limits), and a flat fill; per platform yes/asks/no, GPU and CPU cost when still. Nyra is GPL-3.0: port from liquid-rust (MIT OR Apache-2.0) unless the owner relicenses his own code. Report + recommendation for the owner; build only after his OK."
         }
       ]
     },
@@ -629,40 +634,12 @@
       ]
     },
     {
-      "version": "0.7.0",
-      "name": "Later plans (order kept from the master roadmap)",
+      "version": "1.2.0",
+      "name": "Right-click menus + tips",
       "status": "planned",
-      "why": "Planned features, kept and not dropped.",
-      "outcome": "Taken in the board's order after 0.6.0.",
+      "why": "Owner 2026-12-17: before the Extensions phase.",
+      "outcome": "Richer right-click menus and one tip per main feature.",
       "items": [
-        {
-          "id": "L-10",
-          "title": "Extensions page: install optional tools on demand (Core / Extensions / Labs) (#228)",
-          "status": "todo"
-        },
-        {
-          "id": "L-11",
-          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, research + design round first",
-          "status": "todo"
-        },
-        {
-          "id": "L-12",
-          "title": "Fast file and folder search in the launcher: own optimised index (much faster than Windows search), Windows + Linux, research + lab first",
-          "status": "todo"
-        },
-        {
-          "id": "L-02",
-          "title": "Paste or drop an image into the AI chat (#203)",
-          "status": "todo"
-        },
-        {
-          "id": "L-09",
-          "title": "Meeting captions add-on: live transcript + translation widget, installed on demand (after the recording release)",
-          "status": "todo",
-          "depends": [
-            "L-10"
-          ]
-        },
         {
           "id": "R-14",
           "title": "Right-click menus v2b (moved from 0.6.0)",
@@ -672,15 +649,37 @@
           "id": "T-02",
           "title": "More tips: one per main feature, saying what it can do beyond the obvious (moved from 0.6.0)",
           "status": "todo"
-        },
+        }
+      ]
+    },
+    {
+      "version": "1.3.0",
+      "name": "Extensions + Launcher",
+      "status": "planned",
+      "why": "Owner 2026-12-17: the Extensions phase starts with the launcher and images in the AI chat; every other extension is its own version.",
+      "outcome": "An Extensions page (every extension off by default, downloaded only when the user adds it), a Raycast-style launcher with fast file search, and images pasted or dropped into the AI chat.",
+      "items": [
         {
-          "id": "O-01",
-          "title": "Lab: OCRia-nano-1 (LlamaIndex, 8.1M params, ONNX) vs PP-OCRv5 on our corpus (Arabic, mixed, games, UI); check the modified Open RAIL-M licence first; adopt only on a measured leap (owner 2026-11-28)",
+          "id": "L-10",
+          "title": "Extensions page: optional tools, OFF by default, installed only when the user adds one (Core / Extensions / Labs) (#228)",
           "status": "todo"
         },
         {
-          "id": "O-02",
-          "title": "Study: Yogurt (FrigadeHQ, MIT; local meeting notes: mic + system audio, call detection for Zoom/Teams/Meet, local transcribe + summarize, Markdown, MCP) as the reference for the meeting captions extension (L-09); MIT code reusable with notice (owner 2026-11-28)",
+          "id": "L-11",
+          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, research + design round first; base candidates (owner 2026-12-17): RustCast (MIT, iced 0.14, retired, macOS-only) and Gauntlet (MPL-2.0, Rust + iced, Windows/Linux/macOS); GPL launchers (Asyar, Vicinae) for approach only",
+          "status": "todo"
+        },
+        {
+          "id": "L-12",
+          "title": "Fast file and folder search inside the Raycast-style launcher: own optimised index (much faster than Windows search), Windows + Linux, research + lab first",
+          "status": "todo",
+          "depends": [
+            "L-11"
+          ]
+        },
+        {
+          "id": "L-02",
+          "title": "Paste or drop an image into the AI chat (#203)",
           "status": "todo"
         }
       ],
@@ -689,9 +688,43 @@
           "check": "Each item's own VM gate",
           "ok": false
         }
-      ],
-      "title": "Extensions + Launcher",
-      "later_note": "Game items (L-06, L-07) and the rest moved to Later (owner 2026-11-27)."
+      ]
+    },
+    {
+      "version": "1.4.0",
+      "name": "Meeting captions",
+      "status": "planned",
+      "why": "Owner 2026-12-17: each further extension is a version of its own.",
+      "outcome": "The meeting captions extension (live transcript + translation), installed on demand.",
+      "items": [
+        {
+          "id": "O-02",
+          "title": "Study: Yogurt (FrigadeHQ, MIT; local meeting notes: mic + system audio, call detection for Zoom/Teams/Meet, local transcribe + summarize, Markdown, MCP) as the reference for the meeting captions extension (L-09); MIT code reusable with notice (owner 2026-11-28)",
+          "status": "todo"
+        },
+        {
+          "id": "L-09",
+          "title": "Meeting captions add-on: live transcript + translation widget, installed on demand (after the recording release)",
+          "status": "todo",
+          "depends": [
+            "L-10"
+          ]
+        }
+      ]
+    },
+    {
+      "version": "1.5.0",
+      "name": "Reader lab",
+      "status": "planned",
+      "why": "Owner 2026-12-17: a version of its own.",
+      "outcome": "A measured answer on OCRia-nano-1 vs PP-OCRv5; adopted only on a leap.",
+      "items": [
+        {
+          "id": "O-01",
+          "title": "Lab: OCRia-nano-1 (LlamaIndex, 8.1M params, ONNX) vs PP-OCRv5 on our corpus (Arabic, mixed, games, UI); check the modified Open RAIL-M licence first; adopt only on a measured leap (owner 2026-11-28)",
+          "status": "todo"
+        }
+      ]
     }
   ],
   "criticalPath": [
@@ -852,11 +885,6 @@
     {
       "id": "L-13",
       "title": "Blur zones in a live screen share (owner idea 2026-12-02, parked): Discord/Teams capture the screen themselves, so OpenCircle can't change it; best route a 'share view' window (a live copy of the screen with the blur zones) the user shares instead of the screen; a virtual camera is the heavier alternative (driver needed). Research + prototype first"
-    },
-    {
-      "id": "L-14",
-      "status": "todo",
-      "title": "Liquid glass, the way Lucidra builds it (owner 2026-12-12: plan only, do not build yet). Lucidra (../Apps/lucidra, crates/lucidra-kit/src/glass/, ADR 0008, docs/design/glass-options/) draws real refracting glass in iced 0.14 on wgpu: a custom shader widget whose WGSL is ported from liquid-rust (MIT OR Apache-2.0: Snell's-law edge bevel, per-channel dispersion, blur pyramid); the backdrop is a small (<=1024 px) copy of what lies behind, frosted once and reused while nothing moves (no redraw when still); the CPU renderer keeps a flat translucent fill (also the 'Reduce transparency' fallback and the goldens). For OpenCircle: (1) needs the GPU renderer first (G-01; today all drawing is tiny-skia); (2) the overlay bar, Snip toolbar and menus sit over the FROZEN screenshot, so the backdrop is free and exact; (3) floating widgets over the live desktop can't see what is behind them: use the OS material there (Windows 11 Acrylic/Mica, KDE blur) or a flat fill; (4) port from liquid-rust, not from Lucidra's GPL-3.0 code (OpenCircle is MIT; the owner decides if he relicenses his own Lucidra code); (5) take the owner's chosen Lucidra glass option (not Apple's exact look), check contrast over bright pages, and keep GPU cost near zero when still. Supersedes the separate 'glass library' plan if the owner agrees."
     }
   ]
 }
