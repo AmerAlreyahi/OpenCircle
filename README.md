@@ -21,28 +21,28 @@
 
 <table>
   <tr>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/01-circle-to-search.webp" alt="Circle anything on your screen and search it in your browser." width="100%"><br><b>Circle, then search.</b> Nothing is sent until you pick.</td>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/02-copy-text.webp" alt="Copy text from anything on your screen." width="100%"><br><b>Copy text from anything:</b> photos, videos, apps, games, PDFs.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/01-circle-to-search.webp"><img src="docs/gallery/readme/01-circle-to-search.webp" alt="Circle anything on your screen and search it in your browser." width="100%"></a><br><b>Circle, then search.</b> Nothing is sent until you pick.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/02-copy-text.webp"><img src="docs/gallery/readme/02-copy-text.webp" alt="Copy text from anything on your screen." width="100%"></a><br><b>Copy text from anything:</b> photos, videos, apps, games, PDFs.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/03-right-click-menu.webp" alt="Right-click a selection to copy it, search the web, ask AI or translate it." width="100%"><br><b>Right-click a selection</b> to copy, search, ask AI or translate.</td>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/04-translate.webp" alt="Translate the whole screen right where it is." width="100%"><br><b>Translate in place.</b> Offline, on your PC.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/03-right-click-menu.webp"><img src="docs/gallery/readme/03-right-click-menu.webp" alt="Right-click a selection to copy it, search the web, ask AI or translate it." width="100%"></a><br><b>Right-click a selection</b> to copy, search, ask AI or translate.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/04-translate.webp"><img src="docs/gallery/readme/04-translate.webp" alt="Translate the whole screen right where it is." width="100%"></a><br><b>Translate in place.</b> Offline, on your PC.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/05-ask-ai.webp" alt="Circle anything and ask AI about it." width="100%"><br><b>Ask AI about what you see.</b> The answer appears beside it.</td>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/06-snip-and-mark-up.webp" alt="Snip any area and mark it up." width="100%"><br><b>Snip and mark up:</b> steps, arrows, shapes, pen, blur.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/05-ask-ai.webp"><img src="docs/gallery/readme/05-ask-ai.webp" alt="Circle anything and ask AI about it." width="100%"></a><br><b>Ask AI about what you see.</b> The answer appears beside it.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/06-snip-and-mark-up.webp"><img src="docs/gallery/readme/06-snip-and-mark-up.webp" alt="Snip any area and mark it up." width="100%"></a><br><b>Snip and mark up:</b> steps, arrows, shapes, pen, blur.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/07-paste-anywhere.webp" alt="Paste the marked-up picture into any chat or document." width="100%"><br><b>Paste anywhere:</b> any chat or document.</td>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/08-long-capture.webp" alt="Long capture: scroll by hand and OpenCircle stitches the page." width="100%"><br><b>Long capture.</b> Scroll; the page is stitched.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/07-copy-and-paste-text.webp"><img src="docs/gallery/readme/07-copy-and-paste-text.webp" alt="Copy text from a picture and paste it straight into another app." width="100%"></a><br><b>Copy and paste text</b> from any picture straight into another app.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/08-long-capture.webp"><img src="docs/gallery/readme/08-long-capture.webp" alt="Long capture: scroll by hand and OpenCircle stitches the page." width="100%"></a><br><b>Long capture.</b> Scroll; the page is stitched.</td>
   </tr>
   <tr>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/09-steps.webp" alt="Snip step after step into the Steps strip." width="100%"><br><b>Steps:</b> snip step after step, copy all at once, or export as GIF, MP4 or WebM.</td>
-    <td width="50%" valign="top"><img src="docs/gallery/readme/10-studio-export-gif.webp" alt="Export the guide as a GIF, MP4 or WebM from the Studio." width="100%"><br><b>Studio:</b> edit the steps, then export the guide as GIF, MP4 or WebM.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/09-steps.webp"><img src="docs/gallery/readme/09-steps.webp" alt="Snip step after step into the Steps strip." width="100%"></a><br><b>Steps:</b> snip step after step, copy all at once, or export as GIF, MP4 or WebM.</td>
+    <td width="50%" valign="top"><a href="docs/gallery/full/10-studio-export-gif.webp"><img src="docs/gallery/readme/10-studio-export-gif.webp" alt="Export the guide as a GIF, MP4 or WebM from the Studio." width="100%"></a><br><b>Studio:</b> edit the steps, then export the guide as GIF, MP4 or WebM.</td>
   </tr>
 </table>
 
-More in the [gallery](docs/gallery/README.md) and the [feature guides](docs/features/README.md).
+Click a clip to watch the whole feature. More in the [gallery](docs/gallery/README.md) and the [feature guides](docs/features/README.md).
 
 ## Features
 
