@@ -557,6 +557,7 @@
       "status": "planned",
       "why": "Owner 2026-12-16: Spanish, French, German and Portuguese UI (Gemini-translated table) right after 1.0.0, plus the 1.0.0 gate findings.",
       "outcome": "The app speaks English, Arabic, Spanish, French, German and Portuguese; Settings > General scrolls fully on small screens.",
+      "estimate": "2026-12-17: ~50-70 agent hours (bugs B-09/B-10/B-11/F-01 ~12-18, L-01 ~12-16, F-02/F-03/B-07/B-08 ~12-22, release train incl. reviews + VM passes ~15-18); ~2-3 working days wall clock with 2 Claude + 1 Neon, plus owner waits (ab_* strings, publish OK). Board: OpenCircle-planning #230-#239.",
       "items": [
         {
           "id": "L-01",
