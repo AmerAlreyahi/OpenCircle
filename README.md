@@ -1,7 +1,5 @@
-<p align="center"><img src="docs/gallery/store/hero-1920x1080.webp" alt="OpenCircle: circle anything on your screen to search, read, translate or ask AI" width="100%"></p>
-
 <p align="center">
-  <a href=""><img src="docs/gallery/store/trailer-v2-thumbnail.webp" alt="Watch the OpenCircle trailer on YouTube" width="100%"></a><br>
+  <a href=""><img src="docs/gallery/store/hero-1920x1080.webp" alt="OpenCircle: circle anything on your screen. Click to watch the trailer on YouTube." width="100%"></a><br>
   <sub><a href="">▶ Watch the trailer on YouTube</a> (2 min)</sub>
 </p>
 
@@ -21,13 +19,28 @@
 
 ## See it
 
-| | |
-|---|---|
-| ![Press Ctrl+Shift+Space, circle anything on your screen, and search it in your browser.](docs/gallery/store/01-circle-to-search.webp)<br>**Circle, then search.** Nothing is sent until you pick. | ![Copy text from anything on your screen.](docs/gallery/store/02-copy-text.webp)<br>**Copy text from anything:** photos, videos, apps, games, PDFs. |
-| ![Right-click a selection to copy it, search the web, ask AI or translate it.](docs/gallery/store/03-right-click-menu.webp)<br>**Right-click a selection** to copy, search, ask AI or translate. | ![Translate the whole screen right where it is.](docs/gallery/store/04-translate.webp)<br>**Translate in place.** Offline, on your PC. |
-| ![Circle anything and ask AI about it.](docs/gallery/store/05-ask-ai.webp)<br>**Ask AI about what you see.** The answer appears beside it. | ![Snip any area and mark it up.](docs/gallery/store/06-snip-and-mark-up.webp)<br>**Snip and mark up:** steps, arrows, shapes, pen, blur. |
-| ![Paste the marked-up picture into any chat or document.](docs/gallery/store/07-paste-anywhere.webp)<br>**Paste anywhere:** any chat or document. | ![Long capture: scroll by hand and OpenCircle stitches the page.](docs/gallery/store/08-long-capture.webp)<br>**Long capture.** Scroll; the page is stitched. |
-| ![Snip step after step into the Steps strip.](docs/gallery/store/09-steps.webp)<br>**Steps:** snip step after step, copy all at once. | ![Export the guide as a GIF, MP4 or WebM from the Studio.](docs/gallery/store/10-studio-export-gif.webp)<br>**Studio:** export the guide as GIF, MP4 or WebM. |
+<table>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/01-circle-to-search.webp" alt="Circle anything on your screen and search it in your browser." width="100%"><br><b>Circle, then search.</b> Nothing is sent until you pick.</td>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/02-copy-text.webp" alt="Copy text from anything on your screen." width="100%"><br><b>Copy text from anything:</b> photos, videos, apps, games, PDFs.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/03-right-click-menu.webp" alt="Right-click a selection to copy it, search the web, ask AI or translate it." width="100%"><br><b>Right-click a selection</b> to copy, search, ask AI or translate.</td>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/04-translate.webp" alt="Translate the whole screen right where it is." width="100%"><br><b>Translate in place.</b> Offline, on your PC.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/05-ask-ai.webp" alt="Circle anything and ask AI about it." width="100%"><br><b>Ask AI about what you see.</b> The answer appears beside it.</td>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/06-snip-and-mark-up.webp" alt="Snip any area and mark it up." width="100%"><br><b>Snip and mark up:</b> steps, arrows, shapes, pen, blur.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/07-paste-anywhere.webp" alt="Paste the marked-up picture into any chat or document." width="100%"><br><b>Paste anywhere:</b> any chat or document.</td>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/08-long-capture.webp" alt="Long capture: scroll by hand and OpenCircle stitches the page." width="100%"><br><b>Long capture.</b> Scroll; the page is stitched.</td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/09-steps.webp" alt="Snip step after step into the Steps strip." width="100%"><br><b>Steps:</b> snip step after step, copy all at once, or export as GIF, MP4 or WebM.</td>
+    <td width="50%" valign="top"><img src="docs/gallery/readme/10-studio-export-gif.webp" alt="Export the guide as a GIF, MP4 or WebM from the Studio." width="100%"><br><b>Studio:</b> edit the steps, then export the guide as GIF, MP4 or WebM.</td>
+  </tr>
+</table>
 
 More in the [gallery](docs/gallery/README.md) and the [feature guides](docs/features/README.md).
 
@@ -67,7 +80,7 @@ More in the [gallery](docs/gallery/README.md) and the [feature guides](docs/feat
 **Everywhere**
 - English and Arabic (right to left); 12 themes, Sapphire Glow, widget sizes S to XL.
 - Every action can have its own key; `F1` shows what OpenCircle can do; search Settings with `Ctrl+K`.
-- Signed automatic updates (opt-in), or updates through the Microsoft Store, winget or Scoop.
+- Signed automatic updates (opt-in); the Microsoft Store copy updates through the Store.
 - Labs (off by default): song search and live pins.
 
 ## Coming soon
@@ -102,7 +115,7 @@ Keys stay in your system's keyring; snips and recordings stay on your PC. [Priva
 ## Install
 
 - **Windows 10 / 11:** [Microsoft Store](https://apps.microsoft.com/) (coming soon), or the setup / portable exe from
-  [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases/latest); also winget and Scoop.
+  [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases/latest); winget and Scoop coming soon.
 - **Linux:** `.AppImage`, `.deb`, `.rpm` from [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases/latest), or one
   command (no `sudo`, checks the signature):
 
