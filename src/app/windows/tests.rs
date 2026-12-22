@@ -3080,3 +3080,20 @@ fn f01_end_in_the_window_scrolls_its_page() {
     let task = windows.update(Msg::Settings(wheel));
     assert_eq!(scrolled(&windows, id, task).1, 180.0, "the wheel");
 }
+
+/// B-12: a plain message that waited too long is old news and stays away; an error never is.
+#[test]
+fn b12_a_stale_plain_message_is_dropped_and_an_error_is_not() {
+    for (waited, shown) in [
+        (9, &["Couldn't save", "Copied"][..]),
+        (11, &["Couldn't save"]),
+    ] {
+        let mut w = Windows::default();
+        let _ = w.hush_as(true);
+        let _ = w.toast("Copied", true, None, 1800);
+        let _ = w.toast("Couldn't save", false, None, 1800);
+        w.age_held(std::time::Duration::from_secs(waited));
+        let _ = w.hush_as(false);
+        assert_eq!(said(&w), shown, "after {waited} s");
+    }
+}

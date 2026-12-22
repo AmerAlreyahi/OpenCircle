@@ -362,7 +362,12 @@ impl App {
                 self.next = Purpose::Search;
                 self.windows.back_in_frame(Some(n)).map(Message::Windows)
             }
-            Message::CaptureTimedOut(_) => Task::none(),
+            // cancelled, or opened by a grab that then died or never answered: it is over
+            // all the same, and messages stop waiting for it (B-12)
+            Message::CaptureTimedOut(n) => {
+                self.grabbing &= n != self.captures;
+                Task::none()
+            }
             #[cfg(target_os = "linux")]
             Message::CaptureSlow(n) => {
                 if self.capturing == Some(n) {

@@ -338,9 +338,15 @@ impl App {
             return Self::hold_then_close();
         }
         let at = pill_at(place, size, inset);
-        self.windows
+        let said = (self.windows)
             .toast(&text, ok, Some(at), windows::TOAST_MS)
-            .map(Message::Windows)
+            .map(Message::Windows);
+        // the overlay stayed for a pill it can't draw here (another screen's): it closes,
+        // or the message would wait under it unseen (B-12)
+        match self.holds_frame() && self.o.frame.is_some() {
+            true => Task::batch([said, self.close()]),
+            false => said,
+        }
     }
 
     /// Runs a quick action on the selection (no action bar). Only once: a new

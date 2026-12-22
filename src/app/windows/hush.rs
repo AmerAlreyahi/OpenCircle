@@ -1,8 +1,9 @@
 //! Our short messages are never in a picture. Where the system keeps a window out of
 //! captures (Windows) they stay; where it can't (Linux, or Windows refusing) they leave
 //! the screen while a picture is taken and come back after. One of each waits: a plain
-//! message, one with an action word (its time runs from when it was said), an error
-//! (never lost: only a newer error takes its place) and the "Exported" card.
+//! message (dropped once it is old news), one with an action word (its time runs from when
+//! it was said), an error (never lost: only a newer error takes its place) and the
+//! "Exported" card.
 
 use std::time::{Duration, Instant};
 
@@ -30,7 +31,11 @@ pub(super) struct Held {
     /// An action word's deadline; the others' time stands still while they wait.
     until: Option<Instant>,
     ms: u64,
+    since: Instant,
 }
+
+/// A plain message older than this is not shown any more (an error always is).
+const PLAIN_WAIT: Duration = Duration::from_secs(10);
 
 const PLAIN: u8 = 0;
 const ACTION: u8 = 1;
@@ -69,6 +74,7 @@ impl Windows {
         let mut held = std::mem::take(&mut self.held);
         held.sort_by_key(|h| std::cmp::Reverse(slot(&h.said)));
         let back: Vec<_> = (held.into_iter())
+            .filter(|h| slot(&h.said) != PLAIN || h.since.elapsed() <= PLAIN_WAIT)
             .filter_map(|h| {
                 let left = |t: Instant| t.saturating_duration_since(now).as_millis() as u64;
                 let ms = h.until.map_or(h.ms, left);
@@ -133,7 +139,21 @@ impl Windows {
         let slot_of = slot(&said);
         let until = (slot_of == ACTION).then(|| Instant::now() + Duration::from_millis(ms));
         self.held.retain(|h| slot(&h.said) != slot_of);
-        self.held.push(Held { said, until, ms });
+        let since = Instant::now();
+        self.held.push(Held {
+            said,
+            until,
+            ms,
+            since,
+        });
+    }
+
+    /// What waits, as if it had waited `by` longer.
+    #[cfg(test)]
+    pub(super) fn age_held(&mut self, by: Duration) {
+        for h in &mut self.held {
+            h.since -= by;
+        }
     }
 
     /// While hushed: a new message waits, unseen.

@@ -7582,3 +7582,48 @@ fn b12_long_capture_takes_messages_down_first() {
     assert!(app.scroll().is_some());
     assert!(app.windows.toasts().is_empty());
 }
+
+/// B-12: Copy / Save on a screen the held overlay can't draw the pill on (two screens,
+/// Wayland or Snip over a translation): the overlay closes, so the message is seen at once.
+#[test]
+fn b12_a_pill_for_another_screen_closes_the_overlay_to_be_seen() {
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+    let n = app.capturing.unwrap();
+    let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+    let _ = app.update(Message::Grabbed(n));
+    app.can_hide = false;
+    let other = app.o.origin + iced::Vector::new(app.o.screen.width, 0.0);
+    let place = (other, app.o.screen, app.o.scale, None);
+    let failed = "Couldn't save. Pick a folder you can write to.";
+    let _ = app.update(Message::Confirm(place, Err(failed.into())));
+    assert!(app.o.frame.is_none(), "the overlay went");
+    assert_eq!(app.windows.toasts(), [(failed.to_string(), false)]);
+}
+
+/// B-12: a capture that never ends (cancelled with the portal's dialog up, or its grab
+/// thread died) does not keep messages waiting past the timeout.
+#[cfg(not(windows))]
+#[test]
+fn b12_a_capture_that_never_ends_lets_messages_out_at_its_timeout() {
+    for died_after_opening in [false, true] {
+        let mut app = App::idle(window::Id::unique());
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        let n = app.capturing.unwrap();
+        if died_after_opening {
+            // the first monitor came; no `Grabbed` ever does
+            let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+            let _ = app.update(Message::ThenClose(None));
+        } else {
+            let _ = app.update(Message::Escape);
+        }
+        let _ = app.windows.toast("Saved", true, None, 60_000);
+        assert!(app.windows.toasts().is_empty(), "the grab may still run");
+        let _ = app.update(Message::CaptureTimedOut(n));
+        assert_eq!(
+            app.windows.toasts(),
+            [("Saved".to_string(), true)],
+            "died after opening: {died_after_opening}"
+        );
+    }
+}
