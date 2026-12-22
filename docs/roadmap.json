@@ -561,13 +561,13 @@
       "items": [
         {
           "id": "L-01",
-          "title": "UI languages es/fr/de/pt from the owner's translated table (widen the string table to 6 columns, Settings + onboarding pickers, overflow checks, goldens)",
+          "title": "UI languages es/fr/de/pt from the owner's translated table (widen the string table to 6 columns, Settings + onboarding pickers, overflow checks, goldens). On main 2026-12-22 (reviewed twice, gate green): es, fr, de, pt-BR; upgrading users follow their language; AI = IA / KI. To do: VM look, Store package languages (owner)",
           "status": "in-progress"
         },
         {
           "id": "F-01",
-          "title": "Settings > General cannot scroll to the Updates rows at 1280x720 default size (gate F1)",
-          "status": "todo"
+          "title": "Settings > General cannot scroll to the Updates rows at 1280x720 default size (gate F1). On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
+          "status": "in-progress"
         },
         {
           "id": "F-02",
@@ -591,23 +591,23 @@
         },
         {
           "id": "B-09",
-          "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM",
+          "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM. PROVEN on the Windows VM 2026-12-22: pointer in the new build's video, absent in v1.0.0's. Left: owner tries it; Wayland and X11 look",
           "status": "in-progress"
         },
         {
           "id": "B-10",
-          "title": "Recording speed (owner report 2026-12-16: felt about 2x too fast). Measured 2026-12-22: the owner's clip plays at real speed (5.70 s session, 5.73 s file) and v1.0.0 on the VM keeps the right length at 4K while dropping a third of its frames, so there is no speed fault in that file; the missing pointer (B-09) is the likely reason. Kept as a safeguard: each picture lasts until the next one. To do: record the same clip with the new build (length and pointer), then the owner tries it. Not to be listed as a fixed speed bug in the notes",
+          "title": "Recording speed (owner report 2026-12-16: felt about 2x too fast). Measured 2026-12-22: the owner's clip plays at real speed (5.70 s session, 5.73 s file) and v1.0.0 on the VM keeps the right length at 4K while dropping a third of its frames, so there is no speed fault in that file; the missing pointer (B-09) is the likely reason. Kept as a safeguard: each picture lasts until the next one. To do: record the same clip with the new build (length and pointer), then the owner tries it. Not to be listed as a fixed speed bug in the notes. VM 2026-12-22, v1.0.0 / new, 10 s at 60 fps: 1080p 553 / 574 frames written, 4K 183 / 171, every file the right length: no slowdown from the pointer. 4K at 60 fps on the VM drops two thirds in both builds",
           "status": "in-progress"
         },
         {
           "id": "B-11",
-          "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16",
-          "status": "todo"
+          "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16. On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
+          "status": "in-progress"
         },
         {
           "id": "H-01",
-          "title": "HDR screens: captures come out washed out or too bright; match what the user sees (Windows; public #166, promised for this patch by the owner 2026-12-18). Reuse: upgrade xcap (already shipped) from 0.9 to 0.10.2 (Apache-2.0), whose HDR capture knows the user's SDR brightness and tone-maps to a normal picture; HDR screens only, normal screens keep today's fast grab. Recording: approach and code from Piik (MIT, its GPU conversion). Final check on the owner's HDR monitor",
-          "status": "todo"
+          "title": "HDR screens (Windows; public #166): snips, long capture, recordings, live layer and pins look like what the user sees. On main 2026-12-22 (reviewed twice, gate green, conversion and shader tests pass on the Windows 10 VM): our own HDR duplication for stills and streams, one GPU / CPU conversion, screen capture when the duplication is busy or the screen is turned; streams come back after UAC, Win+L and HDR switches. xcap stays as it was. Bright neutral highlights are plain white (owner to judge). NOT yet seen on an HDR screen: owner's list in reports-101/hdr-101.md",
+          "status": "in-progress"
         },
         {
           "id": "A-01",
@@ -616,13 +616,13 @@
         },
         {
           "id": "S-01",
-          "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder",
+          "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder. With it: the \"What can I do?\" card shows Alt+Shift+R for Record whatever the user set (it asks for an action \"record\" that does not exist; must be record-video)",
           "status": "todo"
         },
         {
           "id": "B-12",
-          "title": "Our short messages (Saved, Copied, ...) appear in the next screenshot when capturing several in a row (owner, repeated 2026-12-22). Cause: WidgetKind::Toast is Capture::In (shown in captures). Fix: OutUnpicked: Windows keeps it on screen for the user but out of every picture; Linux closes it before the grab; also a new message replaces the old one at once, and the message drawn over the overlay never lands in a quick next capture. Must hold for Snip, S-01, long capture and recordings",
-          "status": "todo"
+          "title": "Our short messages (Saved, Copied, ...) appear in the next screenshot when capturing several in a row (owner, repeated 2026-12-22). Cause: WidgetKind::Toast is Capture::In (shown in captures). Fix: OutUnpicked: Windows keeps it on screen for the user but out of every picture; Linux closes it before the grab; also a new message replaces the old one at once, and the message drawn over the overlay never lands in a quick next capture. Must hold for Snip, S-01, long capture and recordings. On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
+          "status": "in-progress"
         },
         {
           "id": "G-02",
@@ -632,6 +632,11 @@
         {
           "id": "F-04",
           "title": "One selected / hover look for every widget: ALL ROUND (owner picked A, 2026-12-22). In a floating bar, icon buttons are circles and word buttons are pills, groups have round ends (the options row too), 3 px of room on every side; hover, selected, pressed, focus and off keep one shape and differ only in fill and outline. Root fix: one shared kit tile used by every control, with a test that measures the room in every group. Cause today: radius 7.5 with 2 px room in a radius 12 group; squares in round-ended groups",
+          "status": "in-progress"
+        },
+        {
+          "id": "B-13",
+          "title": "Arabic: the record bar's \"no microphone\" card is squeezed (older than the languages work)",
           "status": "todo"
         }
       ]
