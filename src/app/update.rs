@@ -52,7 +52,26 @@ impl App {
             self.o.close_when_idle = false;
             task = Task::batch([task, self.close()]);
         }
-        Task::batch([task, self.sync_chat_window(), self.tips_tick()])
+        let hush = self
+            .windows
+            .hush(self.taking_picture())
+            .map(Message::Windows);
+        Task::batch([task, hush, self.sync_chat_window(), self.tips_tick()])
+    }
+
+    /// A picture of the screen is being taken: a grab, a long capture or a video (its
+    /// 3, 2, 1 included). Our messages stay off the screen meanwhile (B-12).
+    fn taking_picture(&self) -> bool {
+        use crate::features::snip::record::state::State;
+        self.grabbing
+            || self.cast.is_some()
+            || self.scroll().is_some()
+            || matches!(
+                self.rec.state,
+                State::Countdown(_)
+                    | State::Recording { audio_only: false }
+                    | State::Paused { audio_only: false }
+            )
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
@@ -338,7 +357,7 @@ impl App {
                     "capture failed: no screenshot after {} s; try again",
                     CAPTURE_TIMEOUT.as_secs()
                 );
-                self.capturing = None;
+                (self.capturing, self.grabbing) = (None, false);
                 self.next = Purpose::Search;
                 self.windows.back_in_frame(Some(n)).map(Message::Windows)
             }

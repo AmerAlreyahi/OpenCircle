@@ -189,6 +189,8 @@ pub(crate) struct App {
     pub(crate) pre_shown: bool,
     /// Captures started (numbers them).
     pub(crate) captures: u32,
+    /// A grab's thread is still reading the screens (`capturing` ends with the first).
+    pub(crate) grabbing: bool,
     /// The latest word tap's number (a tap still reading is stale after it).
     pub(crate) taps: u32,
     /// When the overlay drew each frame since the last `log_frames` (the
@@ -329,6 +331,7 @@ impl App {
             capturing: None,
             pre_shown: false,
             captures: 0,
+            grabbing: false,
             taps: 0,
             frame_times: RefCell::default(),
             opening: 0,

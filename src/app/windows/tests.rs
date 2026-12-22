@@ -362,7 +362,7 @@ fn k7_4_a_new_failure_card_survives_the_grab_end() {
 }
 
 /// K7-3 (G11): Snip's grab has the Steps strip out of its picture (it is never a pick),
-/// the error card leaves too (U-D), the pins and toasts stay in (it may pick a pin); once the grab is over the rest leave,
+/// the error card (U-D) and our messages (B-12) leave too, the pins stay in (it may pick one); once the grab is over the rest leave,
 /// and the strip stays out for the whole Snip (P-09).
 #[test]
 fn k7_3_snips_grab_drops_the_strip_and_keeps_the_pickable() {
@@ -375,7 +375,7 @@ fn k7_3_snips_grab_drops_the_strip_and_keeps_the_pickable() {
         assert_eq!(out.hidden.contains(&strip), can_hide, "strip out");
         assert!(!out.hidden.contains(&pin) && out.pins.is_empty(), "pin in");
         assert_eq!(w.pins.len(), 1);
-        assert_eq!(w.toasts.len(), 1, "toast in");
+        assert!(w.toasts.is_empty(), "toast out");
         // U-D: the error card is out of Snip's picture too (closed where windows cannot hide)
         assert_eq!(
             w.failure.is_some(),
@@ -962,7 +962,7 @@ fn k5_a_never_widget_is_created_no_activate() {
 }
 
 /// K1-4: the real openers keep today's capture rules, written out here as literals (not read
-/// from `WIDGETS`): a toast shows in captures, a pin never does, and the strip is out of
+/// from `WIDGETS`): a pin is never in captures; a toast (B-12) and the strip are out of
 /// them and never picked (`no_pick` asked).
 #[test]
 fn k1_4_real_openers_keep_todays_capture_flags() {
@@ -972,7 +972,7 @@ fn k1_4_real_openers_keep_todays_capture_flags() {
     let _ = w.pin(picture(200, 100), None, 1.0);
     let pin = w.pins[0].id;
     // (seen, unpicked)
-    assert_eq!(flags(toast), (true, false), "toast");
+    assert_eq!(flags(toast), (false, true), "toast");
     assert_eq!(flags(pin), (false, false), "pin");
     let (_, strip) = p09_strip::opened(None);
     assert_eq!(flags(strip), (false, true), "strip");
@@ -1307,7 +1307,8 @@ fn f5_an_action_toast_has_a_timer_line_that_goes_with_it() {
     assert!(!windows.timer_lines(), "a plain toast draws no line");
     let _ = windows.toast_with("Snip closed", true, None, 8000, Some("Undo"));
     assert!(windows.timer_lines());
-    let id = windows.toast_clock[1].0;
+    let _ = windows.toast("Copied", true, None, 1000);
+    let id = windows.toast_clock[0].0;
     let _ = windows.update(Msg::Closed(id));
     assert!(!windows.timer_lines(), "the line goes with its window");
     assert_eq!(windows.toast_clock.len(), 1, "the plain toast still counts");
@@ -1318,10 +1319,10 @@ fn f5_an_action_toast_has_a_timer_line_that_goes_with_it() {
 #[test]
 fn k6_6_toasts_go_when_the_beat_says_their_time_is_up() {
     let mut windows = Windows::default();
-    let _ = windows.toast("Copied", true, None, 1000);
     let _ = windows.toast_with("Snip closed", true, None, 8000, Some("Undo"));
+    let _ = windows.toast("Copied", true, None, 1000);
     assert!(windows.counting(), "the beat must run");
-    let t0 = windows.toast_clock[0].1.started();
+    let t0 = windows.toast_clock[1].1.started();
     let _ = windows.expire(t0 + std::time::Duration::from_millis(900));
     assert_eq!(windows.toast_clock.len(), 2, "still there at 0.9 s");
     let _ = windows.expire(t0 + std::time::Duration::from_millis(1000));
@@ -1443,11 +1444,11 @@ mod studio_steps {
     #[test]
     fn a_thirteenth_step_says_the_steps_are_full() {
         let (mut w, _) = with_steps(12);
-        let before = w.toasts.len();
+        w.clear_toasts();
         let step = Arc::new(Step::new(&picture(60, 40)).unwrap());
         let _ = w.update(Msg::Steps(S::Ready(step, None)));
         assert_eq!(held(&w), 12, "nothing was added");
-        assert_eq!(w.toasts.len(), before + 1, "the pill says why");
+        assert_eq!(w.toasts.len(), 1, "the pill says why");
         // replacing a step of a full strip is not a refusal
         let (mut w, _) = with_steps(12);
         let before = w.toasts.len();
@@ -1777,7 +1778,7 @@ fn u06_8_only_the_bar_and_outlines_stay_out_of_captures() {
     assert!(!seen(w.zone_outlines[0].0), "a zone outline");
     assert!(seen(w.record_thumb_window().unwrap()), "the result widget");
     assert!(seen(w.trim_player_window().unwrap()), "the trim player");
-    assert!(seen(w.toasts.last().unwrap().0), "a pill");
+    assert!(!seen(w.toasts.last().unwrap().0), "a pill");
 }
 
 /// W02-9: a widget's window is as big as the Widget size says, and a new size resizes the open
@@ -2835,4 +2836,71 @@ fn l01_a_language_picked_in_onboarding_is_followed() {
     });
     let _ = std::fs::remove_file(&path);
     restore(language);
+}
+
+fn said(windows: &Windows) -> Vec<String> {
+    windows.toasts().into_iter().map(|(t, _)| t).collect()
+}
+
+/// B-12: a new message replaces the old one at once, so they never pile up; one with an
+/// action word (Undo) stays beside it, and the new one is placed off it.
+#[test]
+fn b12_a_new_message_replaces_the_old_one_and_keeps_an_action() {
+    let mut w = Windows::default();
+    let at = Some(platform::monitor::Place::default());
+    let _ = w.toast("Saved", true, at, 1800);
+    let _ = w.toast("Copied", true, at, 1800);
+    assert_eq!(said(&w), ["Copied"]);
+    let _ = w.toast_with("Snip closed", false, at, 5000, Some("Undo"));
+    assert_eq!(said(&w), ["Snip closed"], "a new one with an action too");
+    let _ = w.toast("Saved", true, at, 1800);
+    let _ = w.toast("Copied", true, at, 1800);
+    assert_eq!(said(&w), ["Snip closed", "Copied"], "Undo is not lost");
+    assert_eq!(w.toast_clock.len(), 2);
+    let rects: Vec<_> = w.toast_at.iter().map(|(_, p)| p.rect()).collect();
+    assert!(!rects[0].intersects(&rects[1]), "{rects:?}");
+}
+
+/// B-12: while a picture is taken (where the system can't keep a window out of it) no
+/// message is on screen: an open one leaves, a new one waits, and they come back after.
+#[test]
+fn b12_no_message_is_on_screen_while_a_picture_is_taken() {
+    let mut w = Windows::default();
+    let _ = w.toast_with("Snip closed", false, None, 60_000, Some("Undo"));
+    let _ = w.toast("Pinned", true, None, 1800);
+    let _ = w.hush_as(true);
+    assert!(said(&w).is_empty(), "{:?}", said(&w));
+    let _ = w.toast("Saved", true, None, 1800);
+    let _ = w.toast("Copied", true, None, 1800);
+    let _ = w.exported("/tmp/a.png".into());
+    assert!(
+        said(&w).is_empty(),
+        "nothing opens meanwhile: {:?}",
+        said(&w)
+    );
+    let _ = w.hush_as(false);
+    let back = said(&w);
+    assert_eq!(back.len(), 3, "{back:?}");
+    assert!(back.contains(&"Snip closed".into()) && back.contains(&"Copied".into()));
+    assert!(
+        !back.contains(&"Pinned".into()),
+        "one already read stays away"
+    );
+    assert!(w.exported.is_some(), "the card too");
+    // an action that was called off while waiting stays away
+    let _ = w.hush_as(true);
+    let _ = w.close_action_toasts();
+    let _ = w.hush_as(false);
+    assert!(!said(&w).contains(&"Snip closed".into()), "{:?}", said(&w));
+}
+
+/// B-12: the grab of a capture takes a message off the screen (and waits for it); with no
+/// message it waits for nothing.
+#[test]
+fn b12_a_grab_waits_only_when_a_message_is_up() {
+    let mut w = Windows::default();
+    assert!(w.leave_frame_as(1, true, true).is_none(), "no wait");
+    let _ = w.toast("Saved", true, None, 1800);
+    assert!(w.leave_frame_as(2, true, true).is_some(), "Snip's grab too");
+    assert!(said(&w).is_empty());
 }

@@ -119,8 +119,8 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
     (
         WidgetKind::Toast,
         B {
-            capture: Capture::In,
-            leaves_grab: true,
+            // never in a picture (B-12): `windows::hush` where the system can't see to it
+            capture: Capture::OutUnpicked,
             keys: Keys::Never,
             sized: true,
             ..B::BASE
@@ -288,17 +288,10 @@ mod tests {
         for k in [Pin, TrayMenu, AiChat, LiveController, RecordBar, AreaBorder] {
             assert_eq!(behaviours(k).capture, Capture::Out, "{k:?}");
         }
-        for k in [
-            Toast,
-            WhatCard,
-            UpdateCard,
-            UpdatePill,
-            ResultWidget,
-            TrimPlayer,
-        ] {
+        for k in [WhatCard, UpdateCard, UpdatePill, ResultWidget, TrimPlayer] {
             assert_eq!(behaviours(k).capture, Capture::In, "{k:?}");
         }
-        for k in [StepsStrip, ZoneOutline, Failure] {
+        for k in [StepsStrip, ZoneOutline, Failure, Toast] {
             assert_eq!(behaviours(k).capture, Capture::OutUnpicked, "{k:?}");
         }
     }
@@ -448,7 +441,7 @@ mod tests {
         sized(kind, || crate::shared::kit::scale::len(34.0))
     }
 
-    /// K7-1: what leaves a grab comes from `capture` (+ the toast's `leaves_grab`): a new
+    /// K7-1: what leaves a grab comes from `capture`: a new
     /// `Out` kind is in the list with no edit. Snip's grab drops the unpicked only.
     #[test]
     fn k7_1_leave_list_is_driven_by_capture() {
@@ -461,14 +454,14 @@ mod tests {
         };
         for (kind, b) in WIDGETS {
             let out = !b.capture.seen();
-            let toast = *kind == WidgetKind::Toast;
-            assert_eq!(list(false).contains(kind), out || toast, "{kind:?}");
+            assert_eq!(list(false).contains(kind), out, "{kind:?}");
             assert_eq!(list(true).contains(kind), b.capture.unpicked(), "{kind:?}");
         }
         use WidgetKind::*;
         assert!(list(false).contains(&Failure), "G10");
         // U-D: the error card is out of Snip's frozen picture too
-        assert!(list(true).contains(&Failure) && !list(true).contains(&Toast));
-        assert_eq!(list(true), [ZoneOutline, StepsStrip, Failure]);
+        // B-12: our messages are in no picture
+        assert!(list(false).contains(&Toast) && list(true).contains(&Toast));
+        assert_eq!(list(true), [ZoneOutline, StepsStrip, Toast, Failure]);
     }
 }

@@ -7469,3 +7469,44 @@ fn w_h_a_recordings_pick_hands_the_keys_back_to_the_users_app() {
     // a different app in front ends the watch at once
     assert_eq!(run(&[Prior, Other, Widget, Widget]), (2, 0));
 }
+
+/// B-12: a message never gets into a capture through the real trigger: the one up leaves,
+/// one said while the screens are read waits for the grab to end, and is then shown.
+#[cfg(not(windows))]
+#[test]
+fn b12_a_message_waits_for_the_grab() {
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.windows.toast("Saved", true, None, 60_000);
+    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+    let n = app.capturing.unwrap();
+    assert!(app.windows.toasts().is_empty());
+    // the first monitor is in; the others are still read
+    let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+    let _ = app.windows.toast("Copied", true, None, 60_000);
+    assert!(app.windows.toasts().is_empty(), "said while grabbing");
+    let _ = app.update(Message::Grabbed(n));
+    assert_eq!(app.windows.toasts(), [("Copied".to_string(), true)]);
+}
+
+/// B-12: the record-video key while a pill is said over the frozen screen: the overlay
+/// (and its pill) goes before the grab.
+#[test]
+fn b12_a_pill_over_the_frozen_screen_is_not_captured_again() {
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+    let n = app.capturing.unwrap();
+    let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+    let _ = app.update(Message::Grabbed(n));
+    assert!(app.o.frame.is_some());
+    // the capture key again is ignored while the overlay is up
+    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+    assert!(app.capturing.is_none());
+    use crate::shared::app_language::{S, Said};
+    let _ = app.toast_then_close(Said(S::pill_copied));
+    let _ = app.record_key(false, Instant::now());
+    assert!(app.capturing.is_some(), "the pick's grab runs");
+    assert!(
+        app.o.frame.is_none() && app.o.toast.is_none(),
+        "the overlay and its pill went first"
+    );
+}

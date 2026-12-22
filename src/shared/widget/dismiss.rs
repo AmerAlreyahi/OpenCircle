@@ -92,6 +92,11 @@ impl Countdown {
         self.rule.advance(&mut self.shown, dt, hold)
     }
 
+    /// The same in milliseconds.
+    pub fn ms_left(&self, now: Instant) -> u64 {
+        (self.left_at(now) * self.rule.after.as_millis() as f32).round() as u64
+    }
+
     /// What is left at `now`, for a smooth timer line between beats (never held).
     pub fn left_at(&self, now: Instant) -> f32 {
         self.rule

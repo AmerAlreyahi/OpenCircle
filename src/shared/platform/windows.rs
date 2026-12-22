@@ -546,6 +546,15 @@ pub fn cut<T: Send + 'static>(id: window::Id, radius: f32) -> Task<T> {
     reshape(id)
 }
 
+/// The system refused to keep a window of ours out of captures.
+static REFUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Our windows asked out of captures really are (Windows that never refused); elsewhere
+/// they have to leave the screen.
+pub fn keeps_out() -> bool {
+    cfg!(windows) && !REFUSED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Windows: keeps the window out of every screen capture (`on`), or back in:
 /// every floating window (`keep_out`), and the overlay during a long capture
 /// (its pill sits over the area it grabs: in the frames its changing text would
@@ -567,6 +576,9 @@ pub fn hide_from_capture<T: Send + 'static>(id: window::Id, on: bool) -> Task<T>
                 unsafe { SetWindowDisplayAffinity(HWND(h.hwnd.get() as *mut _), affinity) }
             {
                 crate::log!("[opencircle] window affinity: {e}");
+                if on {
+                    REFUSED.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
             }
         }
         #[cfg(not(windows))]

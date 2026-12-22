@@ -13,6 +13,7 @@ use iced::{
 };
 
 use self::host::WidgetKind;
+use self::hush::Held;
 use super::screens::toast::{self, Tone};
 use super::screens::tray_menu;
 use crate::features::onboarding;
@@ -229,7 +230,11 @@ pub struct Windows {
     /// also draws it as a timer line (F5).
     toast_clock: Vec<(window::Id, Countdown)>,
     /// Where each toast opened (physical px): the result widget keeps off them (W-G).
-    toast_at: Vec<(window::Id, Rectangle)>,
+    toast_at: Vec<(window::Id, platform::monitor::Place)>,
+    /// A picture of the screen is being taken and the system can't leave our messages
+    /// out of it: they wait in `held` (`hush`).
+    quiet: bool,
+    held: Vec<Held>,
     /// The Steps strip's Undo after Clear all: which clear, and its count.
     strip_undo: Option<(u32, Countdown)>,
     /// The "Exported" card (a toast window with two actions): its window and what it made.
@@ -1518,6 +1523,14 @@ impl Windows {
     /// "Exported . <name>" with Open and Show in folder, for what an export made at
     /// `path`; it dismisses itself (one card at a time).
     pub fn exported(&mut self, path: std::path::PathBuf) -> Task<Msg> {
+        self.exported_for(path, EXPORTED_MS)
+    }
+
+    fn exported_for(&mut self, path: std::path::PathBuf, ms: u64) -> Task<Msg> {
+        if self.quiet {
+            self.hold_card(path, ms);
+            return Task::none();
+        }
         let name = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -1532,7 +1545,7 @@ impl Windows {
                 &[t!(st_card_open), t!(st_show_folder)],
             )
         });
-        let (id, open) = self.toast_window(&text, true, None, EXPORTED_MS, None, size);
+        let (id, open) = self.toast_window(&text, true, None, ms, None, size);
         self.exported = Some((id, path));
         Task::batch([old.unwrap_or_else(Task::none), open])
     }
@@ -1562,6 +1575,32 @@ impl Windows {
         action: Option<&'static str>,
         size: Size,
     ) -> (window::Id, Task<Msg>) {
+        let tone = tone.into();
+        if self.quiet {
+            self.hold_toast(text, tone, at, ms, action);
+            return (window::Id::unique(), Task::none());
+        }
+        // a new message replaces the old one at once; one with an action word (Undo) and
+        // the "Exported" card stay, and the new one keeps off them
+        let card = self.exported.as_ref().map(|(id, _)| *id);
+        let old: Vec<window::Id> = (self.toasts.iter())
+            .filter(|(id, .., action)| action.is_none() && Some(*id) != card)
+            .map(|(id, ..)| *id)
+            .collect();
+        self.toasts.retain(|(id, ..)| !old.contains(id));
+        self.toast_clock.retain(|(id, _)| !old.contains(id));
+        self.toast_at
+            .retain(|(t, _)| self.toasts.iter().any(|(i, ..)| i == t));
+        let kept: Vec<Rectangle> = self.toast_at.iter().map(|(_, p)| p.rect()).collect();
+        let replaced = Task::batch(old.into_iter().map(gone_now));
+        let at = at.map(|mut p| {
+            for r in &kept {
+                if p.rect().intersects(r) {
+                    p.origin.1 = (r.y - p.px.1 as f32 - 8.0 * p.scale).round() as i32;
+                }
+            }
+            p
+        });
         // none asked: centred on the active screen (owner, 2026-11-29), off the Steps strip and
         // the result widget (W-G)
         let at = at.or_else(|| {
@@ -1569,6 +1608,7 @@ impl Windows {
             let work = screen::work_area(screen::active(None)?).rect();
             let blocked: Vec<Rectangle> = (self.steps_rect().into_iter())
                 .chain(self.thumb_at.filter(|_| self.record_thumb.is_some()))
+                .chain(kept.iter().copied())
                 .collect();
             let to = crate::shared::widget::spot::clear_of(
                 centred.rect(),
@@ -1598,15 +1638,12 @@ impl Windows {
         // from there): iced places a new window in logical px at the scale of
         // the monitor it opens on, not the one it goes to (#149).
         let open = spawn::placed(id, open, at, TOAST);
-        self.toast_at
-            .retain(|(t, _)| self.toasts.iter().any(|(i, ..)| i == t));
-        self.toast_at.extend(at.map(|p| (id, p.rect())));
-        self.toasts
-            .push((id, text.to_string(), tone.into(), action));
+        self.toast_at.extend(at.map(|p| (id, p)));
+        self.toasts.push((id, text.to_string(), tone, action));
         // gone after `ms` (on the beat, `expire`): fades out
         self.toast_clock
             .push((id, Countdown::new(Dismiss::once(ms), Instant::now())));
-        (id, open)
+        (id, Task::batch([replaced, open]))
     }
 
     /// An action toast's timer line is on screen (it needs the frame clock).
@@ -1644,6 +1681,7 @@ impl Windows {
     /// Closes the toasts that carry an action word (the "Snip closed . Undo" pill): one
     /// slot, one pill on screen.
     pub fn close_action_toasts(&mut self) -> Task<Msg> {
+        self.drop_held_actions();
         let gone: Vec<window::Id> = (self.toasts.iter())
             .filter(|(.., action)| action.is_some())
             .map(|(id, ..)| *id)
@@ -1659,6 +1697,13 @@ impl Windows {
         (self.toasts.iter())
             .map(|(_, text, tone, _)| (text.clone(), *tone == Tone::Ok))
             .collect()
+    }
+
+    /// Forgets the open ones, so a test sees only what comes next.
+    #[cfg(test)]
+    pub fn clear_toasts(&mut self) {
+        self.take_toasts();
+        self.held.clear();
     }
 
     /// The "What can I do?" card (F1, the tray row, Settings > General > Tips): opens it
@@ -1871,7 +1916,12 @@ impl Windows {
     /// `back_in_frame`). `None`: nothing new to take out (the grab needn't wait).
     pub fn leave_frame(&mut self, capture: u32, snip: bool) -> Option<Task<Msg>> {
         if cfg!(windows) {
-            return None;
+            // only our messages may be in it: the system refused to keep one out
+            if platform::windows::keeps_out() {
+                return None;
+            }
+            let ids = self.take_toasts();
+            return (!ids.is_empty()).then(|| Task::batch(ids.into_iter().map(gone_now)));
         }
         self.leave_frame_as(capture, platform::monitor::can_hide_windows(), snip)
     }
@@ -1888,7 +1938,7 @@ impl Windows {
         out.capture = capture; // still out: this grab's now
         let mut gone: Vec<window::Id> = Vec::new();
         if leaves(WidgetKind::Toast) {
-            gone.extend(self.toasts.drain(..).map(|(id, ..)| id));
+            gone.extend(self.take_toasts());
         }
         if leaves(WidgetKind::TrayMenu) {
             gone.extend(self.tray_menu.take().map(|(id, _)| id));
@@ -3475,6 +3525,12 @@ fn settings_placement() -> (Size, Size, Option<Point>) {
     (size, min, Some(at))
 }
 
+/// Closed at once, with no fade.
+fn gone_now(id: window::Id) -> Task<Msg> {
+    forget(id);
+    window::close(id)
+}
+
 /// Settings' page scrolled to its marked row (a search hit), else `at` of the way down.
 fn reveal_hit(at: f32) -> Task<Msg> {
     use crate::features::settings::search::PAGE;
@@ -3595,6 +3651,7 @@ fn save_test_shot(step: usize, name: &str, shot: &window::Screenshot) {
 mod click;
 mod failure;
 pub mod host;
+mod hush;
 pub use failure::capture_failed;
 mod record;
 #[cfg(test)]

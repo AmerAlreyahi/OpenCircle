@@ -70,9 +70,6 @@ pub struct Behaviours {
     pub esc: Esc,
     /// In, out of, or out of and never picked in captures (applied now, `capture`).
     pub capture: Capture,
-    /// Linux: leaves a grab although `capture` is `In` (the toast: `Windows::leave_frame`).
-    /// Every other widget leaves by its `capture`: see `leaves`.
-    pub leaves_grab: bool,
     pub keys: Keys,
     /// Stays clickable above Snip's overlay.
     pub over_snip: bool,
@@ -93,7 +90,7 @@ impl Behaviours {
     pub const fn leaves(&self, snip: bool) -> bool {
         match snip {
             true => self.capture.unpicked(),
-            false => self.leaves_grab || !self.capture.seen(),
+            false => !self.capture.seen(),
         }
     }
 
@@ -105,7 +102,6 @@ impl Behaviours {
         dock: Dock::None,
         esc: Esc::Ignore,
         capture: Capture::Out,
-        leaves_grab: false,
         keys: Keys::OnClick,
         over_snip: false,
         after_hand_off: false,

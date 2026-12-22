@@ -552,14 +552,10 @@ fn l10_save_delete_and_close_wait_for_a_running_save() {
             _ => t!(rec_move_busy),
         };
         for press in [thumb::Msg::Save, thumb::Msg::Delete, thumb::Msg::Close] {
-            let before = app.windows.toasts().len();
+            app.windows.clear_toasts();
             let _ = app.on_record_result(press);
             assert!(
-                app.windows
-                    .toasts()
-                    .iter()
-                    .skip(before)
-                    .any(|(w, _)| w == busy),
+                app.windows.toasts().iter().any(|(w, _)| w == busy),
                 "{press:?} says a save is running ({how})"
             );
             assert_eq!(
@@ -813,9 +809,9 @@ fn m7_the_trim_view_exports_and_copy_wait_for_a_move() {
     assert!(app.windows.trim_player().is_none(), "no trim view");
     let _ = app.export_from_result(Item::NoSound);
     assert!(app.rec.trim_job.is_none(), "no export");
-    let before = app.windows.toasts().len();
+    app.windows.clear_toasts();
     let _ = app.record_action(Act::Copy);
-    assert!(app.windows.toasts().len() > before, "Copy says to wait");
+    assert!(!app.windows.toasts().is_empty(), "Copy says to wait");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

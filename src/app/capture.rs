@@ -59,7 +59,7 @@ impl App {
         self.hide_next = None;
         self.captures = self.captures.wrapping_add(1);
         let n = self.captures;
-        self.capturing = Some(n);
+        (self.capturing, self.grabbing) = (Some(n), true);
         let timeout = background(|tx| {
             std::thread::sleep(CAPTURE_TIMEOUT);
             let _ = tx.unbounded_send(());
@@ -152,8 +152,12 @@ impl App {
         // grab has the pickable ones in (owner, 2026-11-10): they leave once it
         // is over, before its overlay shows (`Message::Captured`); the unpicked
         // (the strip) are out of its picture too
+        // a message said over the frozen screen (the record-video key, pressed before it
+        // closes) takes the overlay with it first: it is in no picture (B-12)
+        let said = self.o.is_some() && self.o.toast.is_some();
+        let closed = if said { self.close() } else { Task::none() };
         let out = self.leave_frame(n, snip.is_some());
-        let wait = grab_wait(out.is_some(), self.overlay_gone, Instant::now());
+        let wait = grab_wait(out.is_some() || said, self.overlay_gone, Instant::now());
         let shot = match wait.is_zero() {
             true => shot(),
             false => {
@@ -166,7 +170,7 @@ impl App {
                     .then(move |()| shot.take().map_or_else(Task::none, |shot| shot()))
             }
         };
-        Task::batch([shot, timeout])
+        Task::batch([closed, shot, timeout])
     }
 
     /// Linux: our floating windows out of capture `n`'s grab (`Windows::leave_frame`;
@@ -199,6 +203,7 @@ impl App {
     /// Capture `n`'s grab is done: what left its frame comes back unless the
     /// overlay is up (then when it closes, `close`: no window over it).
     pub(crate) fn grabbed(&mut self, n: u32) -> Task<Message> {
+        self.grabbing &= n != self.captures;
         if let Some(w) = &mut self.chat_win {
             w.out = false; // (shown again by `sync_chat_window`)
         }

@@ -436,7 +436,7 @@ impl Windows {
             .chain(
                 (self.toast_at.iter())
                     .filter(|(t, _)| self.toasts.iter().any(|(i, ..)| i == t))
-                    .map(|(_, r)| *r),
+                    .map(|(_, p)| p.rect()),
             )
             .collect();
         let to = spot::clear_of(place.rect(), work.rect(), scale, &blocked);
