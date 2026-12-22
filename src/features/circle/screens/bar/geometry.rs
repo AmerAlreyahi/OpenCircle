@@ -5,12 +5,14 @@
 //! placing small things beside a selection, and the Tab order.
 use iced::{Point, Rectangle, Size};
 
-use crate::features::circle::actions::Key;
+use crate::features::circle::actions::{Key, search_in_browser};
 use crate::features::settings::labs::BarButton;
+use crate::features::{text_reading::text, translate};
+use crate::shared::app_language::{self, Lang, tr};
 use crate::shared::config::BarAnchor;
 use crate::shared::kit::scale::len;
-use crate::shared::kit::tokens::{size, space, widget_e};
-use crate::shared::kit::{field, grip};
+use crate::shared::kit::tokens::{Role, size, space, widget_e};
+use crate::shared::kit::{field, grip, text as kit_text};
 use crate::shared::widget::{dock, scale};
 
 /// Between a bar or chip and the selection, and the minimum distance to screen edges; and
@@ -21,9 +23,9 @@ pub(crate) use crate::shared::widget::spot::GAP;
 /// (above the taskbar), its top spot's distance from the top (clear of the
 /// hint pill), its padding (the design's 6 px inside its 1 px edge), the
 /// space between its controls and between its pills, its grip's width, its AI
-/// field's width with the focus ring, its three pills' widths (Search in
-/// browser, Copy text, Translate: fixed, so the bar never changes size), and
-/// a pill's width with its icon alone (narrow screens).
+/// field's width with the focus ring, its three pills' least widths (Search in
+/// browser, Copy text, Translate: a language with longer words gets wider pills,
+/// `pills_wide`), and a pill's width with its icon alone (narrow screens).
 pub(crate) const BOTTOM_GAP: f32 = 28.0;
 pub(crate) const TOP: f32 = 84.0;
 pub(crate) const PAD: f32 = widget_e::TRAY_PAD_X;
@@ -35,6 +37,8 @@ pub(crate) const FIELD: f32 = 270.0 + 2.0 * field::RING;
 const MIN_FIELD: f32 = 160.0;
 pub(crate) const PILLS: [f32; 3] = [132.0, 88.0, 88.0];
 pub(crate) const ICON_PILL: f32 = 36.0;
+/// The room kept at each end of a labelled pill (not in English: its `PILLS` are the design's).
+const PILL_SIDE: f32 = 12.0;
 /// The icon buttons after the pills.
 pub(crate) const BUBBLE: f32 = size::ICON_BUTTON;
 /// The bar's height (the design's `.bar`): its 42 px groups centred in it.
@@ -122,12 +126,31 @@ fn fixed(pills: [f32; 3], bubbles: f32) -> f32 {
     2.0 * len(PAD) + len(HANDLE) + 3.0 * len(SPACING) + pills + icons
 }
 
-/// The pills' widths when labelled, at the Widget size.
+/// The pills' widths when labelled, at the Widget size: `PILLS`, or as wide as the language's
+/// words on one line need.
 fn pills_wide() -> [f32; 3] {
-    PILLS.map(len)
+    if app_language::current() == Lang::En {
+        return PILLS.map(len);
+    }
+    let words = [
+        search_in_browser::ACTION.label,
+        text::ACTION.label,
+        translate::action::ACTION.label,
+    ];
+    std::array::from_fn(|i| len(PILLS[i]).max(pill_need(tr(words[i]))))
 }
 
-/// The pills' widths on a screen `width` wide: labelled (`PILLS`), or icons
+/// A labelled pill's glyph, gap and words with its side room.
+fn pill_need(words: &str) -> f32 {
+    let drawn = kit_text::width(
+        words,
+        kit_text::size(Role::BAR_PILL),
+        kit_text::font(Role::BAR_PILL),
+    );
+    (len(size::ICON_SMALL) + len(space::GAP) + drawn + 2.0 * len(PILL_SIDE)).ceil()
+}
+
+/// The pills' widths on a screen `width` wide: labelled (`pills_wide`), or icons
 /// only (`ICON_PILL` each) where the labelled bar would not fit (the design
 /// hides their labels on narrow screens).
 pub(crate) fn pill_widths(width: f32, bubbles: f32) -> [f32; 3] {
@@ -374,5 +397,42 @@ mod tests {
         let key = |ctrl, letter| Key { ctrl, letter };
         assert_eq!(key_hint(key(true, 's')), "Ctrl+S");
         assert_eq!(key_hint(key(false, 'a')), "A");
+    }
+
+    /// Every language's words sit on one line with the pills' side room, never narrower than
+    /// `PILLS`; English keeps exactly `PILLS` (its words on one line in them); the bar still
+    /// fits 1280 wide at XL (or shows icons).
+    #[test]
+    fn f04_the_pills_fit_their_words_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            use crate::shared::config::WidgetSize::{L, M, S, Xl};
+            for size in [S, M, L, Xl] {
+                crate::shared::widget::scale::with(size, || {
+                    let widths = pill_widths(1280.0, 3.0);
+                    let words = [
+                        search_in_browser::ACTION.label,
+                        text::ACTION.label,
+                        translate::action::ACTION.label,
+                    ];
+                    for i in 0..3 {
+                        let (w, base) = (widths[i], len(PILLS[i]));
+                        let english = app_language::current() == Lang::En;
+                        let side = if english { len(PILL_SIDE) * 2.0 } else { 0.0 };
+                        if w < base || w < pill_need(tr(words[i])) - side {
+                            bad.push(format!("{size:?}: {} in {w}", tr(words[i])));
+                        }
+                        if english && w != base {
+                            bad.push(format!("{size:?}: English pill {w}, not {base}"));
+                        }
+                    }
+                    if bottom_size(1280.0, 3.0).1.width > 1280.0 - 2.0 * GAP {
+                        bad.push(format!("{size:?}: wider than the screen"));
+                    }
+                });
+            }
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 }
