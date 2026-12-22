@@ -35,7 +35,7 @@ pub fn of_file(path: &Path) -> Option<Duration> {
     d.filter(|d| !d.is_zero())
 }
 
-fn be(b: &[u8]) -> u64 {
+pub(super) fn be(b: &[u8]) -> u64 {
     b.iter().fold(0, |a, &x| (a << 8) | x as u64)
 }
 
@@ -54,7 +54,7 @@ fn secs(units: u64, rate: u64) -> Option<Duration> {
 
 /// A box header from `b` (up to 16 bytes) with `avail` bytes left: (kind, header length, size).
 /// A size that is smaller than its header or runs past `avail` is refused.
-fn parse_hdr(b: &[u8], avail: u64) -> Option<([u8; 4], u64, u64)> {
+pub(super) fn parse_hdr(b: &[u8], avail: u64) -> Option<([u8; 4], u64, u64)> {
     let kind: [u8; 4] = b.get(4..8)?.try_into().ok()?;
     let (mut size, mut head) = (be(&b[..4]), 8);
     if size == 1 {
@@ -67,7 +67,7 @@ fn parse_hdr(b: &[u8], avail: u64) -> Option<([u8; 4], u64, u64)> {
 }
 
 /// The boxes of an in-memory payload: (kind, payload). Stops at the first bad size.
-fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
+pub(super) fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     std::iter::from_fn(move || {
         let (kind, head, size) = parse_hdr(b, b.len() as u64)?;
         let payload = &b[head as usize..size as usize];
@@ -76,15 +76,29 @@ fn boxes(mut b: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> {
     })
 }
 
-fn child<'a>(b: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+pub(super) fn child<'a>(b: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     boxes(b).find(|(k, _)| k == kind).map(|(_, p)| p)
 }
 
-fn read_at(f: &mut (impl Read + Seek), at: u64, len: u64) -> Option<Vec<u8>> {
+pub(super) fn read_at(f: &mut (impl Read + Seek), at: u64, len: u64) -> Option<Vec<u8>> {
     f.seek(SeekFrom::Start(at)).ok()?;
     let mut v = Vec::new();
     f.take(len).read_to_end(&mut v).ok()?;
     (v.len() as u64 == len).then_some(v)
+}
+
+/// The top-level box at `at` of a file `end` bytes long: (kind, header length, size, whether
+/// its size field states one: 0 is "to the end").
+pub(super) fn next_box(
+    f: &mut (impl Read + Seek),
+    at: u64,
+    end: u64,
+) -> Option<([u8; 4], u64, u64, bool)> {
+    f.seek(SeekFrom::Start(at)).ok()?;
+    let mut h = Vec::new();
+    f.take(16.min(end - at)).read_to_end(&mut h).ok()?;
+    let (kind, head, size) = parse_hdr(&h, end - at)?;
+    Some((kind, head, size, be(&h[..4]) != 0))
 }
 
 /// Walks the top-level boxes by seeking, keeping `moov` and the LAST `moof` (position, size).
@@ -95,11 +109,7 @@ fn mp4(f: &mut (impl Read + Seek)) -> Option<Duration> {
     // every moof is in `moofs` and they fit the read budget: else a sum of them would be short
     let mut complete = true;
     while at < end {
-        let avail = end - at;
-        f.seek(SeekFrom::Start(at)).ok()?;
-        let mut h = Vec::new();
-        f.by_ref().take(16.min(avail)).read_to_end(&mut h).ok()?;
-        let Some((kind, head, size)) = parse_hdr(&h, avail) else {
+        let Some((kind, head, size, _)) = next_box(f, at, end) else {
             break; // a damaged tail: use what was found
         };
         match &kind {

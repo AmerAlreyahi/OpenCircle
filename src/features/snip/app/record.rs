@@ -11,6 +11,7 @@ use iced::{Point, Rectangle, Size, Task};
 
 use super::tools;
 use crate::app::App;
+use crate::app::background::background;
 use crate::app::message::Message;
 use crate::app::screens::toast::Tone;
 use crate::features::snip::record::clock::{self, Clock};
@@ -20,6 +21,7 @@ use crate::features::snip::record::files;
 use crate::features::snip::record::length;
 use crate::features::snip::record::placement::{self, Ctx, Row, Surface, Target};
 use crate::features::snip::record::real::{Failure, Flushed, Real, Request};
+use crate::features::snip::record::repair;
 use crate::features::snip::record::state::{Effect, Event, Fault, State};
 use crate::features::snip::record::trim;
 use crate::features::snip::record::zones::{Zone, Zones};
@@ -1982,7 +1984,46 @@ impl App {
         }
         let recent = crate::shared::history::recent::recordings_dir();
         let on = crate::shared::config::current().snip.history;
-        self.record_offer_leftovers_in(&files::temp_dir(), recent.as_deref(), on)
+        self.record_repair_then_offer(files::temp_dir(), recent, on)
+    }
+
+    /// B-07: what a crash left unplayable is repaired first (on a worker: it reads the file),
+    /// then offered (`record_repaired`).
+    fn record_repair_then_offer(
+        &mut self,
+        dir: PathBuf,
+        recent: Option<PathBuf>,
+        on: bool,
+    ) -> Task<Message> {
+        // never beside a recording (the disk and the CPU are its own), never twice for a file
+        let broken: Vec<PathBuf> = (files::leftovers(&dir).into_iter())
+            .filter(|_| self.rec.state == State::Idle)
+            .filter(|f| files::awaiting_offer(f) && !files::was_offered(f))
+            .filter(|f| !files::was_tried(f) && repair::needed(f))
+            .collect();
+        if broken.is_empty() {
+            return self.record_offer_leftovers_in(&dir, recent.as_deref(), on);
+        }
+        background(move |tx| {
+            for f in &broken {
+                // (failed: offered as it is, nothing is lost)
+                if let Err(e) = repair::run(f) {
+                    crate::log!("[opencircle] recording: {} not repaired: {e}", f.display());
+                }
+            }
+            let _ = tx.unbounded_send(Message::RecRepaired(dir, recent, on));
+        })
+    }
+
+    pub(crate) fn record_repaired(
+        &mut self,
+        dir: PathBuf,
+        recent: Option<PathBuf>,
+        on: bool,
+    ) -> Task<Message> {
+        // (the user may have begun something meanwhile: it then waits its turn)
+        self.rec.offer_more = Some((dir, recent, on));
+        self.record_offer_next()
     }
 
     fn record_offer_leftovers_in(
@@ -2055,7 +2096,17 @@ impl App {
         self.rec.file = Some(newest);
         self.rec.offered = true;
         self.rec.in_use = false;
-        self.record_event(Event::Offer { audio_only }, Instant::now())
+        // (still unfinished: it could not be repaired, and the user should know what he gets)
+        let note = match self.rec.file.as_deref().is_some_and(repair::needed) {
+            true => (self.windows)
+                .toast(t!(rec_partial), Tone::Neutral, None, 12000)
+                .map(Message::Windows),
+            false => Task::none(),
+        };
+        Task::batch([
+            note,
+            self.record_event(Event::Offer { audio_only }, Instant::now()),
+        ])
     }
 
     /// The next waiting recording, once the card before it is answered (nothing shows, no pill
@@ -3961,6 +4012,69 @@ mod tests {
         let _ = a.update(Message::Escape);
         assert_eq!(a.rec.state, State::Idle);
         assert!(a.windows.record_bar().is_none());
+    }
+
+    /// B-07: a crash's unplayable MP4 is repaired before it is offered, not offered as it is.
+    #[test]
+    fn b07_a_broken_leftover_is_offered_after_its_repair() {
+        let temp = crate::shared::paths::test_dir("rec-b07");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let f = temp.join("rec-1.mp4");
+        std::fs::write(&f, repair::tests::leftover(2)).unwrap();
+        files::mark_live(&f);
+        let mut app = app();
+        let _ = app.record_repair_then_offer(temp.clone(), None, false);
+        assert_eq!(app.rec.state, State::Idle, "repaired first");
+        assert!(!files::was_offered(&f));
+        let _ = app.update(Message::RecRepaired(temp, None, false));
+        assert_eq!(app.rec.file.as_deref(), Some(f.as_path()), "then offered");
+    }
+
+    /// B-07: a file whose repair was begun once (it may have taken the app down) is offered as
+    /// it is, never tried again.
+    #[test]
+    fn b07_a_leftover_tried_before_is_offered_as_it_is() {
+        let temp = crate::shared::paths::test_dir("rec-b07-tried");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let f = temp.join("rec-1.mp4");
+        std::fs::write(&f, repair::tests::leftover(2)).unwrap();
+        files::mark_live(&f);
+        files::mark_tried(&f).unwrap();
+        files::mark_tried(&f).unwrap();
+        let mut app = app();
+        let _ = app.record_repair_then_offer(temp, None, false);
+        assert_eq!(app.rec.file.as_deref(), Some(f.as_path()), "at once");
+    }
+
+    /// B-07: a file the repair refused is offered as it is, and says it may play only a little.
+    #[test]
+    fn b07_a_refused_file_says_it_may_play_only_its_first_seconds() {
+        let temp = crate::shared::paths::test_dir("rec-b07-refused");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let f = temp.join("rec-1.mp4");
+        // a hole over the last fragment's header
+        let mut bytes = repair::tests::leftover(2);
+        let at = bytes.windows(4).rposition(|w| w == b"moof").unwrap();
+        bytes[at - 4..at + 4].fill(0);
+        std::fs::write(&f, &bytes).unwrap();
+        files::mark_live(&f);
+        assert!(repair::run(&f).is_err());
+        let mut app = app();
+        let _ = app.record_repair_then_offer(temp.clone(), None, false);
+        let _ = app.update(Message::RecRepaired(temp, None, false));
+        assert_eq!(
+            app.rec.file.as_deref(),
+            Some(f.as_path()),
+            "offered as it is"
+        );
+        let toasts = app.windows.toasts();
+        assert!(
+            toasts.iter().any(|(w, _)| w == t!(rec_partial)),
+            "{toasts:?}"
+        );
     }
 
     /// R04-56: boot offers the NEWEST leftover on the thumbnail (older ones go to Recent, a

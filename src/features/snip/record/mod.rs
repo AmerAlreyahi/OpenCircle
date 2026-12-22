@@ -10,6 +10,7 @@ pub mod length;
 pub mod mix;
 pub mod placement;
 pub mod real;
+pub mod repair;
 pub mod session;
 pub mod state;
 pub mod trim;

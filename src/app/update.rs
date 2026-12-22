@@ -170,6 +170,7 @@ impl App {
             Message::Windows(windows::Msg::ToastAction) => self.snip_undo_restore(),
             Message::RecDiscardGone(n) => self.record_discard_gone(n),
             Message::RecStart => self.record_start_cleared(),
+            Message::RecRepaired(dir, recent, on) => self.record_repaired(dir, recent, on),
             Message::RecWave(file, wave) => self.record_wave(file, wave),
             // never alongside another undo: the Studio, Settings or the chat may mean it
             Message::SnipUndoKey if self.undo_key_is_taken() => Task::none(),
@@ -1153,6 +1154,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::SnipUndoGone(_)
             | Message::RecDiscardGone(_)
             | Message::RecStart
+            | Message::RecRepaired(..)
             | Message::RecWave(..)
             | Message::StudioTranslate(..)
             | Message::ChatHome(_)

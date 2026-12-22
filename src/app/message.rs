@@ -131,6 +131,8 @@ pub(crate) enum Message {
     RecDiscardGone(u32),
     /// Countdown off: the message that had to leave has gone, the recording starts.
     RecStart,
+    /// The crash's recordings in `.0` are repaired (B-07): offered now (`.1` Recent, `.2` on).
+    RecRepaired(std::path::PathBuf, Option<std::path::PathBuf>, bool),
     /// The waveform of the audio result's file, decoded off the UI thread.
     RecWave(std::path::PathBuf, Vec<f32>),
     /// The selection with this area was scanned (a stale area is ignored).

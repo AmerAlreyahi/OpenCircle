@@ -9304,6 +9304,12 @@ strings! {
         | "Échec de l’enregistrement. Le fichier est conservé : cliquez sur Enregistrer pour réessayer."
         | "Aufnahme konnte nicht gespeichert werden. Sie bleibt erhalten: Speichern erneut drücken."
         | "Não foi possível salvar a gravação. Ela foi mantida: clique em Salvar para tentar de novo.";
+    rec_partial: "This recording was cut off: it may play only its first seconds."
+        | "انقطع هذا التسجيل: قد تُعرض ثوانيه الأولى فقط."
+        | "La grabación se interrumpió: quizá solo se reproduzcan los primeros segundos."
+        | "L’enregistrement a été interrompu : seules les premières secondes seront peut-être lues."
+        | "Die Aufnahme wurde abgebrochen: Eventuell laufen nur die ersten Sekunden."
+        | "A gravação foi interrompida: talvez só os primeiros segundos sejam reproduzidos.";
     rec_err_disk: "Not enough disk space"
         | "لا توجد مساحة كافية على القرص"
         | "Espacio insuficiente en disco"

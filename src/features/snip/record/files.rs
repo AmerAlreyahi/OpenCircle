@@ -56,7 +56,7 @@ pub fn sweep_discarded(dir: &Path) {
                 let _ = std::fs::remove_file(&file);
                 let _ = std::fs::remove_file(&m);
             }
-            Some("offered" | "live") if !file.exists() => {
+            Some("offered" | "live" | "tried") if !file.exists() => {
                 let _ = std::fs::remove_file(&m);
             }
             _ => {}
@@ -77,12 +77,39 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
                 && !name.ends_with(".discard")
                 && !name.ends_with(".offered")
                 && !name.ends_with(".live")
+                && !name.ends_with(".tried")
                 && !marker(&e.path()).exists()
         })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     found.sort();
     found.into_iter().map(|(_, p)| p).collect()
+}
+
+/// The note beside `file` that counts the repairs begun: a kill may be nothing to do with the
+/// file, so a second try; never more, or one that kills the app would at every start.
+fn tried_marker(file: &Path) -> PathBuf {
+    let mut name = file.as_os_str().to_os_string();
+    name.push(".tried");
+    PathBuf::from(name)
+}
+
+fn tries(file: &Path) -> u8 {
+    let note = std::fs::read_to_string(tried_marker(file));
+    note.ok().and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+pub fn mark_tried(file: &Path) -> io::Result<()> {
+    std::fs::write(tried_marker(file), (tries(file) + 1).to_string())
+}
+
+/// The repair worked: the note goes.
+pub fn unmark_tried(file: &Path) {
+    let _ = std::fs::remove_file(tried_marker(file));
+}
+
+pub fn was_tried(file: &Path) -> bool {
+    tries(file) >= 2
 }
 
 /// The note beside `file` that says its recording session is still open. The recorder writes
