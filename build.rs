@@ -41,8 +41,15 @@ fn build_stamp() {
     let sha =
         git(&["rev-parse", "--short=7", "HEAD"]).map_or("dev".into(), |s| s.trim().to_string());
     println!("cargo::rustc-env=OPENCIRCLE_BUILD={sha}");
-    if let Some(head) = git(&["rev-parse", "--git-path", "HEAD"]) {
-        println!("cargo::rerun-if-changed={}", head.trim());
+    // HEAD names the branch, so it stays as it is on a commit; its log grows with every
+    // commit, checkout and reset (F-03). (Only a file that is there: a missing one would
+    // rerun this on every build.)
+    for name in ["HEAD", "logs/HEAD"] {
+        if let Some(path) = git(&["rev-parse", "--git-path", name])
+            && std::path::Path::new(path.trim()).exists()
+        {
+            println!("cargo::rerun-if-changed={}", path.trim());
+        }
     }
 }
 
