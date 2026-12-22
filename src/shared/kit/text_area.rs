@@ -5,6 +5,7 @@
 //! lines, then scrolling) and its controls row. Enter is `on_enter`;
 //! Shift+Enter and Ctrl+Enter break the line. As in the design, focus changes
 //! nothing round the box (the caret shows it).
+use super::tile;
 use iced::keyboard::{self, key::Named};
 use iced::widget::text_editor::{self, Action, Binding, Content, KeyPress, Status};
 use iced::widget::{container, mouse_area, stack};
@@ -76,7 +77,7 @@ pub fn text_area<'a, M: Clone + 'a>(
             border: Border::default(),
             placeholder: c().text_muted,
             value: c().text,
-            selection: c().accent_soft,
+            selection: tile::tint(),
         });
     // The field's place in the widget tree never changes, so it keeps the
     // keyboard's focus while typing (W52): the placeholder's layer is pushed

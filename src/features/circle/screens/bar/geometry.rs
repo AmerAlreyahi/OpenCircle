@@ -37,12 +37,10 @@ pub(crate) const PILLS: [f32; 3] = [132.0, 88.0, 88.0];
 pub(crate) const ICON_PILL: f32 = 36.0;
 /// The icon buttons after the pills.
 pub(crate) const BUBBLE: f32 = size::ICON_BUTTON;
-/// The bar's height: tray padding + raised segment padding + 36 px pills (56 px, the design's `.bar`).
-pub(crate) const HEIGHT: f32 =
-    widget_e::PILL_H + 2.0 * widget_e::SEGMENT_PAD_Y + 2.0 * widget_e::TRAY_PAD_Y;
+/// The bar's height (the design's `.bar`): its 42 px groups centred in it.
+pub(crate) const HEIGHT: f32 = 56.0;
 /// The Snip toolbar's: 34 px buttons in 3 px segments (52 px, the design's `.stb`).
-pub(crate) const SNIP_HEIGHT: f32 =
-    BUBBLE + 2.0 * widget_e::SEGMENT_PAD_Y_SNIP + 2.0 * widget_e::TRAY_PAD_Y;
+pub(crate) const SNIP_HEIGHT: f32 = BUBBLE + 2.0 * widget_e::ROOM + 2.0 * widget_e::TRAY_PAD_Y;
 /// The QR code chip: as tall as the bar; its padding across and the space
 /// between its parts; the longest QR text it shows, in characters.
 pub(crate) const QR_PAD: f32 = 14.0;
@@ -118,7 +116,7 @@ pub(crate) fn key_hint(key: Key) -> String {
 /// The bar without its field: grip, the raised pills segment, and the raised
 /// icons + quiet-x segment (style E: no dividers).
 fn fixed(pills: [f32; 3], bubbles: f32) -> f32 {
-    let seg = 2.0 * len(widget_e::SEGMENT_PAD_X);
+    let seg = 2.0 * len(widget_e::ROOM);
     let pills = seg + pills.iter().sum::<f32>() + 2.0 * len(PILL_GAP);
     let icons = seg + bubbles * len(BUBBLE) + len(widget_e::QUIET_X) + bubbles * len(PILL_GAP);
     2.0 * len(PAD) + len(HANDLE) + 3.0 * len(SPACING) + pills + icons

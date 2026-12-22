@@ -5,6 +5,7 @@
 //! theme of a mode; `look_mini_card` = one screen-border glow preview in a 5-column grid.
 //! Both mini-windows and look previews draw true rounded contours (`radius::CONTROL`) so corners
 //! stay soft on the CPU renderer.
+use super::tile;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Color, Element, Fill, Padding, Point, Rectangle, Size};
@@ -451,7 +452,7 @@ fn frame<'a, Message: Clone + 'a>(
                 button::Style {
                     background: match (chosen, hot, quiet_idle) {
                         (true, _, _) => Some(c().widget.into()),
-                        (false, true, _) => Some(c().hover.into()),
+                        (false, true, _) => Some(tile::hover().into()),
                         (false, false, true) => None,
                         (false, false, false) => Some(c().card_idle.into()),
                     },

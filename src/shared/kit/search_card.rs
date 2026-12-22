@@ -1,6 +1,7 @@
 //! Settings round 2: the card that hangs from the title bar's search. Empty search: "Most used" quick
 //! picks with their current values; typed: the hits. Each row = the page's icon, a title, "Page › Section",
 //! an optional value chip and an arrow; the chosen one a soft accent fill; a hint line at the foot.
+use super::tile;
 use iced::widget::{Space, button, column, container, opaque};
 use iced::{Border, Center, Element, Fill, Padding};
 
@@ -49,7 +50,7 @@ fn row<'a, Message: Clone + 'a>(hit: Hit<Message>) -> Element<'a, Message> {
             container(sub(Role::ROW_DESC, value))
                 .padding([2.0, 8.0])
                 .style(|_| container::Style {
-                    background: Some(c().hover.into()),
+                    background: Some(tile::veil().into()),
                     border: Border::default()
                         .rounded(radius::CONTROL)
                         .width(1)
@@ -74,8 +75,8 @@ fn row<'a, Message: Clone + 'a>(hit: Hit<Message>) -> Element<'a, Message> {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: (selected || hot).then(|| match selected {
-                        true => c().accent_soft.into(),
-                        false => c().hover.into(),
+                        true => tile::tint().into(),
+                        false => tile::hover().into(),
                     }),
                     border: Border::default().rounded(radius::CONTROL),
                     ..button::Style::default()

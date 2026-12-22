@@ -923,6 +923,39 @@ fn icon_button_sheet() {
     sheet("icon_button", Size::new(80.0, 44.0), &rows);
 }
 
+/// The tile's states on a floating bar's group.
+#[test]
+fn tile_sheet() {
+    use super::super::surface::segment_row;
+    use super::super::tile::{State, plain};
+    let view = |state: State| {
+        move |_| {
+            let tile = iced::widget::button(iced::widget::Space::new())
+                .width(34)
+                .height(34)
+                .on_press(())
+                .style(move |_, status| plain(state, 17.0, c().text_sub, status));
+            segment_row([tile.into()])
+        }
+    };
+    let none = State::default();
+    let chosen = State {
+        chosen: true,
+        ..none
+    };
+    let on = State { on: true, ..none };
+    let rows = vec![
+        row("rest", Act::Rest, view(none)),
+        row("hover", Act::Hover, view(none)),
+        row("chosen", Act::Rest, view(chosen)),
+        row("chosen hover", Act::Hover, view(chosen)),
+        row("pressed", Act::Press, view(none)),
+        row("on", Act::Rest, view(on)),
+        row("on hover", Act::Hover, view(on)),
+    ];
+    sheet("tile", Size::new(80.0, 48.0), &rows);
+}
+
 /// `button::compact`, the bar's pills (a sheet of its own).
 #[test]
 fn button_compact_sheet() {
@@ -1636,13 +1669,13 @@ fn snip_toolbar_parts_sheet() {
     use super::super::{option_list, slider};
     let rows = vec![
         row("size chip", Act::Rest, |_| {
-            chip::size_pill("688 × 330".into(), false, ())
+            chip::size_pill("688 × 330".into(), false, iced::Length::Shrink, ())
         }),
         row("  hover", Act::Hover, |_| {
-            chip::size_pill("688 × 330".into(), false, ())
+            chip::size_pill("688 × 330".into(), false, iced::Length::Shrink, ())
         }),
         row("  live", Act::Rest, |_| {
-            chip::size_pill("748 × 400".into(), true, ())
+            chip::size_pill("748 × 400".into(), true, iced::Length::Shrink, ())
         }),
         row("presets", Act::Rest, |_| {
             segmented::presets(Some(1), None, false, |_| ())

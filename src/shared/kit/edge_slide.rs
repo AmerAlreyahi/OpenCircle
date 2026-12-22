@@ -2,6 +2,7 @@
 //! shows `content` (`width` wide) `t` of the way in (0 = out of sight, 1 = in place), the
 //! rest cut off by the window's edge. Drawn from the state at each frame (the caller's
 //! clock, `motion::progress`), never a step per frame; no fade (the CPU renderer cannot).
+use super::tile;
 use iced::advanced::{layout, widget::Tree};
 use iced::widget::{button, column, container, text};
 use iced::{Element, Length, Vector};
@@ -49,7 +50,7 @@ pub fn handle<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: Some(c().elevated.into()),
+                background: Some(tile::raised().into()),
                 text_color: if hot { c().text } else { c().text_sub },
                 border: iced::Border {
                     color: c().elevated_border,

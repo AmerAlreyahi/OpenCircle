@@ -67,6 +67,7 @@ pub mod text;
 pub mod text_area;
 pub mod theme_preview;
 pub mod thumb;
+pub mod tile;
 pub mod tip_hint;
 pub mod toast;
 pub mod tooltip;

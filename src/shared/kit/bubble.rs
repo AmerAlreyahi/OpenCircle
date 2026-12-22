@@ -4,6 +4,7 @@
 //! to left, at the left of it with the corner at the bottom left. Its text has
 //! the direction of its own content (first strong letter) and selects with
 //! the mouse like an answer (Ctrl+C copies the selection).
+use super::tile;
 use iced::border::Radius;
 use iced::widget::container;
 use iced::{Border, Element, Fill};
@@ -33,7 +34,7 @@ pub fn bubble<'a, Message: 'a>(line: &'a str) -> Element<'a, Message> {
     let bubble = container(line)
         .padding([10, 14])
         .style(move |_| container::Style {
-            background: Some(c().elevated.into()),
+            background: Some(tile::raised().into()),
             border: Border {
                 color: c().elevated_border,
                 width: 1.0,

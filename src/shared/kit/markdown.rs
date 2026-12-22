@@ -10,6 +10,7 @@
 //! stays left to right in an Arabic UI and the other way round: bullets and
 //! quote bars at the side the text starts); code is always left to right.
 //! Sizes follow the text zoom (`text::zoomed`, the chat's Ctrl+= / Ctrl+-).
+use super::tile;
 use iced::font::Weight;
 use iced::widget::markdown::{self, Bullet, HeadingLevel, Item, Settings, Style, Text, Viewer};
 use iced::widget::text::Wrapping;
@@ -64,7 +65,7 @@ fn settings() -> Settings {
         style: Style {
             font: ui_font(),
             inline_code_highlight: markdown::Highlight {
-                background: c().hover.into(),
+                background: tile::veil().into(),
                 border: Border::default().rounded(INLINE_RADIUS),
             },
             inline_code_padding: Padding::ZERO.left(INLINE_X).right(INLINE_X),
@@ -198,7 +199,7 @@ impl<'a> Viewer<'a, Act> for Answer {
                 .width(Fill)
                 .clip(true)
                 .style(|_| container::Style {
-                    background: Some(c().hover.into()),
+                    background: Some(tile::veil().into()),
                     border: Border::default().rounded(radius::CARD),
                     ..container::Style::default()
                 })
@@ -215,7 +216,7 @@ impl<'a> Viewer<'a, Act> for Answer {
         );
         let strip = container(row![container(name).width(Fill), copy])
             .padding(STRIP)
-            .style(|_| container::Style::default().background(c().hover));
+            .style(|_| container::Style::default().background(tile::veil()));
         let code = rich_text(code_spans(language, code, lines, settings.style, kinds))
             .font(settings.style.code_block_font)
             .size(settings.code_size)

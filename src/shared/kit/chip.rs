@@ -1,9 +1,10 @@
 //! A chip: a short label on a tint. `chip` (mono on `accent_soft`), `tag`
 //! (Labs' "Experimental"), `badge` (the sidebar's "Exp") and `status` (a
 //! header pill with a dot: Settings' auto-save), `pill` (a round label).
+use super::tile;
 use iced::font::Weight;
 use iced::widget::{Space, container, row, text};
-use iced::{Border, Center, Color, Element};
+use iced::{Border, Center, Color, Element, Length};
 
 use super::button::faded;
 use super::text::{mono, weight};
@@ -25,7 +26,7 @@ pub fn chip<'a, Message: 'a>(label: String) -> Element<'a, Message> {
     .height(20)
     .center_y(20)
     .style(|_| container::Style {
-        background: Some(c().accent_soft.into()),
+        background: Some(tile::tint().into()),
         border: Border::default().rounded(radius::FULL),
         ..container::Style::default()
     })
@@ -38,7 +39,7 @@ pub fn tag<'a, Message: 'a>(label: &'a str) -> Element<'a, Message> {
     container(text(label).size(10).font(weight(Weight::Normal)))
         .padding([2, 6])
         .style(|_| container::Style {
-            background: Some(c().hover.into()),
+            background: Some(tile::veil().into()),
             text_color: Some(c().text_sub),
             border: Border::default().rounded(SMALL).width(1).color(c().divider),
             ..container::Style::default()
@@ -53,7 +54,7 @@ pub fn badge<'a, Message: 'a>(
     container(text(label).size(9.5).font(weight(Weight::Normal)))
         .padding([2, 6])
         .style(|_| container::Style {
-            background: Some(c().hover.into()),
+            background: Some(tile::veil().into()),
             text_color: Some(c().text_muted),
             border: Border::default().rounded(SMALL),
             ..container::Style::default()
@@ -96,7 +97,7 @@ pub fn pill<'a, Message: 'a>(
         pill = pill.center_x(w);
     }
     pill.style(|_| container::Style {
-        background: Some(c().hover.into()),
+        background: Some(tile::veil().into()),
         text_color: Some(c().text_sub),
         border: Border::default()
             .rounded(radius::FULL)
@@ -159,7 +160,7 @@ fn marked<'a, Message: 'a>(
     )
     .padding([2, 10])
     .style(|_| container::Style {
-        background: Some(c().hover.into()),
+        background: Some(tile::veil().into()),
         border: Border::default()
             .rounded(radius::FULL)
             .width(1)
@@ -213,7 +214,7 @@ pub fn attached<'a, Message: 'a>(
         .center_x(TILE.0)
         .center_y(TILE.1)
         .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
+            background: Some(tile::tint().into()),
             text_color: Some(c().accent),
             border: Border::default().rounded(SMALL),
             ..container::Style::default()
@@ -235,7 +236,7 @@ pub fn attached<'a, Message: 'a>(
         .padding([6, 10])
         .width(iced::Fill)
         .style(|_| container::Style {
-            background: Some(c().hover.into()),
+            background: Some(tile::veil().into()),
             border: Border::default().rounded(radius::CARD),
             ..container::Style::default()
         })
@@ -251,7 +252,7 @@ pub fn emblem<'a, Message: 'a>(icon: super::icon::Icon) -> Element<'a, Message> 
     container(super::icon::icon(icon, GLYPH).color(c().accent))
         .center(SIZE)
         .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
+            background: Some(tile::tint().into()),
             border: Border::default().rounded(CORNER),
             ..container::Style::default()
         })
@@ -269,8 +270,8 @@ pub fn action<'a, Message: Clone + 'a>(label: String, on_press: Message) -> Elem
             .style(|_, status| button::Style {
                 background: Some(
                     match status {
-                        button::Status::Hovered | button::Status::Pressed => c().elevated_hover,
-                        _ => c().hover,
+                        button::Status::Hovered | button::Status::Pressed => tile::raised_hover(),
+                        _ => tile::veil(),
                     }
                     .into(),
                 ),
@@ -338,8 +339,8 @@ pub fn drag_out<'a, Message: Clone + 'a>(on_down: Message, word: &'a str) -> Ele
             .center_x(63)
             .center_y(30)
             .style(move |_| container::Style {
-                background: Some(c().elevated.into()),
-                border: Border::default().rounded(12).width(1).color(edge),
+                background: Some(tile::raised().into()),
+                border: Border::default().rounded(radius::FULL).width(1).color(edge),
                 ..container::Style::default()
             })
     };
@@ -388,7 +389,7 @@ pub fn readout<'a, Message: 'a>(
         .style(|_| container::Style {
             background: Some(c().track.into()),
             border: Border::default()
-                .rounded(radius::PILL)
+                .rounded(radius::FULL)
                 .width(1)
                 .color(c().divider),
             ..container::Style::default()
@@ -404,6 +405,7 @@ fn size_face<'a, Message: 'a>(
     label: &str,
     live: bool,
     hot: bool,
+    width: Length,
 ) -> container::Container<'a, Message> {
     let ink = if live { c().accent } else { c().text };
     let (glyph, pad, height, corner) = (
@@ -428,12 +430,14 @@ fn size_face<'a, Message: 'a>(
             .align_y(Center),
     )
     .padding([0.0, pad])
+    .width(width)
+    .align_x(Center)
     .height(height)
     .center_y(height)
     .style(move |_| {
         let (fill, width, edge) = match hot {
-            true => (c().elevated, 1, c().elevated_border),
-            false => (c().hover, 0, c().hover),
+            true => (tile::chosen(), 1, tile::chosen_edge()),
+            false => (tile::veil(), 0, tile::veil()),
         };
         container::Style {
             background: Some(fill.into()),
@@ -449,25 +453,31 @@ fn size_face<'a, Message: 'a>(
 pub fn size_pill<'a, Message: Clone + 'a>(
     label: String,
     live: bool,
+    width: Length,
     on_down: Message,
 ) -> Element<'a, Message> {
-    grab(label, live, on_down)
+    grab(label, live, width, on_down)
 }
 
 /// `size_pill` at rest, no drag (OS drag-out unavailable, or capturing).
-pub fn size_pill_static<'a, Message: 'a>(label: String, live: bool) -> Element<'a, Message> {
-    size_face(&label, live, false).into()
+pub fn size_pill_static<'a, Message: 'a>(
+    label: String,
+    live: bool,
+    width: Length,
+) -> Element<'a, Message> {
+    size_face(&label, live, false, width).into()
 }
 
 fn grab<'a, Message: Clone + 'a>(
     label: String,
     live: bool,
+    width: Length,
     on_down: Message,
 ) -> Element<'a, Message> {
     use iced::widget::{hover, mouse_area};
     mouse_area(hover(
-        size_face(&label, live, false),
-        size_face(&label, live, true),
+        size_face(&label, live, false, width),
+        size_face(&label, live, true, width),
     ))
     .on_press(on_down) // mouse only: drags the picture out
     .interaction(iced::mouse::Interaction::Grab)
@@ -527,16 +537,16 @@ pub fn info<'a, Message: 'a>(
         )
         .padding([2, 7])
         .style(move |_| container::Style {
-            background: on.then(|| c().elevated.into()),
+            background: on.then(|| tile::chosen().into()),
             border: Border::default()
-                .rounded(radius::KEYCAP)
+                .rounded(radius::FULL)
                 .width(if on { 1 } else { 0 })
-                .color(c().elevated_border),
+                .color(tile::chosen_edge()),
             ..container::Style::default()
         })
         .into()
     });
-    let ladder = super::surface::segment(row(ladder).spacing(2).align_y(Center)).padding([2, 4]);
+    let ladder = super::surface::segment(row(ladder).spacing(2).align_y(Center));
     line = line.push(ladder);
     super::surface::tray(false, radius::FULL, super::surface::Join::None, line)
         .padding([4, 10])

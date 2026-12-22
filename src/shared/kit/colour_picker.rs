@@ -5,6 +5,7 @@
 //! square and the slider; the arrows move their handles (Shift = 10x). Right to left: the hue
 //! slider runs mirrored (the first colour is at the right) and the rows follow `kit::dir`.
 //! ONE component for Snip's colour button and the Studio's "+".
+use super::tile;
 use std::rc::Rc;
 
 use iced::mouse::{self, Cursor};
@@ -286,7 +287,7 @@ fn chip<'a, Message: Clone + 'a>(colour: Color, chosen: bool, on: Message) -> El
         .padding(2)
         .style(move |_, status| iced::widget::button::Style {
             background: matches!(status, iced::widget::button::Status::Hovered)
-                .then(|| c().hover.into()),
+                .then(|| tile::hover().into()),
             border: Border::default()
                 .rounded(radius::FULL)
                 .width(if chosen { 2 } else { 0 })

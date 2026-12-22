@@ -12,7 +12,7 @@ use crate::features::snip::annotate::{
 use crate::features::snip::screens::snip_toolbar::toolbar::tip;
 use crate::shared::app_language::tr;
 use crate::shared::kit::option_bar::{
-    GROUP_GAP, caption, dot, glyph_cell, group, hairline, swatch, text_cell, value,
+    caption, dot, glyph_cell, group, hairline, swatch, text_cell, value,
 };
 use crate::shared::kit::text::text;
 use crate::shared::kit::tokens::{Role, size, space};
@@ -380,6 +380,10 @@ pub(crate) fn own_groups_with<'a>(
     }
 }
 
+/// Between the floating row's groups: the room they keep to its tray's edge (the row then fits a
+/// 1280 px screen at XL in German).
+const ROW_SPACING: f32 = crate::shared::kit::tokens::widget_e::TRAY_PAD_Y;
+
 /// Snip's options row (UX C4): the active tool's options, at once under its
 /// toolbar, built from this bar's own groups (and the shared blur lists) so
 /// there is one component; none for a tool without options. The colour
@@ -593,5 +597,5 @@ pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
         hairline(),
     ]);
     items.append(&mut g);
-    Some(dir::row(items).spacing(GROUP_GAP).align_y(Center).into())
+    Some(dir::row(items).spacing(ROW_SPACING).align_y(Center).into())
 }

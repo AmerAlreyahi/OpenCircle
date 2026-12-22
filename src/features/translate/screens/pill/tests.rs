@@ -1871,7 +1871,7 @@ fn style_e_translate_pill_renders_two_tone_segments() {
                 size.width as u32,
                 size.height as u32,
                 theme,
-                crate::shared::kit::tokens::widget_e::TRAY_PAD_Y,
+                crate::shared::kit::tokens::widget_e::PILL_TRAY_PAD,
             ),
             "{}: no track ring round a raised widget segment",
             theme.id

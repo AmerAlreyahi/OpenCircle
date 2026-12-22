@@ -375,7 +375,7 @@ fn rail(e: &Annotator, tip_at: Position) -> Element<'_, Msg> {
                 focused: false,
             };
             let press = Some(Message::Tool(t.tool));
-            let button = icon_button::tool_icon(t.icon, state, press).map(Msg::Editor);
+            let button = icon_button::square(t.icon, state, press).map(Msg::Editor);
             let name = match t.tool {
                 Tool::Crop => tr(t.name),
                 _ => toolbar::tip(t),
@@ -391,13 +391,13 @@ fn rail(e: &Annotator, tip_at: Position) -> Element<'_, Msg> {
         TILES[5],
         vec![
             hint(
-                icon_button::tool_icon(toolbar::UNDO, State::default(), undo),
+                icon_button::square(toolbar::UNDO, State::default(), undo),
                 t!(sn_undo),
                 Why::Keys(super::keys::UNDO),
                 tip_at,
             ),
             hint(
-                icon_button::tool_icon(toolbar::REDO, State::default(), redo),
+                icon_button::square(toolbar::REDO, State::default(), redo),
                 t!(sn_redo),
                 Why::Keys(super::keys::REDO),
                 tip_at,

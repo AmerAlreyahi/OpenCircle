@@ -3,6 +3,7 @@
 //! keys as keycaps) and a footer ("Open this any time [F1] . tray menu", Don't show
 //! tips). Pressing the heading drags the window.
 use super::scale::{half, len};
+use super::tile;
 use iced::widget::{Space, column, container, image, mouse_area};
 use iced::{Border, Center, Element, Fill, Size};
 
@@ -67,7 +68,7 @@ fn badge<'a, Message: 'a>(mark: Mark) -> Element<'a, Message> {
     container(inner)
         .center(len(BADGE))
         .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
+            background: Some(tile::tint().into()),
             border: Border::default().rounded(half(9.0)),
             ..container::Style::default()
         })

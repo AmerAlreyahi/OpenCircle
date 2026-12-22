@@ -8,6 +8,7 @@
 //! `close(on_press)` = the strip's and a step's small x (20 px, `muted`;
 //! `hover` fill under the cursor), one look for both.
 use super::scale::{half, len};
+use super::tile;
 use iced::widget::{button, container, image, pin, stack, text};
 use iced::{Border, Center, ContentFit, Element, Fill, Size};
 
@@ -315,7 +316,7 @@ fn build<'a, Message: Clone + 'a>(
             .style(move |_| container::Style {
                 background: Some(
                     match look.focused {
-                        true => c().accent_soft,
+                        true => tile::tint(),
                         false => c().track,
                     }
                     .into(),
@@ -406,7 +407,7 @@ fn round<'a, Message: Clone + 'a>(glyph: char, on_press: Option<Message>) -> Ele
         .style(move |_, status| {
             let hot = matches!(status, Status::Hovered | Status::Pressed);
             button::Style {
-                background: Some(if hot { c().hover } else { c().widget }.into()),
+                background: Some(if hot { tile::hover() } else { c().widget }.into()),
                 text_color: match (live, hot) {
                     (false, _) => c().text_muted.scale_alpha(0.4),
                     (_, true) => c().text,

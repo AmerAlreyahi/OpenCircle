@@ -2,6 +2,7 @@
 //! a collapsible section header (30 px), a list row (a thumbnail row or an
 //! object row, hover shade, `accent_soft` while selected) and the menu bar's
 //! opener (28 px).
+use super::tile;
 use iced::widget::{button, container};
 use iced::{Border, Element, Fill};
 
@@ -25,8 +26,8 @@ pub fn menu_opener<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             let (fill, edge) = match () {
-                _ if open => (Some(c().elevated), c().elevated_border),
-                _ if hot => (Some(c().hover), iced::Color::TRANSPARENT),
+                _ if open => (Some(tile::chosen()), tile::chosen_edge()),
+                _ if hot => (Some(tile::hover()), iced::Color::TRANSPARENT),
                 _ => (None, iced::Color::TRANSPARENT),
             };
             button::Style {

@@ -23,7 +23,7 @@ use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::dir;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button::{self, State};
-use crate::shared::kit::surface::{self, Join, segment_row_pad, tray};
+use crate::shared::kit::surface::{self, Join, segment_row, tray};
 use crate::shared::kit::text::{muted, sub, text as caption};
 use crate::shared::kit::tokens::{Role, radius, size, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
@@ -71,7 +71,7 @@ const PRIMARY_W: f32 = 128.0;
 
 /// Extra width added by one style E raised segment (padding + 1 px border each side).
 fn seg_extra() -> f32 {
-    2.0 * len(widget_e::SEGMENT_PAD_X)
+    2.0 * len(widget_e::ROOM)
 }
 const SEG_GAP: f32 = widget_e::SEGMENT_GAP;
 
@@ -563,7 +563,11 @@ fn icon<'a>(glyph: char, on: bool, message: Option<Message>, tip: &'a str) -> El
         active: on,
         focused: false,
     };
-    hinted(icon_button::square(glyph, state, message), tip, Why::Icon)
+    hinted(
+        icon_button::icon_button(glyph, state, message),
+        tip,
+        Why::Icon,
+    )
 }
 
 /// `button` of group `g`, with the corner mark when the group holds more than one tool (drawn
@@ -603,19 +607,16 @@ fn build(
     };
     let chip = match dragout::SUPPORTED && idle {
         true => hinted(
-            chip::size_pill(label, e.area_held(), Message::DragOut),
+            chip::size_pill(label, e.area_held(), len(CHIP_W).into(), Message::DragOut),
             t!(sn_drag_out),
             Why::Drag,
         ),
-        false => chip::size_pill_static(label, e.area_held()),
+        false => chip::size_pill_static(label, e.area_held(), len(CHIP_W).into()),
     };
-    let seg_lead = segment_row_pad(
-        len(widget_e::SEGMENT_PAD_Y_SNIP),
-        [
-            hinted(grip::mover(Message::Grab), t!(sn_move), Why::Icon),
-            container(chip).center_x(len(CHIP_W)).into(),
-        ],
-    );
+    let seg_lead = segment_row([
+        hinted(grip::mover(Message::Grab), t!(sn_move), Why::Icon),
+        chip,
+    ]);
 
     // Segment 1: tool groups + colour swatch + undo
     let mut tools: Vec<Element<'_, Message>> = Vec::new();
@@ -629,7 +630,7 @@ fn build(
             true => (tip(shown), Why::Icon),
             false => (tr(g.name()), Why::Keys(tip(shown))),
         };
-        let button = icon_button::tool_icon(shown.icon, s, live(m));
+        let button = icon_button::icon_button(shown.icon, s, live(m));
         // a group of more than one tool: the corner mark says so (the Pin button's is below)
         tools.push(hinted(group_marked(g, button), label, why));
     }
@@ -643,15 +644,15 @@ fn build(
     let s = state(e.undid || e.menu == Some(Menu::Undo), &undo);
     let undo_at = (1usize, tools.len());
     tools.push(hinted(
-        icon_button::tool_icon(UNDO, s, live(undo)),
+        icon_button::icon_button(UNDO, s, live(undo)),
         t!(sn_undo),
         Why::Keys("Ctrl+Z"),
     ));
-    let seg_tools = segment_row_pad(len(widget_e::SEGMENT_PAD_Y_SNIP), tools);
+    let seg_tools = segment_row(tools);
 
     // Segment 2: Pin (one button: click = pin; where Live pin is offered a click opens the Pin
     // drop-down and its choice pins, nothing before it), Long capture, More
-    let pin_face = icon_button::tool_icon(
+    let pin_face = icon_button::icon_button(
         PIN,
         state(e.menu == Some(Menu::Pin), &Act::Pin.message()),
         Some(Act::Pin.message()),
@@ -664,7 +665,7 @@ fn build(
     let long = long_capture_on(e);
     let long_why = long_capture_why(e).map_or(Why::Icon, |why| Why::Cut(tr(why)));
     let long_btn = hinted(
-        icon_button::tool_icon(
+        icon_button::icon_button(
             SCROLL,
             state(false, &Message::Scroll),
             long.then_some(Message::Scroll),
@@ -675,18 +676,15 @@ fn build(
     let more = Message::Menu(Menu::More);
     let s = state(e.menu == Some(Menu::More), &more);
     let more_at = (2usize, 2usize);
-    let seg_more = segment_row_pad(
-        len(widget_e::SEGMENT_PAD_Y_SNIP),
-        [
-            pin_btn,
-            long_btn,
-            hinted(
-                icon_button::tool_icon(Icon::More.glyph(), s, Some(more)),
-                t!(sn_more),
-                Why::Icon,
-            ),
-        ],
-    );
+    let seg_more = segment_row([
+        pin_btn,
+        long_btn,
+        hinted(
+            icon_button::icon_button(Icon::More.glyph(), s, Some(more)),
+            t!(sn_more),
+            Why::Icon,
+        ),
+    ]);
 
     // Segment 3: Studio (OpenCircle logo) + Copy/Add step + Save + quiet x
     let studio = State {
@@ -697,7 +695,7 @@ fn build(
         .width(len(size::ICON))
         .height(len(size::ICON))
         .opacity(if idle { 1.0 } else { 0.45_f32 });
-    let save = icon_button::tool_icon(
+    let save = icon_button::icon_button(
         SAVE,
         State {
             active: false,
@@ -706,27 +704,24 @@ fn build(
         Some(Act::Save.message()),
     );
     let close = Message::Close;
-    let seg_actions = segment_row_pad(
-        len(widget_e::SEGMENT_PAD_Y_SNIP),
-        [
-            hinted(
-                icon_button::tool_option(
-                    studio_logo,
-                    studio,
-                    Act::Studio.live(e).then(|| Act::Studio.message()),
-                ),
-                tr(Act::Studio.name()),
-                Why::Keys(Act::Studio.key()),
+    let seg_actions = segment_row([
+        hinted(
+            icon_button::round_option(
+                studio_logo,
+                studio,
+                Act::Studio.live(e).then(|| Act::Studio.message()),
             ),
-            primary(e, focused(&Message::AddStep) || focused(&Message::Copy)),
-            hinted(save, tr(Act::Save.name()), Why::Keys(Act::Save.key())),
-            hinted(
-                icon_button::quiet_close(focused(&close), live(close)),
-                t!(sn_close),
-                Why::Icon,
-            ),
-        ],
-    );
+            tr(Act::Studio.name()),
+            Why::Keys(Act::Studio.key()),
+        ),
+        primary(e, focused(&Message::AddStep) || focused(&Message::Copy)),
+        hinted(save, tr(Act::Save.name()), Why::Keys(Act::Save.key())),
+        hinted(
+            icon_button::quiet_close(focused(&close), live(close)),
+            t!(sn_close),
+            Why::Icon,
+        ),
+    ]);
 
     let segments = dir::row([seg_lead, seg_tools, seg_more, seg_actions])
         .spacing(len(space::GAP))
@@ -735,7 +730,7 @@ fn build(
         .padding([
             surface::centred_pad_y(
                 len(bar::SNIP_HEIGHT),
-                len(CONTROL) + 2.0 * len(widget_e::SEGMENT_PAD_Y_SNIP),
+                len(CONTROL) + 2.0 * len(widget_e::ROOM),
             ),
             len(widget_e::TRAY_PAD_X),
         ])
@@ -791,7 +786,7 @@ fn centred_on(e: &Annotator, (seg, item): (usize, usize), width: f32) -> (f32, f
     for g in &groups[..seg] {
         x += seg_width(g) + len(space::GAP);
     }
-    x += len(widget_e::SEGMENT_PAD_X);
+    x += len(widget_e::ROOM);
     let items = &groups[seg];
     x += items[..item].iter().map(|w| w + len(SEG_GAP)).sum::<f32>();
     if dir::rtl() {
@@ -879,8 +874,8 @@ const SLIDER_W: f32 = size::PANEL - 2.0 * space::PANEL - 102.0 - SPACING;
 /// The row under the toolbar (UX C4): its room, and the gap between them. Two separate floating
 /// widgets with a clear gap, the same above and below (owner, 2026-11-28; supersedes "attached").
 pub const ROW_GAP: f32 = widget_e::WIDGET_GAP;
-/// The row's side padding (the design's `.orow`: 10 px + the rim).
-const ROW_PAD_X: f32 = 11.0;
+/// The row tray is round-ended: the same room at its ends as above and below its groups.
+const ROW_PAD_X: f32 = widget_e::TRAY_PAD_X;
 #[cfg(test)]
 pub const ROW_H: f32 = crate::shared::kit::option_bar::HEIGHT + 2.0 * widget_e::TRAY_PAD_Y;
 #[cfg(test)]
@@ -1024,7 +1019,15 @@ fn primary<'a>(e: &Annotator, focused: bool) -> Element<'a, Message> {
         ),
     };
     let on = e.adds_step().then_some(Message::AddStep);
-    let add = button::labelled(LIST_PLUS, label, primary_w(), accent, focused, on);
+    let add = button::labelled_sized(
+        LIST_PLUS,
+        label,
+        primary_w(),
+        (CONTROL, radius::FULL),
+        accent,
+        focused,
+        on,
+    );
     hinted(add, tip, why)
 }
 
@@ -1794,6 +1797,39 @@ mod tests {
         assert!(wide.is_empty(), "{wide:#?}");
     }
 
+    /// F-04: the round ends' 3 px cost width: at XL, in the widest language too, the toolbar, every
+    /// tool's row and the main bar still fit a 1280 px screen.
+    #[test]
+    fn f04_the_toolbar_rows_and_bar_fit_1280_at_xl_in_every_language() {
+        use crate::features::circle::screens::bar::geometry::{GAP, bottom_size};
+        use crate::shared::config::WidgetSize;
+        let room = 1280.0 - 2.0 * GAP;
+        let wide = crate::shared::kit::testing::every_language(|| {
+            let mut wide = Vec::new();
+            crate::shared::widget::scale::with(WidgetSize::Xl, || {
+                let mut all = vec![
+                    ("toolbar".to_string(), size_for(&editor()).width),
+                    ("bar".to_string(), bottom_size(1280.0, 4.0).1.width),
+                ];
+                for t in crate::features::snip::annotate::TOOLS.iter() {
+                    let mut e = editor();
+                    e.update(Message::Tool(t.tool));
+                    if let Some(row) = options_row(&e, 4000.0) {
+                        let at = Size::new(4000.0, row_h());
+                        let w = crate::shared::kit::testing::shot::right_edge(row, at);
+                        all.push((format!("{:?}", t.tool), w));
+                    }
+                }
+                wide.extend(
+                    (all.into_iter().filter(|(_, w)| *w > room))
+                        .map(|(name, w)| format!("{name}: {w:.0} > {room}")),
+                );
+            });
+            wide
+        });
+        assert!(wide.is_empty(), "{wide:#?}");
+    }
+
     /// C4-10: Hide's styles are small live pictures in the row (one place; the group panel has no
     /// cards any more), the look note shows when a look is picked.
     #[test]
@@ -2122,7 +2158,7 @@ mod tests {
     fn u06_2_every_multi_tool_group_has_the_corner_mark() {
         use crate::features::snip::annotate::Group;
         use crate::shared::kit::testing::shot;
-        let face = || icon_button::tool_icon(PIN, State::default(), Some(Message::Undo));
+        let face = || icon_button::icon_button(PIN, State::default(), Some(Message::Undo));
         let bare = shot::render(face(), 34, 34);
         let mut marked = Vec::new();
         for g in Group::ALL {
@@ -2155,7 +2191,7 @@ mod tests {
         let bare = |rtl: bool| {
             let _d = crate::shared::kit::dir::scope(rtl);
             shot::render(
-                icon_button::tool_icon(PIN, State::default(), Some(Message::Undo)),
+                icon_button::icon_button(PIN, State::default(), Some(Message::Undo)),
                 34,
                 34,
             )
@@ -2163,7 +2199,7 @@ mod tests {
         let marked = |rtl: bool| {
             let _d = crate::shared::kit::dir::scope(rtl);
             shot::render(
-                icon_button::group_mark(icon_button::tool_icon(
+                icon_button::group_mark(icon_button::icon_button(
                     PIN,
                     State::default(),
                     Some(Message::Undo),

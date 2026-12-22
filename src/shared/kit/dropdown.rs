@@ -8,6 +8,7 @@
 //! search field at the top of the menu (typing filters, Enter picks) and an
 //! action at its foot that leaves it open (the Model row). `open` opens a
 //! combo from code (its search field's id): an error card's "Choose another model".
+use super::tile;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{self, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
@@ -134,7 +135,7 @@ fn menu<'a, Message: Clone + 'a>(
         .padding(MENU_PAD)
         .width(width);
     let opener = opener.style(|_| container::Style {
-        background: Some(c().elevated.into()),
+        background: Some(tile::raised().into()),
         border: Border::default()
             .rounded(radius::TRACK)
             .width(1)

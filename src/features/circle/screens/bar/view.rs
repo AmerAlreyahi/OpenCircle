@@ -213,7 +213,7 @@ impl App {
             .padding([
                 crate::shared::kit::surface::centred_pad_y(
                     len(bar::HEIGHT),
-                    len(widget_e::PILL_H) + 2.0 * len(widget_e::SEGMENT_PAD_Y),
+                    len(widget_e::PILL_H) + 2.0 * len(widget_e::ROOM),
                 ),
                 len(widget_e::TRAY_PAD_X),
             ])
@@ -721,14 +721,14 @@ mod tests {
                     size.height as u32,
                 );
                 // AC: the tray's `track` ring, then the raised segment's edge, then
-                // its `widget` fill, TRAY_PAD_Y further in (main drew a `widget` pill)
+                // its `widget` fill, 7 px further in (main drew a `widget` pill)
                 assert!(
                     crate::shared::kit::testing::shot::two_tone_column(
                         &px,
                         size.width as u32,
                         size.height as u32,
                         theme,
-                        crate::shared::kit::tokens::widget_e::TRAY_PAD_Y,
+                        7.0, // (56 - 42) / 2
                     ),
                     "{} ar={ar}: no track ring round a raised widget segment",
                     theme.id

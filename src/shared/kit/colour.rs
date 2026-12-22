@@ -3,6 +3,7 @@
 //! the colour as an 18 px dot (`accent` edge while its picker is open), and
 //! the picker itself is `colour_picker`. `recent`: the screen colour
 //! picker's last colours, the picker's dots in one row.
+use super::tile;
 use iced::widget::{Space, button, container, row};
 use iced::{Border, Color, Element, Fill};
 
@@ -84,7 +85,7 @@ fn swatch_face<'a, Message: Clone + 'a>(
         None => colour.scale_alpha(0.4),
     };
     let corner = if floating {
-        radius::TRACK
+        radius::FULL
     } else {
         radius::CONTROL
     };
@@ -96,9 +97,13 @@ fn swatch_face<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 let (fill, rest, edge) = if floating {
-                    (c().hover, None, c().rim)
+                    (tile::hover(), None, c().rim)
                 } else {
-                    (c().elevated_hover, Some(c().elevated), c().elevated_border)
+                    (
+                        tile::raised_hover(),
+                        Some(tile::raised()),
+                        c().elevated_border,
+                    )
                 };
                 let edge = if open { c().accent } else { edge };
                 button::Style {
@@ -123,7 +128,7 @@ fn chip<'a, Message: Clone + 'a>(colour: Color, chosen: bool, on: Message) -> El
         button(dot(colour, CHIP))
             .padding(2)
             .style(move |_, status| button::Style {
-                background: matches!(status, button::Status::Hovered).then(|| c().hover.into()),
+                background: matches!(status, button::Status::Hovered).then(|| tile::hover().into()),
                 border: Border::default()
                     .rounded(radius::FULL)
                     .width(if chosen { 2 } else { 0 })

@@ -3,6 +3,7 @@
 //! Every row's control sits in one column (owner, 2026-10-28): the same left
 //! edge and width (`size::CONTROL_COLUMN`) on every page, centred on the
 //! row, which is at least `size::ROW_MIN` tall inside the same padding.
+use super::tile;
 use iced::widget::text::IntoFragment;
 use iced::widget::{Id, Space, column, container};
 use iced::{Element, Fill, Padding};
@@ -121,7 +122,7 @@ fn highlight<'a, Message: 'a>(
 ) -> iced::widget::Container<'a, Message> {
     row.id(Id::new(MARKED))
         .style(|_| iced::widget::container::Style {
-            background: Some(super::themes::c().accent_soft.into()),
+            background: Some(tile::tint().into()),
             border: iced::Border::default().rounded(super::tokens::radius::CONTROL),
             ..Default::default()
         })

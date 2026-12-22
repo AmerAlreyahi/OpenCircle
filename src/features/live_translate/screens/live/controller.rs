@@ -16,7 +16,7 @@ use iced::{Center, Element, Fill, Size};
 
 use crate::features::ask_ai::screens::ai_chat::note;
 use crate::features::translate::screens::language_picker::{self as picker, Picker};
-use crate::shared::kit::button::{Kind, button, label};
+use crate::shared::kit::button::{label, pill as word_pill};
 use crate::shared::kit::grip::{self, grip};
 use crate::shared::kit::progress;
 use crate::shared::kit::scale::len;
@@ -265,7 +265,7 @@ impl Controller {
 
 /// A button (`.oc-btn`) centred in a `chip_w` cell.
 fn cell<'a>(name: &'a str, msg: Msg) -> Element<'a, Msg> {
-    container(button(label(name), Kind::Elevated, Some(msg)))
+    container(word_pill(label(name), Some(msg)))
         .center_x(chip_w())
         .center_y(picker::scaled::chip().height)
         .into()

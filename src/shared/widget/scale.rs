@@ -93,18 +93,7 @@ mod tests {
                 false,
                 [5.0, 6.0, 7.0, 8.0],
             ),
-            (
-                "segment pad x",
-                widget_e::SEGMENT_PAD_X,
-                false,
-                [4.0, 5.0, 6.0, 7.0],
-            ),
-            (
-                "segment pad y snip",
-                widget_e::SEGMENT_PAD_Y_SNIP,
-                false,
-                [3.0, 3.0, 3.0, 4.0],
-            ),
+            ("room", widget_e::ROOM, false, [3.0, 3.0, 3.0, 4.0]),
             (
                 "segment gap",
                 widget_e::SEGMENT_GAP,

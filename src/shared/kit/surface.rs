@@ -3,6 +3,7 @@
 //! two-tone trays (`Material::Tray` / `tray`) holding raised `widget` segments
 //! (`segment`, `segment_row`, `segment_card`).
 use super::scale::{half, len};
+use super::tile;
 use iced::widget::{Container, container, text::IntoFragment};
 use iced::{Border, Center, Color, Element};
 
@@ -76,7 +77,7 @@ fn corners<'a, Message: 'a>(
             Material::Stage => (c().canvas_dark, c().divider),
             Material::Canvas => (themes::canvas(), c().divider),
             Material::Widget => (c().widget, c().rim),
-            Material::Tile => (c().hover, c().rim),
+            Material::Tile => (tile::veil(), c().rim),
             Material::Held => (c().widget, c().accent),
             Material::Tray => (c().track, c().rim),
             Material::TrayHeld => (c().track, c().accent),
@@ -149,36 +150,18 @@ pub fn tray<'a, Message: 'a>(
 }
 
 /// Style E raised pill segment (`.gp`) inside a floating tray: `widget` fill,
-/// subtle 1 px edge, pill corners, padded for controls.
+/// subtle 1 px edge, round ends, and [`widget_e::ROOM`] round its controls on every side.
 pub fn segment<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
-    segment_pad(widget_e::SEGMENT_PAD_Y, content)
-}
-
-/// `segment` with its own vertical padding (the Snip toolbar's and the translate pill's
-/// segments are shorter than the bar's: `widget_e::SEGMENT_PAD_Y_*`).
-pub fn segment_pad<'a, Message: 'a>(
-    pad_y: f32,
-    content: impl Into<Element<'a, Message>>,
-) -> Container<'a, Message> {
-    segment_card(radius::FULL, content).padding([len(pad_y), len(widget_e::SEGMENT_PAD_X)])
+    segment_card(radius::FULL, content).padding(len(widget_e::ROOM))
 }
 
 /// Style E raised pill segment holding a direction-aware row of controls.
 pub fn segment_row<'a, Message: 'a>(
     items: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    segment_row_pad(widget_e::SEGMENT_PAD_Y, items)
-}
-
-/// `segment_row` with its own vertical padding (see `segment_pad`).
-pub fn segment_row_pad<'a, Message: 'a>(
-    pad_y: f32,
-    items: impl IntoIterator<Item = Element<'a, Message>>,
-) -> Element<'a, Message> {
-    segment_pad(
-        pad_y,
+    segment(
         super::dir::row(items)
             .spacing(len(widget_e::SEGMENT_GAP))
             .align_y(Center),

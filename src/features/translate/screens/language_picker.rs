@@ -35,8 +35,8 @@ use crate::t;
 pub const CHIP: Size = Size::new(128.0, size::ICON_BUTTON);
 pub const SPACING: f32 = widget_e::SEGMENT_GAP;
 const ARROW: f32 = 24.0;
-const PAD: f32 = widget_e::TRAY_PAD_X;
-const SEG_EXTRA: f32 = 2.0 * widget_e::SEGMENT_PAD_X;
+const PAD: f32 = widget_e::PILL_TRAY_PAD;
+const SEG_EXTRA: f32 = 2.0 * widget_e::ROOM;
 /// The chips and the arrow between them (inside their raised segment).
 pub const WIDTH: f32 = 2.0 * CHIP.width + ARROW + 2.0 * SPACING;
 /// The chips segment width (chips + segment padding/border).
@@ -48,7 +48,7 @@ pub const SLOT: f32 = SEG_EXTRA + 3.0 * size::ICON_BUTTON + widget_e::QUIET_X + 
 #[cfg(test)]
 pub const PILL: Size = Size::new(
     2.0 * PAD + CHIPS_SEG + space::GAP + SLOT,
-    CHIP.height + 2.0 * widget_e::SEGMENT_PAD_Y_PILL + 2.0 * widget_e::TRAY_PAD_Y,
+    CHIP.height + 2.0 * widget_e::ROOM + 2.0 * PAD,
 );
 /// The open list (fixed) and its gap under the pill.
 pub const LIST: Size = Size::new(widget_e::MENU_W_LANG, 350.0);
@@ -68,7 +68,7 @@ pub mod scaled {
         len(PAD)
     }
     pub fn seg_extra() -> f32 {
-        2.0 * len(widget_e::SEGMENT_PAD_X)
+        2.0 * len(widget_e::ROOM)
     }
     pub fn width() -> f32 {
         2.0 * chip().width + len(ARROW) + 2.0 * spacing()
@@ -79,9 +79,7 @@ pub mod scaled {
     pub fn pill() -> Size {
         Size::new(
             2.0 * pad() + seg_extra() + width() + len(space::GAP) + slot(),
-            chip().height
-                + 2.0 * len(widget_e::SEGMENT_PAD_Y_PILL)
-                + 2.0 * len(widget_e::TRAY_PAD_Y),
+            chip().height + 2.0 * len(widget_e::ROOM) + 2.0 * pad(),
         )
     }
     pub fn list() -> Size {
@@ -519,16 +517,13 @@ impl Picker {
         map: fn(Msg) -> M,
         tail: Element<'a, M>,
     ) -> Element<'a, M> {
-        let chips: Element<'a, M> = crate::shared::kit::surface::segment_pad(
-            len(widget_e::SEGMENT_PAD_Y_PILL),
-            self.chips().map(map),
-        )
-        .into();
+        let chips: Element<'a, M> =
+            crate::shared::kit::surface::segment(self.chips().map(map)).into();
         let line = dir::row([chips, tail])
             .spacing(len(space::GAP))
             .align_y(Center);
         tray(false, radius::FULL, Join::None, line)
-            .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
+            .padding(scaled::pad())
             .into()
     }
 

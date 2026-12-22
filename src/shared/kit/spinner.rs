@@ -3,6 +3,7 @@
 //! at any size; reduced motion = the logo at rest. No generic spinner or AI
 //! glyph. `turn` (0..1 of a turn) comes from the caller's frame clock, so
 //! nothing here reads a clock; only the logo's square changes between frames.
+use super::tile;
 use std::f32::consts::TAU;
 use std::time::Duration;
 
@@ -11,7 +12,6 @@ use iced::widget::{container, image};
 use iced::{Center, Element, Fill, Radians, Rotation};
 
 use super::text::sub;
-use super::themes::c;
 use super::tokens::{Role, radius, size};
 
 /// One turn of the logo (`logoSpinnerDuration`).
@@ -60,7 +60,7 @@ pub fn thinking<'a, Message: 'a>(
     .padding(ROW_PAD)
     .width(Fill)
     .style(|_| container::Style {
-        background: Some(c().hover.into()),
+        background: Some(tile::veil().into()),
         border: iced::Border {
             radius: Radius::new(radius::CARD),
             ..iced::Border::default()

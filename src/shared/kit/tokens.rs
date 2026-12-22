@@ -415,25 +415,24 @@ pub mod widget_e {
     /// A floating bar's end: the room from its edge to its last (or first) element, the same on
     /// both ends (its grip's own room makes the start's); a pill never rests against the curve.
     pub const END_PAD: f32 = 14.0;
-    /// Raised segment (`.gp`) inner padding and item gap.
-    pub const SEGMENT_PAD_X: f32 = 5.0;
-    /// The bar's (36 px pills in a 56 px tray); the Snip toolbar's is 3 (34 px buttons, 52 px tray),
-    /// the translate pill's 1 (34 px chips, 48 px tray).
-    pub const SEGMENT_PAD_Y: f32 = 4.0;
-    pub const SEGMENT_PAD_Y_SNIP: f32 = 3.0;
-    pub const SEGMENT_PAD_Y_PILL: f32 = 1.0;
+    /// The room between a control and the round-ended group around it, the same on every side
+    /// (owner, 2026-12-22): a circle or pill inside it is concentric with its ends.
+    pub const ROOM: f32 = 3.0;
+    /// The gap between a group's items.
     pub const SEGMENT_GAP: f32 = 2.0;
+    /// The translate pill's tray: its 40 px segments in the 48 px pill.
+    pub const PILL_TRAY_PAD: f32 = 4.0;
     /// The space between two floating widgets that belong together (the Snip toolbar and its options
     /// row: two separate widgets, owner 2026-11-28), logical px, scaled with the window.
     pub const WIDGET_GAP: f32 = 8.0;
     /// The chat composer's round send / stop button (`.send`).
     pub const SEND: f32 = 30.0;
     /// Quiet close button (`.qx`).
-    pub const QUIET_X: f32 = 28.0;
+    pub const QUIET_X: f32 = super::size::ICON_BUTTON;
     /// Action pill height inside a segment (`.pl`).
     pub const PILL_H: f32 = 36.0;
     /// Size readout pill inside a segment (`.szc`).
-    pub const SIZE_PILL_H: f32 = 30.0;
+    pub const SIZE_PILL_H: f32 = super::size::ICON_BUTTON;
     /// Menu padding and row height (`.mn` / `.mr`).
     pub const MENU_PAD: f32 = 7.0;
     /// A floating menu's width (`.mn` 244 with the glossary's 272 / the language list's 264 apart)
@@ -464,13 +463,12 @@ pub mod widget_e {
     pub const STRIP_THUMB_H: f32 = 64.0;
     pub const STRIP_BADGE_INSET: f32 = 5.0;
     pub const STRIP_BTN_H: f32 = 36.0;
-    pub const STRIP_BTN_RADIUS: f32 = 11.0;
     /// Live pin frame border (`.pinw`) and hover toolbar inset (`.pinbar`).
     pub const PIN_BORDER: f32 = 3.0;
     pub const PIN_BAR_INSET: f32 = 10.0;
     /// The hover bar's size (`.pinbar`: 44 high, 6 px + the rim in from its sides; 34 px buttons).
     pub const PIN_BAR_H: f32 = 44.0;
-    pub const PIN_BAR_PAD_X: f32 = 7.0;
+    pub const PIN_BAR_PAD_X: f32 = (PIN_BAR_H - super::size::ICON_BUTTON) / 2.0;
 
     /// The faint click-through mark's glyph on a live pin.
     pub const PIN_MARK: f32 = 14.0;

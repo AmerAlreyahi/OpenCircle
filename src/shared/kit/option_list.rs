@@ -7,6 +7,7 @@
 //! A menu (`menu`, `item`, `separator`: the tray menu) is the same kind of
 //! list: plain rows with a shortcut hint.
 use super::scale::{half, len};
+use super::tile;
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Shell, mouse};
@@ -31,7 +32,7 @@ const ROW_PAD: [f32; 2] = [6.5, 10.0];
 const OPENER_PAD: f32 = 10.0;
 
 /// The opener of a list (the translate pill's language chips): `label` and
-/// a chevron, `width` x `height`, radius 9, 12 px; `accent` = the target's
+/// a chevron, `width` x `height`, round ends, 12 px; `accent` = the target's
 /// look (600, `accent` on `accent_soft`), else 500 `text` on `hover`. `open`:
 /// its list shows (an up chevron, a 2 px focus ring, a stronger fill). In a
 /// right-to-left view (`kit::dir`) it is mirrored (the label at the right,
@@ -43,7 +44,6 @@ pub fn opener<'a, Message: Clone + 'a>(
     (width, height): (f32, f32),
     on_press: Message,
 ) -> Element<'a, Message> {
-    use button::Status;
     let rtl = super::dir::rtl();
     let role = match accent {
         true => Role {
@@ -77,19 +77,19 @@ pub fn opener<'a, Message: Clone + 'a>(
             .height(height)
             .padding([0.0, OPENER_PAD])
             .style(move |_, status| {
-                let hot = open || matches!(status, Status::Hovered | Status::Pressed);
+                let hot = open || tile::hot(status);
                 let (fill, colour) = match (accent, hot) {
-                    (true, false) => (c().accent_soft, c().accent),
-                    (true, true) => (faded(c().accent, 0.26), c().accent),
-                    (false, false) => (c().hover, c().text),
-                    (false, true) => (c().elevated, c().text),
+                    (true, false) => (tile::tint(), c().accent),
+                    (true, true) => (tile::tint_hover(), c().accent),
+                    (false, false) => (tile::veil(), c().text),
+                    (false, true) => (tile::hover(), c().text),
                 };
                 let ring = match open {
                     true => Border::default()
-                        .rounded(half(radius::TRACK))
+                        .rounded(half(radius::FULL))
                         .width(len(1.5))
                         .color(c().accent),
-                    false => Border::default().rounded(half(radius::TRACK)),
+                    false => Border::default().rounded(half(radius::FULL)),
                 };
                 button::Style {
                     background: Some(fill.into()),
@@ -98,7 +98,7 @@ pub fn opener<'a, Message: Clone + 'a>(
                     ..button::Style::default()
                 }
             }),
-        half(radius::TRACK),
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -222,22 +222,22 @@ pub fn choice<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = look.hovered || matches!(status, button::Status::Hovered);
                 let (fill, edge) = match () {
-                    _ if look.current => (Some(c().accent_soft), iced::Color::TRANSPARENT),
-                    _ if look.ringed => (Some(c().hover), faded(c().accent, 0.32)),
-                    _ if hot => (Some(c().hover), iced::Color::TRANSPARENT),
+                    _ if look.current => (Some(tile::chosen()), tile::chosen_edge()),
+                    _ if look.ringed => (Some(tile::veil()), faded(c().accent, 0.32)),
+                    _ if hot => (Some(tile::hover()), iced::Color::TRANSPARENT),
                     _ => (None, iced::Color::TRANSPARENT),
                 };
                 button::Style {
                     background: fill.map(Into::into),
                     text_color: c().text,
                     border: Border::default()
-                        .rounded(half(radius::TRACK))
+                        .rounded(half(radius::MENU))
                         .width(len(1.0))
                         .color(edge),
                     ..button::Style::default()
                 }
             }),
-        half(radius::TRACK),
+        half(radius::MENU),
         Some(on_press),
     )
     .into()
@@ -374,7 +374,7 @@ pub fn floating_item<'a, Message: Clone + 'a>(
     let row = RowStyle {
         height: len(widget_e::MENU_ITEM_H),
         pad: OPENER_PAD,
-        corner: half(radius::TRACK),
+        corner: half(radius::MENU),
         check: len(size::ICON_SMALL),
     };
     menu_row(row, label, checked, hint, focused, current, Some(on_press))
@@ -391,7 +391,7 @@ pub fn floating_item_when<'a, Message: Clone + 'a>(
     let row = RowStyle {
         height: len(widget_e::MENU_ITEM_H),
         pad: OPENER_PAD,
-        corner: half(radius::TRACK),
+        corner: half(radius::MENU),
         check: len(size::ICON_SMALL),
     };
     menu_row(row, label, false, hint, focused, false, on_press)
@@ -587,8 +587,8 @@ fn menu_row<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = focused || (live && matches!(status, Status::Hovered | Status::Pressed));
                 let fill = match () {
-                    _ if current => Some(c().accent_soft),
-                    _ if hot => Some(c().hover),
+                    _ if current => Some(tile::tint()),
+                    _ if hot => Some(tile::veil()),
                     _ => None,
                 };
                 button::Style {
@@ -739,8 +739,8 @@ fn pick_row<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
-                    (Some(Mark::Fill), _) => Some(c().accent_soft),
-                    (_, true) => Some(c().hover),
+                    (Some(Mark::Fill), _) => Some(tile::tint()),
+                    (_, true) => Some(tile::veil()),
                     _ => None,
                 };
                 let edge = Border::default().rounded(half(radius::MENU_ITEM));
@@ -914,8 +914,8 @@ pub fn tinted<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = matches!(status, Status::Hovered | Status::Pressed);
                 let (fill, edge) = match () {
-                    _ if active => (Some(c().elevated), c().elevated_border),
-                    _ if hot => (Some(c().hover), iced::Color::TRANSPARENT),
+                    _ if active => (Some(tile::raised()), c().elevated_border),
+                    _ if hot => (Some(tile::veil()), iced::Color::TRANSPARENT),
                     _ => (None, iced::Color::TRANSPARENT),
                 };
                 button::Style {

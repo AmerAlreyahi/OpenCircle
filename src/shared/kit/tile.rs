@@ -1,0 +1,391 @@
+//! The one tile every control that can be hovered or chosen is drawn with (owner, 2026-12-22):
+//! its shape follows the group around it (round ends in a floating bar; in a rectangular place
+//! the group's radius less the room, [`inner`]), and one state table gives its fill, edge and
+//! ink. No other file reads the state colours (a test says so).
+use iced::widget::button::{self, Status};
+use iced::{Border, Color};
+
+use super::colour::mix;
+use super::scale::len;
+use super::themes::{c, current};
+use super::tokens::widget_e::ROOM;
+
+/// The radius of a control `ROOM` inside a rectangular group of `outer` radius.
+pub const fn inner(outer: f32) -> f32 {
+    outer - ROOM
+}
+
+/// The pointer is on the control (or holds it down).
+pub fn hot(status: Status) -> bool {
+    matches!(status, Status::Hovered | Status::Pressed)
+}
+
+/// Held down.
+pub fn pressed(status: Status) -> bool {
+    status == Status::Pressed
+}
+
+/// A still, quiet tint (chips, tracks, badges): not a state.
+pub fn veil() -> Color {
+    c().hover
+}
+
+/// Under the pointer: the theme's tint twice as strong, so it shows in every theme.
+pub fn hover() -> Color {
+    let v = c().hover;
+    Color {
+        a: (v.a * 2.0).min(1.0),
+        ..v
+    }
+}
+
+/// A still raised surface (a card's button at rest, a slider thumb).
+pub fn raised() -> Color {
+    c().elevated
+}
+
+/// A raised control under the pointer.
+pub fn raised_hover() -> Color {
+    c().elevated_hover
+}
+
+/// "On" (and the keyboard's shade): the accent's soft tint.
+pub fn tint() -> Color {
+    c().accent_soft
+}
+
+/// "On", under the pointer.
+pub fn tint_hover() -> Color {
+    let v = c().accent_soft;
+    Color {
+        a: (v.a * 1.6).min(1.0),
+        ..v
+    }
+}
+
+/// The chosen one's fill. A light theme's raised tone is the group's own white, so there it
+/// takes a little of the accent.
+pub fn chosen() -> Color {
+    match current().light {
+        true => mix(c().widget, c().accent, 0.14),
+        false => c().elevated,
+    }
+}
+
+/// The chosen one under the pointer: never equal to the resting one, nor to plain hover.
+pub fn chosen_hover() -> Color {
+    match current().light {
+        true => mix(c().widget, c().accent, 0.22),
+        false => c().elevated_hover,
+    }
+}
+
+/// The chosen one's thin soft outline.
+pub fn chosen_edge() -> Color {
+    match current().light {
+        true => Color {
+            a: 0.28,
+            ..c().accent
+        },
+        false => c().elevated_hi,
+    }
+}
+
+/// What a control is, besides hover and press.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct State {
+    /// The one chosen of its group (a tool, a tab, a colour).
+    pub chosen: bool,
+    /// Switched on (Live, pinned, muted): the accent's tint.
+    pub on: bool,
+    /// Its menu or panel is open.
+    pub open: bool,
+    /// Tab put the keyboard on it.
+    pub focused: bool,
+    /// It can't be pressed: dimmed, no hover. (Not read from the status: a button not yet
+    /// redrawn reports itself disabled.)
+    pub off: bool,
+}
+
+/// The state table for a control that rests bare on its group. `ink` is its resting ink;
+/// off it is dimmed (the chosen one keeps its fill).
+pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::Style {
+    let hot = !state.off && hot(status);
+    let fill = match () {
+        _ if state.on => Some(if hot { tint_hover() } else { tint() }),
+        _ if state.chosen => Some(if hot { chosen_hover() } else { chosen() }),
+        _ if hot || state.open => Some(hover()),
+        _ if state.focused => Some(tint()),
+        _ => None,
+    };
+    let text_color = match () {
+        _ if state.off => Color {
+            a: ink.a * 0.38,
+            ..ink
+        },
+        _ if state.on => c().accent,
+        _ if state.chosen || state.open || state.focused || hot => c().text,
+        _ => ink,
+    };
+    let (width, edge) = match () {
+        _ if !state.off && pressed(status) => (2.0, c().widget),
+        _ if state.chosen && !state.on => (len(1.0), chosen_edge()),
+        // always an edge, if a clear one: every state draws the same quads, so choosing
+        // another repaints only the two tiles
+        _ => (len(1.0), Color::TRANSPARENT),
+    };
+    button::Style {
+        background: fill.map(Into::into),
+        text_color,
+        border: Border::default().rounded(radius).width(width).color(edge),
+        ..button::Style::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iced::{Element, Size};
+
+    use super::*;
+    use crate::shared::kit::icon_button::{State as Button, icon_button, pill_icon};
+    use crate::shared::kit::testing::{every_language, shot};
+    use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+    use crate::shared::kit::tokens::radius;
+    use crate::shared::kit::{button, option_bar, option_list, scale, segmented, surface};
+
+    const ZOOM: f32 = 4.0;
+    const WINDOW: Size = Size::new(420.0, 90.0);
+
+    /// Every kind of group, its end control chosen (so its shape shows); `None`: round ends,
+    /// else the group's corner radius.
+    fn kind(i: usize) -> Option<(&'static str, Option<f32>, Element<'static, ()>)> {
+        let chosen = Button {
+            active: true,
+            focused: false,
+        };
+        let two = |one: fn(Button) -> Element<'static, ()>| {
+            surface::segment_row([one(chosen), one(chosen)])
+        };
+        let word = "Speichern";
+        Some(match i {
+            0 => (
+                "icon buttons",
+                None,
+                two(|s| icon_button(super::super::icon::Icon::Pin.glyph(), s, Some(()))),
+            ),
+            1 => (
+                "\"on\" buttons",
+                None,
+                two(|s| pill_icon(super::super::icon::Icon::Eye.glyph(), s, Some(()))),
+            ),
+            2 => {
+                let pill = || {
+                    let w = crate::shared::kit::scale::len(120.0);
+                    button::compact('\u{e0a2}', Some(word), w, (true, false), Some(()))
+                };
+                ("word pills", None, surface::segment_row([pill(), pill()]))
+            }
+            3 => {
+                let chip = || {
+                    let size = (
+                        crate::shared::kit::scale::len(108.0),
+                        crate::shared::kit::scale::len(34.0),
+                    );
+                    option_list::opener(word.to_string(), true, false, size, ())
+                };
+                (
+                    "language chips",
+                    None,
+                    surface::segment_row([chip(), chip()]),
+                )
+            }
+            4 => {
+                let (cells, _) = option_bar::scope(None, false, || {
+                    let cell = || option_bar::glyph_cell('\u{e0a2}', true, Some(()));
+                    option_bar::group(vec![cell(), cell()], false)
+                });
+                ("options row", None, cells)
+            }
+            5 => {
+                let cell = || option_bar::glyph_cell('\u{e0a2}', true, Some(()));
+                (
+                    "Studio bar",
+                    Some(radius::CONTROL),
+                    option_bar::group(vec![cell(), cell()], false),
+                )
+            }
+            _ => return None,
+        })
+    }
+
+    /// The room round the group's left-end control, up, left and along the corner: from a point
+    /// inside it, how far from its edge to the group's edge (logical px).
+    fn room(view: Element<'_, ()>, corner: Option<f32>) -> [f32; 3] {
+        let (w, h) = (
+            (WINDOW.width * ZOOM) as usize,
+            (WINDOW.height * ZOOM) as usize,
+        );
+        let framed: Element<'_, ()> = iced::widget::container(view).padding(10).into();
+        let (_, px) = shot::redrawn(
+            {
+                let mut view = Some(framed);
+                move |_| view.take()
+            },
+            WINDOW,
+            ZOOM,
+        );
+        let at = |x: usize, y: usize| &px[(y * w + x) * 4..][..3];
+        let bg = at(0, 0).to_vec();
+        let near = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 5);
+        let inked: Vec<(usize, usize)> = (0..h)
+            .flat_map(|y| (0..w).map(move |x| (x, y)))
+            .filter(|&(x, y)| !near(at(x, y), &bg))
+            .collect();
+        let x0 = inked.iter().map(|p| p.0).min().unwrap() as f32;
+        let y0 = inked.iter().map(|p| p.1).min().unwrap() as f32;
+        let y1 = inked.iter().map(|p| p.1).max().unwrap() as f32 + 1.0;
+        let r = corner.map_or((y1 - y0) / 2.0, |r| r * ZOOM);
+        let (cx, cy) = (x0 + r, y0 + r);
+        // the group's own fill: just inside its edge, above the end's centre line
+        let fill = {
+            let p = at(cx as usize, (y0 + 1.6 * ZOOM) as usize);
+            p.to_vec()
+        };
+        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+        [(0.0, -1.0), (-1.0, 0.0), (-diagonal, -diagonal)].map(|(dx, dy)| {
+            let pixel = |d: f32| at((cx + dx * d) as usize, (cy + dy * d) as usize);
+            // from the outside in: the group's edge, then where its fill ends at the control
+            let far = (y1 - y0) as usize;
+            let outer = (0..far)
+                .rev()
+                .find(|&d| !near(pixel(d as f32), &bg))
+                .unwrap();
+            // inward: over the edge, across the fill, to the first pixels unlike it (runs of
+            // 3, so an anti-aliased pixel is neither)
+            let is_fill = |d: usize| near(pixel(d as f32), &fill);
+            let gap = (2..outer).rev().find(|&d| (d - 2..=d).all(is_fill));
+            let control = gap.and_then(|g| (2..g).rev().find(|&d| !(d - 2..=d).any(is_fill)));
+            // a round-ended group's corner is the circle itself
+            if corner.is_none() && (outer as f32 - r).abs() > 1.5 * ZOOM {
+                return 0.0;
+            }
+            control.map_or(0.0, |c| (outer - c) as f32 / ZOOM)
+        })
+    }
+
+    #[test]
+    fn f04_every_group_has_the_same_room_on_its_sides_and_corners() {
+        let mut bad = Vec::new();
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            bad.extend(every_language(|| {
+                let mut bad = Vec::new();
+                // the Widget sizes S, M, L, XL
+                for size in [85, 100, 115, 130] {
+                    for i in 0.. {
+                        let built = scale::scoped(size, || kind(i));
+                        let Some((name, corner, _)) = built else {
+                            break;
+                        };
+                        // the Studio's bar is never scaled
+                        if corner.is_some() && size != 100 {
+                            continue;
+                        }
+                        let view = scale::scoped(size, || kind(i).unwrap().2);
+                        let view = match size {
+                            100 => view,
+                            _ => scale::drawn(size, view),
+                        };
+                        let [up, side, diag] = room(view, corner);
+                        let even = (up - side).abs() <= 0.5 && (diag - side).abs() <= 0.5;
+                        if side < 2.5 || !even {
+                            let t = theme.id;
+                            bad.push(format!("{name} {size}% {t}: {up} {side} {diag}"));
+                        }
+                    }
+                }
+                bad
+            }));
+        }
+        themes::set(&SAPPHIRE);
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    #[test]
+    fn f04_the_capture_widgets_keyed_track_has_round_ends_and_even_room() {
+        let marks = [(super::super::icon::Icon::Camera, "P")];
+        let options = [(true, "Picture")];
+        let [up, side, diag] = room(
+            segmented::inline_keyed(&options, &marks, true, |_| ()),
+            None,
+        );
+        let even = (up - side).abs() <= 0.5 && (diag - side).abs() <= 0.5;
+        assert!(side >= 2.5 && even, "{up} {side} {diag}");
+    }
+
+    /// Chosen is never plain hover, and hover is stronger than the theme's still tint.
+    #[test]
+    fn f04_chosen_hover_and_chosen_hovered_differ_in_every_theme() {
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            let states = [veil(), hover(), chosen(), chosen_hover()];
+            for (i, a) in states.iter().enumerate() {
+                assert!(!states[i + 1..].contains(a), "{}", theme.id);
+            }
+            assert!(chosen_edge().a > 0.0, "{}", theme.id);
+        }
+        themes::set(&SAPPHIRE);
+    }
+
+    /// No other file reads the state colours: every hoverable or chosen control takes them here.
+    #[test]
+    fn f04_only_the_tile_reads_the_state_colours() {
+        fn walk(dir: &std::path::Path, bad: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, bad);
+                    continue;
+                }
+                let name = path.to_string_lossy().replace('\\', "/");
+                let own = name.ends_with("kit/tile.rs") || name.ends_with("kit/themes.rs");
+                if own || !name.ends_with(".rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let code = text.split("#[cfg(test)]\nmod ").next().unwrap();
+                for (i, line) in code.lines().enumerate() {
+                    let read = [
+                        "hover",
+                        "elevated",
+                        "elevated_hover",
+                        "elevated_hi",
+                        "accent_soft",
+                    ]
+                    .iter()
+                    .any(|f| {
+                        [format!("c().{f}"), format!("c.{f}")].iter().any(|p| {
+                            line.match_indices(p.as_str()).any(|(at, _)| {
+                                let before = line[..at].chars().next_back();
+                                let after = line[at + p.len()..].chars().next();
+                                let word = |c: char| c.is_alphanumeric() || c == '_';
+                                !(p.starts_with("c.")
+                                    && before.is_some_and(|c| c == '.' || word(c)))
+                                    && !after.is_some_and(|c| word(c) || c == '(')
+                            })
+                        })
+                    });
+                    if read && !line.trim_start().starts_with("//") {
+                        bad.push(format!("{name}:{}: {}", i + 1, line.trim()));
+                    }
+                }
+            }
+        }
+        let mut bad = Vec::new();
+        walk(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut bad,
+        );
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+}

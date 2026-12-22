@@ -104,7 +104,7 @@ pub fn toolbar<'a>(under: Option<[u8; 3]>, recent: &[[u8; 3]]) -> Element<'a, Ms
         true => parts.push(sub(Role::META, t!(sn_pick_recent)).into()),
         false => parts.push(colour::recent(recent, Msg::Recopy)),
     }
-    let close = icon_button::square(CLOSE, State::default(), Some(Msg::Close));
+    let close = icon_button::icon_button(CLOSE, State::default(), Some(Msg::Close));
     parts.extend([
         divider::vertical(DIVIDER_H),
         hint(

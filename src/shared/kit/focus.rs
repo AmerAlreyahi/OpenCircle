@@ -19,6 +19,7 @@
 //! parts (`State`, `key`, `shade`). Mouse-only presses (window drags,
 //! resize edges, the caption buttons) say so with `// mouse only` (the
 //! architecture test `every_kit_press_is_a_focus_stop`).
+use super::tile;
 use std::cell::Cell;
 
 use iced::advanced::layout::{self, Layout};
@@ -28,7 +29,6 @@ use iced::keyboard::{self, key::Named};
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::{Border, Element, Event, Length, Rectangle, Size, Vector};
 
-use super::themes::c;
 use super::tokens::focus::MARGIN;
 
 type R = iced::Renderer;
@@ -160,10 +160,10 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
         },
         match fill {
             Some(f) => iced::Color {
-                a: c().accent_soft.a,
+                a: tile::tint().a,
                 ..super::themes::on(f)
             },
-            None => c().accent_soft,
+            None => tile::tint(),
         },
     );
 }

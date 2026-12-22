@@ -2,6 +2,7 @@
 //! one 12 px line, padding 14x8. Exactly `size(label)` big: its window is the
 //! pill (cut to its corners, so nothing shows around it).
 use super::scale::{half, len};
+use super::tile;
 use iced::widget::{Space, container};
 use iced::{Border, Center, Element, Fill, Size};
 
@@ -204,7 +205,7 @@ pub fn banner<'a, Message: 'a>(
     let lead = container(lead)
         .center(len(LEAD))
         .style(|_| container::Style {
-            background: Some(c().accent_soft.into()),
+            background: Some(tile::tint().into()),
             text_color: Some(c().accent),
             border: Border::default().rounded(half(radius::TRACK)),
             ..container::Style::default()

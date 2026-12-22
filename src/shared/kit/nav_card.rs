@@ -2,6 +2,7 @@
 //! one a soft accent fill with a thin accent bar at its start edge; a tail (a count, "Exp") at the row's
 //! end; at the foot "Report a problem" and "Collapse" with its keys. Collapsed it is icons only
 //! (`tokens::settings::NAV_THIN`), each with its name as a tooltip.
+use super::tile;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Padding};
 
@@ -117,8 +118,8 @@ fn item<'a, Message: Clone + 'a>(
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
                 background: match (active, hot) {
-                    (true, _) => Some(c().accent_soft.into()),
-                    (false, true) => Some(c().hover.into()),
+                    (true, _) => Some(tile::tint().into()),
+                    (false, true) => Some(tile::hover().into()),
                     _ => None,
                 },
                 border: Border::default().rounded(radius::TRACK),

@@ -6,6 +6,7 @@
 //! call to action (44 px across, radius 12), `Elevated` the small `.oc-btn`
 //! (4x8, radius 9), `Quiet` bare text.
 use super::scale::{half, len};
+use super::tile;
 use iced::font::Weight;
 use iced::widget::{button as iced_button, container, row, text};
 use iced::{Background, Border, Center, Color, Element, Fill};
@@ -57,7 +58,15 @@ pub fn button<'a, Message: Clone + 'a>(
     kind: Kind,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    button_stop(content, kind, on_press).into()
+    button_stop(content, kind, on_press, radius::CONTROL).into()
+}
+
+/// `Elevated` as a pill: the small word button of a floating bar or header.
+pub fn pill<'a, Message: Clone + 'a>(
+    content: impl Into<Element<'a, Message>>,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    button_stop(content, Kind::Elevated, on_press, radius::FULL).into()
 }
 
 /// A question's Cancel (`kind`'s look): focused when the question opens, by
@@ -67,13 +76,14 @@ pub fn cancel<'a, Message: Clone + 'a>(
     kind: Kind,
     on_press: Message,
 ) -> Element<'a, Message> {
-    (button_stop(content, kind, Some(on_press)).id(super::focus::CANCEL)).into()
+    (button_stop(content, kind, Some(on_press), radius::CONTROL).id(super::focus::CANCEL)).into()
 }
 
 fn button_stop<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
     kind: Kind,
     on_press: Option<Message>,
+    corner: f32,
 ) -> super::focus::Stop<'a, Message> {
     use iced_button::Status;
     let hot = |status| matches!(status, Status::Hovered | Status::Pressed);
@@ -108,7 +118,7 @@ fn button_stop<'a, Message: Clone + 'a>(
                     iced_button::Style {
                         background: Some(bg.into()),
                         text_color: fg,
-                        border: Border::default().rounded(radius::CONTROL),
+                        border: Border::default().rounded(corner),
                         ..iced_button::Style::default()
                     }
                 })
@@ -127,7 +137,7 @@ fn button_stop<'a, Message: Clone + 'a>(
     };
     match kind.fill() {
         Some(fill) => super::focus::press(b, radius::CARD, on_press).on_fill(fill),
-        None => super::focus::press(b, radius::CONTROL, on_press),
+        None => super::focus::press(b, corner, on_press),
     }
 }
 
@@ -146,8 +156,8 @@ pub fn fill<'a, Message: Clone + 'a>(
             .style(move |_, status| iced_button::Style {
                 background: Some(
                     match status {
-                        Status::Hovered | Status::Pressed => c().elevated_hover,
-                        _ => c().elevated,
+                        Status::Hovered | Status::Pressed => tile::raised_hover(),
+                        _ => tile::raised(),
                     }
                     .into(),
                 ),
@@ -191,9 +201,9 @@ pub fn control_stop<'a, Message: Clone + 'a>(
                 background: Some(
                     match status {
                         iced_button::Status::Hovered | iced_button::Status::Pressed => {
-                            c().elevated_hover
+                            tile::raised_hover()
                         }
-                        _ => c().elevated,
+                        _ => tile::raised(),
                     }
                     .into(),
                 ),
@@ -249,9 +259,27 @@ pub fn label<'a>(label: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
 /// primary action, `.oc-model-primary`) the accent with the window's colour
 /// as text, 600, brighter under the cursor. A 2 px inset edge while pressed;
 /// no `on_press` = dimmed (`opacity .45`), same size and place.
+/// `regular` with round ends, in a floating bar's group.
+pub fn regular_round<'a, Message: Clone + 'a>(
+    label: &'a str,
+    accent: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    regular_at(label, accent, radius::FULL, on_press)
+}
+
 pub fn regular<'a, Message: Clone + 'a>(
     label: &'a str,
     accent: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    regular_at(label, accent, radius::CONTROL, on_press)
+}
+
+fn regular_at<'a, Message: Clone + 'a>(
+    label: &'a str,
+    accent: bool,
+    corner: f32,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     use super::tokens::Role;
@@ -261,22 +289,26 @@ pub fn regular<'a, Message: Clone + 'a>(
         true => weight(Weight::Semibold),
         false => super::text::font(Role::CONTROL),
     };
+    let words = text(label)
+        .size(super::text::size(Role::CONTROL))
+        .font(font);
+    // a floating bar's pill is as tall as the round buttons beside it
+    let b = match corner == radius::FULL {
+        true => iced_button(container(words).center_y(Fill))
+            .height(super::scale::len(size::ICON_BUTTON))
+            .padding([0.0, 13.0]),
+        false => iced_button(words).padding([6.0, 13.0]),
+    };
     super::focus::press(
-        iced_button(
-            text(label)
-                .size(super::text::size(Role::CONTROL))
-                .font(font),
-        )
-        .padding([6.0, 13.0])
-        .style(move |_, status| {
+        b.style(move |_, status| {
             let hot = live && matches!(status, Status::Hovered | Status::Pressed);
             let (fill, ink, edge) = match accent {
                 true => (c().accent, c().bg, c().accent),
-                false => (c().elevated, c().text, c().elevated_border),
+                false => (tile::raised(), c().text, c().elevated_border),
             };
             let fill = match () {
                 _ if hot && accent => brighter(fill),
-                _ if hot => c().elevated_hover,
+                _ if hot => tile::raised_hover(),
                 _ => fill,
             };
             let dim = |v: Color| if live { v } else { faded(v, 0.45) };
@@ -288,13 +320,13 @@ pub fn regular<'a, Message: Clone + 'a>(
                 background: Some(dim(fill).into()),
                 text_color: dim(ink),
                 border: Border::default()
-                    .rounded(radius::CONTROL)
+                    .rounded(corner)
                     .width(width)
                     .color(dim(edge)),
                 ..iced_button::Style::default()
             }
         }),
-        radius::CONTROL,
+        corner,
         on_press,
     )
     .into()
@@ -323,9 +355,9 @@ pub fn switch<'a, Message: Clone + 'a>(
     super::focus::press(
         iced_button(line).padding([4.0, 10.0]).style(|_, status| {
             let (fill, width, edge) = match status {
-                Status::Pressed => (c().elevated_hover, 1.0, c().rim),
-                Status::Hovered => (c().elevated_hover, 1.0, c().divider),
-                _ => (c().hover, 1.0, c().divider),
+                Status::Pressed => (tile::raised_hover(), 1.0, c().rim),
+                Status::Hovered => (tile::raised_hover(), 1.0, c().divider),
+                _ => (tile::veil(), 1.0, c().divider),
             };
             iced_button::Style {
                 background: Some(fill.into()),
@@ -386,7 +418,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
                     (true, false) => c().accent,
                     (true, true) => brighter(c().accent),
                     (false, false) => c().track,
-                    (false, true) => c().hover,
+                    (false, true) => tile::veil(),
                 };
                 let alpha = if live { 1.0 } else { 0.4 };
                 iced_button::Style {
@@ -512,7 +544,7 @@ pub fn compact_round<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let (fill, ink) = match live {
                     true => (c().accent, super::themes::on(c().accent)),
-                    false => (c().hover, c().text_muted),
+                    false => (tile::veil(), c().text_muted),
                 };
                 let fill = match status {
                     Status::Hovered | Status::Pressed if live => brighter(fill),
@@ -554,7 +586,6 @@ fn compact_with<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     use super::tokens::{Role, space};
-    use iced_button::Status;
     let live = on_press.is_some();
     let content = row![glyph]
         .push(label.map(|l| {
@@ -570,31 +601,16 @@ fn compact_with<'a, Message: Clone + 'a>(
             .height(height)
             .padding(0)
             .style(move |_, status| {
-                let hot = live && matches!(status, Status::Hovered | Status::Pressed);
-                let fill = match () {
-                    _ if active && live => Some(c().accent_soft),
-                    _ if hot => Some(c().hover),
-                    _ => None,
+                let state = tile::State {
+                    on: active && live,
+                    off: !live,
+                    ..tile::State::default()
                 };
-                let text_color = match () {
-                    _ if !live => faded(c().text, 0.40),
-                    _ if active => c().accent,
-                    _ => c().text,
-                };
-                let (width, edge) = match () {
-                    _ if live && status == Status::Pressed => (2.0, c().widget),
-                    _ if focused => (1.0, c().accent),
-                    _ => (0.0, Color::TRANSPARENT),
-                };
-                iced_button::Style {
-                    background: fill.map(Into::into),
-                    text_color,
-                    border: Border::default()
-                        .rounded(half(radius::FULL))
-                        .width(width)
-                        .color(edge),
-                    ..iced_button::Style::default()
+                let mut style = tile::plain(state, half(radius::FULL), c().text, status);
+                if focused && !tile::pressed(status) {
+                    style.border = style.border.width(1.0).color(c().accent);
                 }
+                style
             }),
         half(radius::FULL),
         on_press,
@@ -621,7 +637,7 @@ pub fn tool<'a, Message: Clone + 'a>(
         size::ICON_BUTTON,
         kind,
         focused,
-        radius::TRACK,
+        radius::FULL,
         on_press,
     )
 }
@@ -656,7 +672,7 @@ pub fn strip_action<'a, Message: Clone + 'a>(
     tooled_box(
         content,
         width,
-        (widget_e::STRIP_BTN_H, widget_e::STRIP_BTN_RADIUS),
+        (widget_e::STRIP_BTN_H, radius::FULL),
         kind,
         kind == Kind::Quiet,
         focused,
@@ -803,8 +819,8 @@ pub fn fold<'a, Message: Clone + 'a>(
             .style(|_, status| iced_button::Style {
                 background: Some(
                     match status {
-                        Status::Hovered | Status::Pressed => c().elevated_hover,
-                        _ => c().hover,
+                        Status::Hovered | Status::Pressed => tile::raised_hover(),
+                        _ => tile::veil(),
                     }
                     .into(),
                 ),
@@ -873,10 +889,10 @@ fn tooled_box<'a, Message: Clone + 'a>(
                     _ if accent && !live => faded(c().accent, 0.45),
                     _ if accent && hot => brighter(c().accent),
                     _ if accent => c().accent,
-                    _ if focused => c().accent_soft,
-                    _ if hot => c().elevated_hover,
-                    _ if veil => c().hover,
-                    _ => c().elevated,
+                    _ if focused => tile::tint(),
+                    _ if hot => tile::raised_hover(),
+                    _ if veil => tile::veil(),
+                    _ => tile::raised(),
                 };
                 let text_color = match () {
                     _ if accent && !live => faded(super::themes::on(c().accent), 0.45),
@@ -886,7 +902,7 @@ fn tooled_box<'a, Message: Clone + 'a>(
                 };
                 let (width, edge) = match () {
                     _ if live && status == Status::Pressed => (2.0, c().widget),
-                    _ if accent && focused => (3.0, c().accent_soft),
+                    _ if accent && focused => (3.0, tile::tint()),
                     _ if accent || veil => (0.0, c().accent),
                     _ => (1.0, c().elevated_border),
                 };
@@ -906,9 +922,9 @@ fn tooled_box<'a, Message: Clone + 'a>(
 /// Shared background and foreground colours for elevated buttons (one source of truth).
 fn elevated_colours(hot: bool, enabled: bool) -> (Color, Color) {
     let bg = if hot && enabled {
-        c().elevated_hover
+        tile::raised_hover()
     } else {
-        c().elevated
+        tile::raised()
     };
     let fg = if enabled { c().text } else { c().text_muted };
     (bg, fg)

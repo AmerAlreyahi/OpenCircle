@@ -9,7 +9,8 @@ use iced::{Border, Center, Color, Element, Fill, Length};
 
 use super::dir;
 use super::themes::{c, on};
-use super::tokens::{Role, radius};
+use super::tile;
+use super::tokens::{Role, radius, widget_e};
 
 /// What a Snip options row records while it is built (`scope`): every live cell in order, as the
 /// keyboard's stops, and which one the focus is on (a ring round it).
@@ -70,8 +71,8 @@ fn note<Message: Clone + 'static>(press: &Message) -> bool {
 
 /// The control height (a group) and its cells' (the group less its padding).
 pub const HEIGHT: f32 = 32.0;
-pub const CELL: f32 = 28.0;
-const PAD: f32 = 2.0;
+pub const CELL: f32 = HEIGHT - 2.0 * PAD;
+const PAD: f32 = widget_e::ROOM;
 const GAP: f32 = 2.0;
 /// The gap between groups.
 pub const GROUP_GAP: f32 = 8.0;
@@ -88,17 +89,18 @@ pub fn group<'a, Message: 'a>(
     accent: bool,
 ) -> Element<'a, Message> {
     let row = dir::row(cells).spacing(len(GAP)).align_y(Center);
-    let raised = in_scope();
-    let group = match (raised, accent) {
+    // a floating row's groups have round ends; the Studio bar's are rectangles
+    let corner = if in_scope() {
+        radius::FULL
+    } else {
+        radius::CONTROL
+    };
+    let group = match (in_scope(), accent) {
         // style E: a raised segment on the row's tray (the Done group stays `accent`)
-        (true, false) => super::surface::segment_card(radius::CARD, row),
+        (true, false) => super::surface::segment_card(corner, row),
         _ => container(row).style(move |_| container::Style {
             background: Some(if accent { c().accent } else { c().track }.into()),
-            border: Border::default().rounded(if raised {
-                half(radius::CARD)
-            } else {
-                half(radius::CONTROL)
-            }),
+            border: Border::default().rounded(half(corner)),
             ..container::Style::default()
         }),
     };
@@ -123,7 +125,7 @@ pub fn hairline<'a, Message: 'a>() -> Element<'a, Message> {
         .into()
 }
 
-/// A 28 px cell around `content`, raised while `on`, shaded under the pointer;
+/// A 26 px cell around `content`, raised while `on`, shaded under the pointer;
 /// no `press` = dimmed to 38 %. `width` None = as wide as its content.
 fn cell<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
@@ -133,12 +135,10 @@ fn cell<'a, Message: Clone + 'static>(
     press: Option<Message>,
 ) -> Element<'a, Message> {
     let live = press.is_some();
-    let raised = in_scope();
-    let cell_r = if raised {
-        half(radius::TRACK)
-    } else {
-        half(radius::PILL)
-    };
+    let cell_r = half(match in_scope() {
+        true => radius::FULL,
+        false => tile::inner(radius::CONTROL),
+    });
     let ring = press.as_ref().is_some_and(note);
     let pad = if width.is_some() { 0.0 } else { len(WORDS_PAD) };
     let body = container(content).center_y(Fill).padding([0.0, pad]);
@@ -147,40 +147,19 @@ fn cell<'a, Message: Clone + 'static>(
         .width(width.map_or(Length::Shrink, Length::Fixed))
         .padding(0.0)
         .style(move |_, status| {
-            let hot = live && matches!(status, button::Status::Hovered | button::Status::Pressed);
-            let (fill, edge) = match () {
-                _ if on_ => (Some(c().elevated), c().elevated_border),
-                _ if hot && !in_accent => (Some(c().hover), Color::TRANSPARENT),
-                _ => (None, Color::TRANSPARENT),
+            let state = tile::State {
+                chosen: on_,
+                off: !live,
+                ..tile::State::default()
             };
-            let ink = match () {
-                _ if in_accent => on(c().accent),
-                _ if on_ || hot => c().text,
-                _ => c().text_sub,
-            };
-            let ink = if live {
-                ink
-            } else {
-                Color {
-                    a: ink.a * 0.38,
-                    ..ink
-                }
-            };
-            button::Style {
-                background: fill.map(Into::into),
-                text_color: ink,
-                border: match ring {
-                    true => Border::default()
-                        .rounded(cell_r)
-                        .width(len(2.0))
-                        .color(c().accent),
-                    false => Border::default()
-                        .rounded(half(radius::PILL))
-                        .width(len(1.0))
-                        .color(edge),
-                },
-                ..button::Style::default()
+            let mut style = tile::plain(state, cell_r, c().text_sub, status);
+            if in_accent {
+                (style.background, style.text_color) = (None, on(c().accent));
             }
+            if ring {
+                style.border = style.border.width(len(2.0)).color(c().accent);
+            }
+            style
         });
     super::focus::press(b, cell_r, press).into()
 }

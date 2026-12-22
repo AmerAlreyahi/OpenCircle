@@ -531,7 +531,7 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
         // the editing toolbar's Copy, Save and Drag chip: one look for one action
         let button = |glyph, message, label, keys| {
             hint(
-                icon_button::square(glyph, State::default(), Some(message)),
+                icon_button::icon_button(glyph, State::default(), Some(message)),
                 label,
                 Why::Keys(keys),
                 Side::Bottom,

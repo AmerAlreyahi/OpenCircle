@@ -19,7 +19,7 @@ use crate::features::ask_ai::screens::model_list;
 use crate::features::ask_ai::{AiError, Fix};
 use crate::shared::config::{self, StaysOpen};
 use crate::shared::kit::bubble::bubble;
-use crate::shared::kit::button::{Kind, button, cta_label, label};
+use crate::shared::kit::button::{self, Kind, button, cta_label, label};
 use crate::shared::kit::chip::Tone;
 use crate::shared::kit::dir;
 use crate::shared::kit::dropdown::dropdown;
@@ -187,7 +187,7 @@ impl AiChat {
         };
         if chatting {
             // the header's end: a new chat, the pin (pins / unpins) and the x (C2)
-            let new = button(label(t!(chat_new)), Kind::Elevated, Some(Msg::NewChat));
+            let new = button::pill(label(t!(chat_new)), Some(Msg::NewChat));
             let new = hint(new, t!(chat_new_tip), Why::Icon, Position::Bottom);
             let state = icon_button::State {
                 active: self.pinned,
@@ -536,7 +536,7 @@ impl AiChat {
             .align_x(dir::start())
             .on_input(Msg::Find)
             .width(Fill);
-        let new = button(label(t!(chat_new)), Kind::Elevated, Some(Msg::NewChat));
+        let new = button::pill(label(t!(chat_new)), Some(Msg::NewChat));
         let top = crate::dir_row![search, new]
             .spacing(len(space::GAP))
             .align_y(Center);

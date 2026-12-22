@@ -26,7 +26,7 @@ fn options() -> [(Mode, &'static str); 3] {
 }
 
 /// The side of the Back and close buttons.
-const SIDE: f32 = 28.0;
+const SIDE: f32 = widget_e::QUIET_X;
 
 /// The end slot's labels: Capture (Picture) and Record (Video, Audio).
 fn go_labels() -> [&'static str; 2] {
@@ -48,7 +48,7 @@ fn slot() -> f32 {
 /// segments like the bar's.
 pub fn size() -> Size {
     scale::sized(|| {
-        let seg = 2.0 * len(widget_e::SEGMENT_PAD_X);
+        let seg = 2.0 * len(widget_e::ROOM);
         let lead = seg
             + len(SIDE)
             + segmented::keyed_width(&options())
@@ -61,9 +61,7 @@ pub fn size() -> Size {
                 + lead
                 + tail
                 + 2.0 * len(space::GAP),
-            len(widget_e::PILL_H)
-                + 2.0 * len(widget_e::SEGMENT_PAD_Y)
-                + 2.0 * len(widget_e::TRAY_PAD_Y),
+            len(widget_e::PILL_H) + 2.0 * len(widget_e::ROOM) + 2.0 * len(widget_e::TRAY_PAD_Y),
         )
     })
 }
@@ -111,7 +109,7 @@ fn view_sized<'a, M: Clone + 'a>(
     );
     // never empty: Picture takes a screenshot, Video and Audio start recording
     let start: Element<'a, M> = match mode {
-        Mode::Picture => button::regular(t!(sn_capture_go), true, Some(send.record)),
+        Mode::Picture => button::regular_round(t!(sn_capture_go), true, Some(send.record)),
         Mode::Video | Mode::Audio => parts::record_button(t!(rec_record), send.record),
     };
     let grab = send.grab.clone();
@@ -126,9 +124,10 @@ fn view_sized<'a, M: Clone + 'a>(
         .align_y(Center);
     let size = size();
     let tray = tray(false, radius::FULL, Join::None, row)
-        .padding([len(widget_e::TRAY_PAD_Y), len(widget_e::TRAY_PAD_X)])
+        .padding([0.0, len(widget_e::TRAY_PAD_X)])
         .width(size.width)
-        .height(size.height);
+        .height(size.height)
+        .align_y(Center);
     // a press on its padding drags it too, like the bar's
     iced::widget::mouse_area(tray)
         .on_press(grab)

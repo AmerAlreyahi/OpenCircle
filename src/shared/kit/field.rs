@@ -2,6 +2,7 @@
 //! URL, model and key fields), `field` the installer's small mono one, `slots`
 //! the bar's AI field.
 use super::scale::{half, len};
+use super::tile;
 use iced::font::Weight;
 use iced::widget::text::LineHeight;
 use iced::widget::text_input;
@@ -46,7 +47,7 @@ pub fn input<'a, Message: Clone + 'a>(
             icon: c().text_sub,
             placeholder: c().text_muted,
             value: c().text,
-            selection: c().accent_soft,
+            selection: tile::tint(),
         })
 }
 
@@ -107,7 +108,7 @@ pub fn field<'a, Message: Clone + 'a>(
                 text_input::Status::Disabled => c().text_sub,
                 _ => c().text,
             },
-            selection: c().accent_soft,
+            selection: tile::tint(),
         });
     if let Some(on_input) = on_input {
         input = input.on_input(on_input);
@@ -171,7 +172,7 @@ pub fn slots<'a, Message: Clone + 'a>(
                 icon: c().text_sub,
                 placeholder: c().text_muted,
                 value: c().text,
-                selection: c().accent_soft,
+                selection: tile::tint(),
             }
         });
     let over = crate::dir_row![left, space::horizontal(), right]
@@ -188,7 +189,7 @@ pub fn slots<'a, Message: Clone + 'a>(
                 .rounded(half(radius::FULL))
                 .width(len(RING))
                 .color(match focused {
-                    true => c().accent_soft,
+                    true => tile::tint(),
                     false => iced::Color::TRANSPARENT,
                 }),
             ..container::Style::default()
@@ -210,7 +211,7 @@ pub fn logo<'a, Message: Clone + 'a>(
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
-                    button::Status::Hovered | button::Status::Pressed => Some(c().hover.into()),
+                    button::Status::Hovered | button::Status::Pressed => Some(tile::hover().into()),
                     _ => None,
                 },
                 border: slot_edge(focused),
@@ -249,8 +250,8 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 let (fill, ink) = match (ready, hot) {
                     (true, _) => (c().accent, super::themes::on(c().accent)),
-                    (false, true) => (c().accent_soft, c().accent),
-                    (false, false) => (c().hover, c().text_muted),
+                    (false, true) => (tile::tint(), c().accent),
+                    (false, false) => (tile::hover(), c().text_muted),
                 };
                 button::Style {
                     background: Some(fill.into()),
@@ -285,7 +286,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
-                    button::Status::Hovered | button::Status::Pressed => Some(c().hover.into()),
+                    button::Status::Hovered | button::Status::Pressed => Some(tile::hover().into()),
                     _ => None,
                 },
                 border: slot_edge(focused),

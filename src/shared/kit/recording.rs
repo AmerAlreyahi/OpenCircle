@@ -12,10 +12,10 @@ use super::button::faded;
 use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
-use super::icon_button::quiet_style;
-use super::surface::{Join, centred_pad_y, segment_card, segment_row_pad, tray};
+use super::surface::{Join, centred_pad_y, segment_card, segment_row, tray};
 use super::text;
 use super::themes::{c, current};
+use super::tile;
 use super::tokens::{Role, fixed, radius, size, space, widget_e};
 
 /// The recording red (`--rec`) and the paused amber (`--amber`) of the design.
@@ -84,7 +84,7 @@ pub fn bar<'a, M: 'a>(
     }
     for group in segments {
         if !group.is_empty() {
-            parts.push(segment_row_pad(len(widget_e::SEGMENT_PAD_Y_SNIP), group));
+            parts.push(segment_row(group));
         }
     }
     // the end keeps the room the start has (the grip's): one kit token, both ends
@@ -92,10 +92,7 @@ pub fn bar<'a, M: 'a>(
     let content = dir::row(parts).spacing(len(space::GAP)).align_y(Center);
     tray(held, corners, Join::None, content)
         .padding([
-            centred_pad_y(
-                len(BAR_H),
-                len(SIDE) + 2.0 * len(widget_e::SEGMENT_PAD_Y_SNIP),
-            ),
+            centred_pad_y(len(BAR_H), len(SIDE) + 2.0 * len(widget_e::ROOM)),
             len(widget_e::TRAY_PAD_X),
         ])
         .width(width)
@@ -239,10 +236,10 @@ pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
                         .into(),
                 ),
                 text_color: Color::WHITE,
-                border: Border::default().rounded(half(radius::TRACK)),
+                border: Border::default().rounded(half(radius::FULL)),
                 ..button::Style::default()
             }),
-        half(radius::TRACK),
+        half(radius::FULL),
         on_press,
     )
     .into()
@@ -332,7 +329,17 @@ pub fn device<'a, M: Clone + 'a>(
         button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(10.0)])
-            .style(move |_, status| quiet_style(false, open, half(radius::FULL), c().text, status)),
+            .style(move |_, status| {
+                tile::plain(
+                    tile::State {
+                        open,
+                        ..tile::State::default()
+                    },
+                    half(radius::FULL),
+                    c().text,
+                    status,
+                )
+            }),
         half(radius::FULL),
         Some(on_press),
     )
@@ -603,19 +610,23 @@ fn action_as<'a, M: Clone + 'a>(
                                 .into(),
                         ),
                         text_color: Color::WHITE,
-                        border: Border::default().rounded(half(radius::TRACK)),
+                        border: Border::default().rounded(half(radius::FULL)),
                         ..button::Style::default()
                     }
                 } else {
-                    let mut st =
-                        quiet_style(false, false, half(radius::TRACK), c().text_sub, status);
+                    let mut st = tile::plain(
+                        tile::State::default(),
+                        half(radius::FULL),
+                        c().text_sub,
+                        status,
+                    );
                     if danger && hot(status) {
                         st.text_color = red();
                     }
                     st
                 }
             }),
-        half(radius::TRACK),
+        half(radius::FULL),
         Some(on_press),
     )
     .into()
@@ -639,7 +650,7 @@ pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
             .center(len(24.0))
             .style(|_| container::Style {
                 background: Some(fixed::GLASS.into()),
-                border: Border::default().rounded(half(8.0)),
+                border: Border::default().rounded(half(radius::FULL)),
                 ..container::Style::default()
             })
             .into()
@@ -664,7 +675,7 @@ pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
         ))
         .padding(0)
         .style(|_, _| button::Style::default()),
-        8.0,
+        half(radius::FULL),
         Some(close),
     );
     dir::row(vec![grip.into(), Space::new().width(Fill).into(), x.into()])
@@ -787,7 +798,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
                 .wrapping(iced::widget::text::Wrapping::None),
         )
         .padding([len(2.0), len(4.0)])
-        .style(|_, status| quiet_style(false, false, 6.0, c().accent, status)),
+        .style(|_, status| tile::plain(tile::State::default(), 6.0, c().accent, status)),
         6.0,
         Some(on_press),
     );
@@ -982,7 +993,7 @@ pub fn mic_control<'a, M: Clone + 'a>(
             .height(len(SIDE))
             .padding(0)
             .style(move |_, status| {
-                let mut st = quiet_style(false, false, half(radius::FULL), ink, status);
+                let mut st = tile::plain(tile::State::default(), half(radius::FULL), ink, status);
                 if muted {
                     st.text_color = fixed::DANGER;
                 }
@@ -1002,7 +1013,15 @@ pub fn mic_control<'a, M: Clone + 'a>(
             .height(len(SIDE))
             .padding([0.0, len(6.0)])
             .style(move |_, status| {
-                quiet_style(false, open, half(radius::FULL), c().text_sub, status)
+                tile::plain(
+                    tile::State {
+                        open,
+                        ..tile::State::default()
+                    },
+                    half(radius::FULL),
+                    c().text_sub,
+                    status,
+                )
             }),
         half(radius::FULL),
         Some(on_menu),
@@ -1027,7 +1046,17 @@ pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> E
         button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(8.0)])
-            .style(move |_, status| quiet_style(on, false, half(radius::FULL), ink, status)),
+            .style(move |_, status| {
+                tile::plain(
+                    tile::State {
+                        on,
+                        ..tile::State::default()
+                    },
+                    half(radius::FULL),
+                    ink,
+                    status,
+                )
+            }),
         half(radius::FULL),
         Some(on_toggle),
     )
@@ -1055,7 +1084,15 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
             .height(len(SIDE))
             .padding([0.0, len(8.0)])
             .style(move |_, status| {
-                quiet_style(active, false, half(radius::FULL), c().text_sub, status)
+                tile::plain(
+                    tile::State {
+                        on: active,
+                        ..tile::State::default()
+                    },
+                    half(radius::FULL),
+                    c().text_sub,
+                    status,
+                )
             }),
         half(radius::FULL),
         Some(on_press),
@@ -1100,7 +1137,15 @@ pub fn meta_button<'a, M: Clone + 'a>(
             .height(len(SIDE))
             .padding([0.0, len(8.0)])
             .style(move |_, status| {
-                quiet_style(false, open, half(radius::FULL), c().text_sub, status)
+                tile::plain(
+                    tile::State {
+                        open,
+                        ..tile::State::default()
+                    },
+                    half(radius::FULL),
+                    c().text_sub,
+                    status,
+                )
             }),
         half(radius::FULL),
         Some(msg),

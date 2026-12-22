@@ -2,6 +2,7 @@
 //! logo, title, a status slot, minimise / maximise / close), and the compact
 //! one, 36 px (the setup: a mono title and close). `frame` puts a page under
 //! the regular header with the resize strips along the edges.
+use super::tile;
 use iced::font::Weight;
 use iced::widget::{Space, button, column, container, image, mouse_area, row, stack, text};
 use iced::window::Direction;
@@ -253,7 +254,7 @@ fn caption<'a, Message: Clone + 'a>(
                 (true, false) => (
                     Some(match pressed {
                         true => faded(c().text, fixed::CAPTION_PRESSED_A).into(),
-                        false => c().hover.into(),
+                        false => tile::hover().into(),
                     }),
                     c().text,
                 ),

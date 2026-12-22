@@ -28,9 +28,9 @@ use crate::t;
 /// The bar's corners (`.rec`: 26).
 pub const RADIUS: f32 = 26.0;
 /// The bar's width by what it shows, so it does not breathe as the time counts.
-const W_VIDEO: f32 = 610.0;
-const W_AUDIO: f32 = 524.0;
-const W_READY: f32 = 590.0;
+const W_VIDEO: f32 = 598.0;
+const W_AUDIO: f32 = 516.0;
+const W_READY: f32 = 580.0;
 /// The error card's width and the gap under the bar.
 const CARD_W: f32 = 420.0;
 const GAP: f32 = parts::GAP;
@@ -347,7 +347,7 @@ impl Bar {
                 let transport = vec![
                     match self.phase {
                         Phase::Paused => tip(
-                            icon_button::tool_icon(
+                            icon_button::icon_button(
                                 Icon::Play.glyph(),
                                 icon_button::State::default(),
                                 Some(Msg::Resume),
@@ -356,7 +356,7 @@ impl Bar {
                             below,
                         ),
                         _ => tip(
-                            icon_button::tool_icon(
+                            icon_button::icon_button(
                                 Icon::Pause.glyph(),
                                 icon_button::State::default(),
                                 (self.phase == Phase::Recording).then_some(Msg::Pause),
@@ -367,7 +367,7 @@ impl Bar {
                     },
                     tip(parts::stop(ends.then_some(Msg::Stop)), t!(rec_stop), below),
                     tip(
-                        icon_button::tool_icon(
+                        icon_button::icon_button(
                             Icon::Trash.glyph(),
                             icon_button::State::default(),
                             ends.then_some(Msg::Discard),
@@ -716,7 +716,7 @@ mod tests {
     }
 
     /// W02-6: the bar's window follows the Widget size (SPEC B: the bar is 44 / 52 / 60 / 68 high,
-    /// its 610 px width and the list's rows go with it), and the bar drawn at S and XL matches its
+    /// its 598 px width and the list's rows go with it), and the bar drawn at S and XL matches its
     /// golden images (light, English and Arabic; M is `r02_1`'s).
     #[test]
     fn w02_6_the_bar_follows_the_widget_size() {
@@ -724,13 +724,13 @@ mod tests {
         use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
         use crate::shared::widget::scale;
         for (size, w, h) in [
-            (S, 519.0, 44.0),
-            (M, 610.0, 52.0),
-            (L, 702.0, 60.0),
-            (Xl, 793.0, 68.0),
+            (S, 508.0, 44.0),
+            (M, 598.0, 52.0),
+            (L, 687.0, 60.0),
+            (Xl, 777.0, 68.0),
         ] {
             let got = scale::with(size, || bar(Phase::Recording, false).size());
-            // (M is the table's 610; the others are at least the table's width plus the room
+            // (M is the table's 598; the others are at least the table's width plus the room
             // their rounding needs)
             assert_eq!(got.height, h, "{size:?}");
             assert!(
@@ -800,9 +800,7 @@ mod tests {
                         true => words.iter().map(|(r, _)| r.x).fold(f32::MAX, f32::min),
                     };
                     // tray edge + the bar's end room + the pill's own padding (5 + 10)
-                    let want = scale::with(size, || {
-                        len(widget_e::END_PAD + widget_e::SEGMENT_PAD_X + 10.0)
-                    });
+                    let want = scale::with(size, || len(widget_e::END_PAD + widget_e::ROOM + 10.0));
                     assert!(
                         end + 0.5 >= want,
                         "{size:?} rtl={rtl} {phase:?}: {end} of {want}"

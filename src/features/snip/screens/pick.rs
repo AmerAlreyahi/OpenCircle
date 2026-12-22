@@ -943,7 +943,7 @@ impl Snip {
             };
             row![
                 text(Role::NOTE, label),
-                button::regular(t!(sn_hint_cancel), false, Some(Msg::Cancel)),
+                button::regular_round(t!(sn_hint_cancel), false, Some(Msg::Cancel)),
             ]
         } else {
             return None;

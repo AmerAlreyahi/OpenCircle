@@ -360,7 +360,7 @@ pub fn toolbar<'a>(mode: Mode, measure: Option<&Measure>) -> Element<'a, Msg> {
                 focused: false,
             };
             hint(
-                icon_button::square(glyph, state, Some(Msg::Mode(m))),
+                icon_button::icon_button(glyph, state, Some(Msg::Mode(m))),
                 tip,
                 Why::Icon,
                 side,
@@ -378,7 +378,7 @@ pub fn toolbar<'a>(mode: Mode, measure: Option<&Measure>) -> Element<'a, Msg> {
             sub(Role::META, what).into()
         }
     });
-    let close = icon_button::square(CLOSE, State::default(), Some(Msg::Close));
+    let close = icon_button::icon_button(CLOSE, State::default(), Some(Msg::Close));
     parts.extend([
         divider::vertical(DIVIDER_H),
         hint(close, t!(sn_close), Why::Keys("Esc"), side),

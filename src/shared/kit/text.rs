@@ -1,6 +1,7 @@
 //! The UI's fonts and text styles: the design's font stack, its mono font,
 //! and `text(Role, s)`, a line of text in a type role (`tokens::Role`) in the
 //! theme's text colour.
+use super::tile;
 use iced::Font;
 use iced::font::Weight;
 use iced::widget::text::{IntoFragment, Text};
@@ -413,7 +414,7 @@ pub fn styled<'a, Message: 'a>(
                 Ink::Key => span(s)
                     .color(c.text)
                     .font(mono(Weight::Medium))
-                    .background(c.hover)
+                    .background(tile::veil())
                     .border(iced::Border::default().rounded(4.0))
                     .padding([0.0, 3.0]),
             };

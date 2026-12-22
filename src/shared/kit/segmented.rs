@@ -1,6 +1,7 @@
 //! `.oc-track` with `.oc-pills` and the gliding thumb: one choice of a few.
 //! An on/off setting is a `switch` (C7), not a segmented control.
 use super::scale::{half, len};
+use super::tile;
 use iced::widget::{Space, button, container, row, stack, text};
 use iced::{Border, Element, Fill, Size};
 
@@ -197,14 +198,24 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     let ((x0, w0), (x1, w1)) = (at(from), at(chosen));
     let glide = glide.clamp(0.0, 1.0);
     let (x, w) = (x0 + (x1 - x0) * glide, w0 + (w1 - w0) * glide);
+    // the keyed track is the capture widget's (a floating bar): round ends, a pill thumb
+    let (outer, inner) = match marks.is_empty() {
+        true => (radius::TRACK, super::tile::inner(radius::TRACK)),
+        false => (radius::FULL, radius::FULL),
+    };
+    // its pills fill a floating bar's button height, so the room above matches its neighbours'
+    let h = match marks.is_empty() {
+        true => PILL,
+        false => super::tokens::size::ICON_BUTTON - 2.0 * space::TRACK_PAD,
+    };
     let thumb = row![
         Space::new().width(x),
-        container(Space::new().width(w).height(len(PILL))).style(|_| container::Style {
-            background: Some(c().elevated.into()),
+        container(Space::new().width(w).height(len(h))).style(move |_| container::Style {
+            background: Some(tile::chosen().into()),
             border: Border::default()
-                .rounded(half(radius::PILL))
+                .rounded(half(inner))
                 .width(len(1.0))
-                .color(c().elevated_border),
+                .color(tile::chosen_edge()),
             ..container::Style::default()
         }),
     ]
@@ -244,19 +255,22 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             let pill = button(container(face).center_x(Fill))
                 .width(w)
                 .padding([len(6.0), 0.0])
-                .height(len(PILL))
+                .height(len(h))
                 .on_press(on(value)) // mouse only: the track is one focus stop (`choices`)
                 .style(move |_, status| {
                     let hovered =
                         matches!(status, button::Status::Hovered | button::Status::Pressed);
                     button::Style {
-                        background: (!active && hovered).then(|| c().hover.into()),
+                        background: hovered.then(|| match active {
+                            true => tile::chosen_hover().into(),
+                            false => tile::hover().into(),
+                        }),
                         text_color: if active || hovered {
                             c().text
                         } else {
                             c().text_sub
                         },
-                        border: Border::default().rounded(half(radius::PILL)),
+                        border: Border::default().rounded(half(inner)),
                         ..button::Style::default()
                     }
                 });
@@ -270,19 +284,19 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 None => pill.into(),
             }
         });
-    let pills = row(pills).spacing(len(GAP)).height(len(PILL));
+    let pills = row(pills).spacing(len(GAP)).height(len(h));
     let track = container(stack![thumb, pills])
         .padding(len(space::TRACK_PAD))
-        .style(|_| container::Style {
+        .style(move |_| container::Style {
             background: Some(c().track.into()),
             border: Border::default()
-                .rounded(half(radius::TRACK))
+                .rounded(half(outer))
                 .width(len(1.0))
                 .color(c().divider),
             ..container::Style::default()
         });
     let at = values.iter().position(|&v| v == chosen);
-    choices(track, values.len(), at, move |i| on(values[i]))
+    choices(track, half(outer), values.len(), at, move |i| on(values[i]))
 }
 
 /// Three size presets in a small track (Snip's toolbar panels: S / M / L):
@@ -336,8 +350,9 @@ pub fn presets<'a, Message: Clone + 'a>(
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: match () {
-                        _ if active => Some(c().elevated.into()),
-                        _ if hot => Some(c().hover.into()),
+                        _ if active && hot => Some(tile::chosen_hover().into()),
+                        _ if active => Some(tile::chosen().into()),
+                        _ if hot => Some(tile::hover().into()),
                         _ => None,
                     },
                     text_color: ink(hot),
@@ -360,7 +375,7 @@ pub fn presets<'a, Message: Clone + 'a>(
                 .color(c().divider),
             ..container::Style::default()
         });
-    choices(track, 3, chosen, on)
+    choices(track, half(radius::TRACK), 3, chosen, on)
 }
 
 /// A track of `n` choices as one focus stop: Enter / Space picks the next
@@ -368,13 +383,14 @@ pub fn presets<'a, Message: Clone + 'a>(
 /// index, `pick` sends the choice at an index.
 fn choices<'a, Message: Clone + 'a>(
     track: impl Into<Element<'a, Message>>,
+    corner: f32,
     n: usize,
     chosen: Option<usize>,
     pick: impl Fn(usize) -> Message + 'a,
 ) -> Element<'a, Message> {
     let pick = std::rc::Rc::new(pick);
     let press = (n > 0).then(|| pick(chosen.map_or(0, |i| (i + 1) % n)));
-    super::focus::stop(track, half(radius::TRACK), press)
+    super::focus::stop(track, corner, press)
         .steps(move |s| {
             let to = match (s, chosen) {
                 (super::focus::Step::On, Some(i)) => i + 1,

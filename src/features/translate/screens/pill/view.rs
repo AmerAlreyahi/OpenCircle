@@ -13,12 +13,12 @@ use crate::features::ask_ai::screens::ai_chat::{actions, ai_error, card, note, p
 use crate::features::text_reading::screens::model_download::{self, Fetching};
 use crate::features::translate::screens::language_picker as picker;
 use crate::shared::app_language::{S, fmt, tr};
-use crate::shared::kit::button::{Kind, button, label as button_label, regular};
+use crate::shared::kit::button::{label as button_label, pill as word_pill, regular};
 use crate::shared::kit::dir;
 use crate::shared::kit::icon_button::{State, pill_icon, quiet_close};
 use crate::shared::kit::markdown;
 use crate::shared::kit::panel_frame::{self as frame, Header};
-use crate::shared::kit::surface::{Material, segment_row_pad, surface};
+use crate::shared::kit::surface::{Material, segment_row, surface};
 use crate::shared::kit::text::{muted, text as label};
 use crate::shared::kit::themes::c;
 use crate::shared::kit::tokens::{Role, radius};
@@ -146,11 +146,7 @@ impl Session {
             // parts an AI (or online) call lost: "N parts not translated · Retry" (#90)
             Phase::Shown(shown) if self.card.is_none() && shown.failed > 0 => {
                 let lost = fmt(S::tp_parts_failed, &[&shown.failed]);
-                let retry = button(
-                    button_label(t!(fix_retry)),
-                    Kind::Elevated,
-                    Some(Msg::Retry),
-                );
+                let retry = word_pill(button_label(t!(fix_retry)), Some(Msg::Retry));
                 let line = dir::row([note(lost).into(), retry]).spacing(len(TAG_SPACING));
                 self.pill(whole, None, Some(line.align_y(Center).into()), None)
             }
@@ -165,11 +161,8 @@ impl Session {
                     let update = match self.update_line() {
                         Some(l) => Some(note(l).into()),
                         None if self.only.is_some() => {
-                            let whole = button(
-                                button_label(t!(k_whole)),
-                                Kind::Elevated,
-                                Some(Msg::WholeScreen),
-                            );
+                            let whole =
+                                word_pill(button_label(t!(k_whole)), Some(Msg::WholeScreen));
                             let line = dir::row([note(t!(tp_selection_only)).into(), whole])
                                 .spacing(len(TAG_SPACING));
                             Some(line.align_y(Center).into())
@@ -261,20 +254,17 @@ impl Session {
 
     /// The pill's raised action segment: Original, Snip, glossary, quiet x.
     fn tail(&self) -> Element<'_, Msg> {
-        segment_row_pad(
-            crate::shared::kit::tokens::widget_e::SEGMENT_PAD_Y_PILL,
-            [
-                self.original_button(),
-                self.snip_button(),
-                self.glossary.button(),
-                self.close_button(),
-            ],
-        )
+        segment_row([
+            self.original_button(),
+            self.snip_button(),
+            self.glossary.button(),
+            self.close_button(),
+        ])
     }
 
     /// The pill with the offer beside it: "Spanish text found" and its Get.
     fn offer<'a>(&'a self, region: Rectangle, o: &'a super::Offer) -> Element<'a, Msg> {
-        let get = button(button_label(&o.get), Kind::Elevated, Some(Msg::GetHeld));
+        let get = word_pill(button_label(&o.get), Some(Msg::GetHeld));
         self.pill(region, Some(&o.found), Some(get), None)
     }
 

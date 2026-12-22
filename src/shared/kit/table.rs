@@ -2,6 +2,7 @@
 //! corners clip the rows), a `track` header, rows between hairlines (`hover`
 //! under the pointer), a cell's room, and the row's x. Built from parts:
 //! the screen only chooses what goes in each cell.
+use super::tile;
 use iced::widget::{button, column, container};
 use iced::{Border, Element, Fill};
 
@@ -48,7 +49,7 @@ pub fn row<'a, Message: 'a>(
         .padding(CELL)
         .width(Fill)
         .style(move |_| container::Style {
-            background: hot.then(|| c().hover.into()),
+            background: hot.then(|| tile::hover().into()),
             ..container::Style::default()
         })
         .into()
@@ -69,7 +70,7 @@ pub fn cross<'a, Message: Clone + 'a>(hot: bool, remove: Message) -> Element<'a,
             .padding(0)
             .style(|_, status| button::Style {
                 background: matches!(status, button::Status::Hovered | button::Status::Pressed)
-                    .then(|| c().hover.into()),
+                    .then(|| tile::hover().into()),
                 text_color: c().text,
                 border: Border::default().rounded(radius::CONTROL),
                 ..button::Style::default()

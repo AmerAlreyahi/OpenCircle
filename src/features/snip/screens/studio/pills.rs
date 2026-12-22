@@ -40,6 +40,7 @@ pub fn over<'a>(s: &'a Studio, e: &'a Annotator, below: Element<'a, Msg>) -> Ele
         segment_row([chip::size_pill(
             size_label,
             false,
+            iced::Length::Shrink,
             Msg::Editor(Message::DragOut),
         )]),
     )

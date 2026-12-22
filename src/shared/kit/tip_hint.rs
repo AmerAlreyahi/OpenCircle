@@ -71,7 +71,7 @@ fn segments(runs: &[Run<'_>], words: Words<'_>) -> (f32, f32) {
         + LOGO
         + runs.iter().map(run_width).sum::<f32>()
         + items as f32 * ITEM_GAP;
-    let actions = 2.0 * widget_e::SEGMENT_PAD_X
+    let actions = 2.0 * widget_e::ROOM
         + action_width(words.got_it)
         + action_width(words.dont_show)
         + widget_e::QUIET_X
@@ -139,7 +139,7 @@ pub fn view<'a, Message: Clone + 'a>(
             quiet_close(false, Some(close)),
         ])
         .spacing(widget_e::SEGMENT_GAP)
-        .padding(iced::Padding::new(widget_e::SEGMENT_PAD_X).top(0).bottom(0))
+        .padding(iced::Padding::new(widget_e::ROOM).top(0).bottom(0))
         .align_y(Center),
     )
     .height(SEGMENT_H)

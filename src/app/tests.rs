@@ -2612,10 +2612,7 @@ fn bar_row(app: &App) -> (f32, f32) {
     let (field, size) = app.bar_size();
     let at = app.bar_at();
     let x = at.x + bar::PAD + bar::HANDLE + bar::SPACING + field;
-    (
-        x + bar::SPACING + widget_e::SEGMENT_PAD_X,
-        at.y + size.height / 2.0,
-    )
+    (x + bar::SPACING + widget_e::ROOM, at.y + size.height / 2.0)
 }
 
 /// The bar's pills' widths as laid out.
@@ -2642,7 +2639,7 @@ fn bar_button(app: &App, k: usize) -> Point {
     use crate::shared::kit::tokens::widget_e;
     let (x, y) = bar_row(app);
     let pills: f32 = pill_widths(app).iter().sum::<f32>() + 2.0 * bar::PILL_GAP;
-    let seg_edge = widget_e::SEGMENT_PAD_X;
+    let seg_edge = widget_e::ROOM;
     let first = x + pills + seg_edge + bar::SPACING + seg_edge;
     let x = first + k as f32 * (bar::BUBBLE + bar::PILL_GAP) + bar::BUBBLE / 2.0;
     Point::new(x, y)

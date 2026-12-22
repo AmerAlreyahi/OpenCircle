@@ -1,4 +1,5 @@
 //! A progress bar.
+use super::tile;
 use iced::widget::{Space, container, stack};
 use iced::{Border, Color, Element, Fill, Length};
 
@@ -10,7 +11,7 @@ use super::tokens::radius;
 /// glowing (`0 0 12px` accent: drawn as two soft rounded rings, no blur on the
 /// CPU renderer). 18 px tall: the bar in its middle, the glow round it.
 pub fn bar<'a, Message: 'a>(share: f32) -> Element<'a, Message> {
-    bar_on(share, c().hover)
+    bar_on(share, tile::veil())
 }
 
 /// `bar` on a `track` colour of the caller's (the preview panel's dark scrim).

@@ -3,6 +3,7 @@
 //! the words). The chosen card: soft accent fill, accent edge, a filled accent icon tile and a check; the
 //! others a quiet card with an empty ring. One part for every such choice (Default action, Selection,
 //! Search opens, Engine, After a capture, Answers from ...).
+use super::tile;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Element, Fill};
 
@@ -129,8 +130,8 @@ fn card<'a, Message: Clone + 'a>(
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: Some(match (chosen, hot) {
-                        (true, _) => c().accent_soft.into(),
-                        (false, true) => c().hover.into(),
+                        (true, _) => tile::tint().into(),
+                        (false, true) => tile::hover().into(),
                         _ => c().card_idle.into(),
                     }),
                     border: Border::default()

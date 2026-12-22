@@ -6,6 +6,7 @@
 //! redraws the card alone). `grid` lays cards out in equal columns.
 use super::text::{sub, text};
 use super::themes::{Theme, c};
+use super::tile;
 use super::tokens::{Role, radius, space};
 use iced::widget::{Space, button, column, container, row, stack};
 use iced::{Border, Center, Color, Element, Fill};
@@ -32,7 +33,7 @@ pub fn pill<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Elemen
             right: PILL_PAD_END,
         }))
         .style(|_| container::Style {
-            background: Some(c().hover.into()),
+            background: Some(tile::veil().into()),
             border: Border::default().rounded(radius::FULL),
             ..container::Style::default()
         })
@@ -281,7 +282,7 @@ pub fn icon_tile<'a, Message: 'a>(
     container(super::icon::glyph(glyph, icon_size).color(c().text_sub))
         .center(box_size)
         .style(move |_| container::Style {
-            background: Some(c().hover.into()),
+            background: Some(tile::veil().into()),
             border: Border::default()
                 .rounded(corner)
                 .width(1)
@@ -437,7 +438,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
         )
         .center(settings::CONCARD_TILE)
         .style(|_| container::Style {
-            background: Some(c().elevated.into()),
+            background: Some(tile::raised().into()),
             border: Border::default()
                 .rounded(settings::CONCARD_TILE_RADIUS)
                 .width(1)
