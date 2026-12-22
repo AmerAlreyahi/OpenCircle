@@ -10,7 +10,7 @@
     "ref": "owner answers in chat 2026-11-24 (AGENTS.md 37f6ae38)",
     "by": "Owner"
   },
-  "updated": "2026-12-02",
+  "updated": "2026-12-22",
   "links": [
     {
       "label": "Board",
@@ -554,7 +554,7 @@
     {
       "version": "1.0.1",
       "name": "Languages + fixes",
-      "status": "planned",
+      "status": "active",
       "why": "Owner 2026-12-16: Spanish, French, German and Portuguese UI (Gemini-translated table) right after 1.0.0, plus the 1.0.0 gate findings.",
       "outcome": "The app speaks English, Arabic, Spanish, French, German and Portuguese; Settings > General scrolls fully on small screens.",
       "estimate": "2026-12-17: ~50-70 agent hours (bugs B-09/B-10/B-11/F-01 ~12-18, L-01 ~12-16, F-02/F-03/B-07/B-08 ~12-22, release train incl. reviews + VM passes ~15-18); ~2-3 working days wall clock with 2 Claude + 1 Neon, plus owner waits (ab_* strings, publish OK). Board: OpenCircle-planning #230-#239. G-02 glass study (added 2026-12-17) adds ~4-6.",
@@ -562,7 +562,7 @@
         {
           "id": "L-01",
           "title": "UI languages es/fr/de/pt from the owner's translated table (widen the string table to 6 columns, Settings + onboarding pickers, overflow checks, goldens)",
-          "status": "todo"
+          "status": "in-progress"
         },
         {
           "id": "F-01",
@@ -591,17 +591,37 @@
         },
         {
           "id": "B-09",
-          "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16",
-          "status": "todo"
+          "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM",
+          "status": "in-progress"
         },
         {
           "id": "B-10",
-          "title": "Recording (Windows, v1.0.0): the video plays about 2x too fast; all frames are there. Likely cause: the fragmented MP4 writer takes each sample's duration (fixed 1/fps in mf.rs video_with) instead of the gap to the next timestamp, so when capture falls behind the nominal fps the timeline is squeezed. Fix: duration = next pts - this pts; prove on the VM with a stopwatch clip. Owner report 2026-12-16",
-          "status": "todo"
+          "title": "Recording (Windows, v1.0.0): the video plays about 2x too fast; all frames are there. Likely cause: the fragmented MP4 writer takes each sample's duration (fixed 1/fps in mf.rs video_with) instead of the gap to the next timestamp, so when capture falls behind the nominal fps the timeline is squeezed. Fix: duration = next pts - this pts; prove on the VM with a stopwatch clip. Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM",
+          "status": "in-progress"
         },
         {
           "id": "B-11",
           "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16",
+          "status": "todo"
+        },
+        {
+          "id": "H-01",
+          "title": "HDR screens: captures come out washed out or too bright; match what the user sees (Windows; public #166, promised for this patch by the owner 2026-12-18). Reuse: upgrade xcap (already shipped) from 0.9 to 0.10.2 (Apache-2.0), whose HDR capture knows the user's SDR brightness and tone-maps to a normal picture; HDR screens only, normal screens keep today's fast grab. Recording: approach and code from Piik (MIT, its GPU conversion). Final check on the owner's HDR monitor",
+          "status": "todo"
+        },
+        {
+          "id": "A-01",
+          "title": "Floating button that opens Circle to Search by touch, for tablets and convertibles without a keyboard (public #168, promised for this patch by the owner 2026-12-18); optional, platform table first: GNOME Wayland may not let an app keep a button on top. No outside code found; built from our own floating widgets",
+          "status": "todo"
+        },
+        {
+          "id": "S-01",
+          "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder",
+          "status": "todo"
+        },
+        {
+          "id": "B-12",
+          "title": "Our short messages (Saved, Copied, ...) appear in the next screenshot when capturing several in a row (owner, repeated 2026-12-22). Cause: WidgetKind::Toast is Capture::In (shown in captures). Fix: OutUnpicked: Windows keeps it on screen for the user but out of every picture; Linux closes it before the grab; also a new message replaces the old one at once, and the message drawn over the overlay never lands in a quick next capture. Must hold for Snip, S-01, long capture and recordings",
           "status": "todo"
         },
         {
@@ -661,17 +681,17 @@
       "items": [
         {
           "id": "L-10",
-          "title": "Extensions page: optional tools, OFF by default, installed only when the user adds one (Core / Extensions / Labs) (#228)",
+          "title": "Extensions page: optional tools, OFF by default, installed only when the user adds one (Core / Extensions / Labs) (#228). Reuse (2026-12-22): our own signed-download, checksum and helper-process code; nothing external needed",
           "status": "todo"
         },
         {
           "id": "L-11",
-          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, research + design round first; base candidates (owner 2026-12-17): RustCast (MIT, iced 0.14, retired, macOS-only) and Gauntlet (MPL-2.0, Rust + iced, Windows/Linux/macOS); GPL launchers (Asyar, Vicinae) for approach only",
+          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, design round first. Reuse (2026-12-22): no fork (RustCast is macOS-only and retired; Gauntlet needs Deno and its own iced fork); our own window plus frizbee (MIT, fuzzy search) and fend-core (MIT, calculator + units); Linux apps and icons through GTK/GIO, which we already ship; Windows apps through the system's own app list. GPL/AGPL launchers (Asyar, Vicinae, Floe): approach only",
           "status": "todo"
         },
         {
           "id": "L-12",
-          "title": "Fast file and folder search inside the Raycast-style launcher: own optimised index (much faster than Windows search), Windows + Linux, research + lab first",
+          "title": "Fast file and folder search inside the Raycast-style launcher: own optimised index (much faster than Windows search), Windows + Linux, research + lab first. Reuse (2026-12-22): ignore (MIT or Unlicense, folder walk) + notify (CC0, live changes), no admin rights; whole-drive NTFS index later with usn-journal-rs (MIT) in an admin helper",
           "status": "todo",
           "depends": [
             "L-11"
@@ -679,7 +699,7 @@
         },
         {
           "id": "L-02",
-          "title": "Paste or drop an image into the AI chat (#203)",
+          "title": "Paste or drop an image into the AI chat (#203). Paste and drop already work through arboard + iced; Wayland has no drop",
           "status": "todo"
         }
       ],
@@ -699,12 +719,12 @@
       "items": [
         {
           "id": "O-02",
-          "title": "Study: Yogurt (FrigadeHQ, MIT; local meeting notes: mic + system audio, call detection for Zoom/Teams/Meet, local transcribe + summarize, Markdown, MCP) as the reference for the meeting captions extension (L-09); MIT code reusable with notice (owner 2026-11-28)",
+          "title": "Study: Yogurt (FrigadeHQ, MIT; local meeting notes: mic + system audio, call detection for Zoom/Teams/Meet, local transcribe + summarize, Markdown, MCP) as the reference for the meeting captions extension (L-09); MIT code reusable with notice (owner 2026-11-28). Result (2026-12-22): take its call detection (Rust, MIT); not its Electron app or recorders",
           "status": "todo"
         },
         {
           "id": "L-09",
-          "title": "Meeting captions add-on: live transcript + translation widget, installed on demand (after the recording release)",
+          "title": "Meeting captions add-on: live transcript + translation widget, installed on demand (after the recording release). Reuse (2026-12-22): transcribe-rs (MIT) + Moonshine streaming models (MIT, Arabic included); lab first: Arabic model loading, delay and accuracy. Never the older non-streaming Arabic Moonshine models (non-commercial)",
           "status": "todo",
           "depends": [
             "L-10"
@@ -721,7 +741,7 @@
       "items": [
         {
           "id": "O-01",
-          "title": "Lab: OCRia-nano-1 (LlamaIndex, 8.1M params, ONNX) vs PP-OCRv5 on our corpus (Arabic, mixed, games, UI); check the modified Open RAIL-M licence first; adopt only on a measured leap (owner 2026-11-28)",
+          "title": "Lab: PP-OCRv6 small/tiny (Apache-2.0; no Arabic or Cyrillic) vs PP-OCRv5 on our corpus (mixed, games, UI). OCRia-nano (LlamaIndex) for comparison only: its licence forbids free commercial use above a size cap and in competing OCR products, so it can't ship in OpenCircle; adopt only on a measured leap (owner 2026-11-28; licence read 2026-12-22)",
           "status": "todo"
         }
       ]
@@ -782,6 +802,12 @@
       "date": "2026-11-24",
       "decision": "Three tiers: Core, Extensions (installed on demand, on/off/remove), Labs",
       "why": "Keep the app small for users; personal tools fit as extensions"
+    },
+    {
+      "id": "D-09",
+      "date": "2026-12-22",
+      "decision": "Reuse solid open-source parts before writing our own; every part used is credited in docs/NOTICE.md and About when it lands",
+      "why": "Owner: speed up the work; permissive licences only (GPL/AGPL for the approach, never the code)"
     }
   ],
   "risks": [
@@ -879,7 +905,7 @@
     },
     {
       "id": "X-03",
-      "title": "Extension idea: Screen to data (table -> CSV/Excel, formula -> LaTeX, code -> clean text)",
+      "title": "Extension idea: Screen to data (table -> CSV/Excel, formula -> LaTeX, code -> clean text). Reuse (2026-12-22): table structure code from oar-ocr (Apache-2.0) + the SLANet_plus model",
       "status": "idea"
     },
     {

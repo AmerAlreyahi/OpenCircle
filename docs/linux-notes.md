@@ -184,4 +184,8 @@ The `.deb` and `.rpm` declare their dependencies: GTK 3, AppIndicator, libxcb,
 libX11 (with xcb), libXcursor, libXi, xkbcommon (and its X11 part), the Wayland
 client library and `xdg-desktop-portal`. The AppImage needs the same on the host.
 
-If you build from source, see the package list in the [README](../README.md#build-and-contribute).
+If you build from source (commands in the [README](../README.md#build-and-contribute)), install these first (Debian / Ubuntu):
+
+```bash
+sudo apt-get install libxkbcommon-dev libwayland-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgtk-3-dev libxdo-dev
+```
