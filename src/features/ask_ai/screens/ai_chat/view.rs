@@ -254,7 +254,10 @@ impl AiChat {
             log = log.push(self.question(i, turn, !streaming && !browser));
             let mut answer = column![].spacing(len(STACK)).width(Fill);
             if let Some(thought) = turn.thought {
-                let line = fmt(S::chat_thought, &[&format!("{:.1}", thought.as_secs_f32())]);
+                let line = fmt(
+                    S::chat_thought,
+                    &[&crate::shared::app_language::decimal(thought.as_secs_f64())],
+                );
                 answer = answer.push(chip::logo(line, crate::shared::kit::logo::logo(14)));
             }
             let busy = last && streaming;

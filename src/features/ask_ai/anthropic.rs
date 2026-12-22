@@ -64,9 +64,11 @@ pub(crate) fn build_request(
     messages: &[Message],
     fast: Option<u32>,
 ) -> Result<HttpRequest, AiError> {
-    let key = key
-        .filter(|k| !k.is_empty())
-        .ok_or_else(|| AiError::NotConfigured("add your Anthropic API key".into()))?;
+    let key = key.filter(|k| !k.is_empty()).ok_or_else(|| {
+        AiError::NotConfigured(
+            crate::shared::app_language::english(crate::shared::app_language::S::ai_why_key).into(),
+        )
+    })?;
     super::check_endpoint(
         if cfg.base_url.is_empty() {
             DEFAULT_BASE_URL

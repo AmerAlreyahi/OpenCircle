@@ -228,6 +228,7 @@ fn the_part_2a_surfaces_write_no_words_of_their_own() {
 #[test]
 fn l01_the_translate_error_files_write_no_new_words_of_their_own() {
     const ENGLISH_BY_DESIGN: &[&str] = &[
+        " with {key}",
         // model folders, the engine's own failures and `Pair::label`
         "OptimaMT-",
         "{t} is not in the vocabulary",
@@ -863,6 +864,66 @@ fn l01_sizes_are_written_as_the_language_writes_them() {
         set(lang);
         assert_eq!(file_size(2_621_440), big, "{lang:?}");
         assert_eq!(file_size(1_500), small, "{lang:?}");
+    }
+    set(Lang::En);
+}
+
+/// L-01: a missing model names the user's own Translate key, or none.
+#[test]
+fn l01_the_download_hint_names_the_users_key() {
+    use crate::features::ask_ai::AiError;
+    use crate::shared::config::{Config, with_test_config};
+    let missing = AiError::NotDownloaded {
+        source: "en",
+        target: "fr",
+    };
+    let mut cfg = Config::default();
+    for q in cfg.quick_actions.iter_mut().filter(|q| !q.live) {
+        if q.action == "translate" {
+            q.shortcut = "Ctrl+Alt+Y".into();
+        }
+    }
+    for lang in Lang::ALL {
+        set(lang);
+        let said = with_test_config(cfg.clone(), || missing.detail());
+        assert!(said.contains("Ctrl+Alt+Y"), "{said}");
+        let mut none = cfg.clone();
+        none.quick_actions.clear();
+        let said = with_test_config(none, || missing.detail());
+        assert!(!said.contains("Alt+") && !said.contains("{}"), "{said}");
+    }
+    set(Lang::En);
+}
+
+/// L-01: Ask AI's own reasons are said in the app's language; a provider's words stay.
+#[test]
+fn l01_ask_ai_reasons_speak_the_app_language() {
+    use crate::features::ask_ai::AiError;
+    let ours = |s: S| AiError::NotConfigured(english(s).replace("{}", "xyz"));
+    let reasons = [
+        S::ai_why_browser,
+        S::ai_why_invalid,
+        S::ai_why_unreadable,
+        S::ai_why_url,
+        S::ai_why_plain,
+        S::ai_why_server,
+        S::ai_why_model,
+        S::ai_why_provider,
+        S::ai_why_key,
+    ];
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        set(lang);
+        for s in reasons {
+            assert_ne!(
+                ours(s).detail(),
+                english(s).replace("{}", "xyz"),
+                "{lang:?}"
+            );
+            assert!(!ours(s).detail().contains("{}"), "{lang:?}");
+        }
+        assert!(ours(S::ai_why_invalid).detail().contains("xyz"));
+        let theirs = AiError::NotConfigured("model overloaded".into());
+        assert_eq!(theirs.detail(), "model overloaded");
     }
     set(Lang::En);
 }

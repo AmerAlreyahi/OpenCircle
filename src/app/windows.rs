@@ -2284,11 +2284,12 @@ impl Windows {
                         })
                     }));
                     match outcome {
-                        onboarding::Outcome::Finished(cfg) => {
+                        onboarding::Outcome::Finished(before, cfg) => {
                             let id = *id;
                             self.onboarding = None;
                             let notice = tray_notice(&cfg.shortcut);
-                            apply(cfg);
+                            // (the save made `cfg` current: compare with `before`)
+                            apply_from(&before, cfg);
                             return Task::batch([
                                 keys,
                                 window::close(id),
@@ -3074,13 +3075,6 @@ impl Windows {
     }
 }
 
-/// A saved config becomes the running one: theme, shortcuts (only if they changed;
-/// on Wayland a re-bind closes and reopens the portal session) and the shared
-/// config every panel reads.
-fn apply(cfg: Config) {
-    apply_from(&config::current(), cfg);
-}
-
 /// Speak the new config's language if it differs, and say so: onboarding picks
 /// `general.language`, which the app follows while `app_language` is empty.
 fn follow_language(old: &Config, new: &Config) -> bool {
@@ -3092,8 +3086,10 @@ fn follow_language(old: &Config, new: &Config) -> bool {
     changed
 }
 
-/// `apply` against the config that was running before (a write has already made
-/// the new one current, so `current()` can no longer tell what changed).
+/// A saved config becomes the running one: theme, shortcuts (only if they changed; on
+/// Wayland a re-bind closes and reopens the portal session) and the shared config every
+/// panel reads. `old` = the one running before (a write has already made the new one
+/// current, so `current()` can no longer tell what changed).
 fn apply_from(old: &Config, cfg: Config) {
     theme::apply(cfg.theme);
     if old.shortcut != cfg.shortcut

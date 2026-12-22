@@ -426,10 +426,15 @@ impl fmt::Display for OcrError {
                 "Could not reach the download server. Check your internet connection, then try again in a minute.",
             ),
             Self::Io(e) => write!(f, "text model files: {e}"),
-            Self::Missing(what) => write!(
-                f,
-                "{what} isn't downloaded yet. Translate once with Alt+Shift+T to download it"
-            ),
+            Self::Missing(what) => {
+                let with = crate::shared::config::current()
+                    .translate_key()
+                    .map_or(String::new(), |key| format!(" with {key}"));
+                write!(
+                    f,
+                    "{what} isn't downloaded yet. Translate once{with} to download it"
+                )
+            }
             Self::Engine(m) => write!(f, "text recognition failed: {m}"),
             Self::Stopped => f.write_str("the download was stopped"),
         }

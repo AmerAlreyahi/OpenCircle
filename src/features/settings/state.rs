@@ -500,26 +500,7 @@ impl Chord {
     }
 }
 
-/// One keycap label per key of a shortcut string ("Ctrl+Shift+T" -> Ctrl, Shift, T).
-pub fn key_labels(shortcut: &str) -> Vec<String> {
-    shortcut
-        .split('+')
-        .filter(|k| !k.is_empty())
-        .map(|k| {
-            let single = |prefix: &str| k.strip_prefix(prefix).filter(|r| r.len() == 1);
-            match k {
-                "PrintScreen" => "PrtSc".into(),
-                "Escape" => "Esc".into(),
-                _ => {
-                    let k = single("Key").or(single("Digit")).unwrap_or(k);
-                    let mut c = k.chars();
-                    c.next()
-                        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
-                }
-            }
-        })
-        .collect()
-}
+pub use crate::shared::config::key_labels;
 
 // ---- state ----
 

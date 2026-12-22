@@ -208,7 +208,7 @@ fn finish_writes_the_picked_config() {
     row(&mut s, settings::Message::ThemeCard("frost"));
     next(&mut s, 1);
     assert_eq!(s.step(), Step::Done);
-    let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
+    let Outcome::Finished(_, cfg) = update(&mut s, Message::Finish) else {
         panic!("{:?}", s.error)
     };
     let (back, warnings) = Config::load_from(&path);
@@ -253,7 +253,7 @@ fn finish_keeps_what_was_written_meanwhile_and_ends_the_first_run() {
     next(&mut s, 3);
     row(&mut s, settings::Message::Provider(Provider::Anthropic));
     next(&mut s, 2);
-    let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
+    let Outcome::Finished(_, cfg) = update(&mut s, Message::Finish) else {
         panic!("{:?}", s.error)
     };
     let (back, _) = Config::load_from(&path);
@@ -305,7 +305,7 @@ fn your_language_comes_first_and_the_pick_lands_in_the_config() {
             .any(|t| t.contains("anglais → français") && t.contains("Mo")),
         "the model the first translation downloads: {t:?}"
     );
-    let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
+    let Outcome::Finished(_, cfg) = update(&mut s, Message::Finish) else {
         panic!("{:?}", s.error)
     };
     let (back, _) = Config::load_from(&path);
@@ -386,7 +386,7 @@ fn a_local_preset_and_skip() {
             .iter()
             .any(|t| t == "Not needed for a server on this PC")
     );
-    let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
+    let Outcome::Finished(_, cfg) = update(&mut s, Message::Finish) else {
         panic!("{:?}", s.error)
     };
     assert_eq!(cfg.ai.provider, Provider::OpenaiCompatible);

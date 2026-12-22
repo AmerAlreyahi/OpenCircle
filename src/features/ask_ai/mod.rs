@@ -22,6 +22,7 @@ pub mod sign_in;
 mod sign_in_page;
 pub(crate) mod web;
 
+use crate::shared::app_language::{S, english, fmt, tr};
 use std::fmt;
 use std::io::BufRead;
 use std::ops::ControlFlow;
@@ -100,6 +101,36 @@ impl fmt::Debug for Message {
             .field("results", &self.results.len())
             .finish()
     }
+}
+
+/// Ask AI's own reasons (`NotConfigured` carries the English, for the log).
+const REASONS: [S; 9] = [
+    S::ai_why_browser,
+    S::ai_why_invalid,
+    S::ai_why_unreadable,
+    S::ai_why_url,
+    S::ai_why_plain,
+    S::ai_why_server,
+    S::ai_why_model,
+    S::ai_why_provider,
+    S::ai_why_key,
+];
+
+/// `why` in the app's language when it is one of `REASONS`, else as it is.
+fn in_app_language(why: &str) -> String {
+    for s in REASONS {
+        match english(s).split_once("{}") {
+            Some((before, after)) => {
+                let arg = why.strip_prefix(before).and_then(|r| r.strip_suffix(after));
+                if let Some(arg) = arg {
+                    return fmt(s, &[&arg]);
+                }
+            }
+            None if english(s) == why => return tr(s).into(),
+            None => {}
+        }
+    }
+    why.to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,8 +252,8 @@ impl AiError {
             AiError::RateLimited(why) => http(429, why),
             AiError::Refused => crate::t!(err_declined).into(),
             AiError::Empty => crate::t!(err_empty_detail).into(),
-            AiError::NotConfigured(why)
-            | AiError::Network(why)
+            AiError::NotConfigured(why) => in_app_language(why),
+            AiError::Network(why)
             | AiError::Dropped(why)
             | AiError::BadResponse(why)
             | AiError::Offline(why)
@@ -232,8 +263,12 @@ impl AiError {
                 crate::features::translate::mt::unavailable_words(source, target)
             }
             AiError::NotDownloaded { source, target } => {
-                use crate::shared::app_language::{S, fmt, name_in_sentence as name};
-                fmt(S::tp_not_downloaded, &[&name(source), &name(target)])
+                use crate::shared::app_language::{fmt, name_in_sentence as name};
+                let (source, target) = (name(source), name(target));
+                match crate::shared::config::current().translate_key() {
+                    Some(key) => fmt(S::tp_not_downloaded, &[&source, &target, &key]),
+                    None => fmt(S::tp_not_downloaded_nokey, &[&source, &target]),
+                }
             }
             AiError::AlreadyIn(_) => String::new(),
         }
@@ -254,7 +289,9 @@ impl AiError {
 impl fmt::Display for AiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AiError::NotConfigured(what) => write!(f, "AI is not set up yet: {what}."),
+            AiError::NotConfigured(what) => {
+                write!(f, "AI is not set up yet: {}.", what.trim_end_matches('.'))
+            }
             AiError::Auth(code, why) => write!(
                 f,
                 "The AI provider rejected the API key ({}). Check the key and that it may use this model.",
@@ -298,13 +335,18 @@ impl fmt::Display for AiError {
                 "Local translation failed: {}",
                 crate::features::translate::mt::unavailable(source, target)
             ),
-            AiError::NotDownloaded { source, target } => write!(
-                f,
-                "Local translation failed: {} → {} local translation isn't downloaded yet. \
-                 Translate once with Alt+Shift+T to download it, or set up AI in Settings > Ask AI",
-                crate::features::translate::lang::name(source),
-                crate::features::translate::lang::name(target)
-            ),
+            AiError::NotDownloaded { source, target } => {
+                let with = crate::shared::config::current()
+                    .translate_key()
+                    .map_or(String::new(), |key| format!(" with {key}"));
+                write!(
+                    f,
+                    "Local translation failed: {} → {} local translation isn't downloaded yet. \
+                     Translate once{with} to download it, or set up AI in Settings > Ask AI",
+                    crate::features::translate::lang::name(source),
+                    crate::features::translate::lang::name(target)
+                )
+            }
             AiError::AlreadyIn(code) => write!(
                 f,
                 "Already in {}",
@@ -459,17 +501,11 @@ fn stream(
     on_delta: impl FnMut(&str) -> ControlFlow<()>,
 ) -> Result<Reply, AiError> {
     let answer = match &cfg.provider {
-        Provider::Browser => Err(AiError::NotConfigured(
-            "this needs an AI provider with an API key (Settings, Ask AI); Google AI Mode in your \
-             browser cannot send an answer back"
-                .into(),
+        Provider::Browser => Err(AiError::NotConfigured(english(S::ai_why_browser).into())),
+        Provider::Invalid(raw) => Err(AiError::NotConfigured(
+            english(S::ai_why_invalid).replace("{}", raw),
         )),
-        Provider::Invalid(raw) => Err(AiError::NotConfigured(format!(
-            "the AI provider setting \"{raw}\" isn't recognised (Settings, Ask AI)"
-        ))),
-        Provider::Unreadable => Err(AiError::NotConfigured(
-            "the settings file couldn't be read, so AI is off (Settings, Ask AI)".into(),
-        )),
+        Provider::Unreadable => Err(AiError::NotConfigured(english(S::ai_why_unreadable).into())),
         Provider::Anthropic => anthropic::ask_stream(cfg, key, messages, fast, tools, on_delta),
         Provider::OpenaiCompatible => openai::ask_stream(cfg, key, messages, fast, tools, on_delta),
     };
@@ -750,19 +786,17 @@ pub(crate) fn scrub(text: &str, key: Option<&Secret>) -> String {
 /// that `is_loopback()`) or the local network (`lan_http`), unless there is
 /// no key to leak; any other scheme fails.
 pub(crate) fn check_endpoint(url: &str, has_key: bool) -> Result<(), AiError> {
-    let bad = |why: &str| Err(AiError::NotConfigured(why.to_string()));
+    let bad = |why: S| Err(AiError::NotConfigured(english(why).into()));
     let Some((scheme, _)) = url.split_once("://") else {
-        return bad("the endpoint must be an http(s):// URL");
+        return bad(S::ai_why_url);
     };
     if scheme.eq_ignore_ascii_case("https") || (!has_key && scheme.eq_ignore_ascii_case("http")) {
         return Ok(());
     }
     match http_host(url) {
-        None => bad("the endpoint must be an http(s):// URL"),
+        None => bad(S::ai_why_url),
         Some(HttpHost::ThisPc | HttpHost::Lan) => Ok(()),
-        Some(HttpHost::Public) => bad(
-            "the endpoint uses plain http:// with an API key; use https:// (http is allowed only on this PC or your local network)",
-        ),
+        Some(HttpHost::Public) => bad(S::ai_why_plain),
     }
 }
 

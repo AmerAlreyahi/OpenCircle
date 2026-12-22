@@ -1879,3 +1879,19 @@ fn style_e_translate_pill_renders_two_tone_segments() {
     }
     themes::set(&SAPPHIRE);
 }
+
+/// L-01: a failed text reading says so plainly first, the engine's words after.
+#[test]
+fn l01_a_failed_text_reading_has_a_translated_first_sentence() {
+    use crate::features::text_reading::OcrError;
+    use crate::shared::app_language::{Lang, S, restore, set, snapshot, tr};
+    let before = snapshot();
+    let e = Error::Ocr(OcrError::Engine("boom".into()));
+    for lang in Lang::ALL {
+        set(lang);
+        let said = problem_of(&e).message;
+        assert!(said.starts_with(tr(S::tp_read_failed)), "{said}");
+        assert!(said.ends_with(&format!(". {e}")), "{said}");
+    }
+    restore(before);
+}

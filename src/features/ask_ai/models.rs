@@ -203,8 +203,12 @@ pub fn load(cfg: &AiConfig, key: Option<&Secret>) -> Result<usize, AiError> {
 }
 
 fn fetch(cfg: &AiConfig, key: Option<&Secret>) -> Result<(Preset, Vec<Model>), AiError> {
-    let preset = Preset::of(cfg)
-        .ok_or_else(|| AiError::NotConfigured("choose an AI provider first".into()))?;
+    let preset = Preset::of(cfg).ok_or_else(|| {
+        AiError::NotConfigured(
+            crate::shared::app_language::english(crate::shared::app_language::S::ai_why_provider)
+                .into(),
+        )
+    })?;
     let req = request(&preset, cfg, key)?;
     let mut resp = super::send(key, |agent| {
         let mut get = agent.get(&req.url);
@@ -233,8 +237,14 @@ pub(crate) fn request(
     let mut headers = Vec::new();
     let url = match preset.api {
         Api::Anthropic => {
-            let key =
-                key.ok_or_else(|| AiError::NotConfigured("add your Anthropic API key".into()))?;
+            let key = key.ok_or_else(|| {
+                AiError::NotConfigured(
+                    crate::shared::app_language::english(
+                        crate::shared::app_language::S::ai_why_key,
+                    )
+                    .into(),
+                )
+            })?;
             let base = match cfg.base_url.as_str() {
                 "" => "https://api.anthropic.com",
                 b => b,
@@ -247,7 +257,12 @@ pub(crate) fn request(
         }
         Api::OpenAi => {
             if cfg.base_url.is_empty() {
-                return Err(AiError::NotConfigured("set the server URL first".into()));
+                return Err(AiError::NotConfigured(
+                    crate::shared::app_language::english(
+                        crate::shared::app_language::S::ai_why_server,
+                    )
+                    .into(),
+                ));
             }
             super::check_endpoint(&cfg.base_url, key.is_some())?;
             if let Some(k) = key {

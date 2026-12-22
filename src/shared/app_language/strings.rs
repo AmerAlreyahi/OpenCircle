@@ -1148,7 +1148,7 @@ strings! {
         | "El más rápido; sin clave, nada sale de tu PC; más literal que la IA"
         | "Le plus rapide ; sans clé, rien ne quitte votre PC ; plus littéral que l’IA"
         | "Am schnellsten; kein Schlüssel, nichts verlässt den PC; wörtlicher als die KI"
-        | "O mais rápido; sem chave, nada sai do PC; mais literal que IA";
+        | "O mais rápido; sem chave, nada sai do PC; mais literal que a IA";
     tr_ai: "AI"
         | "الذكاء الاصطناعي"
         | "IA"
@@ -1340,13 +1340,13 @@ strings! {
         | "Chino (tradicional)"
         | "Chinois (traditionnel)"
         | "Chinesisch (Traditionell)"
-        | "Chinês (Tradicional)";
+        | "Chinês (tradicional)";
     lang_zh: "Chinese (Simplified)"
         | "الصينية (المبسّطة)"
         | "Chino (simplificado)"
         | "Chinois (simplifié)"
         | "Chinesisch (Vereinfacht)"
-        | "Chinês (Simplificado)";
+        | "Chinês (simplificado)";
     s_hero_desc: "Take pictures, record video and audio."
         | "التقط صورًا وسجّل فيديو وصوتًا."
         | "Toma imágenes y graba video y audio."
@@ -2199,15 +2199,21 @@ strings! {
     wc_record: "Record"
         | "تسجيل"
         | "Grabar"
-        | "Capturer une vidéo"
+        | "Enregistrer vidéo ou audio"
         | "Aufnehmen"
         | "Gravar";
-    wc_record_d: "Video or audio. Audio alone: Alt+Shift+M."
-        | "فيديو أو صوت. للصوت فقط: Alt+Shift+M."
-        | "Video o audio. Solo audio: Alt+Shift+M."
-        | "Vidéo ou audio. Audio seul : Alt+Shift+M."
-        | "Video oder Audio. Nur Audio: Alt+Shift+M."
-        | "Vídeo ou áudio. Só áudio: Alt+Shift+M.";
+    wc_record_d: "Video or audio. Audio alone: {}."
+        | "فيديو أو صوت. للصوت فقط: {}."
+        | "Video o audio. Solo audio: {}."
+        | "Vidéo ou audio. Audio seul : {}."
+        | "Video oder Audio. Nur Audio: {}."
+        | "Vídeo ou áudio. Só áudio: {}.";
+    wc_record_d_nokey: "Video or audio."
+        | "فيديو أو صوت."
+        | "Video o audio."
+        | "Vidéo ou audio."
+        | "Video oder Audio."
+        | "Vídeo ou áudio.";
     wc_footer: "Open this any time"
         | "افتح هذه النافذة في أي وقت"
         | "Ábrelo cuando quieras"
@@ -2349,10 +2355,10 @@ strings! {
         | "A primeira tradução para este idioma ({}) baixa o modelo local. Nada é baixado ou enviado antes.";
     o_model_none: "No local model translates into {} yet: choose AI in Settings > Translate to translate into it."
         | "لا يوجد بعد نموذج محلي يترجم إلى {}: اختر الذكاء الاصطناعي في الإعدادات، صفحة «الترجمة»، للترجمة إليها."
-        | "Aún no hay modelo local para este idioma ({}): elige IA en Configuración > Traducir."
-        | "Aucun modèle local vers cette langue ({}) pour l’instant : choisissez l’IA dans Paramètres > Traduire."
-        | "Noch kein lokales Modell für diese Sprache ({}): Unter Einstellungen > Übersetzen KI wählen."
-        | "Ainda não há modelo local para este idioma ({}): escolha a IA em Configurações > Traduzir.";
+        | "Aún no hay modelo local para este idioma: {}. Elige IA en Configuración > Traducir."
+        | "Pas encore de modèle local pour cette langue : {}. Choisissez l’IA dans Paramètres > Traduire."
+        | "Noch kein lokales Modell für diese Sprache: {}. Unter Einstellungen > Übersetzen KI wählen."
+        | "Ainda não há modelo local para este idioma: {}. Escolha a IA em Configurações > Traduzir.";
 
     o_welcome_desc: "Press a shortcut, circle anything on your screen, then choose whether to search in your browser, ask AI, copy text or translate."
         | "اضغط اختصارًا، وأحِط أي شيء على شاشتك بدائرة، ثم اختر: البحث في متصفحك، أو سؤال الذكاء الاصطناعي، أو نسخ النص، أو الترجمة."
@@ -2886,9 +2892,9 @@ strings! {
     tr_no_model: "No local model for this pair yet (coming in a future update): choose AI to translate it"
         | "لا يوجد نموذج محلي لهذا الزوج بعد (يأتي في تحديث قادم): اختر الذكاء الاصطناعي لترجمته"
         | "Aún no hay modelo local para este par (próxima actualización): elige IA para traducirlo"
-        | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez IA"
+        | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez l’IA"
         | "Noch kein lokales Modell für dieses Paar (folgt später): zum Übersetzen KI wählen"
-        | "Sem modelo local para este par ainda (virá em atualização): escolha IA para traduzir";
+        | "Sem modelo local para este par ainda (virá em atualização): escolha a IA para traduzir";
     tr_live_tip: "Live translate refresh interval"
         | "فاصل تحديث الترجمة الحية"
         | "Intervalo de actualización de Traducción en vivo"
@@ -3283,7 +3289,7 @@ strings! {
         | "يفتح Windows أداة التقاط الشاشة الخاصة به بهذا المفتاح. لالتقاط الشاشة بمفتاح Print Screen، أوقف في Windows الخيار «Use the Print screen key to open screen capture»"
         | "Windows abre su propia captura con ella. Para usar Print Screen con Snip, desactiva en Windows la opción que abre la captura de pantalla con esa tecla"
         | "Windows ouvre sa propre capture avec cette touche. Pour utiliser Print Screen dans Snip, désactivez dans Windows l’option qui ouvre la capture d’écran avec cette touche"
-        | "Windows öffnet damit die eigene Aufnahme. Für Snip per Print Screen in Windows die Option ausschalten, die mit dieser Taste die Bildschirmerfassung öffnet"
+        | "Windows öffnet damit die eigene Bildschirmerfassung. Für Snip per Print Screen in Windows die Option ausschalten, die mit dieser Taste die Bildschirmerfassung öffnet"
         | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative no Windows a opção que abre a captura de tela com essa tecla";
     song_token: "API token"
         | "رمز API"
@@ -4131,13 +4137,13 @@ strings! {
         | "„{}“ verwenden"
         | "Usar “{}”";
     ml_count: "{} models from {}"
-        | "{} نموذجًا من {}"
+        | "عدد النماذج: {} (من {})"
         | "{} modelos de {}"
         | "{} modèles · {}"
         | "{} Modelle von {}"
         | "{} modelos de {}";
     ml_count_custom: "{} models from the provider"
-        | "{} نموذجًا من المزوّد"
+        | "عدد النماذج من المزوّد: {}"
         | "{} modelos del proveedor"
         | "{} modèles du fournisseur"
         | "{} Modelle vom Anbieter"
@@ -5163,35 +5169,47 @@ strings! {
         | "Lokale Übersetzung fehlgeschlagen"
         | "Falha na tradução local";
     err_already: "Already in {}"
-        | "النص بـ{} بالفعل"
+        | "النص باللغة {} بالفعل"
         | "Ya está en {}"
         | "Déjà en {}"
         | "Bereits auf {}"
         | "Já está em {}";
     tp_same: "The text is already in {}. Pick another language to translate into."
-        | "النص بـ{} بالفعل. اختر لغة أخرى للترجمة إليها."
+        | "النص باللغة {} بالفعل. اختر لغة أخرى للترجمة إليها."
         | "El texto ya está en {}. Elige otro idioma de destino."
         | "Le texte est déjà en {}. Choisissez une autre langue cible."
         | "Der Text ist bereits auf {}. Eine andere Zielsprache wählen."
         | "O texto já está em {}. Escolha outro idioma de destino.";
     tp_no_model: "There is no local model into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
         | "لا يوجد بعد نموذج محلي للترجمة إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
-        | "Aún no hay modelo local para traducir a {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
+        | "Aún no hay modelo local para este idioma: {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
         | "Pas encore de modèle local vers cette langue : {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
         | "Noch kein lokales Modell für diese Zielsprache: {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
-        | "Ainda não há modelo local para traduzir para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
+        | "Ainda não há modelo local para este idioma: {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
     tp_no_model_from: "There is no local model from {} into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
         | "لا يوجد بعد نموذج محلي للترجمة من {} إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
         | "Aún no hay modelo local de {} a {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
         | "Pas encore de modèle local pour la paire {} → {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
         | "Noch kein lokales Modell für das Sprachpaar {} → {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
         | "Ainda não há modelo local de {} para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
-    tp_not_downloaded: "{} → {} local translation isn't downloaded yet. Translate once with Alt+Shift+T to download it, or set up AI in Settings > Ask AI."
-        | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة بالضغط على Alt+Shift+T لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
-        | "El modelo local {} → {} aún no se ha descargado. Traduce una vez con Alt+Shift+T para descargarlo o configura la IA en Configuración > Preguntar a la IA."
-        | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois avec Alt+Shift+T pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
-        | "Das lokale Modell {} → {} ist noch nicht geladen. Zum Laden einmal mit Alt+Shift+T übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
-        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez com Alt+Shift+T para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
+    tp_not_downloaded: "{} → {} local translation isn't downloaded yet. Translate once with {} to download it, or set up AI in Settings > Ask AI."
+        | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة بالضغط على {} لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
+        | "El modelo local {} → {} aún no se ha descargado. Traduce una vez con {} para descargarlo o configura la IA en Configuración > Preguntar a la IA."
+        | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois avec {} pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
+        | "Das lokale Modell {} → {} ist noch nicht heruntergeladen. Zum Herunterladen einmal mit {} übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
+        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez com {} para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
+    tp_not_downloaded_nokey: "{} → {} local translation isn't downloaded yet. Translate once to download it, or set up AI in Settings > Ask AI."
+        | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
+        | "El modelo local {} → {} aún no se ha descargado. Traduce una vez para descargarlo o configura la IA en Configuración > Preguntar a la IA."
+        | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
+        | "Das lokale Modell {} → {} ist noch nicht heruntergeladen. Zum Herunterladen einmal übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
+        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
+    tp_read_failed: "Couldn't read the text"
+        | "تعذّرت قراءة النص"
+        | "No se pudo leer el texto"
+        | "Impossible de lire le texte"
+        | "Der Text konnte nicht gelesen werden"
+        | "Não foi possível ler o texto";
     err_browser: "Couldn't open your browser"
         | "تعذّر فتح المتصفح"
         | "No se pudo abrir tu navegador"
@@ -6314,7 +6332,7 @@ strings! {
         | "Capturada"
         | "Capturée"
         | "Erfasst"
-        | "Ajustado";
+        | "Capturada";
     sn_step_failed: "This step could not be added"
         | "تعذّرت إضافة هذه الخطوة"
         | "No se pudo añadir este paso"
@@ -6663,7 +6681,7 @@ strings! {
         | "Traducción en vivo necesita {}. ¿Descargarlo? Nada de lo que traduces sale de tu PC."
         | "Traduction en direct requiert {}. Télécharger ? Rien ne quitte votre PC."
         | "Live-Übersetzung benötigt {}. Herunterladen? Übersetztes bleibt auf diesem PC."
-        | "Tradução ao vivo precisa de {}. Baixar? Nada traduzido sai do seu PC.";
+        | "Tradução ao vivo requer {}. Baixar? Nada traduzido sai do seu PC.";
     sg_listening: "Listening… {} s"
         | "جارٍ الاستماع… {} ث"
         | "Escuchando… {} s"
@@ -7117,6 +7135,60 @@ strings! {
         | "Fichier de paramètres illisible ; l’IA est désactivée jusqu’à correction dans Paramètres > Demander à l’IA."
         | "Einstellungsdatei unlesbar; KI bleibt aus bis zur Korrektur in Einstellungen > KI fragen."
         | "Não foi possível ler suas configurações; a IA fica desativada até corrigir em Configurações > Perguntar à IA.";
+    ai_why_browser: "this needs an AI provider with an API key (Settings, Ask AI); Google AI Mode in your browser cannot send an answer back"
+        | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API (الإعدادات، اسأل الذكاء الاصطناعي)؛ لا يستطيع وضع Google AI في متصفحك إرسال إجابة"
+        | "Esto necesita un proveedor de IA con clave de API (Configuración, Preguntar a la IA); Google AI Mode en tu navegador no puede devolver una respuesta"
+        | "Requiert un fournisseur d’IA avec clé API (Paramètres, Demander à l’IA) ; Google AI Mode dans votre navigateur ne peut pas renvoyer de réponse"
+        | "Erfordert einen KI-Anbieter mit API-Schlüssel (Einstellungen, KI fragen); Google AI Mode im Browser kann keine Antwort zurücksenden"
+        | "Isso exige um provedor de IA com chave de API (Configurações, Perguntar à IA); o Google AI Mode no navegador não pode retornar uma resposta";
+    ai_why_invalid: "the AI provider setting \"{}\" isn't recognised (Settings, Ask AI)"
+        | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف (الإعدادات، اسأل الذكاء الاصطناعي)"
+        | "No se reconoce el proveedor de IA \"{}\" (Configuración, Preguntar a la IA)"
+        | "Fournisseur d’IA \"{}\" non reconnu (Paramètres, Demander à l’IA)"
+        | "KI-Anbieter „{}“ nicht erkannt (Einstellungen, KI fragen)"
+        | "O provedor de IA \"{}\" não é reconhecido (Configurações, Perguntar à IA)";
+    ai_why_unreadable: "the settings file couldn't be read, so AI is off (Settings, Ask AI)"
+        | "تعذّرت قراءة ملف الإعدادات، لذا فالذكاء الاصطناعي متوقف (الإعدادات، اسأل الذكاء الاصطناعي)"
+        | "No se pudo leer el archivo de configuración, así que la IA está desactivada (Configuración, Preguntar a la IA)"
+        | "Fichier de paramètres illisible, l’IA est donc désactivée (Paramètres, Demander à l’IA)"
+        | "Die Einstellungsdatei ist unlesbar, daher ist die KI aus (Einstellungen, KI fragen)"
+        | "Não foi possível ler o arquivo de configurações, então a IA está desativada (Configurações, Perguntar à IA)";
+    ai_why_url: "the endpoint must be an http(s):// URL"
+        | "يجب أن يكون عنوان الخادم رابط http(s)://"
+        | "La dirección del servidor debe ser una URL http(s)://"
+        | "L’adresse du serveur doit être une URL http(s)://"
+        | "Die Serveradresse muss eine http(s)://-URL sein"
+        | "O endereço do servidor deve ser uma URL http(s)://";
+    ai_why_plain: "the endpoint uses plain http:// with an API key; use https:// (http is allowed only on this PC or your local network)"
+        | "عنوان الخادم يستخدم http:// دون تشفير مع مفتاح API؛ استخدم https:// (يُسمح بـ http على هذا الجهاز أو شبكتك المحلية فقط)"
+        | "El servidor usa http:// sin cifrar con una clave de API; usa https:// (http solo se permite en este PC o en tu red local)"
+        | "Le serveur utilise http:// non chiffré avec une clé API ; utilisez https:// (http n’est autorisé que sur ce PC ou votre réseau local)"
+        | "Der Server nutzt unverschlüsseltes http:// mit API-Schlüssel; https:// verwenden (http nur auf diesem PC oder im lokalen Netz)"
+        | "O servidor usa http:// sem criptografia com uma chave de API; use https:// (http só é permitido neste PC ou na sua rede local)";
+    ai_why_server: "set the server URL first"
+        | "حدّد عنوان الخادم أولًا"
+        | "Define primero la URL del servidor"
+        | "Définissez d’abord l’URL du serveur"
+        | "Zuerst die Server-URL festlegen"
+        | "Defina primeiro a URL do servidor";
+    ai_why_model: "choose a model"
+        | "اختر نموذجًا"
+        | "Elige un modelo"
+        | "Choisissez un modèle"
+        | "Ein Modell wählen"
+        | "Escolha um modelo";
+    ai_why_provider: "choose an AI provider first"
+        | "اختر مزوّد ذكاء اصطناعي أولًا"
+        | "Elige primero un proveedor de IA"
+        | "Choisissez d’abord un fournisseur d’IA"
+        | "Zuerst einen KI-Anbieter wählen"
+        | "Escolha primeiro um provedor de IA";
+    ai_why_key: "add your Anthropic API key"
+        | "أضف مفتاح API الخاص بـ Anthropic"
+        | "Añade tu clave de API de Anthropic"
+        | "Ajoutez votre clé API Anthropic"
+        | "Den Anthropic-API-Schlüssel hinzufügen"
+        | "Adicione sua chave de API da Anthropic";
     ai_nothing_sent: "Nothing was sent anywhere."
         | "لم يُرسَل شيء إلى أي مكان."
         | "No se envió nada a ningún sitio."
@@ -8422,7 +8494,7 @@ strings! {
     pg_ai: "Search your screen in your browser, or ask an AI about what you circled."
         | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة."
         | "Busca tu pantalla en el navegador o pregunta a una IA sobre lo que rodeaste."
-        | "Recherchez votre écran dans votre navigateur ou interrogez une IA sur ce que vous entourez."
+        | "Recherchez ce qui est à l’écran dans votre navigateur ou interrogez une IA sur ce que vous entourez."
         | "Bildschirm im Browser durchsuchen oder die KI zum Eingekreisten fragen."
         | "Pesquise sua tela no navegador ou pergunte à IA sobre o que circulou.";
     pg_extensions: "Optional tools you add only when you want them. Not added means nothing on disk and nothing running."
@@ -9377,7 +9449,7 @@ strings! {
     g_rec_save_on_stop: "Save recordings when they stop"
         | "حفظ التسجيلات عند إيقافها"
         | "Guardar grabaciones al detener"
-        | "Enregistrer les enregistrements à l’arrêt"
+        | "Sauvegarder les enregistrements à l’arrêt"
         | "Aufnahmen beim Stoppen speichern"
         | "Salvar gravações ao parar";
     g_rec_save_on_stop_d: "Save video to Videos/OpenCircle and audio to Music/OpenCircle automatically on Stop"

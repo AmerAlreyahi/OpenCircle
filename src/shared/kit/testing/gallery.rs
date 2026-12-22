@@ -2332,10 +2332,10 @@ fn what_card_sheet() {
     use what_card::{Tile, Words, view};
     let card = |ar: bool| {
         let _dir = super::super::dir::scope(ar);
-        let tile = |mark, name, desc, keys: &[&str]| Tile {
+        let tile = |mark, name, desc: &'static str, keys: &[&str]| Tile {
             mark,
             name,
-            desc,
+            desc: desc.into(),
             keys: keys.iter().map(|k| k.to_string()).collect(),
         };
         let tiles = [

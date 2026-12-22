@@ -1269,7 +1269,8 @@ pub(super) fn problem_with(e: &Error, damaged: impl Fn(&'static Pair) -> bool) -
     // an AI provider's error: the error card's short headline (owner, 2026-11-10)
     let message = match e {
         Error::Ai(ai) => failure_text(ai),
-        _ => e.to_string(),
+        // (a plain first sentence; the engine's words go behind Show details)
+        _ => format!("{}. {e}", t!(tp_read_failed)),
     };
     // a local model that is there but failed: Repair model when its files
     // fail their pins, else Try again (never Set up AI)

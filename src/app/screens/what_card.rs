@@ -4,7 +4,8 @@
 //! "What can I do?" row and by Settings > General > Tips; Esc or the x closes it.
 use iced::{Element, Size};
 
-use crate::shared::app_language::{S, tr};
+use crate::features::settings;
+use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::config::{Config, Target};
 use crate::shared::kit::choice_card::Mark;
 use crate::shared::kit::icon::Icon;
@@ -28,6 +29,8 @@ pub enum Msg {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Card {
     tiles: Vec<(Mark2, S, S, Vec<String>)>,
+    /// The user's audio key, named in the Record tile's description.
+    audio: Option<String>,
 }
 
 /// `Mark` is not `Eq`; the card keeps which mark.
@@ -50,6 +53,8 @@ impl Card {
         let quick = |id: &str| quick_shortcut(cfg, id, false, Some(Target::Circle));
         let tile = |mark, name, desc, key: Option<String>| (mark, name, desc, keys_of(key));
         Card {
+            audio: (cfg.quick_key("record-audio", false, None))
+                .map(|key| settings::key_labels(&key).join("+")),
             tiles: vec![
                 tile(
                     Mark2::Glyph(Icon::Focus),
@@ -111,7 +116,11 @@ pub fn view(card: &Card) -> Element<'_, Msg> {
                 Mark2::Glyph(i) => Mark::Glyph(i.glyph()),
             },
             name: tr(*name),
-            desc: tr(*desc),
+            desc: match (*desc, &card.audio) {
+                (S::wc_record_d, Some(key)) => fmt(S::wc_record_d, &[key]).into(),
+                (S::wc_record_d, None) => tr(S::wc_record_d_nokey).into(),
+                (d, _) => tr(d).into(),
+            },
             keys: keys.clone(),
         })
         .collect();

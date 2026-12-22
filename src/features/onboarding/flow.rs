@@ -187,8 +187,8 @@ pub enum Message {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
     None,
-    /// The config was written; close the window and carry on.
-    Finished(Config),
+    /// The config was written (from, to); close the window and carry on.
+    Finished(Config, Config),
     /// Send one screenshot request now (this window has the focus); answer with
     /// `Message::Allowed`.
     AskScreenshot,
@@ -392,12 +392,14 @@ fn finish(state: &mut State) -> Outcome {
     // only what onboarding changed, laid on the file as it is now: anything written since it
     // opened (a hint seen, the bar's place) stays; first run is over
     let (opened, config) = (&state.opened, state.config());
+    let mut before = Config::default();
     let written = crate::shared::config::update_at(state.path.as_deref(), |c| {
+        before = c.clone();
         *c = crate::shared::config::rebase(c, opened, config);
         c.general.onboarding_pending = false;
     });
     match written {
-        Ok(written) => Outcome::Finished(written),
+        Ok(written) => Outcome::Finished(before, written),
         Err(e) => {
             state.error = Some(fmt(S::o_save_failed, &[&e]));
 

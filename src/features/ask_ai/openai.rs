@@ -68,11 +68,15 @@ pub(crate) fn build_request(
 ) -> Result<HttpRequest, AiError> {
     if cfg.base_url.is_empty() {
         return Err(AiError::NotConfigured(
-            "set the endpoint URL of your OpenAI-compatible server".into(),
+            crate::shared::app_language::english(crate::shared::app_language::S::ai_why_server)
+                .into(),
         ));
     }
     if cfg.model.is_empty() {
-        return Err(AiError::NotConfigured("choose a model".into()));
+        return Err(AiError::NotConfigured(
+            crate::shared::app_language::english(crate::shared::app_language::S::ai_why_model)
+                .into(),
+        ));
     }
     let key = key.filter(|k| !k.is_empty());
     super::check_endpoint(&cfg.base_url, key.is_some())?;

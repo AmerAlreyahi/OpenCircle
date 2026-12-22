@@ -2798,16 +2798,41 @@ mod p2_pins {
     }
 }
 
+/// L-01: onboarding's save makes the new config current before the windows hear of it; the
+/// tray is still rebuilt in the picked language.
 #[test]
 fn l01_a_language_picked_in_onboarding_is_followed() {
+    use crate::features::translate::screens::language_picker as picker;
     use crate::shared::app_language::{Lang, current, restore, snapshot};
-    let before = snapshot();
-    restore((Lang::En, Lang::En));
-    let old = Config::default();
-    let mut new = old.clone();
-    assert!(!follow_language(&old, &new));
-    new.general.language = "fr".into();
-    assert!(follow_language(&old, &new), "the tray is rebuilt");
-    assert_eq!(current(), Lang::Fr);
-    restore(before);
+    use crate::shared::config;
+    use crate::shared::platform::tray::REFRESHES;
+    use crate::shared::secrets::MemoryStore;
+    let language = snapshot();
+    let path = std::env::temp_dir().join(format!("oc-l01-onboard-{}.toml", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let mut saved = Config::default();
+    saved.general.language = "fr".into();
+    // the running config is already the new one, as after the real save
+    config::with_test_config(saved, || {
+        let mut state = onboarding::State::new(
+            Config::default(),
+            Some(path.clone()),
+            Box::new(MemoryStore::default()),
+        );
+        let mut pick = |m| onboarding::update(&mut state, onboarding::Message::Language(m));
+        pick(picker::Msg::Query("fren".into()));
+        pick(picker::Msg::First);
+        restore((Lang::En, Lang::En));
+        let mut windows = Windows {
+            onboarding: Some((window::Id::unique(), state)),
+            ..Default::default()
+        };
+        let refreshed = REFRESHES.get();
+        let _ = windows.update(Msg::Onboarding(onboarding::Message::Finish));
+        assert!(windows.onboarding.is_none(), "finished");
+        assert_eq!(current(), Lang::Fr);
+        assert_eq!(REFRESHES.get(), refreshed + 1, "the tray is rebuilt");
+    });
+    let _ = std::fs::remove_file(&path);
+    restore(language);
 }

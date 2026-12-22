@@ -1678,6 +1678,13 @@ impl Config {
         file_exists && !self.general.onboarding_pending
     }
 
+    /// The user's one-shot Translate keys as words show them ("Alt+Shift+T"), `None` when
+    /// none is set.
+    pub fn translate_key(&self) -> Option<String> {
+        let key = self.quick_key("translate", false, Some(Target::FullScreen))?;
+        Some(key_labels(&key).join("+"))
+    }
+
     /// The user's key for a quick action, when one is bound (the tray's hints, the recording's
     /// Stop row): `live` and `target` narrow it when given.
     pub fn quick_key(&self, action: &str, live: bool, target: Option<Target>) -> Option<String> {
@@ -1780,6 +1787,27 @@ impl Config {
                 let _ = std::fs::remove_file(&tmp);
             })
     }
+}
+
+/// One keycap label per key of a shortcut string ("Ctrl+Shift+T" -> Ctrl, Shift, T).
+pub fn key_labels(shortcut: &str) -> Vec<String> {
+    shortcut
+        .split('+')
+        .filter(|k| !k.is_empty())
+        .map(|k| {
+            let single = |prefix: &str| k.strip_prefix(prefix).filter(|r| r.len() == 1);
+            match k {
+                "PrintScreen" => "PrtSc".into(),
+                "Escape" => "Esc".into(),
+                _ => {
+                    let k = single("Key").or(single("Digit")).unwrap_or(k);
+                    let mut c = k.chars();
+                    c.next()
+                        .map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+                }
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

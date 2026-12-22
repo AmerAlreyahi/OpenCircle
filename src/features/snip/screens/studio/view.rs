@@ -776,7 +776,8 @@ fn walk_tab<'a>(
     };
     let from = segmented::inline(&sources, w.edits, w.edits, 1.0, Msg::WalkEdits);
     // the frames, with each one's time (at most six shown)
-    let secs = format!("{:.1} {}", f32::from(w.tenths) / 10.0, t!(st_walk_s));
+    let secs = crate::shared::app_language::decimal(f64::from(w.tenths) / 10.0);
+    let secs = format!("{secs} {}", t!(st_walk_s));
     let frames: Vec<Element<'a, Msg>> = (0..n.min(WALK_SHOWN))
         .map(|i| {
             let picture: Element<'a, Msg> = match (w.edits, steps.get(i)) {

@@ -31,7 +31,7 @@ const BADGE: f32 = 30.0;
 pub struct Tile<'a> {
     pub mark: Mark,
     pub name: &'a str,
-    pub desc: &'a str,
+    pub desc: std::borrow::Cow<'a, str>,
     /// The user's own shortcut, one entry per key (none: not bound).
     pub keys: Vec<String>,
 }
@@ -97,7 +97,7 @@ fn tile<'a, Message: 'a>(t: &Tile<'a>) -> Element<'a, Message> {
     ])
     .spacing(len(10.0))
     .align_y(Center);
-    let desc = container(sub(Role::ROW_DESC, t.desc))
+    let desc = container(sub(Role::ROW_DESC, t.desc.clone()))
         .width(Fill)
         .height(Fill)
         .align_x(dir::start());

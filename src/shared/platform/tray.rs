@@ -551,9 +551,15 @@ fn fill(built: &Built, labs: &Labs, update: Option<&str>) {
     }
 }
 
+// (this thread's calls of `refresh`, for the tests)
+#[cfg(test)]
+thread_local!(pub static REFRESHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
+
 /// Labs changed, or an update now waits: Linux rebuilds the menu now, on the tray's own (GTK) thread.
 /// Windows builds its popup at each opening.
 pub fn refresh() {
+    #[cfg(test)]
+    REFRESHES.set(REFRESHES.get() + 1);
     #[cfg(target_os = "linux")]
     {
         let labs = crate::shared::config::current().labs;
