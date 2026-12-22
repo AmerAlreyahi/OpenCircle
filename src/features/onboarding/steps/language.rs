@@ -4,7 +4,7 @@
 //! pick means: text is translated into it, and which local model the first
 //! translation downloads (nothing is downloaded before that, nothing is
 //! sent). The pick is the app language too when the app speaks it (picking
-//! Arabic turns onboarding Arabic at once).
+//! Arabic or German turns onboarding into it at once).
 use iced::Element;
 use iced::widget::{Space, column};
 

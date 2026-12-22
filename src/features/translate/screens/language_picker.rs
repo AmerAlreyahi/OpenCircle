@@ -11,6 +11,7 @@
 //! the list first). Mirrored in a right-to-left view (`kit::dir`). From kit
 //! parts only (`option_list`).
 //! Picks last for the session and are remembered as recent (config).
+use crate::shared::app_language::fold;
 use crate::shared::kit::scale::len;
 use iced::widget::{Space, column, container, mouse_area, row};
 use iced::{Center, Element, Fill, Size, Vector};
@@ -317,7 +318,7 @@ impl Picker {
             .collect();
         all.sort_by_key(|l| crate::shared::app_language::language_name(l.code));
         let choice = |code: &str, current: bool| Item::Choice(code.to_string(), current);
-        let q = self.query.trim().to_lowercase();
+        let q = fold(self.query.trim());
         if !q.is_empty() {
             let detect = side == Side::Source
                 && [
@@ -325,14 +326,12 @@ impl Picker {
                     t!(pk_detect_long).trim_start_matches(RLM),
                 ]
                 .iter()
-                .any(|d| d.to_lowercase().contains(&q));
+                .any(|d| fold(d).contains(&q));
             let matches = all.iter().filter(|l| {
                 l.code.to_lowercase().starts_with(&q)
-                    || l.name.to_lowercase().contains(&q)
-                    || crate::shared::app_language::language_name(l.code)
-                        .to_lowercase()
-                        .contains(&q)
-                    || l.native.to_lowercase().contains(&q)
+                    || fold(l.name).contains(&q)
+                    || fold(crate::shared::app_language::language_name(l.code)).contains(&q)
+                    || fold(l.native).contains(&q)
             });
             let mut out: Vec<Item> = (detect.then_some(AUTO).into_iter())
                 .chain(matches.map(|l| l.code))

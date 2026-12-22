@@ -1,30 +1,32 @@
 use super::strings::KEYS;
 use super::*;
 
-/// Every key has both languages, the same `{}` values, and no bidi control
-/// of its own (the table adds the one mark; isolates come from `fmt`).
+/// L-01: every key has all six languages, the same `{}` values, and no bidi
+/// control of its own (the table adds the one Arabic mark; isolates come from
+/// `fmt`). Only Arabic starts with the mark.
 #[test]
-fn every_key_has_english_and_arabic() {
+fn l01_every_key_has_every_language() {
     const CONTROLS: [char; 11] = [
         '\u{200E}', '\u{200F}', '\u{202A}', '\u{202B}', '\u{202C}', '\u{202D}', '\u{202E}',
         '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}',
     ];
     assert_eq!(TABLE.len(), KEYS.len());
-    for (key, [en, ar]) in KEYS.iter().zip(TABLE) {
-        let ar = ar
-            .strip_prefix(RLM)
-            .expect("the table leads Arabic with the mark");
-        assert!(
-            !en.trim().is_empty() && !ar.trim().is_empty(),
-            "{key}: empty"
-        );
-        assert_eq!(
-            en.matches("{}").count(),
-            ar.matches("{}").count().max(usize::from(*key == "ab_bio")),
-            "{key}: the values differ"
-        );
-        for s in [en, ar] {
+    for (key, row) in KEYS.iter().zip(TABLE) {
+        let en = row[Lang::En as usize];
+        for lang in Lang::ALL {
+            let mut s = row[lang as usize];
+            if lang == Lang::Ar {
+                s = (s.strip_prefix(RLM)).expect("the table leads Arabic with the mark");
+            }
+            assert!(!s.trim().is_empty(), "{key} {lang:?}: empty");
             assert!(!s.contains(CONTROLS), "{key}: a bidi control in {s:?}");
+            // (the Arabic bio has no value of its own: the one exception)
+            let bio = *key == "ab_bio" && lang == Lang::Ar;
+            assert_eq!(
+                en.matches("{}").count(),
+                s.matches("{}").count().max(usize::from(bio)),
+                "{key} {lang:?}: the values differ"
+            );
         }
     }
 }
@@ -115,10 +117,60 @@ fn the_ui_language_comes_from_the_config() {
     };
     assert_eq!(of_config(&g("", "")), Lang::En, "the OS (English in tests)");
     assert_eq!(of_config(&g("", "ar")), Lang::Ar);
-    assert_eq!(of_config(&g("", "fr")), Lang::En);
+    assert_eq!(of_config(&g("", "it")), Lang::En);
     assert_eq!(of_config(&g("en", "ar")), Lang::En);
-    assert_eq!(of_config(&g("ar", "fr")), Lang::Ar);
+    assert_eq!(of_config(&g("ar", "it")), Lang::Ar);
     assert_eq!(Lang::of("ar-SA"), Some(Lang::Ar));
+}
+
+/// L-01: Spanish, French, German and Portuguese are picked like Arabic (by
+/// Settings, "your language" or the OS's tag), written left to right, listed
+/// in their own names, with one and many counts.
+#[test]
+fn l01_the_four_new_languages_are_app_languages() {
+    let g = |picked: &str| crate::shared::config::GeneralConfig {
+        language: picked.into(),
+        ..Default::default()
+    };
+    let new = [
+        ("es-MX", Lang::Es, "Español", "3 problemas"),
+        ("fr-CA", Lang::Fr, "Français", "3 problèmes"),
+        ("de-AT", Lang::De, "Deutsch", "3 Probleme"),
+        ("pt-BR", Lang::Pt, "Português", "3 problemas"),
+    ];
+    let forms = [
+        S::win_pill_one,
+        S::win_pill_two,
+        S::win_pill_few,
+        S::win_pill_many,
+    ];
+    for (tag, lang, name, three) in new {
+        assert_eq!(Lang::of(tag), Some(lang));
+        assert_eq!(of_config(&g(lang.code())), lang);
+        assert_eq!(lang.endonym(), name);
+        assert!(!lang.rtl());
+        set(lang);
+        // (two is "many" everywhere but Arabic)
+        assert!(count(3, forms).starts_with(three), "{}", count(3, forms));
+        assert!(count(2, forms).starts_with('2'));
+        assert!(count(1, forms).starts_with('1'));
+        assert_ne!(count(1, forms)[1..], count(2, forms)[1..]);
+    }
+    set(Lang::En);
+}
+
+/// L-01: search ignores case and accents in every language.
+#[test]
+fn l01_folding_ignores_accents() {
+    assert_eq!(fold("Réglages ÉCRAN"), "reglages ecran");
+    assert_eq!(fold("Größe Über"), "grosse uber");
+    assert_eq!(
+        fold("Configurações Atalhos Español"),
+        "configuracoes atalhos espanol"
+    );
+    assert_eq!(fold("Œuvre l’écran"), "oeuvre l'ecran");
+    assert_eq!(fold("e\u{301}"), "e", "a decomposed accent");
+    assert_eq!(fold("الإِعْدادات"), "الاعدادات");
 }
 
 /// The screens that speak the table write no words of their own: every
@@ -558,11 +610,11 @@ const UNCONVERTED: &[&str] = &[
     "share: {what}: {err}",
 ];
 
-/// Every character the Arabic strings use has a glyph in the bundled fonts
-/// (Noto Sans Arabic for the Arabic, Inter for the Latin and signs): a
+/// Every character the table's strings use has a glyph in the bundled fonts
+/// (Noto Sans Arabic for the Arabic, Inter for the Latin, the accents and signs): a
 /// missing one would fall to whatever face the OS has, unjoined or boxed.
 #[test]
-fn every_character_of_the_arabic_table_has_a_bundled_glyph() {
+fn every_character_of_the_table_has_a_bundled_glyph() {
     let noto = ttf_parser::Face::parse(
         include_bytes!("../../../assets/fonts/NotoSansArabic.ttf"),
         0,
@@ -571,8 +623,8 @@ fn every_character_of_the_arabic_table_has_a_bundled_glyph() {
     let inter =
         ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/Inter.ttf"), 0).unwrap();
     let mut missing = std::collections::BTreeSet::new();
-    for [_, ar] in TABLE {
-        for c in ar.chars() {
+    for text in TABLE.iter().flatten() {
+        for c in text.chars() {
             let control = matches!(c, '\u{200F}' | '\u{2066}'..='\u{2069}') || c == '\n';
             let has = |f: &ttf_parser::Face| f.glyph_index(c).is_some();
             if !control && !has(&noto) && !has(&inter) {

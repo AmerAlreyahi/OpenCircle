@@ -23,7 +23,7 @@
 //! language = ""                     # the language picked in onboarding ("" = the OS language;
 //!                                   # written only when set)
 //! app_language = ""                 # the app's own language: "" = follow `language` (Settings' "Your
-//!                                   # language (...)"), else en | ar (written only when the user picks one)
+//!                                   # language (...)"), else en | ar | es | fr | de | pt (written only when picked)
 //! widget_size = "m"                 # s | m | l | xl: the size of the floating widgets (written only when not "m")
 //! shortcuts_taken_shown = []        # the shortcuts another app held when the one-time notice said so
 //!                                   # (written only when not empty)

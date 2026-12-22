@@ -3410,7 +3410,15 @@ fn the_app_language_switches_live_both_ways() {
     let names: Vec<String> = CHOICES.iter().map(ToString::to_string).collect();
     assert_eq!(
         names,
-        ["Your language (English)", "English", "\u{200F}العربية"]
+        [
+            "Your language (English)",
+            "English",
+            "\u{200F}العربية",
+            "Español",
+            "Français",
+            "Deutsch",
+            "Português"
+        ]
     );
     assert!(shot::texts(view(&s)).iter().any(|t| t == "App language"));
     update(&mut s, Message::AppLanguage(Choice("ar")));
@@ -3491,7 +3499,7 @@ fn long_arabic_descriptions_at_three_widths_match_their_golden_images() {
     app_language::set(Lang::En);
 }
 
-/// No text of any page is drawn past its own box, in English and in Arabic,
+/// No text of any page is drawn past its own box, in every app language,
 /// at the smallest, the usual and a wide window (a wrapped Arabic line with a
 /// Latin name in it was wider than its column: its first words were cut off
 /// at the row's right edge, #37). Tall: every row on screen, none scrolled.
@@ -3500,7 +3508,7 @@ fn no_text_is_drawn_past_its_box_on_any_page() {
     use crate::features::settings::state::MIN_WIDTH;
     use crate::shared::app_language::{self, Choice, Lang};
     let mut past = Vec::new();
-    for language in ["en", "ar"] {
+    for language in Lang::ALL.map(Lang::code) {
         let (mut s, _) = state(None);
         s.draft.labs = Labs::all_on();
         s.draft.look.theme = LookTheme::Custom;
@@ -3510,7 +3518,7 @@ fn no_text_is_drawn_past_its_box_on_any_page() {
             update(&mut s, Message::Section(section));
             for width in [MIN_WIDTH, WINDOW_SIZE.width, 1400.0] {
                 let size = Size::new(width, 3000.0);
-                let found = shot::drawn_past_their_box(view(&s), size);
+                let found = shot::unreadable(|| view(&s), size);
                 if std::env::var_os("OPENCIRCLE_RENDER_DIR").is_some() {
                     let name = format!("widths-{language}-{section:?}-{width}");
                     let _ = shot::save(&name, view(&s), Size::new(width, 900.0));
@@ -4931,7 +4939,7 @@ fn w02_13_the_widget_size_row_matches_its_golden_images() {
 /// F13-7: Arabic matches through the alef forms, ta marbuta, alef maqsura and the vowel marks.
 #[test]
 fn f13_arabic_search_ignores_alef_forms_vowel_marks_and_case() {
-    use super::search::fold;
+    use crate::shared::app_language::fold;
     assert_eq!(fold("أحمد"), fold("احمد"));
     assert_eq!(fold("إعدادات"), fold("اعدادات"));
     assert_eq!(fold("مدرسة"), fold("مدرسه"));

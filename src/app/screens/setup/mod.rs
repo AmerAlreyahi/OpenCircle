@@ -116,7 +116,7 @@ fn words(fault: &Fault) -> String {
 }
 
 /// The language the window speaks: Windows' display language when the app
-/// has it (Arabic), else English (`OPENCIRCLE_TEST_LANGUAGE` stands in for
+/// has it, else English (`OPENCIRCLE_TEST_LANGUAGE` stands in for
 /// Windows' in tests: `sys::locale::language`).
 fn language() -> Lang {
     Lang::of(&crate::shared::platform::sys::locale::language()).unwrap_or(Lang::En)

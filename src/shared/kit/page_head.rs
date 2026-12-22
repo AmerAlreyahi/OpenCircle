@@ -27,9 +27,22 @@ pub fn page_head<'a, Message: 'a>(
             border: Border::default().rounded(radius::DRAWER - 6.0),
             ..container::Style::default()
         });
-    let mut second = super::dir::row([sub(Role::PAGE_SUB, line).into()])
-        .spacing(10)
-        .align_y(Center);
+    let words = sub(Role::PAGE_SUB, line);
+    // beside a link the line takes only what the link leaves, and wraps (a long
+    // French line squeezed the link to a few px); as wide as its words at most.
+    // Left to right only: the Arabic head is mirrored as a whole and fits.
+    let words: Element<'a, Message> = match after.is_some() && !super::dir::rtl() {
+        true => {
+            let face = super::text::font(Role::PAGE_SUB);
+            let drawn = super::text::width(line, super::text::size(Role::PAGE_SUB), face);
+            container(words)
+                .width(iced::Fill)
+                .max_width(drawn.ceil() + 1.0)
+                .into()
+        }
+        false => words.into(),
+    };
+    let mut second = super::dir::row([words]).spacing(10).align_y(Center);
     if let Some(after) = after {
         second = second.push(after);
     }

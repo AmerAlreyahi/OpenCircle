@@ -1,26 +1,34 @@
-//! THE string table: every word Settings and onboarding show, in English
-//! (the source) and Arabic. One entry per string:
+//! THE string table: every word the app shows, in English (the source),
+//! Arabic, Spanish, French, German and Portuguese (Brazil). One entry per
+//! string, the languages in `Lang`'s order:
 //!
 //!     key: "English"
-//!         | "Arabic";
+//!         | "Arabic"
+//!         | "Spanish"
+//!         | "French"
+//!         | "German"
+//!         | "Portuguese";
 //!
 //! To correct a wording, change its text here (nothing else). `{}` is a value
 //! filled in at run time (`app_language::fmt`). Keep the keys: code names them.
 //! Arabic: Modern Standard Arabic, Western digits, product and technical names
 //! in Latin (ARABIC_UI_SPEC.md §6). Seeded from the approved design table
-//! (ARABIC_STRINGS.md, 2026-11-11).
+//! (ARABIC_STRINGS.md, 2026-11-11). The other four: `strings-translated-1.0.1.json`
+//! (2026-12-22), Brazilian Portuguese, product and technical names in Latin.
 
-/// Builds `S` (one key per entry) and the table (`[English, Arabic]` per
-/// key; every Arabic string led by a right-to-left mark).
+/// Builds `S` (one key per entry) and the table (one string per `Lang` per
+/// key; every Arabic string led by a right-to-left mark). A key without all
+/// six does not compile.
 macro_rules! strings {
-    ($($key:ident: $en:literal | $ar:literal;)*) => {
+    ($($key:ident: $en:literal | $ar:literal | $es:literal | $fr:literal | $de:literal | $pt:literal;)*) => {
         /// A string of the table (`app_language::tr`).
         #[allow(non_camel_case_types)]
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         #[repr(u16)]
         pub enum S { $($key),* }
 
-        pub(super) const TABLE: &[[&str; 2]] = &[$([$en, concat!("\u{200F}", $ar)]),*];
+        pub(super) const TABLE: &[[&str; 6]] =
+            &[$([$en, concat!("\u{200F}", $ar), $es, $fr, $de, $pt]),*];
 
         /// Every key's name, in table order (the tests).
         #[cfg(test)]
@@ -30,3248 +38,9670 @@ macro_rules! strings {
 
 strings! {
     win_search_ph: "Search settings"
-        | "ابحث في الإعدادات";
+        | "ابحث في الإعدادات"
+        | "Buscar en configuración"
+        | "Rechercher dans les paramètres"
+        | "Einstellungen durchsuchen"
+        | "Buscar configurações";
     win_search_none: "Nothing found"
-        | "لا نتائج";
+        | "لا نتائج"
+        | "Sin resultados"
+        | "Aucun résultat"
+        | "Nichts gefunden"
+        | "Nada encontrado";
     win_search_keys: "Enter opens · ↑↓ move · Esc closes"
-        | "Enter للفتح · ↑↓ للتنقل · Esc للإغلاق";
+        | "Enter للفتح · ↑↓ للتنقل · Esc للإغلاق"
+        | "Enter abre · ↑↓ navega · Esc cierra"
+        | "Enter ouvre · ↑↓ déplace · Esc ferme"
+        | "Enter öffnet · ↑↓ bewegt · Esc schließt"
+        | "Enter abre · ↑↓ move · Esc fecha";
     win_title: "OpenCircle Settings"
-        | "إعدادات OpenCircle";
+        | "إعدادات OpenCircle"
+        | "Configuración de OpenCircle"
+        | "Paramètres d’OpenCircle"
+        | "OpenCircle-Einstellungen"
+        | "Configurações do OpenCircle";
     win_pill_one: "1 problem to fix before saving"
-        | "مشكلة واحدة يجب إصلاحها قبل الحفظ";
+        | "مشكلة واحدة يجب إصلاحها قبل الحفظ"
+        | "1 problema por corregir antes de guardar"
+        | "1 problème à corriger avant d’enregistrer"
+        | "1 Problem vor dem Speichern beheben"
+        | "1 problema para corrigir antes de salvar";
     win_pill_two: "2 problems to fix before saving"
-        | "مشكلتان يجب إصلاحهما قبل الحفظ";
+        | "مشكلتان يجب إصلاحهما قبل الحفظ"
+        | "2 problemas por corregir antes de guardar"
+        | "2 problèmes à corriger avant d’enregistrer"
+        | "2 Probleme vor dem Speichern beheben"
+        | "2 problemas para corrigir antes de salvar";
     nav_general: "General"
-        | "عام";
+        | "عام"
+        | "General"
+        | "Général"
+        | "Allgemein"
+        | "Geral";
     nav_appearance: "Appearance"
-        | "المظهر";
+        | "المظهر"
+        | "Apariencia"
+        | "Apparence"
+        | "Darstellung"
+        | "Aparência";
     nav_look: "Circle to Search"
-        | "البحث بالدائرة";
+        | "البحث بالدائرة"
+        | "Rodea para buscar"
+        | "Entourer pour chercher"
+        | "Circle to Search"
+        | "Circule para Pesquisar";
     nav_ai: "Ask AI"
-        | "اسأل الذكاء الاصطناعي";
+        | "اسأل الذكاء الاصطناعي"
+        | "Preguntar a la AI"
+        | "Demander à l’AI"
+        | "AI fragen"
+        | "Perguntar à AI";
     nav_text: "Text reading"
-        | "قراءة النص";
+        | "قراءة النص"
+        | "Lectura de texto"
+        | "Lecture de texte"
+        | "Texterkennung"
+        | "Leitura de texto";
     nav_translate: "Translate"
-        | "الترجمة";
+        | "الترجمة"
+        | "Traducir"
+        | "Traduire"
+        | "Übersetzen"
+        | "Traduzir";
     nav_snip: "Snip"
-        | "لقطة الشاشة";
+        | "لقطة الشاشة"
+        | "Snip"
+        | "Snip"
+        | "Snip"
+        | "Snip";
     nav_history: "History"
-        | "السجل";
+        | "السجل"
+        | "Historial"
+        | "Historique"
+        | "Verlauf"
+        | "Histórico";
     nav_shortcuts: "Shortcuts"
-        | "الاختصارات";
+        | "الاختصارات"
+        | "Atajos"
+        | "Raccourcis"
+        | "Tastenkürzel"
+        | "Atalhos";
     nav_privacy: "Privacy & data"
-        | "الخصوصية والبيانات";
+        | "الخصوصية والبيانات"
+        | "Privacidad y datos"
+        | "Confidentialité et données"
+        | "Datenschutz & Daten"
+        | "Privacidade e dados";
     nav_about: "About"
-        | "حول";
+        | "حول"
+        | "Acerca de"
+        | "À propos"
+        | "Über"
+        | "Sobre";
     nav_labs: "Labs"
-        | "ميزات تجريبية";
+        | "ميزات تجريبية"
+        | "Labs"
+        | "Labs"
+        | "Labs"
+        | "Labs";
     nav_exp: "Exp"
-        | "تجريبي";
+        | "تجريبي"
+        | "Exp"
+        | "Exp"
+        | "Exp"
+        | "Exp";
     c_off: "Off"
-        | "إيقاف";
+        | "إيقاف"
+        | "Desactivado"
+        | "Désactivé"
+        | "Aus"
+        | "Desativado";
     c_on: "On"
-        | "تشغيل";
+        | "تشغيل"
+        | "Activado"
+        | "Activé"
+        | "Ein"
+        | "Ativado";
     c_browse: "Browse…"
-        | "استعراض…";
+        | "استعراض…"
+        | "Examinar…"
+        | "Parcourir…"
+        | "Durchsuchen…"
+        | "Procurar…";
     c_reset: "Reset"
-        | "إعادة تعيين";
+        | "إعادة تعيين"
+        | "Restablecer"
+        | "Réinitialiser"
+        | "Zurücksetzen"
+        | "Redefinir";
     c_open_history: "Open History"
-        | "فتح السجل";
+        | "فتح السجل"
+        | "Abrir historial"
+        | "Ouvrir l’Historique"
+        | "Verlauf öffnen"
+        | "Abrir Histórico";
     c_play_preview: "Play preview"
-        | "تشغيل المعاينة";
+        | "تشغيل المعاينة"
+        | "Ver vista previa"
+        | "Lire l’aperçu"
+        | "Vorschau abspielen"
+        | "Reproduzir prévia";
     c_preview: "Preview"
-        | "معاينة";
+        | "معاينة"
+        | "Vista previa"
+        | "Aperçu"
+        | "Vorschau"
+        | "Prévia";
     c_prev_preview: "Previous preview"
-        | "المعاينة السابقة";
+        | "المعاينة السابقة"
+        | "Vista previa anterior"
+        | "Aperçu précédent"
+        | "Vorherige Vorschau"
+        | "Prévia anterior";
     c_next_preview: "Next preview"
-        | "المعاينة التالية";
+        | "المعاينة التالية"
+        | "Vista previa siguiente"
+        | "Aperçu suivant"
+        | "Nächste Vorschau"
+        | "Próxima prévia";
     c_not_set: "Not set"
-        | "غير معيّن";
+        | "غير معيّن"
+        | "Sin definir"
+        | "Non défini"
+        | "Nicht festgelegt"
+        | "Não definido";
     c_press_keys: "Press keys…"
-        | "اضغط المفاتيح…";
+        | "اضغط المفاتيح…"
+        | "Presiona teclas…"
+        | "Appuyez sur les touches…"
+        | "Tasten drücken…"
+        | "Pressione as teclas…";
     g_lang: "App language"
-        | "لغة التطبيق";
+        | "لغة التطبيق"
+        | "Idioma de la app"
+        | "Langue de l’application"
+        | "App-Sprache"
+        | "Idioma do app";
     g_lang_desc: "The language of OpenCircle’s windows and menus. Your language is the one you picked in setup"
-        | "لغة نوافذ OpenCircle وقوائمه. «لغتك» هي التي اخترتها عند الإعداد";
+        | "لغة نوافذ OpenCircle وقوائمه. «لغتك» هي التي اخترتها عند الإعداد"
+        | "El idioma de ventanas y menús de OpenCircle. Tu idioma es el elegido en la configuración inicial"
+        | "Langue des fenêtres et menus d’OpenCircle. Votre langue est celle choisie à l’installation"
+        | "Sprache der Fenster und Menüs von OpenCircle. Die eigene Sprache stammt aus der Einrichtung"
+        | "O idioma das janelas e menus do OpenCircle. Seu idioma é o escolhido na configuração";
     g_widget_size: "Widget size"
-        | "حجم الأدوات";
+        | "حجم الأدوات"
+        | "Tamaño de widgets"
+        | "Taille des widgets"
+        | "Widget-Größe"
+        | "Tamanho dos widgets";
     g_size_s: "S"
+        | "S"
+        | "S"
+        | "S"
+        | "S"
         | "S";
     g_size_m: "M"
+        | "M"
+        | "M"
+        | "M"
+        | "M"
         | "M";
     g_size_l: "L"
+        | "L"
+        | "L"
+        | "L"
+        | "L"
         | "L";
     g_size_xl: "XL"
+        | "XL"
+        | "XL"
+        | "XL"
+        | "XL"
         | "XL";
     g_widget_size_d: "How big the floating bars, toolbars and cards are"
-        | "حجم الأشرطة وأدوات الالتقاط والبطاقات العائمة";
+        | "حجم الأشرطة وأدوات الالتقاط والبطاقات العائمة"
+        | "Tamaño de barras flotantes, herramientas y tarjetas"
+        | "Taille des barres flottantes, barres d’outils et cartes"
+        | "Größe der schwebenden Leisten, Werkzeugleisten und Karten"
+        | "Tamanho das barras flutuantes, ferramentas e cartões";
     // the App language list: "your language" names the language it is now,
     // then each UI language in its own name (`Lang::endonym`: lang_en, lang_ar)
     g_lang_yours: "Your language ({})"
-        | "لغتك ({})";
+        | "لغتك ({})"
+        | "Tu idioma ({})"
+        | "Votre langue ({})"
+        | "Eigene Sprache ({})"
+        | "Seu idioma ({})";
     g_default: "Default action"
-        | "الإجراء الافتراضي";
+        | "الإجراء الافتراضي"
+        | "Acción predeterminada"
+        | "Action par défaut"
+        | "Standardaktion"
+        | "Ação padrão";
     g_default_desc: "What Enter does after you select something"
-        | "ما يفعله Enter بعد أن تحدد شيئًا";
+        | "ما يفعله Enter بعد أن تحدد شيئًا"
+        | "Qué hace Enter tras seleccionar algo"
+        | "Action de la touche Enter après une sélection"
+        | "Aktion für Enter nach einer Auswahl"
+        | "O que Enter faz após você selecionar algo";
     g_default_search: "Search"
-        | "بحث";
+        | "بحث"
+        | "Buscar"
+        | "Rechercher"
+        | "Suchen"
+        | "Pesquisar";
     g_default_ai: "Ask AI"
-        | "الذكاء الاصطناعي";
+        | "الذكاء الاصطناعي"
+        | "Preguntar a la AI"
+        | "Demander à l’AI"
+        | "AI fragen"
+        | "Perguntar à AI";
     g_default_text: "Copy text"
-        | "نسخ النص";
+        | "نسخ النص"
+        | "Copiar texto"
+        | "Copier le texte"
+        | "Text kopieren"
+        | "Copiar texto";
     g_default_copy: "Copy image"
-        | "نسخ الصورة";
+        | "نسخ الصورة"
+        | "Copiar imagen"
+        | "Copier l’image"
+        | "Bild kopieren"
+        | "Copiar imagem";
     g_start_win: "Start OpenCircle when Windows starts"
-        | "تشغيل OpenCircle عند بدء Windows";
+        | "تشغيل OpenCircle عند بدء Windows"
+        | "Iniciar OpenCircle con Windows"
+        | "Lancer OpenCircle au démarrage de Windows"
+        | "OpenCircle mit Windows starten"
+        | "Iniciar o OpenCircle com o Windows";
     g_start_linux: "Start OpenCircle when you log in"
-        | "تشغيل OpenCircle عند تسجيل الدخول";
+        | "تشغيل OpenCircle عند تسجيل الدخول"
+        | "Iniciar OpenCircle al iniciar sesión"
+        | "Lancer OpenCircle à la connexion"
+        | "OpenCircle bei Anmeldung starten"
+        | "Iniciar o OpenCircle ao fazer login";
     g_start_desc: "OpenCircle waits in the tray, with no window"
-        | "ينتظر OpenCircle في علبة النظام دون أي نافذة";
+        | "ينتظر OpenCircle في علبة النظام دون أي نافذة"
+        | "OpenCircle espera en la bandeja del sistema, sin ventana"
+        | "OpenCircle reste dans la zone de notification, sans fenêtre"
+        | "OpenCircle wartet ohne Fenster im Infobereich"
+        | "O OpenCircle fica na bandeja do sistema, sem janela";
     g_folder: "Save folder"
-        | "مجلد الحفظ";
+        | "مجلد الحفظ"
+        | "Carpeta de guardado"
+        | "Dossier d’enregistrement"
+        | "Speicherordner"
+        | "Pasta de salvamento";
     g_folder_tip_browse: "Choose the save folder"
-        | "اختيار مجلد الحفظ";
+        | "اختيار مجلد الحفظ"
+        | "Elegir carpeta de guardado"
+        | "Choisir le dossier d’enregistrement"
+        | "Speicherordner wählen"
+        | "Escolher pasta de salvamento";
     g_update: "Keep OpenCircle up to date"
-        | "إبقاء OpenCircle محدّثًا";
+        | "إبقاء OpenCircle محدّثًا"
+        | "Mantener OpenCircle actualizado"
+        | "Maintenir OpenCircle à jour"
+        | "OpenCircle aktuell halten"
+        | "Manter o OpenCircle atualizado";
     g_update_desc: "Downloads new versions in the background; they install when OpenCircle restarts. Sends only the version request: nothing about you or your screen"
-        | "ينزّل الإصدارات الجديدة في الخلفية، وتُثبَّت عند إعادة تشغيل OpenCircle. لا يُرسل سوى طلب الإصدار: لا شيء عنك أو عن شاشتك";
+        | "ينزّل الإصدارات الجديدة في الخلفية، وتُثبَّت عند إعادة تشغيل OpenCircle. لا يُرسل سوى طلب الإصدار: لا شيء عنك أو عن شاشتك"
+        | "Descarga versiones nuevas en segundo plano; se instalan al reiniciar OpenCircle. Solo envía la consulta de versión: nada sobre ti ni tu pantalla"
+        | "Télécharge les nouvelles versions en arrière-plan ; installation au redémarrage d’OpenCircle. N’envoie que la demande de version : rien sur vous ni votre écran"
+        | "Lädt neue Versionen im Hintergrund; Installation beim Neustart. Sendet nur die Versionsanfrage: keine persönlichen oder Bildschirmdaten"
+        | "Baixa novas versões em segundo plano; elas instalam ao reiniciar o OpenCircle. Envia só o pedido de versão: nada sobre você ou sua tela";
     g_updates_check: "Check now"
-        | "التحقق الآن";
+        | "التحقق الآن"
+        | "Buscar ahora"
+        | "Vérifier"
+        | "Jetzt prüfen"
+        | "Verificar agora";
     a_reduce: "Reduce animations"
-        | "تقليل الحركة";
+        | "تقليل الحركة"
+        | "Reducir animaciones"
+        | "Réduire les animations"
+        | "Animationen reduzieren"
+        | "Reduzir animações";
     a_reduce_off: "Off"
-        | "متوقف";
+        | "متوقف"
+        | "Desactivado"
+        | "Désactivé"
+        | "Aus"
+        | "Desativado";
     a_themes: "App and widget themes (12 palettes)"
-        | "سمات التطبيق والأدوات (12 لوحة ألوان)";
+        | "سمات التطبيق والأدوات (12 لوحة ألوان)"
+        | "Temas de la app y widgets (12 paletas)"
+        | "Thèmes d’application et widgets (12 palettes)"
+        | "App- & Widget-Designs (12 Paletten)"
+        | "Temas do app e widgets (12 paletas)";
     a_themes_desc: "The Settings window and every floating widget; a light card turns light mode on"
-        | "نافذة الإعدادات وكل أداة عائمة؛ البطاقة الفاتحة تفعّل الوضع الفاتح";
+        | "نافذة الإعدادات وكل أداة عائمة؛ البطاقة الفاتحة تفعّل الوضع الفاتح"
+        | "La ventana de Configuración y cada widget flotante; una tarjeta clara activa el modo claro"
+        | "Fenêtre Paramètres et widgets flottants ; une carte claire active le mode clair"
+        | "Einstellungsfenster und alle schwebenden Widgets; eine helle Karte aktiviert den hellen Modus"
+        | "A janela Configurações e todo widget flutuante; um cartão claro ativa o modo claro";
     th_sapphire: "Sapphire"
-        | "الياقوت";
+        | "الياقوت"
+        | "Zafiro"
+        | "Saphir"
+        | "Saphir"
+        | "Safira";
     th_sapphire_d: "Deep cobalt blue"
-        | "أزرق كوبالتي عميق";
+        | "أزرق كوبالتي عميق"
+        | "Azul cobalto intenso"
+        | "Bleu cobalt profond"
+        | "Tiefes Kobaltblau"
+        | "Azul-cobalto profundo";
     th_obsidian: "Obsidian"
-        | "السَّبَج";
+        | "السَّبَج"
+        | "Obsidiana"
+        | "Obsidienne"
+        | "Obsidian"
+        | "Obsidiana";
     th_obsidian_d: "Smoked dark charcoal"
-        | "فحمي داكن مدخّن";
+        | "فحمي داكن مدخّن"
+        | "Carbón oscuro ahumado"
+        | "Anthracite sombre fumé"
+        | "Rauchiges Anthrazit"
+        | "Carvão escuro fumê";
     th_mica: "Mica Slate"
-        | "الأردواز";
+        | "الأردواز"
+        | "Pizarra Mica"
+        | "Ardoise Mica"
+        | "Mica-Schiefer"
+        | "Mica Ardósia";
     th_mica_d: "Cool slate grey"
-        | "رمادي أردوازي بارد";
+        | "رمادي أردوازي بارد"
+        | "Gris pizarra frío"
+        | "Gris ardoise froid"
+        | "Kühles Schiefergrau"
+        | "Cinza-ardósia frio";
     th_titanium: "Titanium"
-        | "التيتانيوم";
+        | "التيتانيوم"
+        | "Titanio"
+        | "Titane"
+        | "Titan"
+        | "Titânio";
     th_titanium_d: "Warm brushed gunmetal"
-        | "معدني مصقول دافئ";
+        | "معدني مصقول دافئ"
+        | "Acero cepillado cálido"
+        | "Métal brossé chaud"
+        | "Warmes gebürstetes Metall"
+        | "Grafite escovado quente";
     th_amethyst: "Amethyst"
-        | "الجَمَشت";
+        | "الجَمَشت"
+        | "Amatista"
+        | "Améthyste"
+        | "Amethyst"
+        | "Ametista";
     th_amethyst_d: "Velvet iris & violet"
-        | "بنفسجي مخملي";
+        | "بنفسجي مخملي"
+        | "Iris y violeta aterciopelado"
+        | "Iris velours et violet"
+        | "Samtiges Iris & Violett"
+        | "Íris e violeta aveludado";
     th_emerald: "Emerald"
-        | "الزمرّد";
+        | "الزمرّد"
+        | "Esmeralda"
+        | "Émeraude"
+        | "Smaragd"
+        | "Esmeralda";
     th_emerald_d: "Deep forest jade"
-        | "أخضر يشمي عميق";
+        | "أخضر يشمي عميق"
+        | "Jade bosque profundo"
+        | "Jade forêt profond"
+        | "Tiefes Wald-Jade"
+        | "Verde-jade profundo";
     th_rose: "Rose Quartz"
-        | "الكوارتز الوردي";
+        | "الكوارتز الوردي"
+        | "Cuarzo rosa"
+        | "Quartz rose"
+        | "Rosenquarz"
+        | "Quartzo Rosa";
     th_rose_d: "Warm dusk crimson"
-        | "قرمزي كالغسق";
+        | "قرمزي كالغسق"
+        | "Carmesí cálido al ocaso"
+        | "Cramoisi crépusculaire"
+        | "Warmes Abendrot-Karmin"
+        | "Carmesim quente";
     th_graphite: "Graphite"
-        | "الجرافيت";
+        | "الجرافيت"
+        | "Grafito"
+        | "Graphite"
+        | "Graphit"
+        | "Grafite";
     th_graphite_d: "Calm neutral carbon"
-        | "كربوني محايد هادئ";
+        | "كربوني محايد هادئ"
+        | "Carbón neutro sereno"
+        | "Carbone neutre et calme"
+        | "Ruhiges neutrales Carbon"
+        | "Carbono neutro suave";
     th_midnight: "Midnight OLED"
-        | "منتصف الليل OLED";
+        | "منتصف الليل OLED"
+        | "Medianoche OLED"
+        | "Minuit OLED"
+        | "Mitternacht OLED"
+        | "Meia-noite OLED";
     th_midnight_d: "Pitch-black high contrast"
-        | "أسود حالك بتباين عالٍ";
+        | "أسود حالك بتباين عالٍ"
+        | "Negro puro de alto contraste"
+        | "Noir absolu contrasté"
+        | "Tiefschwarz mit hohem Kontrast"
+        | "Preto absoluto alto contraste";
     th_frost: "Arctic Frost"
-        | "الصقيع القطبي";
+        | "الصقيع القطبي"
+        | "Escarcha ártica"
+        | "Givre arctique"
+        | "Arktischer Frost"
+        | "Gelo Ártico";
     th_frost_d: "Pale icy blue"
-        | "أزرق جليدي فاتح";
+        | "أزرق جليدي فاتح"
+        | "Azul hielo pálido"
+        | "Bleu glacé pâle"
+        | "Blasses Eisblau"
+        | "Azul-gelo claro";
     th_daylight: "Daylight"
-        | "ضوء النهار";
+        | "ضوء النهار"
+        | "Luz de día"
+        | "Lumière du jour"
+        | "Tageslicht"
+        | "Luz do Dia";
     th_daylight_d: "Crisp alabaster light"
-        | "فاتح مرمري ناصع";
+        | "فاتح مرمري ناصع"
+        | "Claro alabastro nítido"
+        | "Clair albâtre net"
+        | "Klares Alabaster-Hell"
+        | "Alabastro claro nítido";
     th_sandstone: "Sandstone"
-        | "الحجر الرملي";
+        | "الحجر الرملي"
+        | "Arenisca"
+        | "Grès"
+        | "Sandstein"
+        | "Arenito";
     th_sandstone_d: "Warm paper & dune ivory"
-        | "عاجي دافئ كالورق";
+        | "عاجي دافئ كالورق"
+        | "Marfil cálido papel y duna"
+        | "Papier chaud et ivoire"
+        | "Warmes Papier & Dünen-Elfenbein"
+        | "Papel quente e marfim";
     a_looks: "Active look screen borders"
-        | "حواف الشاشة أثناء العمل";
+        | "حواف الشاشة أثناء العمل"
+        | "Bordes de pantalla activos"
+        | "Bordures d’écran actives"
+        | "Aktive Bildschirmränder"
+        | "Bordas de tela ativas";
     a_looks_desc: "The screen edge and the accent while OpenCircle is open"
-        | "حافة الشاشة ولون التمييز أثناء فتح OpenCircle";
+        | "حافة الشاشة ولون التمييز أثناء فتح OpenCircle"
+        | "El borde de pantalla y el acento mientras OpenCircle está abierto"
+        | "Bord d’écran et accentuation quand OpenCircle est ouvert"
+        | "Bildschirmrand und Akzent bei geöffnetem OpenCircle"
+        | "A borda da tela e a cor de destaque com o OpenCircle aberto";
     lk_glow: "Sapphire Glow"
-        | "توهّج الياقوت";
+        | "توهّج الياقوت"
+        | "Brillo zafiro"
+        | "Lueur Saphir"
+        | "Saphir-Leuchten"
+        | "Brilho Safira";
     lk_glow_d: "Sapphire blue to indigo glow round the screen"
-        | "توهّج من الأزرق الياقوتي إلى النيلي حول الشاشة";
+        | "توهّج من الأزرق الياقوتي إلى النيلي حول الشاشة"
+        | "Brillo de azul zafiro a índigo alrededor de la pantalla"
+        | "Lueur bleu saphir à indigo autour de l’écran"
+        | "Saphirblau bis Indigo rund um den Bildschirm"
+        | "Brilho de azul-safira a índigo ao redor da tela";
     lk_glow_b: "Default"
-        | "افتراضي";
+        | "افتراضي"
+        | "Predeterminado"
+        | "Par défaut"
+        | "Standard"
+        | "Padrão";
     lk_spectrum: "Spectrum"
-        | "الطيف";
+        | "الطيف"
+        | "Espectro"
+        | "Spectre"
+        | "Spektrum"
+        | "Espectro";
     lk_spectrum_d: "Multi-colour rainbow glow"
-        | "توهّج بألوان قوس قزح";
+        | "توهّج بألوان قوس قزح"
+        | "Brillo arcoíris multicolor"
+        | "Lueur arc-en-ciel multicolore"
+        | "Mehrfarbiges Regenbogen-Leuchten"
+        | "Brilho arco-íris multicolorido";
     lk_spectrum_b: "Vivid"
-        | "زاهٍ";
+        | "زاهٍ"
+        | "Vívido"
+        | "Vif"
+        | "Lebhaft"
+        | "Vívido";
     lk_aurora: "Aurora Borealis"
-        | "الشفق القطبي";
+        | "الشفق القطبي"
+        | "Aurora boreal"
+        | "Aurore boréale"
+        | "Aurora Borealis"
+        | "Aurora Boreal";
     lk_aurora_d: "Northern emerald, teal & violet ribbon"
-        | "شريط زمردي وفيروزي وبنفسجي";
+        | "شريط زمردي وفيروزي وبنفسجي"
+        | "Cinta nórdica esmeralda, turquesa y violeta"
+        | "Ruban émeraude, sarcelle et violet"
+        | "Nordlichtband in Smaragd, Petrol & Violett"
+        | "Faixa esmeralda, azul-petróleo e violeta";
     lk_aurora_b: "New"
-        | "جديد";
+        | "جديد"
+        | "Nuevo"
+        | "Nouveau"
+        | "Neu"
+        | "Novo";
     lk_horizon: "Horizon Pulse"
-        | "نبض الأفق";
+        | "نبض الأفق"
+        | "Pulso horizonte"
+        | "Pulse Horizon"
+        | "Horizont-Puls"
+        | "Pulso do Horizonte";
     lk_horizon_d: "Soft light along the top & bottom"
-        | "ضوء ناعم على الحافتين العليا والسفلى";
+        | "ضوء ناعم على الحافتين العليا والسفلى"
+        | "Luz suave arriba y abajo"
+        | "Lumière douce en haut et en bas"
+        | "Sanftes Licht oben & unten"
+        | "Luz suave no topo e na base";
     lk_horizon_b: "Calm"
-        | "هادئ";
+        | "هادئ"
+        | "Sereno"
+        | "Calme"
+        | "Ruhig"
+        | "Calmo";
     lk_sunset: "Sunset Flare"
-        | "وهج الغروب";
+        | "وهج الغروب"
+        | "Destello ocaso"
+        | "Éclat du couchant"
+        | "Abendrot"
+        | "Luz do Pôr do Sol";
     lk_sunset_d: "Warm amber, coral & magenta horizon"
-        | "أفق كهرماني ومرجاني وأرجواني دافئ";
+        | "أفق كهرماني ومرجاني وأرجواني دافئ"
+        | "Horizonte ámbar, coral y magenta"
+        | "Horizon ambre, corail et magenta"
+        | "Warmer Bernstein-, Korallen- & Magenta-Horizont"
+        | "Horizonte âmbar, coral e magenta";
     lk_sunset_b: "Warm"
-        | "دافئ";
+        | "دافئ"
+        | "Cálido"
+        | "Chaud"
+        | "Warm"
+        | "Quente";
     lk_ocean: "Ocean Ripple"
-        | "تموّج المحيط";
+        | "تموّج المحيط"
+        | "Ola oceánica"
+        | "Onde océane"
+        | "Ozeanwelle"
+        | "Onda do Oceano";
     lk_ocean_d: "Bioluminescent aqua & deep azure"
-        | "أزرق مائي متلألئ ولازوردي عميق";
+        | "أزرق مائي متلألئ ولازوردي عميق"
+        | "Aguamarina bioluminiscente y azul profundo"
+        | "Aqua bioluminescent et azur profond"
+        | "Leuchtendes Aqua & tiefes Azur"
+        | "Água bioluminescente e azul profundo";
     lk_ocean_b: "Cool"
-        | "بارد";
+        | "بارد"
+        | "Frío"
+        | "Frais"
+        | "Kühl"
+        | "Frio";
     lk_neon: "Cyber Neon"
-        | "نيون رقمي";
+        | "نيون رقمي"
+        | "Neón cibernético"
+        | "Cyber Néon"
+        | "Cyber-Neon"
+        | "Cyber Neon";
     lk_neon_d: "High-energy electric cyan & hot pink"
-        | "سماوي كهربائي ووردي متّقد";
+        | "سماوي كهربائي ووردي متّقد"
+        | "Cian eléctrico y rosa intenso"
+        | "Cyan électrique et rose vif"
+        | "Intensives Cyan & grelles Pink"
+        | "Ciano elétrico e rosa vibrante";
     lk_neon_b: "Vibrant"
-        | "نابض";
+        | "نابض"
+        | "Vibrante"
+        | "Vibrant"
+        | "Kräftig"
+        | "Vibrante";
     lk_solar: "Solar Gold"
-        | "الذهب الشمسي";
+        | "الذهب الشمسي"
+        | "Oro solar"
+        | "Or solaire"
+        | "Sonnengold"
+        | "Ouro Solar";
     lk_solar_d: "Champagne gold & warm white lustre"
-        | "ذهبي شمباني بلمعان أبيض دافئ";
+        | "ذهبي شمباني بلمعان أبيض دافئ"
+        | "Oro champán y brillo blanco cálido"
+        | "Or champagne et blanc chaud"
+        | "Champagnergold & warmweißer Glanz"
+        | "Dourado champanhe e brilho branco quente";
     lk_solar_b: "Luxury"
-        | "فاخر";
+        | "فاخر"
+        | "Lujo"
+        | "Luxe"
+        | "Edel"
+        | "Luxo";
     lk_hud: "Optical HUD"
-        | "محدِّد التصويب";
+        | "محدِّد التصويب"
+        | "HUD óptico"
+        | "HUD optique"
+        | "Optisches HUD"
+        | "HUD Óptico";
     lk_hud_d: "Precision viewfinder corner brackets"
-        | "أقواس زوايا دقيقة كعدسة الكاميرا";
+        | "أقواس زوايا دقيقة كعدسة الكاميرا"
+        | "Esquinas de visor de precisión"
+        | "Coins de viseur de précision"
+        | "Präzise Sucher-Eckklammern"
+        | "Cantos de precisão estilo visor";
     lk_hud_b: "Minimal"
-        | "بسيط";
+        | "بسيط"
+        | "Minimalista"
+        | "Minimal"
+        | "Minimal"
+        | "Minimal";
     lk_custom: "Custom"
-        | "مخصّص";
+        | "مخصّص"
+        | "Propio"
+        | "Perso"
+        | "Eigene"
+        | "Próprio";
     cu_colours: "Colours"
-        | "الألوان";
+        | "الألوان"
+        | "Colores"
+        | "Couleurs"
+        | "Farben"
+        | "Cores";
     cu_colours_desc: "The screen edge, selection and buttons"
-        | "حافة الشاشة والتحديد والأزرار";
+        | "حافة الشاشة والتحديد والأزرار"
+        | "Borde de pantalla, selección y botones"
+        | "Bord d’écran, sélection et boutons"
+        | "Bildschirmrand, Auswahl und Schaltflächen"
+        | "A borda da tela, seleção e botões";
     cu_colours_two: "Two colours of my own"
-        | "لونان من اختياري";
+        | "لونان من اختياري"
+        | "Dos colores propios"
+        | "Mes deux couleurs"
+        | "Zwei eigene Farben"
+        | "Duas cores próprias";
     cu_two: "Your two colours"
-        | "لوناك";
+        | "لوناك"
+        | "Tus dos colores"
+        | "Vos deux couleurs"
+        | "Eigene zwei Farben"
+        | "Suas duas cores";
     cu_two_desc: "From the top-left corner round to the opposite one"
-        | "من الزاوية العليا اليسرى حتى الزاوية المقابلة";
+        | "من الزاوية العليا اليسرى حتى الزاوية المقابلة"
+        | "De la esquina superior izquierda a la opuesta"
+        | "Du coin supérieur gauche jusqu’au coin opposé"
+        | "Von oben links bis zur gegenüberliegenden Ecke"
+        | "Do canto superior esquerdo ao canto oposto";
     cu_glow: "Glow strength"
-        | "شدّة التوهّج";
+        | "شدّة التوهّج"
+        | "Intensidad del brillo"
+        | "Intensité de la lueur"
+        | "Leuchtstärke"
+        | "Força do brilho";
     cu_glow_desc: "How bright the edge glow is"
-        | "مدى سطوع توهّج الحافة";
+        | "مدى سطوع توهّج الحافة"
+        | "Qué tan intenso es el brillo del borde"
+        | "Luminosité de la lueur de bordure"
+        | "Helligkeit des Randleuchtens"
+        | "Intensidade do brilho na borda";
     cu_dim: "Dim"
-        | "التعتيم";
+        | "التعتيم"
+        | "Atenuación"
+        | "Assombrir"
+        | "Abdunklung"
+        | "Escurecimento";
     cu_dim_desc: "How much the frozen screen darkens"
-        | "مقدار إعتام الشاشة المجمّدة";
+        | "مقدار إعتام الشاشة المجمّدة"
+        | "Cuánto se oscurece la pantalla congelada"
+        | "Degré d’assombrissement de l’écran figé"
+        | "Wie stark der eingefrorene Bildschirm abdunkelt"
+        | "Quanto a tela congelada escurece";
     cu_corners: "Selection corners"
-        | "زوايا التحديد";
+        | "زوايا التحديد"
+        | "Esquinas de selección"
+        | "Coins de sélection"
+        | "Auswahlecken"
+        | "Cantos da seleção";
     cu_corners_desc: "The brackets on a snapped box"
-        | "الأقواس على المربع الملتقط";
+        | "الأقواس على المربع الملتقط"
+        | "Las marcas en un recuadro ajustado"
+        | "Repères d’angle sur un cadre aimanté"
+        | "Klammern am eingerasteten Rahmen"
+        | "Os colchetes na caixa ajustada";
     cu_white: "White"
-        | "أبيض";
+        | "أبيض"
+        | "Blanco"
+        | "Blanc"
+        | "Weiß"
+        | "Branco";
     cu_accent: "Accent"
-        | "لون التمييز";
+        | "لون التمييز"
+        | "Acento"
+        | "Accent"
+        | "Akzent"
+        | "Destaque";
     cu_style: "Corner style"
-        | "شكل الزوايا";
+        | "شكل الزوايا"
+        | "Estilo de esquinas"
+        | "Style des coins"
+        | "Eckstil"
+        | "Estilo dos cantos";
     cu_style_desc: "Four corners, or a frame all round"
-        | "أربع زوايا، أو إطار كامل";
+        | "أربع زوايا، أو إطار كامل"
+        | "Cuatro esquinas o marco completo"
+        | "Quatre coins ou un cadre complet"
+        | "Vier Ecken oder geschlossener Rahmen"
+        | "Quatro cantos ou uma moldura completa";
     cu_corners_opt: "Corners"
-        | "زوايا";
+        | "زوايا"
+        | "Esquinas"
+        | "Coins"
+        | "Ecken"
+        | "Cantos";
     cu_frame: "Frame"
-        | "إطار";
+        | "إطار"
+        | "Marco"
+        | "Cadre"
+        | "Rahmen"
+        | "Moldura";
     cu_edge_for: "Screen edge for"
-        | "حافة الشاشة في";
+        | "حافة الشاشة في"
+        | "Borde de pantalla para"
+        | "Bord d’écran pour"
+        | "Bildschirmrand für"
+        | "Borda da tela para";
     cu_edge_for_desc: "Each mode has its own edge"
-        | "لكل وضع حافته";
+        | "لكل وضع حافته"
+        | "Cada modo tiene su propio borde"
+        | "Chaque mode a sa propre bordure"
+        | "Jeder Modus hat einen eigenen Rand"
+        | "Cada modo tem sua própria borda";
     cu_circle: "Circle"
-        | "الدائرة";
+        | "الدائرة"
+        | "Círculo"
+        | "Cercle"
+        | "Kreis"
+        | "Círculo";
     cu_snip: "Snip"
-        | "اللقطة";
+        | "اللقطة"
+        | "Snip"
+        | "Snip"
+        | "Snip"
+        | "Snip";
     cu_edge: "Edge style"
-        | "نمط الحافة";
+        | "نمط الحافة"
+        | "Estilo de borde"
+        | "Style de bord"
+        | "Randstil"
+        | "Estilo da borda";
     cu_edge_desc: "A soft glow along the screen edge, or none"
-        | "توهّج ناعم على حافة الشاشة، أو بدونه";
+        | "توهّج ناعم على حافة الشاشة، أو بدونه"
+        | "Brillo suave en el borde de la pantalla o ninguno"
+        | "Lueur douce le long de l’écran, ou aucune"
+        | "Sanftes Leuchten am Bildschirmrand oder keins"
+        | "Um brilho suave na borda da tela, ou nenhum";
     cu_glow_opt: "Glow"
-        | "توهّج";
+        | "توهّج"
+        | "Brillo"
+        | "Lueur"
+        | "Leuchten"
+        | "Brilho";
     cu_none: "None"
-        | "بلا";
+        | "بلا"
+        | "Ninguno"
+        | "Aucun"
+        | "Keiner"
+        | "Nenhum";
     l_hero: "Circle to Search"
-        | "البحث بالدائرة";
+        | "البحث بالدائرة"
+        | "Rodea para buscar"
+        | "Entourer pour chercher"
+        | "Circle to Search"
+        | "Circule para Pesquisar";
     l_hero_desc: "Circle anything and search in your browser."
-        | "أحِط أي شيء بدائرة وابحث عنه في متصفحك.";
+        | "أحِط أي شيء بدائرة وابحث عنه في متصفحك."
+        | "Rodea cualquier elemento y búscalo en tu navegador."
+        | "Entourez n’importe quoi et cherchez dans votre navigateur."
+        | "Beliebigen Bereich einkreisen und im Browser suchen."
+        | "Circule qualquer coisa e pesquise no navegador.";
     l_sel: "Selection"
-        | "التحديد";
+        | "التحديد"
+        | "Selección"
+        | "Sélection"
+        | "Auswahl"
+        | "Seleção";
     l_sel_desc: "Snap: a rounded box with corners to drag"
-        | "الالتقاط: مربع مستدير الزوايا تسحب أركانه";
+        | "الالتقاط: مربع مستدير الزوايا تسحب أركانه"
+        | "Ajustar: recuadro redondeado con esquinas ajustables"
+        | "Aimanter : cadre arrondi aux coins ajustables"
+        | "Einrasten: abgerundeter Rahmen mit ziehbaren Ecken"
+        | "Ajustar: caixa arredondada com cantos arrastáveis";
     l_sel_snap: "Snap to box"
-        | "التقاط إلى مربع";
+        | "التقاط إلى مربع"
+        | "Ajustar a recuadro"
+        | "Cadre aimanté"
+        | "Am Rahmen einrasten"
+        | "Ajustar à caixa";
     l_sel_drawn: "As drawn"
-        | "كما رُسم";
+        | "كما رُسم"
+        | "Tal como se dibuja"
+        | "Tel que tracé"
+        | "Wie gezeichnet"
+        | "Como desenhado";
     l_themes: "Themes and screen borders"
-        | "السمات وحواف الشاشة";
+        | "السمات وحواف الشاشة"
+        | "Temas y bordes de pantalla"
+        | "Thèmes et bordures d’écran"
+        | "Designs und Bildschirmränder"
+        | "Temas e bordas da tela";
     l_themes_desc: "All 12 themes and the screen border looks live in Appearance"
-        | "السمات الاثنتا عشرة وأشكال حواف الشاشة كلها في «المظهر»";
+        | "السمات الاثنتا عشرة وأشكال حواف الشاشة كلها في «المظهر»"
+        | "Los 12 temas y estilos de borde están en Apariencia"
+        | "Les 12 thèmes et styles de bordure se trouvent dans Apparence"
+        | "Alle 12 Designs und Bildschirmränder befinden sich unter Darstellung"
+        | "Todos os 12 temas e estilos de borda ficam em Aparência";
     ai_hero_desc: "Ask a question about what is on your screen."
-        | "اطرح سؤالًا عمّا تعرضه شاشتك.";
+        | "اطرح سؤالًا عمّا تعرضه شاشتك."
+        | "Haz una pregunta sobre lo que aparece en tu pantalla."
+        | "Posez une question sur ce qui s’affiche à l’écran."
+        | "Fragen zum aktuellen Bildschirminhalt stellen."
+        | "Faça uma pergunta sobre o que está na sua tela.";
     ai_from: "Answers from"
-        | "مصدر الإجابات";
+        | "مصدر الإجابات"
+        | "Respuestas de"
+        | "Réponses depuis"
+        | "Antworten von"
+        | "Respostas de";
     ai_from_browser: "Google AI Mode in your browser. No key"
-        | "Google AI Mode في متصفحك، دون مفتاح";
+        | "Google AI Mode في متصفحك، دون مفتاح"
+        | "Google AI Mode en tu navegador. Sin clave"
+        | "Google AI Mode dans votre navigateur. Sans clé"
+        | "Google AI Mode im Browser. Kein Schlüssel"
+        | "Google AI Mode no navegador. Sem chave";
     ai_from_desc: "Who answers your questions"
-        | "من يجيب عن أسئلتك";
+        | "من يجيب عن أسئلتك"
+        | "Quién responde a tus preguntas"
+        | "Qui répond à vos questions"
+        | "Wer die Fragen beantwortet"
+        | "Quem responde às suas perguntas";
     ai_browser: "Browser"
-        | "المتصفح";
+        | "المتصفح"
+        | "Navegador"
+        | "Navigateur"
+        | "Browser"
+        | "Navegador";
     ai_provider: "AI provider"
-        | "مزوّد ذكاء اصطناعي";
+        | "مزوّد ذكاء اصطناعي"
+        | "Proveedor de AI"
+        | "Fournisseur AI"
+        | "AI-Anbieter"
+        | "Provedor de AI";
     ai_prov: "Provider"
-        | "المزوّد";
+        | "المزوّد"
+        | "Proveedor"
+        | "Fournisseur"
+        | "Anbieter"
+        | "Provedor";
     ai_prov_desc: "The service that answers, with your key"
-        | "الخدمة التي تجيب، بمفتاحك";
+        | "الخدمة التي تجيب، بمفتاحك"
+        | "El servicio que responde, con tu clave"
+        | "Le service qui répond, avec votre clé"
+        | "Dienst, der mit eigenem Schlüssel antwortet"
+        | "O serviço que responde, com sua chave";
     ai_prov_choose: "Choose a provider"
-        | "اختر مزوّدًا";
+        | "اختر مزوّدًا"
+        | "Elige un proveedor"
+        | "Choisir un fournisseur"
+        | "Anbieter wählen"
+        | "Escolher provedor";
     ai_url: "Server URL"
-        | "عنوان الخادم";
+        | "عنوان الخادم"
+        | "URL del servidor"
+        | "URL du serveur"
+        | "Server-URL"
+        | "URL do servidor";
     ai_url_desc: "Your own server or any compatible API"
-        | "خادمك الخاص أو أي واجهة API متوافقة";
+        | "خادمك الخاص أو أي واجهة API متوافقة"
+        | "Tu propio servidor o cualquier API compatible"
+        | "Votre propre serveur ou toute API compatible"
+        | "Eigener Server oder kompatible API"
+        | "Seu servidor ou qualquer API compatível";
     ai_url_ph: "https://my-server.example/v1"
+        | "https://my-server.example/v1"
+        | "https://my-server.example/v1"
+        | "https://my-server.example/v1"
+        | "https://my-server.example/v1"
         | "https://my-server.example/v1";
     ai_model: "Model"
-        | "النموذج";
+        | "النموذج"
+        | "Modelo"
+        | "Modèle"
+        | "Modell"
+        | "Modelo";
     ai_model_desc: "The model id sent to the provider"
-        | "معرّف النموذج الذي يُرسَل إلى المزوّد";
+        | "معرّف النموذج الذي يُرسَل إلى المزوّد"
+        | "ID del modelo enviado al proveedor"
+        | "L’identifiant du modèle envoyé au fournisseur"
+        | "An den Anbieter gesendete Modell-ID"
+        | "O ID do modelo enviado ao provedor";
     ai_model_eg: "e.g. {}"
-        | "مثل {}";
+        | "مثل {}"
+        | "p. ej. {}"
+        | "ex. {}"
+        | "z. B. {}"
+        | "ex.: {}";
     ai_key: "API key"
-        | "مفتاح API";
+        | "مفتاح API"
+        | "Clave de API"
+        | "Clé API"
+        | "API-Schlüssel"
+        | "Chave de API";
     ai_key_desc: "Kept in your system keyring, never in a file"
-        | "يُحفظ في مخزن مفاتيح النظام، ولا يُكتب في ملف أبدًا";
+        | "يُحفظ في مخزن مفاتيح النظام، ولا يُكتب في ملف أبدًا"
+        | "Guardada en el llavero del sistema, nunca en un archivo"
+        | "Conservée dans le trousseau système, jamais dans un fichier"
+        | "Im System-Schlüsselbund gespeichert, nie in einer Datei"
+        | "Salva no chaveiro do sistema, nunca em arquivo";
     ai_key_local: "Not needed for a server on this PC"
-        | "غير مطلوب لخادم على هذا الجهاز";
+        | "غير مطلوب لخادم على هذا الجهاز"
+        | "No es necesaria para un servidor en este PC"
+        | "Inutile pour un serveur sur ce PC"
+        | "Für einen Server auf diesem PC nicht nötig"
+        | "Desnecessária para servidor neste PC";
     ai_key_ph: "Paste your API key"
-        | "الصق مفتاح API";
+        | "الصق مفتاح API"
+        | "Pega tu clave de API"
+        | "Collez votre clé API"
+        | "API-Schlüssel einfügen"
+        | "Cole sua chave de API";
     ai_key_save: "Save key"
-        | "حفظ المفتاح";
+        | "حفظ المفتاح"
+        | "Guardar clave"
+        | "Enregistrer la clé"
+        | "Schlüssel speichern"
+        | "Salvar chave";
     ai_key_replace: "Replace"
-        | "استبدال";
+        | "استبدال"
+        | "Reemplazar"
+        | "Remplacer"
+        | "Ersetzen"
+        | "Substituir";
     ai_key_remove: "Remove"
-        | "إزالة";
+        | "إزالة"
+        | "Quitar"
+        | "Supprimer"
+        | "Entfernen"
+        | "Remover";
     ai_stays: "AI chat stays open"
-        | "إبقاء محادثة الذكاء الاصطناعي مفتوحة";
+        | "إبقاء محادثة الذكاء الاصطناعي مفتوحة"
+        | "Mantener abierto el chat de AI"
+        | "Garder le chat AI ouvert"
+        | "AI-Chat bleibt offen"
+        | "Manter chat de AI aberto";
     ai_stays_desc: "Keep the chat above other apps. Its pin unpins and closes it"
-        | "تبقى المحادثة فوق التطبيقات الأخرى، ودبّوسها يلغي التثبيت ويغلقها";
+        | "تبقى المحادثة فوق التطبيقات الأخرى، ودبّوسها يلغي التثبيت ويغلقها"
+        | "Mantiene el chat sobre otras apps. Su pin lo desfija y cierra"
+        | "Garde le chat au-dessus des apps. Son épingle le détache et le ferme"
+        | "Chat über anderen Apps halten. Der Pin löst und schließt ihn"
+        | "Mantém o chat sobre outros apps. Fixar libera e fecha";
     ai_stays_follow: "After a follow-up"
-        | "بعد سؤال متابعة";
+        | "بعد سؤال متابعة"
+        | "Tras una repregunta"
+        | "Après un suivi"
+        | "Nach Rückfrage"
+        | "Após pergunta seguinte";
     ai_stays_always: "Always"
-        | "دائمًا";
+        | "دائمًا"
+        | "Siempre"
+        | "Toujours"
+        | "Immer"
+        | "Sempre";
     ai_zoom: "Chat text size"
-        | "حجم نص المحادثة";
+        | "حجم نص المحادثة"
+        | "Tamaño del texto del chat"
+        | "Taille du texte"
+        | "Chat-Textgröße"
+        | "Fonte do chat";
     ai_zoom_desc: "Also Ctrl+= larger, Ctrl+- smaller, Ctrl+0 back to 100 % in the chat"
-        | "أو Ctrl+= للتكبير وCtrl+- للتصغير وCtrl+0 للعودة إلى 100 % داخل المحادثة";
+        | "أو Ctrl+= للتكبير وCtrl+- للتصغير وCtrl+0 للعودة إلى 100 % داخل المحادثة"
+        | "También Ctrl+= aumenta, Ctrl+- reduce, Ctrl+0 vuelve al 100 %"
+        | "Aussi Ctrl+= agrandir, Ctrl+- réduire, Ctrl+0 pour 100 % dans le chat"
+        | "Im Chat auch Ctrl+= größer, Ctrl+- kleiner, Ctrl+0 für 100 %"
+        | "Também Ctrl+= aumenta, Ctrl+- diminui, Ctrl+0 volta a 100 % no chat";
     ai_web: "Web search"
-        | "البحث في الويب";
+        | "البحث في الويب"
+        | "Búsqueda web"
+        | "Recherche web"
+        | "Websuche"
+        | "Pesquisa na web";
     ai_web_desc: "The AI can search DuckDuckGo and Wikipedia for recent facts. Only the search words are sent, never your screen"
-        | "يمكن للذكاء الاصطناعي البحث في DuckDuckGo وWikipedia عن أحدث المعلومات. تُرسل كلمات البحث فقط، ولا تُرسل شاشتك أبدًا";
+        | "يمكن للذكاء الاصطناعي البحث في DuckDuckGo وWikipedia عن أحدث المعلومات. تُرسل كلمات البحث فقط، ولا تُرسل شاشتك أبدًا"
+        | "La AI puede buscar datos recientes en DuckDuckGo y Wikipedia. Solo se envían las palabras de búsqueda, nunca tu pantalla"
+        | "L’AI peut chercher sur DuckDuckGo et Wikipedia. Seuls les mots-clés sont envoyés, jamais votre écran"
+        | "Die AI kann DuckDuckGo und Wikipedia nach Aktuellem durchsuchen. Nur Suchbegriffe werden gesendet, nie der Bildschirm"
+        | "A AI pode pesquisar fatos recentes no DuckDuckGo e Wikipedia. Só os termos são enviados, nunca sua tela";
     ai_hist: "Chat history"
-        | "سجل المحادثات";
+        | "سجل المحادثات"
+        | "Historial de chats"
+        | "Historique des chats"
+        | "Chat-Verlauf"
+        | "Histórico de chats";
     ai_hist_on: "On: chats, text only, kept on this PC. Kept and cleared in History"
-        | "مفعّل: المحادثات نصًّا فقط، محفوظة على هذا الجهاز. تُدار وتُمسح من «السجل»";
+        | "مفعّل: المحادثات نصًّا فقط، محفوظة على هذا الجهاز. تُدار وتُمسح من «السجل»"
+        | "Activado: chats solo texto en este PC. Se gestiona y borra en Historial"
+        | "Activé : chats texte seul, sur ce PC. Gérés et effacés dans Historique"
+        | "Ein: Nur Text auf diesem PC. Verwalt- und leerbar im Verlauf"
+        | "Ativado: chats, só texto, neste PC. Gerenciado e limpo em Histórico";
     t_hero_desc: "Select screen text and copy it into any app."
-        | "حدّد نص الشاشة وانسخه إلى أي تطبيق.";
+        | "حدّد نص الشاشة وانسخه إلى أي تطبيق."
+        | "Selecciona texto en pantalla y cópialo en cualquier app."
+        | "Sélectionnez du texte à l’écran et copiez-le partout."
+        | "Bildschirmtext markieren und in jede App kopieren."
+        | "Selecione texto na tela e copie para qualquer app.";
     t_engine: "Engine"
-        | "المحرّك";
+        | "المحرّك"
+        | "Motor"
+        | "Moteur"
+        | "Engine"
+        | "Mecanismo";
     t_auto: "Auto"
-        | "تلقائي";
+        | "تلقائي"
+        | "Automático"
+        | "Auto"
+        | "Automatisch"
+        | "Automático";
     t_fast: "Fast"
-        | "سريع";
+        | "سريع"
+        | "Rápido"
+        | "Rapide"
+        | "Schnell"
+        | "Rápido";
     t_accurate: "Accurate"
-        | "دقيق";
+        | "دقيق"
+        | "Preciso"
+        | "Précis"
+        | "Genau"
+        | "Preciso";
     t_add: "Add in Windows"
-        | "إضافة في Windows";
+        | "إضافة في Windows"
+        | "Añadir en Windows"
+        | "Ajouter dans Windows"
+        | "In Windows hinzufügen"
+        | "Adicionar no Windows";
     tr_hero_desc: "Read your screen in your language, in place."
-        | "اقرأ شاشتك بلغتك، في مكانها.";
+        | "اقرأ شاشتك بلغتك، في مكانها."
+        | "Lee tu pantalla en tu idioma, en el mismo lugar."
+        | "Lisez votre écran dans votre langue, sur place."
+        | "Bildschirmtext direkt an Ort und Stelle übersetzen."
+        | "Leia sua tela no seu idioma, no mesmo lugar.";
     tr_engine: "Engine"
-        | "المحرّك";
+        | "المحرّك"
+        | "Motor"
+        | "Moteur"
+        | "Engine"
+        | "Mecanismo";
     tr_engine_local: "The fastest; no key, nothing leaves your PC; more literal than AI"
-        | "الأسرع؛ بلا مفتاح، ولا يغادر جهازك شيء؛ أكثر حرفية من الذكاء الاصطناعي";
+        | "الأسرع؛ بلا مفتاح، ولا يغادر جهازك شيء؛ أكثر حرفية من الذكاء الاصطناعي"
+        | "El más rápido; sin clave, nada sale de tu PC; más literal que la AI"
+        | "Le plus rapide ; sans clé, rien ne quitte votre PC ; plus littéral que l’AI"
+        | "Am schnellsten; kein Schlüssel, nichts verlässt den PC; wörtlicher als AI"
+        | "O mais rápido; sem chave, nada sai do PC; mais literal que AI";
     tr_ai: "AI"
-        | "الذكاء الاصطناعي";
+        | "الذكاء الاصطناعي"
+        | "AI"
+        | "AI"
+        | "AI"
+        | "AI";
     tr_local: "Local"
-        | "محلي";
+        | "محلي"
+        | "Local"
+        | "Local"
+        | "Lokal"
+        | "Local";
     tr_online: "Online"
-        | "عبر الإنترنت";
+        | "عبر الإنترنت"
+        | "En línea"
+        | "En ligne"
+        | "Online"
+        | "Online";
     tr_engine_online: "Google Translate, free, needs internet; only the text is sent"
-        | "Google Translate، مجاني ويحتاج إلى الإنترنت؛ يُرسل النص فقط";
+        | "Google Translate، مجاني ويحتاج إلى الإنترنت؛ يُرسل النص فقط"
+        | "Google Translate, gratis, requiere internet; solo se envía el texto"
+        | "Google Translate, gratuit, nécessite Internet ; seul le texte est envoyé"
+        | "Google Translate, kostenlos, braucht Internet; nur der Text wird gesendet"
+        | "Google Translate, grátis, requer internet; só o texto é enviado";
     tr_source: "Source language"
-        | "لغة المصدر";
+        | "لغة المصدر"
+        | "Idioma de origen"
+        | "Langue source"
+        | "Ausgangssprache"
+        | "Idioma de origem";
     tr_source_desc: "What the text on screen is in; picks the text recognizer"
-        | "لغة النص على الشاشة؛ وبها يُختار قارئ النص";
+        | "لغة النص على الشاشة؛ وبها يُختار قارئ النص"
+        | "Idioma del texto en pantalla; elige el reconocedor de texto"
+        | "Langue du texte à l’écran ; choisit le lecteur de texte"
+        | "Sprache des Bildschirmtexts; wählt die Texterkennung"
+        | "Idioma do texto na tela; define o leitor de texto";
     tr_detect: "Detect automatically"
-        | "اكتشاف تلقائي";
+        | "اكتشاف تلقائي"
+        | "Detectar automáticamente"
+        | "Détection automatique"
+        | "Automatisch erkennen"
+        | "Detectar automaticamente";
     tr_target: "Target language"
-        | "اللغة الهدف";
+        | "اللغة الهدف"
+        | "Idioma de destino"
+        | "Langue cible"
+        | "Zielsprache"
+        | "Idioma de destino";
     tr_target_desc: "What the text is translated into"
-        | "اللغة التي يُترجم إليها النص";
+        | "اللغة التي يُترجم إليها النص"
+        | "Idioma al que se traduce el texto"
+        | "Langue vers laquelle traduire le texte"
+        | "Sprache, in die übersetzt wird"
+        | "Idioma para o qual o texto é traduzido";
     lang_ar: "Arabic"
-        | "العربية";
+        | "العربية"
+        | "Árabe"
+        | "Arabe"
+        | "Arabisch"
+        | "Árabe";
     lang_en: "English"
-        | "الإنجليزية";
+        | "الإنجليزية"
+        | "Inglés"
+        | "Anglais"
+        | "Englisch"
+        | "Inglês";
     lang_fr: "French"
-        | "الفرنسية";
+        | "الفرنسية"
+        | "Francés"
+        | "Français"
+        | "Französisch"
+        | "Francês";
     lang_de: "German"
-        | "الألمانية";
+        | "الألمانية"
+        | "Alemán"
+        | "Allemand"
+        | "Deutsch"
+        | "Alemão";
     lang_es: "Spanish"
-        | "الإسبانية";
+        | "الإسبانية"
+        | "Español"
+        | "Espagnol"
+        | "Spanisch"
+        | "Espanhol";
     lang_pt: "Portuguese"
-        | "البرتغالية";
+        | "البرتغالية"
+        | "Portugués"
+        | "Portugais"
+        | "Portugiesisch"
+        | "Português";
     lang_it: "Italian"
-        | "الإيطالية";
+        | "الإيطالية"
+        | "Italiano"
+        | "Italien"
+        | "Italienisch"
+        | "Italiano";
     lang_nl: "Dutch"
-        | "الهولندية";
+        | "الهولندية"
+        | "Neerlandés"
+        | "Néerlandais"
+        | "Niederländisch"
+        | "Holandês";
     lang_ru: "Russian"
-        | "الروسية";
+        | "الروسية"
+        | "Ruso"
+        | "Russe"
+        | "Russisch"
+        | "Russo";
     lang_uk: "Ukrainian"
-        | "الأوكرانية";
+        | "الأوكرانية"
+        | "Ucraniano"
+        | "Ukrainien"
+        | "Ukrainisch"
+        | "Ucraniano";
     lang_pl: "Polish"
-        | "البولندية";
+        | "البولندية"
+        | "Polaco"
+        | "Polonais"
+        | "Polnisch"
+        | "Polonês";
     lang_tr: "Turkish"
-        | "التركية";
+        | "التركية"
+        | "Turco"
+        | "Turc"
+        | "Türkisch"
+        | "Turco";
     lang_fa: "Persian"
-        | "الفارسية";
+        | "الفارسية"
+        | "Persa"
+        | "Persan"
+        | "Persisch"
+        | "Persa";
     lang_ur: "Urdu"
-        | "الأردية";
+        | "الأردية"
+        | "Urdu"
+        | "Ourdou"
+        | "Urdu"
+        | "Urdu";
     lang_he: "Hebrew"
-        | "العبرية";
+        | "العبرية"
+        | "Hebreo"
+        | "Hébreu"
+        | "Hebräisch"
+        | "Hebraico";
     lang_hi: "Hindi"
-        | "الهندية";
+        | "الهندية"
+        | "Hindi"
+        | "Hindi"
+        | "Hindi"
+        | "Hindi";
     lang_id: "Indonesian"
-        | "الإندونيسية";
+        | "الإندونيسية"
+        | "Indonesio"
+        | "Indonésien"
+        | "Indonesisch"
+        | "Indonésio";
     lang_vi: "Vietnamese"
-        | "الفيتنامية";
+        | "الفيتنامية"
+        | "Vietnamita"
+        | "Vietnamien"
+        | "Vietnamesisch"
+        | "Vietnamita";
     lang_th: "Thai"
-        | "التايلاندية";
+        | "التايلاندية"
+        | "Tailandés"
+        | "Thaï"
+        | "Thailändisch"
+        | "Tailandês";
     lang_ja: "Japanese"
-        | "اليابانية";
+        | "اليابانية"
+        | "Japonés"
+        | "Japonais"
+        | "Japanisch"
+        | "Japonês";
     lang_ko: "Korean"
-        | "الكورية";
+        | "الكورية"
+        | "Coreano"
+        | "Coréen"
+        | "Koreanisch"
+        | "Coreano";
     lang_pt_br: "Portuguese (Brazil)"
-        | "البرتغالية (البرازيل)";
+        | "البرتغالية (البرازيل)"
+        | "Portugués (Brasil)"
+        | "Portugais (Brésil)"
+        | "Portugiesisch (Brasilien)"
+        | "Português (Brasil)";
     lang_zh_hant: "Chinese (Traditional)"
-        | "الصينية (التقليدية)";
+        | "الصينية (التقليدية)"
+        | "Chino (tradicional)"
+        | "Chinois (traditionnel)"
+        | "Chinesisch (Traditionell)"
+        | "Chinês (Tradicional)";
     lang_zh: "Chinese (Simplified)"
-        | "الصينية (المبسّطة)";
+        | "الصينية (المبسّطة)"
+        | "Chino (simplificado)"
+        | "Chinois (simplifié)"
+        | "Chinesisch (Vereinfacht)"
+        | "Chinês (Simplificado)";
     s_hero_desc: "Take pictures, record video and audio."
-        | "التقط صورًا وسجّل فيديو وصوتًا.";
+        | "التقط صورًا وسجّل فيديو وصوتًا."
+        | "Toma imágenes y graba video y audio."
+        | "Prenez des images, enregistrez vidéo et audio."
+        | "Bilder erstellen, Video und Audio aufnehmen."
+        | "Capture imagens, grave vídeo e áudio.";
     s_row_desc: "Click a window or drag an area"
-        | "انقر نافذة أو اسحب لتحديد منطقة";
+        | "انقر نافذة أو اسحب لتحديد منطقة"
+        | "Haz clic en una ventana o arrastra un área"
+        | "Cliquez sur une fenêtre ou tracez une zone"
+        | "Fenster anklicken oder Bereich aufziehen"
+        | "Clique em uma janela ou arraste uma área";
     s_copy: "Copy when picked"
-        | "النسخ عند التحديد";
+        | "النسخ عند التحديد"
+        | "Copiar al seleccionar"
+        | "Copier à la capture"
+        | "Bei Auswahl kopieren"
+        | "Copiar ao selecionar";
     s_copy_desc: "The picked area is also copied, ready to paste into an AI chat"
-        | "تُنسخ المنطقة المحددة أيضًا، جاهزة للصق في محادثة ذكاء اصطناعي";
+        | "تُنسخ المنطقة المحددة أيضًا، جاهزة للصق في محادثة ذكاء اصطناعي"
+        | "El área elegida también se copia, lista para pegar en un chat de AI"
+        | "La zone choisie est aussi copiée, prête à coller dans un chat AI"
+        | "Gewählter Bereich wird direkt kopiert, bereit für AI-Chats"
+        | "A área escolhida também é copiada, pronta para colar num chat de AI";
     s_size: "Picture size"
-        | "حجم الصورة";
+        | "حجم الصورة"
+        | "Tamaño de imagen"
+        | "Taille d’image"
+        | "Bildgröße"
+        | "Tamanho da imagem";
     s_size_desc: "Long edge for Copy and Save; AI chats shrink bigger ones anyway"
-        | "الضلع الأطول عند النسخ والحفظ؛ محادثات الذكاء الاصطناعي تصغّر الأكبر منه على أي حال";
+        | "الضلع الأطول عند النسخ والحفظ؛ محادثات الذكاء الاصطناعي تصغّر الأكبر منه على أي حال"
+        | "Lado largo al Copiar y Guardar; los chats de AI reducen imágenes mayores"
+        | "Côté long pour Copier et Enregistrer ; les chats AI réduisent au-delà"
+        | "Lange Kante für Kopieren & Speichern; AI-Chats verkleinern größere Bilder ohnehin"
+        | "Lado maior ao Copiar e Salvar; chats de AI reduzem imagens maiores";
     s_original: "Original"
-        | "الأصلي";
+        | "الأصلي"
+        | "Original"
+        | "Originale"
+        | "Original"
+        | "Original";
     s_as: "Save as"
-        | "الحفظ بصيغة";
+        | "الحفظ بصيغة"
+        | "Guardar como"
+        | "Enregistrer en"
+        | "Speichern als"
+        | "Salvar como";
     s_as_desc: "The file Save writes"
-        | "نوع الملف الذي يكتبه الحفظ";
+        | "نوع الملف الذي يكتبه الحفظ"
+        | "Formato que escribe Guardar"
+        | "Format utilisé par Enregistrer"
+        | "Dateiformat beim Speichern"
+        | "Arquivo criado ao Salvar";
     s_png: "PNG"
+        | "PNG"
+        | "PNG"
+        | "PNG"
+        | "PNG"
         | "PNG";
     s_jpeg: "JPEG"
+        | "JPEG"
+        | "JPEG"
+        | "JPEG"
+        | "JPEG"
         | "JPEG";
     s_pointer: "Mouse pointer"
-        | "مؤشر الماوس";
+        | "مؤشر الماوس"
+        | "Puntero del mouse"
+        | "Curseur souris"
+        | "Mauszeiger"
+        | "Ponteiro do mouse";
     s_pointer_desc: "Draw the pointer into the capture"
-        | "رسم المؤشر في اللقطة";
+        | "رسم المؤشر في اللقطة"
+        | "Incluir el puntero en la captura"
+        | "Inclure le curseur dans la capture"
+        | "Mauszeiger mit in die Aufnahme einzeichnen"
+        | "Incluir o ponteiro na captura";
     s_timer: "Timer"
-        | "المؤقّت";
+        | "المؤقّت"
+        | "Temporizador"
+        | "Retardateur"
+        | "Timer"
+        | "Temporizador";
     s_timer_desc: "Wait before a snip captures, so you can open a menu first"
-        | "الانتظار قبل الالتقاط، لتتمكن من فتح قائمة أولًا";
+        | "الانتظار قبل الالتقاط، لتتمكن من فتح قائمة أولًا"
+        | "Espera antes de capturar para abrir un menú primero"
+        | "Patiente avant la capture, pour ouvrir un menu d’abord"
+        | "Vor einem Snip warten, um zuerst ein Menü zu öffnen"
+        | "Aguardar antes de capturar no Snip, para abrir um menu antes";
     s_t3: "3 s"
-        | "3 ث";
+        | "3 ث"
+        | "3 s"
+        | "3 s"
+        | "3 s"
+        | "3 s";
     s_t5: "5 s"
-        | "5 ث";
+        | "5 ث"
+        | "5 s"
+        | "5 s"
+        | "5 s"
+        | "5 s";
     s_t10: "10 s"
-        | "10 ث";
+        | "10 ث"
+        | "10 s"
+        | "10 s"
+        | "10 s"
+        | "10 s";
     s_long: "Long capture"
-        | "اللقطة الطويلة";
+        | "اللقطة الطويلة"
+        | "Captura larga"
+        | "Capture longue"
+        | "Lange Aufnahme"
+        | "Captura longa";
     s_long_desc: "How tall a long capture may grow; taller takes more memory"
-        | "أقصى طول للقطة الطويلة بالبكسل؛ الأطول يستهلك ذاكرة أكثر";
+        | "أقصى طول للقطة الطويلة بالبكسل؛ الأطول يستهلك ذاكرة أكثر"
+        | "Altura máxima de una captura larga; mayor altura usa más memoria"
+        | "Hauteur maximale d’une capture longue ; plus haut utilise plus de mémoire"
+        | "Maximale Höhe einer langen Aufnahme; höher braucht mehr Arbeitsspeicher"
+        | "Altura máxima da captura longa; maior usa mais memória";
     s_px5: "5,000 px"
-        | "5,000";
+        | "5,000"
+        | "5,000 px"
+        | "5 000 px"
+        | "5.000 px"
+        | "5.000 px";
     s_px10: "10,000 px"
-        | "10,000";
+        | "10,000"
+        | "10,000 px"
+        | "10 000 px"
+        | "10.000 px"
+        | "10.000 px";
     s_px20: "20,000 px"
-        | "20,000";
+        | "20,000"
+        | "20,000 px"
+        | "20 000 px"
+        | "20.000 px"
+        | "20.000 px";
     s_recent: "Recent captures"
-        | "اللقطات الأخيرة";
+        | "اللقطات الأخيرة"
+        | "Capturas recientes"
+        | "Captures récentes"
+        | "Letzte Aufnahmen"
+        | "Capturas recentes";
     s_recent_on: "On: the last 20, on this PC only. Kept and cleared in History"
-        | "مفعّل: آخر 20، على هذا الجهاز فقط. تُدار وتُمسح من «السجل»";
+        | "مفعّل: آخر 20، على هذا الجهاز فقط. تُدار وتُمسح من «السجل»"
+        | "Activado: últimas 20, solo en este PC. Se gestionan y borran en Historial"
+        | "Activé : les 20 dernières, sur ce PC. Gérées et effacées dans Historique"
+        | "Ein: die letzten 20, nur auf diesem PC. Verwalt- und leerbar im Verlauf"
+        | "Ativado: últimas 20, só neste PC. Gerenciadas e limpas em Histórico";
     h_captures_desc: "The last 20 snips, on this PC only. Off deletes them"
-        | "آخر 20 لقطة، على هذا الجهاز فقط. الإيقاف يحذفها";
+        | "آخر 20 لقطة، على هذا الجهاز فقط. الإيقاف يحذفها"
+        | "Las últimas 20 capturas de Snip, solo en este PC. Desactivado las elimina"
+        | "Les 20 derniers Snip, sur ce PC uniquement. Désactiver les supprime"
+        | "Die letzten 20 Snips, nur auf diesem PC. Aus löscht sie"
+        | "Últimas 20 capturas do Snip, só neste PC. Desativar exclui";
     h_chats_desc: "AI chats, text only, on this PC. Off deletes them"
-        | "محادثات الذكاء الاصطناعي، نصًّا فقط، على هذا الجهاز. الإيقاف يحذفها";
+        | "محادثات الذكاء الاصطناعي، نصًّا فقط، على هذا الجهاز. الإيقاف يحذفها"
+        | "Chats de AI, solo texto, en este PC. Desactivado los elimina"
+        | "Chats AI, texte uniquement, sur ce PC. Désactiver les supprime"
+        | "AI-Chats, nur Text, auf diesem PC. Aus löscht sie"
+        | "Chats de AI, só texto, neste PC. Desativar exclui";
     h_kept: "{} kept"
-        | "المحفوظ: {}";
+        | "المحفوظ: {}"
+        | "{} guardados"
+        | "{} conservés"
+        | "{} gespeichert"
+        | "{} salvos";
     h_kept_rec: "{} kept · {} recordings"
-        | "المحفوظ: {} · التسجيلات: {}";
+        | "المحفوظ: {} · التسجيلات: {}"
+        | "{} guardados · {} grabaciones"
+        | "{} conservés · {} enregistrements"
+        | "{} gespeichert · {} Aufnahmen"
+        | "{} salvos · {} gravações";
     h_kept_rec1: "{} kept · 1 recording"
-        | "المحفوظ: {} · تسجيل واحد";
+        | "المحفوظ: {} · تسجيل واحد"
+        | "{} guardados · 1 grabación"
+        | "{} conservés · 1 enregistrement"
+        | "{} gespeichert · 1 Aufnahme"
+        | "{} salvos · 1 gravação";
     h_recs: "{} recordings"
-        | "التسجيلات: {}";
+        | "التسجيلات: {}"
+        | "{} grabaciones"
+        | "{} enregistrements"
+        | "{} Aufnahmen"
+        | "{} gravações";
     h_rec1: "1 recording"
-        | "تسجيل واحد";
+        | "تسجيل واحد"
+        | "1 grabación"
+        | "1 enregistrement"
+        | "1 Aufnahme"
+        | "1 gravação";
     h_none: "Nothing kept"
-        | "لا شيء محفوظ";
+        | "لا شيء محفوظ"
+        | "Nada guardado"
+        | "Rien de conservé"
+        | "Nichts gespeichert"
+        | "Nada salvo";
     h_clear: "Clear"
-        | "مسح";
+        | "مسح"
+        | "Borrar"
+        | "Effacer"
+        | "Leeren"
+        | "Limpar";
     h_all: "Clear all"
-        | "مسح الكل";
+        | "مسح الكل"
+        | "Borrar todo"
+        | "Tout effacer"
+        | "Alles leeren"
+        | "Limpar tudo";
     h_all_desc: "Every kept capture, recording and chat on this PC"
-        | "كل اللقطات والتسجيلات والمحادثات المحفوظة على هذا الجهاز";
+        | "كل اللقطات والتسجيلات والمحادثات المحفوظة على هذا الجهاز"
+        | "Todas las capturas, grabaciones y chats guardados en este PC"
+        | "Toutes les captures, enregistrements et chats sur ce PC"
+        | "Alle gespeicherten Aufnahmen und Chats auf diesem PC"
+        | "Todas as capturas, gravações e chats salvos neste PC";
     h_all_btn: "Clear all…"
-        | "مسح الكل…";
+        | "مسح الكل…"
+        | "Borrar todo…"
+        | "Tout effacer…"
+        | "Alles leeren…"
+        | "Limpar tudo…";
     k_note: "Click any box to record keys"
-        | "انقر أي مربع لتسجيل المفاتيح";
+        | "انقر أي مربع لتسجيل المفاتيح"
+        | "Haz clic en un recuadro para grabar teclas"
+        | "Cliquez sur un champ pour enregistrer des touches"
+        | "Feld anklicken, um Tasten aufzunehmen"
+        | "Clique em uma caixa para gravar teclas";
     // added for reset shortcuts
     k_reset: "Reset shortcuts"
-        | "إعادة ضبط الاختصارات";
+        | "إعادة ضبط الاختصارات"
+        | "Restablecer atajos"
+        | "Réinitialiser les raccourcis"
+        | "Tastenkürzel zurücksetzen"
+        | "Redefinir atalhos";
     k_reset_desc: "Puts every shortcut back to its default"
-        | "تعيد كل اختصار إلى قيمته الافتراضية";
+        | "تعيد كل اختصار إلى قيمته الافتراضية"
+        | "Devuelve cada atajo a su valor predeterminado"
+        | "Remet chaque raccourci à sa valeur par défaut"
+        | "Setzt jedes Tastenkürzel auf den Standard zurück"
+        | "Restaura todos os atalhos para o padrão";
     k_reset_same: "Every shortcut is already at its default"
-        | "كل الاختصارات على قيمتها الافتراضية";
+        | "كل الاختصارات على قيمتها الافتراضية"
+        | "Todos los atajos ya están en su valor predeterminado"
+        | "Tous les raccourcis sont déjà par défaut"
+        | "Alle Tastenkürzel entsprechen bereits dem Standard"
+        | "Todos os atalhos já estão no padrão";
     k_reset_btn: "Reset to defaults"
-        | "إعادة إلى الافتراضي";
+        | "إعادة إلى الافتراضي"
+        | "Restablecer valores"
+        | "Rétablir par défaut"
+        | "Auf Standard zurücksetzen"
+        | "Redefinir padrões";
     k_reset_ask: "Reset every shortcut to its default?"
-        | "هل تريد إعادة كل اختصار إلى قيمته الافتراضية؟";
+        | "هل تريد إعادة كل اختصار إلى قيمته الافتراضية؟"
+        | "¿Restablecer todos los atajos por defecto?"
+        | "Réinitialiser tous les raccourcis par défaut ?"
+        | "Alle Tastenkürzel auf den Standard zurücksetzen?"
+        | "Redefinir todos os atalhos para o padrão?";
     k_reset_do: "Reset"
-        | "إعادة الضبط";
+        | "إعادة الضبط"
+        | "Restablecer"
+        | "Réinitialiser"
+        | "Zurücksetzen"
+        | "Redefinir";
     k_reset_done: "Shortcuts are back at their defaults"
-        | "عادت الاختصارات إلى قيمتها الافتراضية";
+        | "عادت الاختصارات إلى قيمتها الافتراضية"
+        | "Los atajos volvieron a sus valores predeterminados"
+        | "Raccourcis réinitialisés par défaut"
+        | "Tastenkürzel auf Standard zurückgesetzt"
+        | "Atalhos restaurados ao padrão";
     k_reset_undo: "Undo"
-        | "تراجع";
+        | "تراجع"
+        | "Deshacer"
+        | "Annuler"
+        | "Rückgängig"
+        | "Desfazer";
     k_group_open: "Open"
-        | "فتح";
+        | "فتح"
+        | "Abrir"
+        | "Ouvrir"
+        | "Öffnen"
+        | "Abrir";
     k_group_quick: "Quick actions"
-        | "إجراءات سريعة";
+        | "إجراءات سريعة"
+        | "Acciones rápidas"
+        | "Actions rapides"
+        | "Schnellaktionen"
+        | "Ações rápidas";
     k_open: "Circle to Search"
-        | "البحث بالدائرة";
+        | "البحث بالدائرة"
+        | "Rodea para buscar"
+        | "Entourer pour chercher"
+        | "Circle to Search"
+        | "Circule para Pesquisar";
     k_open_desc: "Freezes the screen so you can circle or select"
-        | "يجمّد الشاشة لتحيط شيئًا بدائرة أو تحدده";
+        | "يجمّد الشاشة لتحيط شيئًا بدائرة أو تحدده"
+        | "Congela la pantalla para rodear o seleccionar"
+        | "Fige l’écran pour entourer ou sélectionner"
+        | "Friert den Bildschirm zum Einkreisen oder Auswählen ein"
+        | "Congela a tela para você circular ou selecionar";
     k_whole: "Whole screen"
-        | "الشاشة كاملة";
+        | "الشاشة كاملة"
+        | "Pantalla completa"
+        | "Tout l’écran"
+        | "Gesamter Bildschirm"
+        | "Tela inteira";
     k_explain: "Ask AI"
-        | "اسأل الذكاء الاصطناعي";
+        | "اسأل الذكاء الاصطناعي"
+        | "Preguntar a la AI"
+        | "Demander à l’AI"
+        | "AI fragen"
+        | "Perguntar à AI";
     k_circle: "The area you circle"
-        | "المنطقة التي تحيطها بدائرة";
+        | "المنطقة التي تحيطها بدائرة"
+        | "El área que rodeas"
+        | "La zone entourée"
+        | "Eingekreister Bereich"
+        | "A área circulada";
     k_copytext: "Copy text"
-        | "نسخ النص";
+        | "نسخ النص"
+        | "Copiar texto"
+        | "Copier le texte"
+        | "Text kopieren"
+        | "Copiar texto";
     k_lens: "Search in browser"
-        | "بحث في المتصفح";
+        | "بحث في المتصفح"
+        | "Buscar en el navegador"
+        | "Chercher dans le navigateur"
+        | "Im Browser suchen"
+        | "Pesquisar no navegador";
     k_colour: "Pick a colour"
-        | "التقاط لون";
+        | "التقاط لون"
+        | "Elegir un color"
+        | "Pipette de couleur"
+        | "Farbe aufnehmen"
+        | "Escolher cor";
     k_colour_desc: "Click copies HEX, Shift+click RGB"
-        | "النقر ينسخ HEX، وShift+نقر ينسخ RGB";
+        | "النقر ينسخ HEX، وShift+نقر ينسخ RGB"
+        | "Clic copia HEX, Shift+clic copia RGB"
+        | "Clic copie HEX, Shift+clic copie RGB"
+        | "Klick kopiert HEX, Shift+Klick RGB"
+        | "Clique copia HEX, Shift+clique RGB";
     k_ruler: "Measure the screen"
-        | "قياس الشاشة";
+        | "قياس الشاشة"
+        | "Medir la pantalla"
+        | "Mesurer l’écran"
+        | "Bildschirm messen"
+        | "Medir a tela";
     k_ruler_desc: "Drag to measure in pixels"
-        | "اسحب للقياس بالبكسل";
+        | "اسحب للقياس بالبكسل"
+        | "Arrastra para medir en píxeles"
+        | "Glissez pour mesurer en pixels"
+        | "Ziehen, um in Pixeln zu messen"
+        | "Arraste para medir em pixels";
     k_cancel: "Esc cancels · Delete clears"
-        | "Esc للإلغاء · Delete للمسح";
+        | "Esc للإلغاء · Delete للمسح"
+        | "Esc cancela · Delete borra"
+        | "Esc annule · Delete efface"
+        | "Esc bricht ab · Delete leert"
+        | "Esc cancela · Delete limpa";
     k_tip: "{} shortcut"
-        | "اختصار {}";
+        | "اختصار {}"
+        | "Atajo de {}"
+        | "Raccourci {}"
+        | "Tastenkürzel für {}"
+        | "Atalho de {}";
     p_note: "Nothing leaves your PC until you choose an action. No telemetry or analytics."
-        | "لا يغادر جهازك شيء حتى تختار إجراءً. لا قياس عن بُعد ولا تحليلات.";
+        | "لا يغادر جهازك شيء حتى تختار إجراءً. لا قياس عن بُعد ولا تحليلات."
+        | "Nada sale de tu PC hasta que eliges una acción. Sin telemetría ni analíticas."
+        | "Rien ne quitte votre PC sans votre action. Aucune télémétrie ni analyse."
+        | "Nichts verlässt den PC, bis eine Aktion gewählt wird. Keine Telemetrie oder Analyse."
+        | "Nada sai do seu PC até você escolher uma ação. Sem telemetria ou análises.";
     p_h1: "Feature"
-        | "الميزة";
+        | "الميزة"
+        | "Función"
+        | "Fonction"
+        | "Funktion"
+        | "Recurso";
     p_h2: "What leaves your PC"
-        | "ما يغادر جهازك";
+        | "ما يغادر جهازك"
+        | "Qué sale de tu PC"
+        | "Ce qui quitte votre PC"
+        | "Was den PC verlässt"
+        | "O que sai do seu PC";
     p_h3: "Where it goes"
-        | "وجهته";
+        | "وجهته"
+        | "Adónde va"
+        | "Destination"
+        | "Ziel"
+        | "Para onde vai";
     p_r1a: "Search in browser"
-        | "البحث في المتصفح";
+        | "البحث في المتصفح"
+        | "Buscar en el navegador"
+        | "Chercher dans le navigateur"
+        | "Im Browser suchen"
+        | "Pesquisar no navegador";
     p_r1b: "The selected area, or only the text you selected"
-        | "المنطقة المحددة، أو النص الذي حددته فقط";
+        | "المنطقة المحددة، أو النص الذي حددته فقط"
+        | "El área seleccionada, o solo el texto seleccionado"
+        | "La zone sélectionnée, ou uniquement le texte sélectionné"
+        | "Der gewählte Bereich oder nur der markierte Text"
+        | "A área selecionada ou apenas o texto selecionado";
     p_r1c: "Google Lens or Search, in your default browser"
-        | "Google Lens أو بحث Google، في متصفحك الافتراضي";
+        | "Google Lens أو بحث Google، في متصفحك الافتراضي"
+        | "Google Lens o búsqueda, en tu navegador predeterminado"
+        | "Google Lens ou Recherche, dans votre navigateur par défaut"
+        | "Google Lens oder Suche im Standardbrowser"
+        | "Google Lens ou Pesquisa, no navegador padrão";
     p_r2a: "Ask AI, no key"
-        | "اسأل الذكاء الاصطناعي، بلا مفتاح";
+        | "اسأل الذكاء الاصطناعي، بلا مفتاح"
+        | "Preguntar a la AI, sin clave"
+        | "Demander à l’AI, sans clé"
+        | "AI fragen, ohne Schlüssel"
+        | "Perguntar à AI, sem chave";
     p_r2c: "Google AI Mode, in your default browser"
-        | "Google AI Mode، في متصفحك الافتراضي";
+        | "Google AI Mode، في متصفحك الافتراضي"
+        | "Google AI Mode, en tu navegador predeterminado"
+        | "Google AI Mode, dans votre navigateur par défaut"
+        | "Google AI Mode im Standardbrowser"
+        | "Google AI Mode, no navegador padrão";
     p_r3a: "Ask AI, your key"
-        | "اسأل الذكاء الاصطناعي، بمفتاحك";
+        | "اسأل الذكاء الاصطناعي، بمفتاحك"
+        | "Preguntar a la AI, con tu clave"
+        | "Demander à l’AI, votre clé"
+        | "AI fragen, eigener Schlüssel"
+        | "Perguntar à AI, sua chave";
     p_r3b: "Your question and the selected area"
-        | "سؤالك والمنطقة المحددة";
+        | "سؤالك والمنطقة المحددة"
+        | "Tu pregunta y el área seleccionada"
+        | "Votre question et la zone sélectionnée"
+        | "Die Frage und der gewählte Bereich"
+        | "Sua pergunta e a área selecionada";
     p_r3c: "Your AI provider, or your own server"
-        | "مزوّد الذكاء الاصطناعي لديك، أو خادمك الخاص";
+        | "مزوّد الذكاء الاصطناعي لديك، أو خادمك الخاص"
+        | "Tu proveedor de AI o tu propio servidor"
+        | "Votre fournisseur AI ou votre propre serveur"
+        | "Der AI-Anbieter oder ein eigener Server"
+        | "Seu provedor de AI ou seu servidor";
     p_r4a: "Translate with AI"
-        | "الترجمة بالذكاء الاصطناعي";
+        | "الترجمة بالذكاء الاصطناعي"
+        | "Traducir con AI"
+        | "Traduire avec l’AI"
+        | "Mit AI übersetzen"
+        | "Traduzir com AI";
     p_r4b: "The text read from the screen"
-        | "النص المقروء من الشاشة";
+        | "النص المقروء من الشاشة"
+        | "El texto leído de la pantalla"
+        | "Le texte lu à l’écran"
+        | "Der vom Bildschirm erkannte Text"
+        | "O texto lido da tela";
     p_r4c: "Your AI provider"
-        | "مزوّد الذكاء الاصطناعي لديك";
+        | "مزوّد الذكاء الاصطناعي لديك"
+        | "Tu proveedor de AI"
+        | "Votre fournisseur AI"
+        | "Der AI-Anbieter"
+        | "Seu provedor de AI";
     p_r5a: "Text reading (OCR)"
-        | "قراءة النص (OCR)";
+        | "قراءة النص (OCR)"
+        | "Lectura de texto (OCR)"
+        | "Lecture de texte (OCR)"
+        | "Texterkennung (OCR)"
+        | "Leitura de texto (OCR)";
     p_nothing: "Nothing"
-        | "لا شيء";
+        | "لا شيء"
+        | "Nada"
+        | "Rien"
+        | "Nichts"
+        | "Nada";
     p_here: "Runs on this PC"
-        | "يعمل على هذا الجهاز";
+        | "يعمل على هذا الجهاز"
+        | "Funciona en este PC"
+        | "Exécuté sur ce PC"
+        | "Läuft auf diesem PC"
+        | "Executa neste PC";
     p_r6a: "Local translate"
-        | "الترجمة المحلية";
+        | "الترجمة المحلية"
+        | "Traducción local"
+        | "Traduction locale"
+        | "Lokale Übersetzung"
+        | "Tradução local";
     p_r7a: "Updates"
-        | "التحديثات";
+        | "التحديثات"
+        | "Actualizaciones"
+        | "Mises à jour"
+        | "Updates"
+        | "Atualizações";
     p_r7b: "Only the request for the latest version (when on)"
-        | "طلب أحدث إصدار فقط (عند التفعيل)";
+        | "طلب أحدث إصدار فقط (عند التفعيل)"
+        | "Solo la consulta de la última versión (si está activada)"
+        | "Uniquement la requête de dernière version (si activé)"
+        | "Nur die Anfrage nach der neuesten Version (wenn aktiv)"
+        | "Apenas o pedido da versão mais recente (se ativado)";
     p_r7c: "GitHub Releases"
+        | "GitHub Releases"
+        | "GitHub Releases"
+        | "GitHub Releases"
+        | "GitHub Releases"
         | "GitHub Releases";
     ab_mit: "MIT"
+        | "MIT"
+        | "MIT"
+        | "MIT"
+        | "MIT"
         | "MIT";
     // About, one line under the name (owner, 2026-11-11: clean and minimal)
     ab_what: "Open-source Circle to Search for Windows and Linux."
-        | "«البحث بالدائرة» مفتوح المصدر لـ Windows وLinux.";
+        | "«البحث بالدائرة» مفتوح المصدر لـ Windows وLinux."
+        | "Rodea para buscar de código abierto para Windows y Linux."
+        | "Entourer pour chercher open source pour Windows et Linux."
+        | "Open-Source Circle to Search für Windows und Linux."
+        | "Circule para Pesquisar de código aberto para Windows e Linux.";
     ab_github: "GitHub"
+        | "GitHub"
+        | "GitHub"
+        | "GitHub"
+        | "GitHub"
         | "GitHub";
     // About v2 (owner, 2026-12-16): the hero, its links, the creator card, the Credits page
     ab_version: "Version {}"
-        | "الإصدار {}";
+        | "الإصدار {}"
+        | "Versión {}"
+        | "Version {}"
+        | "Version {}"
+        | "Versão {}";
     ab_build: "Build {}"
-        | "البناء {}";
+        | "البناء {}"
+        | "Compilación {}"
+        | "Build {}"
+        | "Build {}"
+        | "Compilação {}";
     ab_src: "Source code"
-        | "الشيفرة المصدرية";
+        | "الشيفرة المصدرية"
+        | "Código fuente"
+        | "Code source"
+        | "Quellcode"
+        | "Código-fonte";
     ab_lic: "Licence"
-        | "الرخصة";
+        | "الرخصة"
+        | "Licencia"
+        | "Licence"
+        | "Lizenz"
+        | "Licença";
     ab_cred: "Credits"
-        | "شكر وتقدير";
+        | "شكر وتقدير"
+        | "Créditos"
+        | "Crédits"
+        | "Mitwirkende"
+        | "Créditos";
     // (the Arabic is a draft: the owner checks it)
     ab_role: "Solution Architect"
-        | "مهندس حلول";
+        | "مهندس حلول"
+        | "Arquitecto de soluciones"
+        | "Architecte de solutions"
+        | "Solution Architect"
+        | "Arquiteto de soluções";
     // English: the bio of assets/about/profile.toml ({}); Arabic: the draft
     // (the owner corrects it). The name stays as the profile writes it.
     ab_dev_name: "Amer Alreyahi"
-        | "عامر زهير الرياحي";
+        | "عامر زهير الرياحي"
+        | "Amer Alreyahi"
+        | "Amer Alreyahi"
+        | "Amer Alreyahi"
+        | "Amer Alreyahi";
     ab_bio: "{}"
-        | "مهندس حلول في الذكاء الاصطناعي وإدارة المحافظ والمشاريع";
+        | "مهندس حلول في الذكاء الاصطناعي وإدارة المحافظ والمشاريع"
+        | "{}"
+        | "{}"
+        | "{}"
+        | "{}";
     ab_diag: "Copy diagnostics"
-        | "نسخ التشخيص";
+        | "نسخ التشخيص"
+        | "Copiar diagnóstico"
+        | "Copier le diagnostic"
+        | "Diagnose kopieren"
+        | "Copiar diagnóstico";
     ab_report: "Report a problem"
-        | "الإبلاغ عن مشكلة";
+        | "الإبلاغ عن مشكلة"
+        | "Informar un problema"
+        | "Signaler un problème"
+        | "Problem melden"
+        | "Relatar um problema";
     // added for About (owner, 2026-11-11, planning #177: clean and minimal)
     ab_trouble: "Something not working?"
-        | "هل هناك ما لا يعمل؟";
+        | "هل هناك ما لا يعمل؟"
+        | "¿Algo no funciona?"
+        | "Quelque chose ne va pas ?"
+        | "Funktioniert etwas nicht?"
+        | "Algo não funciona?";
     ab_trouble_desc: "Copies your version, OS, screens, a settings summary and recent log lines (no keys or folders). Nothing is sent until you paste it."
-        | "ينسخ الإصدار والنظام والشاشات وملخص الإعدادات وآخر سطور السجل (دون مفاتيح أو مجلدات). لا يُرسَل شيء حتى تلصقه بنفسك.";
+        | "ينسخ الإصدار والنظام والشاشات وملخص الإعدادات وآخر سطور السجل (دون مفاتيح أو مجلدات). لا يُرسَل شيء حتى تلصقه بنفسك."
+        | "Copia versión, sistema, pantallas, resumen de configuración y líneas recientes del registro (sin claves ni carpetas). Nada se envía hasta que lo pegues."
+        | "Copie version, OS, écrans, résumé des paramètres et journaux récents (sans clés ni dossiers). Rien n’est envoyé avant de coller."
+        | "Kopiert Version, Betriebssystem, Bildschirme, Einstellungsübersicht und letzte Protokollzeilen (keine Schlüssel/Ordner). Nichts wird gesendet, bis es eingefügt wird."
+        | "Copia sua versão, sistema, telas, resumo das configurações e logs recentes (sem chaves ou pastas). Nada é enviado até você colar.";
     lb_note: "All off by default · Hidden when off"
-        | "كلها متوقفة افتراضيًا · تختفي عند إيقافها";
+        | "كلها متوقفة افتراضيًا · تختفي عند إيقافها"
+        | "Todo desactivado por defecto · Oculto al desactivar"
+        | "Tout désactivé par défaut · Masqué si désactivé"
+        | "Standardmäßig aus · Ausgeblendet, wenn aus"
+        | "Tudo desativado · Oculto quando desativado";
     lb_tag: "Experimental"
-        | "تجريبية";
+        | "تجريبية"
+        | "Experimental"
+        | "Expérimental"
+        | "Experimentell"
+        | "Experimental";
     lb_song: "Song search"
-        | "البحث عن أغنية";
+        | "البحث عن أغنية"
+        | "Buscar canción"
+        | "Recherche de titre"
+        | "Songsuche"
+        | "Busca de música";
     lb_song_d: "Find the song playing on your PC. Unfinished; may change"
-        | "تعرّف على الأغنية التي تُشغَّل على جهازك. غير مكتملة؛ قد تتغير";
+        | "تعرّف على الأغنية التي تُشغَّل على جهازك. غير مكتملة؛ قد تتغير"
+        | "Identifica la canción que suena en tu PC. Incompleto; puede cambiar"
+        | "Identifie la musique jouée sur votre PC. Inachevé ; sujet à changement"
+        | "Erkennt laufende Musik auf dem PC. Unfertig; kann sich ändern"
+        | "Identifica a música tocando no PC. Inacabado; pode mudar";
     lb_pins: "Pins"
-        | "التثبيت الحيّ";
+        | "التثبيت الحيّ"
+        | "Fijaciones"
+        | "Épingles"
+        | "Pins"
+        | "Fixações";
     lb_pins_d: "Keep a part of a window live above your windows. Unfinished; may change"
-        | "أبقِ جزءًا من نافذة حيًّا فوق نوافذك. غير مكتملة؛ قد تتغير";
+        | "أبقِ جزءًا من نافذة حيًّا فوق نوافذك. غير مكتملة؛ قد تتغير"
+        | "Mantiene parte de una ventana en vivo sobre las demás. Incompleto; puede cambiar"
+        | "Garde une zone de fenêtre en direct au premier plan. Inachevé ; sujet à changement"
+        | "Fensterausschnitt live über anderen Fenstern halten. Unfertig; kann sich ändern"
+        | "Mantém parte de uma janela ao vivo sobre as outras. Inacabado; pode mudar";
     lb_live: "Live translate"
-        | "الترجمة الحيّة";
+        | "الترجمة الحيّة"
+        | "Traducción en vivo"
+        | "Traduction en direct"
+        | "Live-Übersetzung"
+        | "Tradução ao vivo";
     lb_live_d: "Keep the screen translated as it changes. Unfinished; may change"
-        | "أبقِ الشاشة مترجمة أثناء تغيّرها. غير مكتملة؛ قد تتغير";
+        | "أبقِ الشاشة مترجمة أثناء تغيّرها. غير مكتملة؛ قد تتغير"
+        | "Mantiene la pantalla traducida mientras cambia. Incompleto; puede cambiar"
+        | "Traduit l’écran en continu au fil des changements. Inachevé ; sujet à changement"
+        | "Bildschirm bei Änderungen laufend übersetzen. Unfertig; kann sich ändern"
+        | "Mantém a tela traduzida conforme muda. Inacabado; pode mudar";
     o_title: "Welcome to OpenCircle"
-        | "مرحبًا بك في OpenCircle";
+        | "مرحبًا بك في OpenCircle"
+        | "Bienvenido a OpenCircle"
+        | "Bienvenue dans OpenCircle"
+        | "Willkommen bei OpenCircle"
+        | "Bem-vindo ao OpenCircle";
     // a step's number and name: the number isolated, so it reads first
     // (right) in Arabic, its dot after it (the design render showed ".5")
     o_step: "{}. {}"
+        | "{}. {}"
+        | "{}. {}"
+        | "{}. {}"
+        | "{}. {}"
         | "{}. {}";
     o_s_language: "Language"
-        | "اللغة";
+        | "اللغة"
+        | "Idioma"
+        | "Langue"
+        | "Sprache"
+        | "Idioma";
     o_s_welcome: "Welcome"
-        | "الترحيب";
+        | "الترحيب"
+        | "Bienvenida"
+        | "Bienvenue"
+        | "Willkommen"
+        | "Boas-vindas";
     g_folder_note: "Saving now uses one folder: {}"
-        | "الحفظ يستخدم الآن مجلدًا واحدًا: {}";
+        | "الحفظ يستخدم الآن مجلدًا واحدًا: {}"
+        | "Guardar ahora usa una sola carpeta: {}"
+        | "L’enregistrement utilise un seul dossier : {}"
+        | "Speichern nutzt jetzt einen Ordner: {}"
+        | "O salvamento agora usa uma pasta: {}";
     g_folder_note_d: "The Studio's own folder ({}) is no longer used."
-        | "لم يعد مجلد الاستوديو الخاص ({}) مستخدمًا.";
+        | "لم يعد مجلد الاستوديو الخاص ({}) مستخدمًا."
+        | "Ya no se usa la carpeta propia de Studio ({})."
+        | "Le dossier propre à Studio ({}) n’est plus utilisé."
+        | "Der eigene Studio-Ordner ({}) wird nicht mehr verwendet."
+        | "A pasta própria do Studio ({}) não é mais usada.";
     g_folder_note_ok: "Got it"
-        | "حسنًا";
+        | "حسنًا"
+        | "Entendido"
+        | "Compris"
+        | "Verstanden"
+        | "Entendi";
     g_welcome: "Welcome tour"
-        | "جولة الترحيب";
+        | "جولة الترحيب"
+        | "Recorrido inicial"
+        | "Visite guidée"
+        | "Einführungstour"
+        | "Tour de boas-vindas";
     g_welcome_desc: "Replays the quick tour of your shortcuts"
-        | "تعيد الجولة السريعة لاختصاراتك";
+        | "تعيد الجولة السريعة لاختصاراتك"
+        | "Repite el recorrido rápido de tus atajos"
+        | "Relance le rapide aperçu de vos raccourcis"
+        | "Startet die kurze Einführung zu den Tastenkürzeln erneut"
+        | "Repete o tour rápido dos seus atalhos";
     g_welcome_again: "Show welcome again"
-        | "عرض الترحيب مرة أخرى";
+        | "عرض الترحيب مرة أخرى"
+        | "Mostrar bienvenida de nuevo"
+        | "Revoir la bienvenue"
+        | "Einführung erneut zeigen"
+        | "Reexibir boas-vindas";
     gp_tips: "Tips"
-        | "النصائح";
+        | "النصائح"
+        | "Consejos"
+        | "Astuces"
+        | "Tipps"
+        | "Dicas";
     g_tips_show: "Show tips"
-        | "إظهار النصائح";
+        | "إظهار النصائح"
+        | "Mostrar consejos"
+        | "Afficher les astuces"
+        | "Tipps anzeigen"
+        | "Mostrar dicas";
     g_tips_show_d: "A short hint the first time a feature is useful. Never while you are in a hurry."
-        | "تلميح قصير في أول مرة تكون فيها الميزة مفيدة. لا يظهر أبدًا أثناء الاستعجال.";
+        | "تلميح قصير في أول مرة تكون فيها الميزة مفيدة. لا يظهر أبدًا أثناء الاستعجال."
+        | "Una breve pista la primera vez que una función resulta útil. Nunca cuando tienes prisa."
+        | "Un court conseil la première fois qu’une fonction sert. Jamais si vous êtes pressé."
+        | "Kurzer Hinweis beim ersten sinnvollen Einsatz einer Funktion. Nie im Stress."
+        | "Uma dica curta na primeira vez que um recurso é útil. Nunca quando você tiver pressa.";
     g_tips_what_d: "Every feature with its key. Also in the tray menu."
-        | "كل ميزة مع اختصارها. موجودة أيضًا في قائمة الأيقونة.";
+        | "كل ميزة مع اختصارها. موجودة أيضًا في قائمة الأيقونة."
+        | "Cada función con su tecla. También en el menú de la bandeja del sistema."
+        | "Chaque fonction et sa touche. Aussi dans la zone de notification."
+        | "Alle Funktionen mit Taste. Auch im Infobereich-Menü."
+        | "Cada recurso com seu atalho. Também na bandeja do sistema.";
     g_tips_open: "Open"
-        | "فتح";
+        | "فتح"
+        | "Abrir"
+        | "Ouvrir"
+        | "Öffnen"
+        | "Abrir";
     tip_got_it: "Got it"
-        | "حسنًا";
+        | "حسنًا"
+        | "Entendido"
+        | "Compris"
+        | "Verstanden"
+        | "Entendi";
     tip_dont_show: "Don’t show tips"
-        | "عدم إظهار النصائح";
+        | "عدم إظهار النصائح"
+        | "No mostrar consejos"
+        | "Ne plus afficher"
+        | "Keine Tipps zeigen"
+        | "Não mostrar dicas";
     tip_snip_a: "Hold"
-        | "اضغط";
+        | "اضغط"
+        | "Mantén"
+        | "Maintenez"
+        | "Halten"
+        | "Segure";
     tip_snip_b: "and drag to move a shape"
-        | "واسحب لتحريك شكل";
+        | "واسحب لتحريك شكل"
+        | "y arrastra para mover una forma"
+        | "et glissez pour déplacer une forme"
+        | "und ziehen, um Formen zu bewegen"
+        | "e arraste para mover uma forma";
     tip_orig_a: "Original"
-        | "الأصلي";
+        | "الأصلي"
+        | "Original"
+        | "Original"
+        | "Original"
+        | "Original";
     tip_orig_b: "shows the source text. Click again to go back."
-        | "يعرض النص المصدر. انقر مرة أخرى للعودة.";
+        | "يعرض النص المصدر. انقر مرة أخرى للعودة."
+        | "muestra el texto original. Haz clic de nuevo para volver."
+        | "affiche le texte source. Cliquez à nouveau pour revenir."
+        | "zeigt den Ausgangstext. Erneut klicken für zurück."
+        | "mostra o texto original. Clique de novo para voltar.";
     tip_bar_a: "Type a question or circle anything. Press"
-        | "اكتب سؤالاً أو ارسم دائرة حول أي شيء. اضغط";
+        | "اكتب سؤالاً أو ارسم دائرة حول أي شيء. اضغط"
+        | "Escribe una pregunta o rodea algo. Presiona"
+        | "Posez une question ou entourez un élément. Appuyez sur"
+        | "Frage eingeben oder etwas einkreisen. Drücken:"
+        | "Digite uma pergunta ou circule algo. Pressione";
     tip_bar_b: "to see what you can do."
-        | "لمعرفة ما يمكنك فعله.";
+        | "لمعرفة ما يمكنك فعله."
+        | "para ver qué puedes hacer."
+        | "pour voir vos options."
+        | "zeigt alle Möglichkeiten."
+        | "para ver o que você pode fazer.";
     wc_title: "What can I do?"
-        | "ماذا يمكنني أن أفعل؟";
+        | "ماذا يمكنني أن أفعل؟"
+        | "¿Qué puedo hacer?"
+        | "Que puis-je faire ?"
+        | "Was ist möglich?"
+        | "O que posso fazer?";
     wc_circle: "Circle to Search"
-        | "البحث بالدائرة";
+        | "البحث بالدائرة"
+        | "Rodea para buscar"
+        | "Entourer pour chercher"
+        | "Circle to Search"
+        | "Circule para Pesquisar";
     wc_circle_d: "Circle, drag or tap anything on screen to search it."
-        | "ارسم دائرة أو اسحب أو انقر أي شيء على الشاشة للبحث عنه.";
+        | "ارسم دائرة أو اسحب أو انقر أي شيء على الشاشة للبحث عنه."
+        | "Rodea, arrastra o toca cualquier elemento en pantalla para buscarlo."
+        | "Entourez, glissez ou cliquez sur l’écran pour chercher."
+        | "Einkreisen, ziehen oder antippen, um direkt zu suchen."
+        | "Circule, arraste ou toque em algo na tela para pesquisar.";
     wc_translate: "Translate"
-        | "الترجمة";
+        | "الترجمة"
+        | "Traducir"
+        | "Traduire"
+        | "Übersetzen"
+        | "Traduzir";
     wc_translate_d: "Replace the text on screen with your language."
-        | "استبدل النص على الشاشة بلغتك.";
+        | "استبدل النص على الشاشة بلغتك."
+        | "Reemplaza el texto en pantalla por tu idioma."
+        | "Remplacez le texte à l’écran dans votre langue."
+        | "Bildschirmtext durch die eigene Sprache ersetzen."
+        | "Substitua o texto na tela pelo seu idioma.";
     wc_ai: "Ask AI"
-        | "اسأل الذكاء الاصطناعي";
+        | "اسأل الذكاء الاصطناعي"
+        | "Preguntar a la AI"
+        | "Demander à l’AI"
+        | "AI fragen"
+        | "Perguntar à AI";
     wc_ai_d: "Ask about exactly what you circled."
-        | "اسأل عن ما أحطته بدائرة بالضبط.";
+        | "اسأل عن ما أحطته بدائرة بالضبط."
+        | "Pregunta exactamente sobre lo que rodeaste."
+        | "Interrogez précisément ce que vous avez entouré."
+        | "Fragen genau zum eingekreisten Bereich stellen."
+        | "Pergunte exatamente sobre o que você circulou.";
     wc_text: "Copy text"
-        | "نسخ النص";
+        | "نسخ النص"
+        | "Copiar texto"
+        | "Copier le texte"
+        | "Text kopieren"
+        | "Copiar texto";
     wc_text_d: "Copy the words from any picture or video."
-        | "انسخ الكلمات من أي صورة أو فيديو.";
+        | "انسخ الكلمات من أي صورة أو فيديو."
+        | "Copia palabras desde cualquier imagen o video."
+        | "Copiez les mots de toute image ou vidéo."
+        | "Text aus jedem Bild oder Video kopieren."
+        | "Copie as palavras de qualquer imagem ou vídeo.";
     wc_snip: "Snip"
-        | "لقطة الشاشة";
+        | "لقطة الشاشة"
+        | "Snip"
+        | "Snip"
+        | "Snip"
+        | "Snip";
     wc_snip_d: "Capture, mark up, copy or save in seconds."
-        | "التقط وعلّق وانسخ أو احفظ في ثوانٍ.";
+        | "التقط وعلّق وانسخ أو احفظ في ثوانٍ."
+        | "Captura, anota, copia o guarda en segundos."
+        | "Capturez, annotez, copiez ou enregistrez en un instant."
+        | "In Sekunden erfassen, markieren, kopieren oder speichern."
+        | "Capture, anote, copie ou salve em segundos.";
     wc_record: "Record"
-        | "تسجيل";
+        | "تسجيل"
+        | "Grabar"
+        | "Enregistrer"
+        | "Aufnehmen"
+        | "Gravar";
     wc_record_d: "Video or audio. Audio alone: Alt+Shift+M."
-        | "فيديو أو صوت. للصوت فقط: Alt+Shift+M.";
+        | "فيديو أو صوت. للصوت فقط: Alt+Shift+M."
+        | "Video o audio. Solo audio: Alt+Shift+M."
+        | "Vidéo ou audio. Audio seul : Alt+Shift+M."
+        | "Video oder Audio. Nur Audio: Alt+Shift+M."
+        | "Vídeo ou áudio. Só áudio: Alt+Shift+M.";
     wc_footer: "Open this any time"
-        | "افتح هذه النافذة في أي وقت";
+        | "افتح هذه النافذة في أي وقت"
+        | "Ábrelo cuando quieras"
+        | "Ouvrir à tout moment"
+        | "Jederzeit öffnen"
+        | "Abra isso a qualquer hora";
     wc_tray: "tray menu"
-        | "قائمة الأيقونة";
+        | "قائمة الأيقونة"
+        | "menú de la bandeja del sistema"
+        | "zone de notification"
+        | "Infobereich-Menü"
+        | "menu da bandeja do sistema";
     o_s_try: "Try it"
-        | "جرّبها";
+        | "جرّبها"
+        | "Pruébalo"
+        | "Essayer"
+        | "Ausprobieren"
+        | "Testar";
     o_try_title: "Try your shortcuts"
-        | "جرّب اختصاراتك";
+        | "جرّب اختصاراتك"
+        | "Prueba tus atajos"
+        | "Essayez vos raccourcis"
+        | "Tastenkürzel ausprobieren"
+        | "Teste seus atalhos";
     o_try_desc: "These are your shortcuts. Press each one to tick it off; nothing is sent and nothing opens. You can change them any time in Settings > Shortcuts."
-        | "هذه اختصاراتك. اضغط كل واحد لتعليمه؛ لا يُرسل شيء ولا يُفتح شيء. يمكنك تغييرها في أي وقت من الإعدادات > الاختصارات.";
+        | "هذه اختصاراتك. اضغط كل واحد لتعليمه؛ لا يُرسل شيء ولا يُفتح شيء. يمكنك تغييرها في أي وقت من الإعدادات > الاختصارات."
+        | "Estos son tus atajos. Presiona cada uno para marcarlo; no se envía ni se abre nada. Puedes cambiarlos cuando quieras en Configuración > Atajos."
+        | "Voici vos raccourcis. Appuyez sur chacun pour le valider ; rien n’est envoyé ni ouvert. Modifiables dans Paramètres > Raccourcis."
+        | "Das sind die Tastenkürzel. Jedes zum Abhaken drücken; nichts wird gesendet oder geöffnet. Jederzeit änderbar unter Einstellungen > Tastenkürzel."
+        | "Estes são seus atalhos. Pressione cada um para marcar; nada é enviado nem aberto. Você pode alterá-los em Configurações > Atalhos.";
     o_try_circle_d: "Freezes the screen so you can circle or select"
-        | "يجمّد الشاشة لتحيط بدائرة أو تحدّد";
+        | "يجمّد الشاشة لتحيط بدائرة أو تحدّد"
+        | "Congela la pantalla para rodear o seleccionar"
+        | "Fige l’écran pour entourer ou sélectionner"
+        | "Friert den Bildschirm zum Einkreisen oder Auswählen ein"
+        | "Congela a tela para você circular ou selecionar";
     o_try_snip_d: "Click a window or drag an area"
-        | "انقر نافذة أو اسحب منطقة";
+        | "انقر نافذة أو اسحب منطقة"
+        | "Haz clic en una ventana o arrastra un área"
+        | "Cliquez sur une fenêtre ou tracez une zone"
+        | "Fenster anklicken oder Bereich aufziehen"
+        | "Clique em uma janela ou arraste uma área";
     o_try_translate_d: "The whole screen"
-        | "الشاشة كاملة";
+        | "الشاشة كاملة"
+        | "Toda la pantalla"
+        | "Tout l’écran"
+        | "Gesamter Bildschirm"
+        | "A tela inteira";
     o_tried: "Tried"
-        | "جُرّب";
+        | "جُرّب"
+        | "Probado"
+        | "Essayé"
+        | "Getestet"
+        | "Testado";
     o_try_press: "Press it to try"
-        | "اضغطه لتجرّبه";
+        | "اضغطه لتجرّبه"
+        | "Presiona para probar"
+        | "Appuyez pour essayer"
+        | "Zum Testen drücken"
+        | "Pressione para testar";
     o_s_ai: "Connect AI"
-        | "ربط الذكاء الاصطناعي";
+        | "ربط الذكاء الاصطناعي"
+        | "Conectar AI"
+        | "Connecter l’AI"
+        | "AI verbinden"
+        | "Conectar AI";
     o_s_look: "Look"
-        | "المظهر";
+        | "المظهر"
+        | "Estilo"
+        | "Style"
+        | "Optik"
+        | "Visual";
     o_s_done: "Done"
-        | "الانتهاء";
+        | "الانتهاء"
+        | "Listo"
+        | "Terminé"
+        | "Fertig"
+        | "Concluído";
     o_s_shots: "Screenshots"
-        | "لقطات الشاشة";
+        | "لقطات الشاشة"
+        | "Capturas"
+        | "Captures"
+        | "Bildschirmfotos"
+        | "Capturas de tela";
 
     o_skip: "Skip"
-        | "تخطٍّ";
+        | "تخطٍّ"
+        | "Omitir"
+        | "Passer"
+        | "Überspringen"
+        | "Pular";
     o_finish: "Finish"
-        | "إنهاء";
+        | "إنهاء"
+        | "Finalizar"
+        | "Terminer"
+        | "Abschließen"
+        | "Concluir";
     o_lang: "Your language"
-        | "لغتك";
-    // (the app speaks only English and Arabic: "and uses it for the app" is
-    // said only where it is true, so the English line stays as it was)
+        | "لغتك"
+        | "Tu idioma"
+        | "Votre langue"
+        | "Eigene Sprache"
+        | "Seu idioma";
     o_lang_desc: "OpenCircle translates text on your screen into it. You can change it any time in Settings > Translate."
-        | "يترجم OpenCircle النص على شاشتك إليها. يمكنك تغييرها متى شئت في الإعدادات، صفحة «الترجمة».";
+        | "يترجم OpenCircle النص على شاشتك إليها. يمكنك تغييرها متى شئت في الإعدادات، صفحة «الترجمة»."
+        | "OpenCircle traduce el texto en pantalla a este idioma. Puedes cambiarlo en Configuración > Traducir."
+        | "OpenCircle traduit le texte de votre écran dans cette langue. Modifiable dans Paramètres > Traduire."
+        | "OpenCircle übersetzt Bildschirmtext in diese Sprache. Jederzeit änderbar unter Einstellungen > Übersetzen."
+        | "O OpenCircle traduz o texto na tela para ele. Altere quando quiser em Configurações > Traduzir.";
     o_model_en: "Text in another language is translated into English with that language's local model, downloaded the first time you translate it. Nothing is downloaded or sent before that."
-        | "يُترجَم النص المكتوب بلغة أخرى إلى الإنجليزية بنموذج تلك اللغة المحلي، ويُنزَّل أول مرة تترجمها. لا يُنزَّل أو يُرسَل شيء قبل ذلك.";
+        | "يُترجَم النص المكتوب بلغة أخرى إلى الإنجليزية بنموذج تلك اللغة المحلي، ويُنزَّل أول مرة تترجمها. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
+        | "El texto en otro idioma se traduce al inglés con el modelo local de ese idioma, descargado la primera vez que lo traduces. Nada se descarga ni envía antes."
+        | "Le texte d’une autre langue est traduit en anglais via son modèle local, téléchargé au premier usage. Rien n’est téléchargé ni envoyé avant."
+        | "Text in einer anderen Sprache wird mit dem lokalen Modell dieser Sprache ins Englische übersetzt, geladen bei erster Nutzung. Davor wird nichts geladen oder gesendet."
+        | "Textos em outro idioma são traduzidos para inglês com o modelo local daquele idioma, baixado na primeira tradução. Nada é baixado ou enviado antes.";
     o_model_pair: "{} → {} local translation"
-        | "نموذج الترجمة المحلية من {} إلى {}";
+        | "نموذج الترجمة المحلية من {} إلى {}"
+        | "traducción local {} → {}"
+        | "Traduction locale {} → {}"
+        | "{} → {} lokale Übersetzung"
+        | "Tradução local {} → {}";
     o_model_dl: "Your first translation downloads {} (about {} MB). Nothing is downloaded or sent before that."
-        | "أول ترجمة تنزّل {} (نحو {} ميغابايت). لا يُنزَّل أو يُرسَل شيء قبل ذلك.";
+        | "أول ترجمة تنزّل {} (نحو {} ميغابايت). لا يُنزَّل أو يُرسَل شيء قبل ذلك."
+        | "Tu primera traducción descarga {} (unos {} MB). Nada se descarga ni envía antes."
+        | "Votre première traduction télécharge {} (environ {} Mo). Rien n’est téléchargé ni envoyé avant."
+        | "Die erste Übersetzung lädt {} (ca. {} MB). Davor wird nichts geladen oder gesendet."
+        | "Sua primeira tradução baixa {} (cerca de {} MB). Nada é baixado ou enviado antes.";
     o_model_here: "{} is already on this PC."
-        | "{} موجود على هذا الجهاز.";
+        | "{} موجود على هذا الجهاز."
+        | "{} ya está en este PC."
+        | "{} est déjà sur ce PC."
+        | "{} ist bereits auf diesem PC."
+        | "{} já está neste PC.";
     o_model_into: "Your first translation into {} downloads its local model. Nothing is downloaded or sent before that."
-        | "أول ترجمة إلى {} تنزّل نموذجها المحلي. لا يُنزَّل أو يُرسَل شيء قبل ذلك.";
+        | "أول ترجمة إلى {} تنزّل نموذجها المحلي. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
+        | "Tu primera traducción a {} descarga su modelo local. Nada se descarga ni envía antes."
+        | "Votre première traduction vers {} télécharge son modèle local. Rien n’est téléchargé ni envoyé avant."
+        | "Die erste Übersetzung nach {} lädt das lokale Modell. Davor wird nichts geladen oder gesendet."
+        | "Sua primeira tradução para {} baixa o modelo local. Nada é baixado ou enviado antes.";
     o_model_none: "No local model translates into {} yet: choose AI in Settings > Translate to translate into it."
-        | "لا يوجد بعد نموذج محلي يترجم إلى {}: اختر الذكاء الاصطناعي في الإعدادات، صفحة «الترجمة»، للترجمة إليها.";
+        | "لا يوجد بعد نموذج محلي يترجم إلى {}: اختر الذكاء الاصطناعي في الإعدادات، صفحة «الترجمة»، للترجمة إليها."
+        | "Aún no hay modelo local para traducir a {}: elige AI en Configuración > Traducir."
+        | "Aucun modèle local vers {} pour l’instant : choisissez AI dans Paramètres > Traduire."
+        | "Noch kein lokales Modell für {}: Unter Einstellungen > Übersetzen AI wählen."
+        | "Ainda não há modelo local para {}: escolha AI em Configurações > Traduzir.";
 
     o_welcome_desc: "Press a shortcut, circle anything on your screen, then choose whether to search in your browser, ask AI, copy text or translate."
-        | "اضغط اختصارًا، وأحِط أي شيء على شاشتك بدائرة، ثم اختر: البحث في متصفحك، أو سؤال الذكاء الاصطناعي، أو نسخ النص، أو الترجمة.";
+        | "اضغط اختصارًا، وأحِط أي شيء على شاشتك بدائرة، ثم اختر: البحث في متصفحك، أو سؤال الذكاء الاصطناعي، أو نسخ النص، أو الترجمة."
+        | "Presiona un atajo, rodea algo en tu pantalla y elige buscar en el navegador, preguntar a la AI, copiar texto o traducir."
+        | "Appuyez sur un raccourci, entourez un élément à l’écran, puis cherchez, demandez à l’AI, copiez le texte ou traduisez."
+        | "Tastenkürzel drücken, etwas einkreisen und wählen: im Browser suchen, AI fragen, Text kopieren oder übersetzen."
+        | "Pressione um atalho, circule algo na tela e escolha pesquisar no navegador, perguntar à AI, copiar texto ou traduzir.";
     o_shots: "Allow screenshots"
-        | "السماح بلقطات الشاشة";
+        | "السماح بلقطات الشاشة"
+        | "Permitir capturas"
+        | "Autoriser les captures"
+        | "Bildschirmfotos erlauben"
+        | "Permitir capturas";
     o_shots_desc: "Your desktop asks once whether OpenCircle may capture the screen, and only while an OpenCircle window is in front. Click Allow, then Share (or Allow) in its dialog."
-        | "يسألك سطح المكتب مرة واحدة إن كان OpenCircle يستطيع التقاط الشاشة، وذلك فقط حين تكون إحدى نوافذه في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار الذي يظهر.";
+        | "يسألك سطح المكتب مرة واحدة إن كان OpenCircle يستطيع التقاط الشاشة، وذلك فقط حين تكون إحدى نوافذه في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار الذي يظهر."
+        | "Tu escritorio pregunta una vez si OpenCircle puede capturar la pantalla, solo mientras una ventana suya esté al frente. Haz clic en Permitir y luego en Compartir (o Permitir)."
+        | "Votre bureau demande une fois si OpenCircle peut capturer l’écran, uniquement quand une fenêtre OpenCircle est active. Cliquez sur Autoriser, puis Partager (ou Autoriser)."
+        | "Der Desktop fragt einmalig, ob OpenCircle den Bildschirm erfassen darf, nur wenn ein OpenCircle-Fenster im Vordergrund ist. Erlauben klicken, dann im Dialog Teilen (oder Erlauben)."
+        | "Seu sistema pergunta uma vez se o OpenCircle pode capturar a tela, e só com uma janela do OpenCircle em foco. Clique em Permitir e depois em Compartilhar (ou Permitir).";
     o_allow: "Allow"
-        | "سماح";
+        | "سماح"
+        | "Permitir"
+        | "Autoriser"
+        | "Erlauben"
+        | "Permitir";
     o_allow_tip: "Ask the desktop for screenshot permission"
-        | "طلب إذن لقطات الشاشة من سطح المكتب";
+        | "طلب إذن لقطات الشاشة من سطح المكتب"
+        | "Solicitar permiso de captura al escritorio"
+        | "Demander l’autorisation de capture au bureau"
+        | "Desktop um Erlaubnis für Bildschirmfotos bitten"
+        | "Pedir permissão de captura ao sistema";
     o_once: "You are asked once; nothing is saved."
-        | "يُطلب منك ذلك مرة واحدة؛ ولا يُحفظ شيء.";
+        | "يُطلب منك ذلك مرة واحدة؛ ولا يُحفظ شيء."
+        | "Solo se pregunta una vez; no se guarda nada."
+        | "Une seule demande ; rien n’est enregistré."
+        | "Einmalige Abfrage; nichts wird gespeichert."
+        | "Você só responde uma vez; nada é salvo.";
     o_done_desc: "Ready whenever you need to search, read, translate or ask about your screen"
-        | "جاهز متى احتجت إلى البحث أو القراءة أو الترجمة أو السؤال عن شاشتك";
+        | "جاهز متى احتجت إلى البحث أو القراءة أو الترجمة أو السؤال عن شاشتك"
+        | "Listo cuando necesites buscar, leer, traducir o preguntar sobre tu pantalla"
+        | "Prêt dès que vous devez chercher, lire, traduire ou interroger votre écran"
+        | "Bereit zum Suchen, Lesen, Übersetzen und Fragen auf dem Bildschirm"
+        | "Pronto sempre que precisar pesquisar, ler, traduzir ou perguntar sobre a tela";
     // ---------- added with the build (not in the design table: owner's check) ----------
     win_pill_few: "{} problems to fix before saving"
-        | "{} مشكلات يجب إصلاحها قبل الحفظ";
+        | "{} مشكلات يجب إصلاحها قبل الحفظ"
+        | "{} problemas por corregir antes de guardar"
+        | "{} problèmes à corriger avant d’enregistrer"
+        | "{} Probleme vor dem Speichern beheben"
+        | "{} problemas para corrigir antes de salvar";
     win_pill_many: "{} problems to fix before saving"
-        | "{} مشكلة يجب إصلاحها قبل الحفظ";
+        | "{} مشكلة يجب إصلاحها قبل الحفظ"
+        | "{} problemas por corregir antes de guardar"
+        | "{} problèmes à corriger avant d’enregistrer"
+        | "{} Probleme vor dem Speichern beheben"
+        | "{} problemas para corrigir antes de salvar";
     win_ask_close: "Save your changes before closing?"
-        | "هل تحفظ تغييراتك قبل الإغلاق؟";
+        | "هل تحفظ تغييراتك قبل الإغلاق؟"
+        | "¿Guardar cambios antes de cerrar?"
+        | "Enregistrer vos modifications avant de fermer ?"
+        | "Änderungen vor dem Schließen speichern?"
+        | "Salvar alterações antes de fechar?";
     win_discard: "Discard"
-        | "تجاهل";
+        | "تجاهل"
+        | "Descartar"
+        | "Ignorer"
+        | "Verwerfen"
+        | "Descartar";
     trim_discard_ask: "Discard the trim?"
-        | "تجاهل القص؟";
+        | "تجاهل القص؟"
+        | "¿Descartar el recorte?"
+        | "Ignorer le rognage ?"
+        | "Kürzung verwerfen?"
+        | "Descartar o aparo?";
     win_keep_editing: "Keep editing"
-        | "متابعة التعديل";
+        | "متابعة التعديل"
+        | "Seguir editando"
+        | "Continuer"
+        | "Weiter bearbeiten"
+        | "Seguir editando";
     win_save: "Save"
-        | "حفظ";
+        | "حفظ"
+        | "Guardar"
+        | "Enregistrer"
+        | "Speichern"
+        | "Salvar";
     p_song_a: "Song search (Labs)"
-        | "البحث عن الأغاني (ميزة تجريبية)";
+        | "البحث عن الأغاني (ميزة تجريبية)"
+        | "Buscar canción (Labs)"
+        | "Recherche de titre (Labs)"
+        | "Songsuche (Labs)"
+        | "Busca de música (Labs)";
     p_song_b: "A ~10-second clip, only when you press the music button"
-        | "مقطع مدته 10 ثوانٍ تقريبًا، فقط عندما تضغط زر الموسيقى";
+        | "مقطع مدته 10 ثوانٍ تقريبًا، فقط عندما تضغط زر الموسيقى"
+        | "Un clip de ~10 segundos, solo cuando presionas el botón de música"
+        | "Extrait d’~10 s, uniquement quand vous cliquez sur musique"
+        | "Ein ~10-Sekunden-Clip, nur bei Klick auf die Musik-Schaltfläche"
+        | "Um trecho de ~10 s, só quando você aperta o botão de música";
     p_song_c: "AudD (with your token)"
-        | "AudD (برمزك الخاص)";
+        | "AudD (برمزك الخاص)"
+        | "AudD (con tu token)"
+        | "AudD (avec votre jeton)"
+        | "AudD (mit eigenem Token)"
+        | "AudD (com seu token)";
     p_web_a: "Ask AI web search"
-        | "بحث الويب في «اسأل الذكاء الاصطناعي»";
+        | "بحث الويب في «اسأل الذكاء الاصطناعي»"
+        | "Búsqueda web de Preguntar a la AI"
+        | "Recherche web Demander à l’AI"
+        | "AI fragen – Websuche"
+        | "Pesquisa web em Perguntar à AI";
     p_web_b: "Only the search words the AI picks (never your screen), and the pages it opens"
-        | "كلمات البحث التي يختارها الذكاء الاصطناعي فقط (لا شاشتك أبدًا)، والصفحات التي يفتحها";
+        | "كلمات البحث التي يختارها الذكاء الاصطناعي فقط (لا شاشتك أبدًا)، والصفحات التي يفتحها"
+        | "Solo las palabras que elige la AI (nunca tu pantalla) y las páginas que abre"
+        | "Uniquement les mots-clés choisis par l’AI (jamais votre écran) et les pages ouvertes"
+        | "Nur von der AI gewählte Suchbegriffe (nie der Bildschirm) und geöffnete Seiten"
+        | "Apenas os termos que a AI escolhe (nunca sua tela) e as páginas abertas";
     p_web_c: "DuckDuckGo, then Wikipedia; the result pages' own sites"
-        | "DuckDuckGo ثم Wikipedia؛ ومواقع صفحات النتائج نفسها";
+        | "DuckDuckGo ثم Wikipedia؛ ومواقع صفحات النتائج نفسها"
+        | "DuckDuckGo, luego Wikipedia; los sitios de las páginas de resultados"
+        | "DuckDuckGo, puis Wikipedia ; les sites des résultats"
+        | "DuckDuckGo, dann Wikipedia; die jeweiligen Zielseiten"
+        | "DuckDuckGo, depois Wikipedia; sites das páginas de resultado";
     p_online_a: "Online translation"
-        | "الترجمة عبر الإنترنت";
+        | "الترجمة عبر الإنترنت"
+        | "Traducción en línea"
+        | "Traduction en ligne"
+        | "Online-Übersetzung"
+        | "Tradução online";
     p_online_b: "The text read from the screen (never the image), only when Online is the engine"
-        | "النص المقروء من الشاشة (لا الصورة أبدًا)، فقط عندما يكون «عبر الإنترنت» هو المحرّك";
+        | "النص المقروء من الشاشة (لا الصورة أبدًا)، فقط عندما يكون «عبر الإنترنت» هو المحرّك"
+        | "El texto leído en pantalla (nunca la imagen), solo cuando En línea es el motor"
+        | "Le texte lu à l’écran (jamais l’image), uniquement si En ligne est le moteur"
+        | "Nur der erkannte Bildschirmtext (nie das Bild), wenn Online aktiv ist"
+        | "O texto lido da tela (nunca a imagem), só quando o mecanismo for Online";
     p_online_c: "Google (its free web translator)"
-        | "Google (مترجمه المجاني على الويب)";
+        | "Google (مترجمه المجاني على الويب)"
+        | "Google (su traductor web gratuito)"
+        | "Google (traducteur web gratuit)"
+        | "Google (kostenloser Web-Übersetzer)"
+        | "Google (tradutor web gratuito)";
     o_back_arrow: "← Back"
-        | "→ رجوع";
+        | "→ رجوع"
+        | "← Atrás"
+        | "← Retour"
+        | "← Zurück"
+        | "← Voltar";
     o_next_arrow: "Next →"
-        | "التالي ←";
+        | "التالي ←"
+        | "Siguiente →"
+        | "Suivant →"
+        | "Weiter →"
+        | "Avançar →";
     o_fix_first: "Fix this first: {}"
-        | "أصلح هذا أولًا: {}";
+        | "أصلح هذا أولًا: {}"
+        | "Corrige esto primero: {}"
+        | "Corrigez d’abord : {}"
+        | "Zuerst beheben: {}"
+        | "Corrija isto primeiro: {}";
     o_save_failed: "Could not save your settings: {}"
-        | "تعذّر حفظ إعداداتك: {}";
+        | "تعذّر حفظ إعداداتك: {}"
+        | "No se pudo guardar tu configuración: {}"
+        | "Impossible d’enregistrer vos paramètres : {}"
+        | "Speichern fehlgeschlagen: {}"
+        | "Não foi possível salvar configurações: {}";
     lb_song_hero: "Name a song playing on your PC or microphone."
-        | "تعرّف على أغنية تُشغَّل على جهازك أو يلتقطها الميكروفون.";
+        | "تعرّف على أغنية تُشغَّل على جهازك أو يلتقطها الميكروفون."
+        | "Identifica una canción que suena en tu PC o micrófono."
+        | "Identifiez une chanson jouée sur votre PC ou au micro."
+        | "Erkennt Musik vom PC oder Mikrofon."
+        | "Identifique uma música tocando no PC ou no microfone.";
     c_preview_failed: "Couldn't download the preview. Check your connection and try again."
-        | "تعذّر تنزيل المعاينة. تحقق من اتصالك ثم حاول مرة أخرى.";
+        | "تعذّر تنزيل المعاينة. تحقق من اتصالك ثم حاول مرة أخرى."
+        | "No se pudo descargar la vista previa. Revisa tu conexión e inténtalo de nuevo."
+        | "Impossible de télécharger l’aperçu. Vérifiez votre connexion et réessayez."
+        | "Vorschau konnte nicht geladen werden. Verbindung prüfen und erneut versuchen."
+        | "Não foi possível baixar a prévia. Verifique a conexão e tente de novo.";
     c_downloading: "Downloading…"
-        | "جارٍ التنزيل…";
+        | "جارٍ التنزيل…"
+        | "Descargando…"
+        | "Téléchargement…"
+        | "Laden…"
+        | "Baixando…";
     c_no_shortcut: "Shortcut not set"
-        | "لم يُعيَّن اختصار";
+        | "لم يُعيَّن اختصار"
+        | "Atajo sin definir"
+        | "Raccourci non défini"
+        | "Kein Kürzel festgelegt"
+        | "Atalho não definido";
     ai_key_save_tip: "Save the API key"
-        | "حفظ مفتاح API";
+        | "حفظ مفتاح API"
+        | "Guardar la clave de API"
+        | "Enregistrer la clé API"
+        | "API-Schlüssel speichern"
+        | "Salvar a chave de API";
     ai_key_replace_tip: "Replace the API key"
-        | "استبدال مفتاح API";
+        | "استبدال مفتاح API"
+        | "Reemplazar la clave de API"
+        | "Remplacer la clé API"
+        | "API-Schlüssel ersetzen"
+        | "Substituir a chave de API";
     ai_key_remove_tip: "Remove the API key"
-        | "إزالة مفتاح API";
+        | "إزالة مفتاح API"
+        | "Quitar la clave de API"
+        | "Supprimer la clé API"
+        | "API-Schlüssel entfernen"
+        | "Remover a chave de API";
     ai_key_keep_tip: "Keep the saved API key"
-        | "الإبقاء على مفتاح API المحفوظ";
+        | "الإبقاء على مفتاح API المحفوظ"
+        | "Conservar la clave de API guardada"
+        | "Conserver la clé API enregistrée"
+        | "Gespeicherten API-Schlüssel behalten"
+        | "Manter a chave de API salva";
     ai_key_free: "Get a free key"
-        | "احصل على مفتاح مجاني";
+        | "احصل على مفتاح مجاني"
+        | "Obtener clave gratis"
+        | "Obtenir une clé gratuite"
+        | "Gratis-Schlüssel holen"
+        | "Obter chave grátis";
     ai_url_lan: "Plain http on your local network: the key travels unencrypted"
-        | "اتصال http عادي على شبكتك المحلية: يُرسل المفتاح دون تشفير";
+        | "اتصال http عادي على شبكتك المحلية: يُرسل المفتاح دون تشفير"
+        | "http sin cifrar en tu red local: la clave viaja sin cifrado"
+        | "http non chiffré sur réseau local : la clé circule en clair"
+        | "Unverschlüsseltes http im lokalen Netz: Schlüssel wird unverschlüsselt gesendet"
+        | "http simples na rede local: a chave trafega sem criptografia";
     or_off_title: "Not connected"
-        | "غير متصل";
+        | "غير متصل"
+        | "No conectado"
+        | "Non connecté"
+        | "Nicht verbunden"
+        | "Não conectado";
     or_off_desc: "Sign in once in your browser and OpenCircle saves a key on this PC. Free models included, nothing to copy."
-        | "سجّل الدخول مرة واحدة في متصفحك ويحفظ OpenCircle مفتاحًا على هذا الجهاز. نماذج مجانية متاحة ولا شيء لنسخه.";
+        | "سجّل الدخول مرة واحدة في متصفحك ويحفظ OpenCircle مفتاحًا على هذا الجهاز. نماذج مجانية متاحة ولا شيء لنسخه."
+        | "Inicia sesión una vez en tu navegador y OpenCircle guarda una clave en este PC. Incluye modelos gratis, sin copiar nada."
+        | "Connectez-vous une fois dans votre navigateur et OpenCircle enregistre une clé sur ce PC. Modèles gratuits inclus, rien à copier."
+        | "Einmal im Browser anmelden und OpenCircle speichert einen Schlüssel auf diesem PC. Kostenlose Modelle inklusive, nichts zu kopieren."
+        | "Entre uma vez no navegador e o OpenCircle salva uma chave neste PC. Inclui modelos grátis, nada para copiar.";
     or_off_cta: "Sign in with OpenRouter"
-        | "تسجيل الدخول عبر OpenRouter";
+        | "تسجيل الدخول عبر OpenRouter"
+        | "Iniciar sesión con OpenRouter"
+        | "Se connecter avec OpenRouter"
+        | "Mit OpenRouter anmelden"
+        | "Entrar com OpenRouter";
     or_wait_title: "Finish in your browser"
-        | "أكمل في متصفحك";
+        | "أكمل في متصفحك"
+        | "Finaliza en tu navegador"
+        | "Terminez dans votre navigateur"
+        | "Im Browser abschließen"
+        | "Conclua no navegador";
     or_wait_desc: "OpenRouter opened in your browser. Allow access there and this page updates by itself."
-        | "فُتح OpenRouter في متصفحك. اسمح بالوصول هناك وتتحدّث هذه الصفحة تلقائيًا.";
+        | "فُتح OpenRouter في متصفحك. اسمح بالوصول هناك وتتحدّث هذه الصفحة تلقائيًا."
+        | "OpenRouter se abrió en tu navegador. Autoriza el acceso allí y esta página se actualizará sola."
+        | "OpenRouter s’est ouvert dans votre navigateur. Autorisez l’accès là-bas et cette page se mettra à jour."
+        | "OpenRouter wurde im Browser geöffnet. Zugriff dort erlauben; diese Seite aktualisiert sich automatisch."
+        | "O OpenRouter abriu no navegador. Permita o acesso lá e esta página atualiza sozinha.";
     or_wait_status: "Waiting for the browser…"
-        | "بانتظار المتصفح…";
+        | "بانتظار المتصفح…"
+        | "Esperando al navegador…"
+        | "En attente du navigateur…"
+        | "Warte auf Browser…"
+        | "Aguardando o navegador…";
     or_wait_again: "Start again"
-        | "البدء من جديد";
+        | "البدء من جديد"
+        | "Empezar de nuevo"
+        | "Recommencer"
+        | "Neu starten"
+        | "Começar de novo";
     or_ok_title: "Connected"
-        | "متصل";
+        | "متصل"
+        | "Conectado"
+        | "Connecté"
+        | "Verbunden"
+        | "Conectado";
     or_ok_saved: "key saved on this PC"
-        | "المفتاح محفوظ على هذا الجهاز";
+        | "المفتاح محفوظ على هذا الجهاز"
+        | "clave guardada en este PC"
+        | "clé enregistrée sur ce PC"
+        | "Schlüssel auf PC gespeichert"
+        | "chave salva neste PC";
     or_ok_desc: "Signed in with OpenRouter."
-        | "تم تسجيل الدخول عبر OpenRouter.";
+        | "تم تسجيل الدخول عبر OpenRouter."
+        | "Sesión iniciada con OpenRouter."
+        | "Connecté avec OpenRouter."
+        | "Mit OpenRouter angemeldet."
+        | "Conectado com OpenRouter.";
     or_test: "Test"
-        | "اختبار";
+        | "اختبار"
+        | "Probar"
+        | "Tester"
+        | "Testen"
+        | "Testar";
     or_disconnect: "Disconnect"
-        | "قطع الاتصال";
+        | "قطع الاتصال"
+        | "Desconectar"
+        | "Déconnecter"
+        | "Trennen"
+        | "Desconectar";
     or_err_title: "Couldn’t sign in"
-        | "تعذّر تسجيل الدخول";
+        | "تعذّر تسجيل الدخول"
+        | "No se pudo iniciar sesión"
+        | "Connexion impossible"
+        | "Anmeldung fehlgeschlagen"
+        | "Falha ao entrar";
     or_err_desc: "The sign-in wasn’t finished, so nothing was saved."
-        | "لم يكتمل تسجيل الدخول، ولذلك لم يُحفظ شيء.";
+        | "لم يكتمل تسجيل الدخول، ولذلك لم يُحفظ شيء."
+        | "No se completó el inicio de sesión, así que no se guardó nada."
+        | "La connexion n’a pas abouti ; rien n’a été enregistré."
+        | "Anmeldung nicht abgeschlossen, daher wurde nichts gespeichert."
+        | "O login não foi concluído, então nada foi salvo.";
     or_err_own: "Use my own provider and key"
-        | "استخدام مزوّدي ومفتاحي";
+        | "استخدام مزوّدي ومفتاحي"
+        | "Usar mi propio proveedor y clave"
+        | "Utiliser mon propre fournisseur et ma clé"
+        | "Eigenen Anbieter & Schlüssel nutzen"
+        | "Usar meu próprio provedor e chave";
     signin_page: "OpenCircle is connected. You can close this tab."
-        | "تم ربط OpenCircle. يمكنك إغلاق هذا التبويب.";
+        | "تم ربط OpenCircle. يمكنك إغلاق هذا التبويب."
+        | "OpenCircle está conectado. Puedes cerrar esta pestaña."
+        | "OpenCircle est connecté. Vous pouvez fermer cet onglet."
+        | "OpenCircle ist verbunden. Dieser Tab kann geschlossen werden."
+        | "O OpenCircle está conectado. Pode fechar esta aba.";
     signin_ok_title: "You’re connected"
-        | "تم الربط";
+        | "تم الربط"
+        | "Ya estás conectado"
+        | "Vous êtes connecté"
+        | "Verbunden"
+        | "Você está conectado";
     signin_cancel_title: "Sign-in cancelled"
-        | "أُلغي تسجيل الدخول";
+        | "أُلغي تسجيل الدخول"
+        | "Inicio de sesión cancelado"
+        | "Connexion annulée"
+        | "Anmeldung abgebrochen"
+        | "Login cancelado";
     signin_cancel_line: "Nothing was saved. You can close this tab."
-        | "لم يُحفظ شيء. يمكنك إغلاق هذا التبويب.";
+        | "لم يُحفظ شيء. يمكنك إغلاق هذا التبويب."
+        | "No se guardó nada. Puedes cerrar esta pestaña."
+        | "Rien n’a été enregistré. Vous pouvez fermer cet onglet."
+        | "Nichts gespeichert. Tab kann geschlossen werden."
+        | "Nada foi salvo. Pode fechar esta aba.";
     signin_fail_line: "Go back to OpenCircle and try again. You can close this tab."
-        | "ارجع إلى OpenCircle وحاول مرة أخرى. يمكنك إغلاق هذا التبويب.";
+        | "ارجع إلى OpenCircle وحاول مرة أخرى. يمكنك إغلاق هذا التبويب."
+        | "Vuelve a OpenCircle e inténtalo de nuevo. Puedes cerrar esta pestaña."
+        | "Revenez dans OpenCircle et réessayez. Vous pouvez fermer cet onglet."
+        | "Zurück zu OpenCircle und erneut versuchen. Tab kann zu."
+        | "Volte ao OpenCircle e tente novamente. Pode fechar esta aba.";
     signin_mismatch: "The sign-in answer didn't match. Try again."
-        | "لم يتطابق رد تسجيل الدخول. حاول مرة أخرى.";
+        | "لم يتطابق رد تسجيل الدخول. حاول مرة أخرى."
+        | "La respuesta de acceso no coincidió. Reintenta."
+        | "La réponse de connexion ne correspond pas. Réessayez."
+        | "Anmeldeantwort stimmte nicht überein. Erneut versuchen."
+        | "A resposta de login não conferiu. Tente novamente.";
     signin_denied: "OpenRouter didn't give access. Try again."
-        | "لم يمنح OpenRouter الإذن. حاول مرة أخرى.";
+        | "لم يمنح OpenRouter الإذن. حاول مرة أخرى."
+        | "OpenRouter no concedió acceso. Inténtalo de nuevo."
+        | "OpenRouter n’a pas accordé l’accès. Réessayez."
+        | "OpenRouter hat den Zugriff verweigert. Erneut versuchen."
+        | "O OpenRouter não concedeu acesso. Tente novamente.";
     signin_offline: "No connection to OpenRouter. Check your internet and try again."
-        | "لا يوجد اتصال بـ OpenRouter. تحقّق من الإنترنت وحاول مرة أخرى.";
+        | "لا يوجد اتصال بـ OpenRouter. تحقّق من الإنترنت وحاول مرة أخرى."
+        | "Sin conexión con OpenRouter. Revisa tu internet e inténtalo de nuevo."
+        | "Aucune connexion à OpenRouter. Vérifiez Internet et réessayez."
+        | "Keine Verbindung zu OpenRouter. Internet prüfen und erneut versuchen."
+        | "Sem conexão com o OpenRouter. Verifique sua internet e tente de novo.";
     signin_refused: "OpenRouter refused the sign-in (it may have expired). Try again."
-        | "رفض OpenRouter تسجيل الدخول (ربما انتهت صلاحيته). حاول مرة أخرى.";
+        | "رفض OpenRouter تسجيل الدخول (ربما انتهت صلاحيته). حاول مرة أخرى."
+        | "OpenRouter rechazó el inicio de sesión (puede haber caducado). Inténtalo de nuevo."
+        | "OpenRouter a refusé la connexion (peut-être expirée). Réessayez."
+        | "OpenRouter hat die Anmeldung abgelehnt (evtl. abgelaufen). Erneut versuchen."
+        | "O OpenRouter recusou o login (pode ter expirado). Tente novamente.";
     signin_busy: "OpenRouter isn't answering right now. Try again in a moment."
-        | "لا يستجيب OpenRouter الآن. حاول بعد قليل.";
+        | "لا يستجيب OpenRouter الآن. حاول بعد قليل."
+        | "OpenRouter no responde ahora mismo. Inténtalo en un momento."
+        | "OpenRouter ne répond pas pour l’instant. Réessayez bientôt."
+        | "OpenRouter antwortet gerade nicht. Gleich erneut versuchen."
+        | "O OpenRouter não responde agora. Tente em instantes.";
     signin_browser: "Couldn't open your browser."
-        | "تعذّر فتح المتصفح.";
+        | "تعذّر فتح المتصفح."
+        | "No se pudo abrir tu navegador."
+        | "Impossible d’ouvrir votre navigateur."
+        | "Browser konnte nicht geöffnet werden."
+        | "Não foi possível abrir o navegador.";
     signin_timeout: "The sign-in wasn't finished in 5 minutes. Try again."
-        | "لم يكتمل تسجيل الدخول خلال 5 دقائق. حاول مرة أخرى.";
+        | "لم يكتمل تسجيل الدخول خلال 5 دقائق. حاول مرة أخرى."
+        | "El inicio de sesión no terminó en 5 minutos. Inténtalo de nuevo."
+        | "La connexion n’a pas abouti en 5 minutes. Réessayez."
+        | "Anmeldung nicht innerhalb von 5 Minuten abgeschlossen. Erneut versuchen."
+        | "O login não terminou em 5 minutos. Tente novamente.";
     song_key_ph: "Paste your AudD API token"
-        | "الصق رمز AudD API الخاص بك";
+        | "الصق رمز AudD API الخاص بك"
+        | "Pega tu token de API de AudD"
+        | "Collez votre jeton API AudD"
+        | "AudD-API-Token einfügen"
+        | "Cole seu token da API AudD";
     song_key: "AudD API token"
-        | "رمز AudD API";
+        | "رمز AudD API"
+        | "Token de API de AudD"
+        | "Jeton API AudD"
+        | "AudD-API-Token"
+        | "Token da API AudD";
     song_key_save_tip: "Save the AudD token"
-        | "حفظ رمز AudD";
+        | "حفظ رمز AudD"
+        | "Guardar el token de AudD"
+        | "Enregistrer le jeton AudD"
+        | "AudD-Token speichern"
+        | "Salvar o token do AudD";
     song_key_replace_tip: "Replace the AudD token"
-        | "استبدال رمز AudD";
+        | "استبدال رمز AudD"
+        | "Reemplazar el token de AudD"
+        | "Remplacer le jeton AudD"
+        | "AudD-Token ersetzen"
+        | "Substituir o token do AudD";
     song_key_remove_tip: "Remove the AudD token"
-        | "إزالة رمز AudD";
+        | "إزالة رمز AudD"
+        | "Quitar el token de AudD"
+        | "Supprimer le jeton AudD"
+        | "AudD-Token entfernen"
+        | "Remover o token do AudD";
     song_key_keep_tip: "Keep the saved AudD token"
-        | "الإبقاء على رمز AudD المحفوظ";
+        | "الإبقاء على رمز AudD المحفوظ"
+        | "Conservar el token de AudD guardado"
+        | "Conserver le jeton AudD enregistré"
+        | "Gespeichertes AudD-Token behalten"
+        | "Manter o token do AudD salvo";
     key_checking: "Checking…"
-        | "جارٍ التحقق…";
+        | "جارٍ التحقق…"
+        | "Comprobando…"
+        | "Vérification…"
+        | "Wird geprüft…"
+        | "Verificando…";
     key_saving: "Saving…"
-        | "جارٍ الحفظ…";
+        | "جارٍ الحفظ…"
+        | "Guardando…"
+        | "Enregistrement…"
+        | "Wird gespeichert…"
+        | "Salvando…";
     key_removing: "Removing…"
-        | "جارٍ الإزالة…";
+        | "جارٍ الإزالة…"
+        | "Quitando…"
+        | "Suppression…"
+        | "Wird entfernt…"
+        | "Removendo…";
     key_paste_first: "Paste your key first"
-        | "الصق مفتاحك أولًا";
+        | "الصق مفتاحك أولًا"
+        | "Pega tu clave primero"
+        | "Collez d’abord votre clé"
+        | "Zuerst Schlüssel einfügen"
+        | "Cole sua chave primeiro";
     g_restart_now: "Restart now"
-        | "إعادة التشغيل الآن";
+        | "إعادة التشغيل الآن"
+        | "Reiniciar ahora"
+        | "Redémarrer"
+        | "Jetzt neu starten"
+        | "Reiniciar agora";
     g_get_it: "Get it"
-        | "احصل عليه";
+        | "احصل عليه"
+        | "Obtenerla"
+        | "Obtenir"
+        | "Herunterladen"
+        | "Obter";
     g_whats_new: "What's new"
-        | "ما الجديد";
+        | "ما الجديد"
+        | "Novedades"
+        | "Nouveautés"
+        | "Neuigkeiten"
+        | "Novidades";
     g_folder_system: "Chosen by your system"
-        | "يختاره نظامك";
+        | "يختاره نظامك"
+        | "Elegida por tu sistema"
+        | "Choisi par votre système"
+        | "Vom System gewählt"
+        | "Escolhida pelo sistema";
     g_folder_tip_reset: "Use the system's folder"
-        | "استخدام مجلد النظام";
+        | "استخدام مجلد النظام"
+        | "Usar la carpeta del sistema"
+        | "Utiliser le dossier du système"
+        | "Systemordner verwenden"
+        | "Usar a pasta do sistema";
     a_reduce_win: "Follows Windows' Show animations setting: off there, pages and widgets move without transitions"
-        | "يتبع إعداد «إظهار الحركات» في Windows: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات";
+        | "يتبع إعداد «إظهار الحركات» في Windows: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات"
+        | "Sigue la opción Mostrar animaciones de Windows: si está desactivada, páginas y widgets cambian sin transiciones"
+        | "Suit l’option Afficher les animations de Windows : si désactivée, les transitions sont coupées"
+        | "Folgt der Windows-Einstellung „Animationen anzeigen“: wenn aus, wechseln Seiten und Widgets ohne Übergänge"
+        | "Segue a opção Mostrar animações do Windows: desativada lá, páginas e widgets mudam sem transições";
     a_reduce_linux: "Follows your desktop's animation setting: off there, pages and widgets move without transitions"
-        | "يتبع إعداد الحركات في سطح المكتب: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات";
+        | "يتبع إعداد الحركات في سطح المكتب: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات"
+        | "Sigue el ajuste de animaciones de tu escritorio: si está desactivado, páginas y widgets cambian sin transiciones"
+        | "Suit le réglage d’animations du bureau : si désactivé, les transitions sont coupées"
+        | "Folgt der Desktop-Animationseinstellung: wenn aus, wechseln Seiten und Widgets ohne Übergänge"
+        | "Segue a opção de animações do sistema: desativada lá, páginas e widgets mudam sem transições";
     l_themes_open_arrow: "Open Appearance →"
-        | "فتح «المظهر» ←";
+        | "فتح «المظهر» ←"
+        | "Abrir Apariencia →"
+        | "Ouvrir Apparence →"
+        | "Darstellung öffnen →"
+        | "Abrir Aparência →";
     ai_hist_off: "Off: no chat is kept. Turn it on in History"
-        | "متوقف: لا تُحفظ أي محادثة. فعّله من «السجل»";
+        | "متوقف: لا تُحفظ أي محادثة. فعّله من «السجل»"
+        | "Desactivado: no se guarda ningún chat. Actívalo en Historial"
+        | "Désactivé : aucun chat conservé. Activez-le dans Historique"
+        | "Aus: keine Chats gespeichert. Im Verlauf aktivierbar"
+        | "Desativado: nenhum chat é salvo. Ative em Histórico";
     ai_model_type: "Type or load a model id"
-        | "اكتب مُعرّف نموذج أو حمّل القائمة";
+        | "اكتب مُعرّف نموذج أو حمّل القائمة"
+        | "Escribe o carga un ID de modelo"
+        | "Saisir ou charger un modèle"
+        | "Modell-ID eingeben oder laden"
+        | "Digite ou carregue um modelo";
     c_cancel: "Cancel"
-        | "إلغاء";
+        | "إلغاء"
+        | "Cancelar"
+        | "Annuler"
+        | "Abbrechen"
+        | "Cancelar";
     t_engine_desc_src: "Auto picks the best for the language on screen. Fast: Windows' own; Accurate: PaddleOCR"
-        | "«تلقائي» يختار الأنسب للغة الظاهرة على الشاشة. «سريع»: قارئ Windows نفسه؛ «دقيق»: PaddleOCR";
+        | "«تلقائي» يختار الأنسب للغة الظاهرة على الشاشة. «سريع»: قارئ Windows نفسه؛ «دقيق»: PaddleOCR"
+        | "Automático elige el mejor para el idioma en pantalla. Rápido: Windows; Preciso: PaddleOCR"
+        | "Auto choisit le meilleur selon la langue. Rapide : celui de Windows ; Précis : PaddleOCR"
+        | "Automatisch wählt die beste für die Bildschirmsprache. Schnell: Windows-eigen; Genau: PaddleOCR"
+        | "Automático escolhe o melhor para o idioma na tela. Rápido: nativo do Windows; Preciso: PaddleOCR";
     t_note_lang: "Windows has no text recognition for {}. Using the downloaded reader."
-        | "لا يتوفر في Windows تعرّف على نصوص {}. يُستخدم القارئ الذي نُزّل.";
+        | "لا يتوفر في Windows تعرّف على نصوص {}. يُستخدم القارئ الذي نُزّل."
+        | "Windows no tiene reconocimiento de texto para {}. Se usa el lector descargado."
+        | "Windows n’a pas de reconnaissance de texte pour {}. Lecteur téléchargé utilisé."
+        | "Windows hat keine Texterkennung für {}. Geladene Engine wird genutzt."
+        | "O Windows não reconhece texto em {}. Usando o leitor baixado.";
     tr_engine_ai: "Your AI provider; can be much slower than Local, free models especially; Local when it isn't set up"
-        | "مزوّد الذكاء الاصطناعي لديك؛ قد يكون أبطأ بكثير من المحلي، خاصةً النماذج المجانية؛ وتُستخدم الترجمة المحلية إن لم يكن معدًّا";
+        | "مزوّد الذكاء الاصطناعي لديك؛ قد يكون أبطأ بكثير من المحلي، خاصةً النماذج المجانية؛ وتُستخدم الترجمة المحلية إن لم يكن معدًّا"
+        | "Tu proveedor de AI; puede ser mucho más lento que Local, sobre todo modelos gratis; usa Local si no está configurado"
+        | "Votre fournisseur AI ; parfois bien plus lent que Local (surtout gratuit) ; Local si non configuré"
+        | "Eigener AI-Anbieter; teils deutlich langsamer als Lokal (besonders kostenlose Modelle); Lokal als Rückfall"
+        | "Seu provedor de AI; pode ser bem mais lento que Local, sobretudo modelos grátis; usa Local se não configurado";
     tr_no_model: "No local model for this pair yet (coming in a future update): choose AI to translate it"
-        | "لا يوجد نموذج محلي لهذا الزوج بعد (يأتي في تحديث قادم): اختر الذكاء الاصطناعي لترجمته";
+        | "لا يوجد نموذج محلي لهذا الزوج بعد (يأتي في تحديث قادم): اختر الذكاء الاصطناعي لترجمته"
+        | "Aún no hay modelo local para este par (próxima actualización): elige AI para traducirlo"
+        | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez AI"
+        | "Noch kein lokales Modell für dieses Paar (folgt später): AI zum Übersetzen wählen"
+        | "Sem modelo local para este par ainda (virá em atualização): escolha AI para traduzir";
     tr_live_tip: "Live translate refresh interval"
-        | "فاصل تحديث الترجمة الحية";
+        | "فاصل تحديث الترجمة الحية"
+        | "Intervalo de actualización de Traducción en vivo"
+        | "Intervalle d’actualisation de Traduction en direct"
+        | "Intervall der Live-Übersetzung"
+        | "Intervalo de atualização da tradução ao vivo";
     tr_live: "Live refresh"
-        | "التحديث الحي";
+        | "التحديث الحي"
+        | "Actualización en vivo"
+        | "Actualisation en direct"
+        | "Live-Aktualisierung"
+        | "Atualização ao vivo";
     tr_live_desc: "Milliseconds between updates in live translate"
-        | "المدة بين تحديثات الترجمة الحية بالمللي ثانية";
+        | "المدة بين تحديثات الترجمة الحية بالمللي ثانية"
+        | "Milisegundos entre actualizaciones en Traducción en vivo"
+        | "Millisecondes entre les mises à jour en Traduction en direct"
+        | "Millisekunden zwischen Aktualisierungen der Live-Übersetzung"
+        | "Milissegundos entre atualizações na tradução ao vivo";
     s_prtsc: "Print Screen key"
-        | "مفتاح Print Screen";
+        | "مفتاح Print Screen"
+        | "Tecla Print Screen"
+        | "Touche Print Screen"
+        | "Print Screen-Taste"
+        | "Tecla Print Screen";
     s_prtsc_settings: "Open Windows settings"
-        | "فتح إعدادات Windows";
+        | "فتح إعدادات Windows"
+        | "Abrir configuración de Windows"
+        | "Ouvrir les paramètres Windows"
+        | "Windows-Einstellungen öffnen"
+        | "Abrir configurações do Windows";
     s_recent_off: "Off: nothing is kept. Turn it on in History"
-        | "متوقف: لا يُحفظ شيء. فعّله من «السجل»";
+        | "متوقف: لا يُحفظ شيء. فعّله من «السجل»"
+        | "Desactivado: no se guarda nada. Actívalo en Historial"
+        | "Désactivé : rien n’est conservé. Activez-le dans Historique"
+        | "Aus: nichts gespeichert. Im Verlauf aktivierbar"
+        | "Desativado: nada é salvo. Ative em Histórico";
     h_counting: "Counting…"
-        | "جارٍ العدّ…";
+        | "جارٍ العدّ…"
+        | "Contando…"
+        | "Calcul…"
+        | "Wird gezählt…"
+        | "Contando…";
     h_delete_all: "Delete all"
-        | "حذف الكل";
+        | "حذف الكل"
+        | "Eliminar todo"
+        | "Tout supprimer"
+        | "Alles löschen"
+        | "Excluir tudo";
     h_delete_ask: "Delete every kept capture and chat? This can't be undone"
-        | "هل تحذف كل اللقطات والمحادثات المحفوظة؟ لا يمكن التراجع عن ذلك";
+        | "هل تحذف كل اللقطات والمحادثات المحفوظة؟ لا يمكن التراجع عن ذلك"
+        | "¿Eliminar todas las capturas y chats guardados? No se puede deshacer"
+        | "Supprimer toutes les captures et chats conservés ? Action irréversible"
+        | "Alle gespeicherten Aufnahmen und Chats löschen? Nicht rückgängig machbar"
+        | "Excluir todas as capturas e chats salvos? Isso não pode ser desfeito";
     k_open_tip: "Circle to Search shortcut"
-        | "اختصار البحث بالدائرة";
+        | "اختصار البحث بالدائرة"
+        | "Atajo de Rodea para buscar"
+        | "Raccourci Entourer pour chercher"
+        | "Tastenkürzel für Circle to Search"
+        | "Atalho de Circule para Pesquisar";
     k_esc: "Esc cancels"
-        | "Esc يلغي";
+        | "Esc يلغي"
+        | "Esc cancela"
+        | "Esc annule"
+        | "Esc bricht ab"
+        | "Esc cancela";
     cu_choose: "Choose colours"
-        | "اختر الألوان";
+        | "اختر الألوان"
+        | "Elegir colores"
+        | "Choisir les couleurs"
+        | "Farben wählen"
+        | "Escolher cores";
     cu_look_colours: "Look colours"
-        | "ألوان المظهر";
+        | "ألوان المظهر"
+        | "Colores del estilo"
+        | "Couleurs du style"
+        | "Randfarben"
+        | "Cores do visual";
     cu_first: "First colour"
-        | "اللون الأول";
+        | "اللون الأول"
+        | "Primer color"
+        | "Première couleur"
+        | "Erste Farbe"
+        | "Primeira cor";
     cu_second: "Second colour"
-        | "اللون الثاني";
+        | "اللون الثاني"
+        | "Segundo color"
+        | "Seconde couleur"
+        | "Zweite Farbe"
+        | "Segunda cor";
     cu_dim_tip: "Dim strength"
-        | "قوة التعتيم";
+        | "قوة التعتيم"
+        | "Nivel de atenuación"
+        | "Intensité d’assombrissement"
+        | "Abdunklungsstärke"
+        | "Nível de escurecimento";
     cu_bars: "Bars and pills"
-        | "الأشرطة والأزرار";
+        | "الأشرطة والأزرار"
+        | "Barras y píldoras"
+        | "Barres et pilules"
+        | "Leisten und Pills"
+        | "Barras e pílulas";
     cu_bars_desc: "The action bar, chips and panels"
-        | "شريط الإجراءات والشارات واللوحات";
+        | "شريط الإجراءات والشارات واللوحات"
+        | "La barra de acciones, chips y paneles"
+        | "Barre d’actions, vignettes et panneaux"
+        | "Aktionsleiste, Chips und Bedienfelder"
+        | "A barra de ações, chips e painéis";
     cu_style_choose: "Choose a style"
-        | "اختر نمطًا";
+        | "اختر نمطًا"
+        | "Elige un estilo"
+        | "Choisir un style"
+        | "Stil wählen"
+        | "Escolher estilo";
     cu_bar_style: "Bar style"
-        | "نمط الشريط";
+        | "نمط الشريط"
+        | "Estilo de barra"
+        | "Style de barre"
+        | "Leistenstil"
+        | "Estilo da barra";
     cu_live: "Live"
-        | "الحي";
+        | "الحي"
+        | "En vivo"
+        | "En direct"
+        | "Live"
+        | "Ao vivo";
     cu_aurora: "Aurora"
-        | "الشفق";
+        | "الشفق"
+        | "Aurora"
+        | "Aurore"
+        | "Aurora"
+        | "Aurora";
     cu_sunset: "Sunset"
-        | "الغروب";
+        | "الغروب"
+        | "Ocaso"
+        | "Couchant"
+        | "Sonnenuntergang"
+        | "Pôr do sol";
     cu_ocean: "Ocean"
-        | "المحيط";
+        | "المحيط"
+        | "Océano"
+        | "Océan"
+        | "Ozean"
+        | "Oceano";
     cu_neon: "Neon"
-        | "نيون";
+        | "نيون"
+        | "Neón"
+        | "Néon"
+        | "Neon"
+        | "Neon";
     cu_mono: "Mono"
-        | "أحادي";
+        | "أحادي"
+        | "Mono"
+        | "Mono"
+        | "Mono"
+        | "Mono";
     cu_glass: "Glass (app theme)"
-        | "زجاج (سمة التطبيق)";
+        | "زجاج (سمة التطبيق)"
+        | "Cristal (tema de la app)"
+        | "Verre (thème d’app)"
+        | "Glas (App-Design)"
+        | "Vidro (tema do app)";
     cu_glass_dark: "Dark glass"
-        | "زجاج داكن";
+        | "زجاج داكن"
+        | "Cristal oscuro"
+        | "Verre sombre"
+        | "Dunkles Glas"
+        | "Vidro escuro";
     cu_glass_light: "Light glass"
-        | "زجاج فاتح";
+        | "زجاج فاتح"
+        | "Cristal claro"
+        | "Verre clair"
+        | "Helles Glas"
+        | "Vidro claro";
     cu_solid: "Solid"
-        | "مُصمت";
+        | "مُصمت"
+        | "Sólido"
+        | "Uni"
+        | "Deckend"
+        | "Sólido";
     cu_outline: "Outline"
-        | "حدّ خارجي";
+        | "حدّ خارجي"
+        | "Contorno"
+        | "Contour"
+        | "Umriss"
+        | "Contorno";
     song_privacy: "When you press the music button, a ~10-second clip of the audio you choose is sent to AudD. Nothing is recorded at any other time."
-        | "عندما تضغط زر الموسيقى، يُرسَل مقطع مدته 10 ثوانٍ تقريبًا من الصوت الذي تختاره إلى AudD. لا يُسجَّل شيء في أي وقت آخر.";
+        | "عندما تضغط زر الموسيقى، يُرسَل مقطع مدته 10 ثوانٍ تقريبًا من الصوت الذي تختاره إلى AudD. لا يُسجَّل شيء في أي وقت آخر."
+        | "Al presionar el botón de música, se envía a AudD un clip de ~10 segundos del audio elegido. No se graba nada en ningún otro momento."
+        | "Lorsque vous cliquez sur musique, un extrait d’~10 s de l’audio choisi est envoyé à AudD. Rien n’est enregistré sinon."
+        | "Bei Klick auf die Musik-Schaltfläche wird ein ~10-Sekunden-Clip der gewählten Quelle an AudD gesendet. Sonst wird nichts aufgenommen."
+        | "Ao apertar o botão de música, um trecho de ~10 s do áudio escolhido vai para o AudD. Nada é gravado fora disso.";
     song_service: "Service"
-        | "الخدمة";
+        | "الخدمة"
+        | "Servicio"
+        | "Service"
+        | "Dienst"
+        | "Serviço";
     song_need_key: "Free fingerprint lookups can't name a short clip, so this needs your own key"
-        | "البحث المجاني بالبصمة لا يتعرّف على مقطع قصير، لذا تحتاج هذه الميزة إلى مفتاحك الخاص";
+        | "البحث المجاني بالبصمة لا يتعرّف على مقطع قصير، لذا تحتاج هذه الميزة إلى مفتاحك الخاص"
+        | "Las búsquedas gratuitas no identifican clips cortos, así que necesita tu propia clave"
+        | "Les empreintes gratuites ne reconnaissent pas un court extrait ; votre propre clé est requise"
+        | "Kostenlose Fingerabdruck-Suchen erkennen kurze Clips nicht, daher ist ein eigener Schlüssel nötig"
+        | "Buscas gratuitas não identificam trechos curtos, então é preciso sua chave";
     song_sign_up: "Sign up at dashboard.audd.io and paste your token. Kept in your system keyring"
-        | "سجّل في dashboard.audd.io والصق رمزك. يُحفظ في مخزن مفاتيح النظام";
+        | "سجّل في dashboard.audd.io والصق رمزك. يُحفظ في مخزن مفاتيح النظام"
+        | "Regístrate en dashboard.audd.io y pega tu token. Se guarda en el llavero del sistema"
+        | "Inscrivez-vous sur dashboard.audd.io et collez votre jeton. Gardé dans le trousseau système"
+        | "Auf dashboard.audd.io registrieren und Token einfügen. Gespeichert im System-Schlüsselbund"
+        | "Cadastre-se em dashboard.audd.io e cole seu token. Salvo no chaveiro do sistema";
     song_listen: "Listen to"
-        | "الاستماع إلى";
+        | "الاستماع إلى"
+        | "Escuchar"
+        | "Écouter"
+        | "Zuhören bei"
+        | "Ouvir";
     song_pc_desc: "What this PC plays: a video, a game, a stream"
-        | "ما يشغّله هذا الجهاز: فيديو أو لعبة أو بث";
+        | "ما يشغّله هذا الجهاز: فيديو أو لعبة أو بث"
+        | "Lo que reproduce este PC: video, juego o transmisión"
+        | "Ce que joue ce PC : vidéo, jeu ou flux"
+        | "Was dieser PC abspielt: Video, Spiel, Stream"
+        | "O que este PC reproduz: vídeo, jogo ou transmissão";
     song_mic_desc: "Your microphone: music playing near you"
-        | "الميكروفون: الموسيقى التي تُعزف بالقرب منك";
+        | "الميكروفون: الموسيقى التي تُعزف بالقرب منك"
+        | "Tu micrófono: música que suena cerca de ti"
+        | "Votre micro : musique jouée près de vous"
+        | "Mikrofon: Musik in der Umgebung"
+        | "Seu microfone: música tocando por perto";
     song_pc: "This PC"
-        | "هذا الجهاز";
+        | "هذا الجهاز"
+        | "Este PC"
+        | "Ce PC"
+        | "Dieser PC"
+        | "Este PC";
     song_mic: "Microphone"
-        | "الميكروفون";
+        | "الميكروفون"
+        | "Micrófono"
+        | "Microphone"
+        | "Mikrofon"
+        | "Microfone";
     song_recent: "Recent songs, kept only on this PC. Off deletes them"
-        | "الأغاني الأخيرة، محفوظة على هذا الجهاز فقط. الإيقاف يحذفها";
+        | "الأغاني الأخيرة، محفوظة على هذا الجهاز فقط. الإيقاف يحذفها"
+        | "Canciones recientes, solo en este PC. Desactivado las elimina"
+        | "Titres récents, sur ce PC uniquement. Désactiver les supprime"
+        | "Letzte Songs, nur auf diesem PC. Aus löscht sie"
+        | "Músicas recentes, só neste PC. Desativar exclui";
     k_translate_live: "Translate (live, Beta)"
-        | "ترجمة (حية، تجريبية)";
+        | "ترجمة (حية، تجريبية)"
+        | "Traducir (en vivo, Beta)"
+        | "Traduire (en direct, Bêta)"
+        | "Übersetzen (Live, Beta)"
+        | "Traduzir (ao vivo, Beta)";
     k_last_region: "The last region"
-        | "آخر منطقة";
+        | "آخر منطقة"
+        | "Última región"
+        | "Dernière zone"
+        | "Letzter Bereich"
+        | "A última região";
     k_window: "The window you click"
-        | "النافذة التي تنقر عليها";
+        | "النافذة التي تنقر عليها"
+        | "La ventana donde haces clic"
+        | "Fenêtre cliquée"
+        | "Angeklicktes Fenster"
+        | "A janela clicada";
     k_song_desc: "Listens and names the song (needs a key)"
-        | "يستمع ويتعرّف على الأغنية (يحتاج إلى مفتاح)";
+        | "يستمع ويتعرّف على الأغنية (يحتاج إلى مفتاح)"
+        | "Escucha e identifica la canción (requiere clave)"
+        | "Écoute et identifie la chanson (clé requise)"
+        | "Hört zu und nennt den Song (Schlüssel nötig)"
+        | "Ouve e identifica a música (requer chave)";
     k_pin_desc: "Pick a part of a window: it floats on top, kept up to date"
-        | "اختر جزءًا من نافذة: يطفو فوق النوافذ ويبقى محدَّثًا";
+        | "اختر جزءًا من نافذة: يطفو فوق النوافذ ويبقى محدَّثًا"
+        | "Elige parte de una ventana: flota encima y se mantiene actualizada"
+        | "Choisissez une zone de fenêtre : elle flotte au-dessus, mise à jour"
+        | "Fensterteil wählen: schwebt aktuell im Vordergrund"
+        | "Escolha parte de uma janela: ela flutua no topo, sempre atualizada";
     k_prtsc_windows: "Windows' screen capture uses this key"
-        | "أداة التقاط الشاشة في Windows تستخدم هذا المفتاح";
+        | "أداة التقاط الشاشة في Windows تستخدم هذا المفتاح"
+        | "La captura de pantalla de Windows usa esta tecla"
+        | "La capture de Windows utilise cette touche"
+        | "Windows-Bildschirmaufnahme nutzt diese Taste"
+        | "A captura de tela do Windows usa esta tecla";
     k_in_use: "In use: {}. {}"
-        | "مستخدم: {}. {}";
+        | "مستخدم: {}. {}"
+        | "En uso: {}. {}"
+        | "Utilisé : {}. {}"
+        | "Belegt: {}. {}"
+        | "Em uso: {}. {}";
     k_used_by: "Used by {}"
-        | "يستخدمه {}";
+        | "يستخدمه {}"
+        | "Usado por {}"
+        | "Utilisé par {}"
+        | "Verwendet von {}"
+        | "Usado por {}";
     k_already: "Already used by {}"
-        | "مستخدم بالفعل في {}";
+        | "مستخدم بالفعل في {}"
+        | "Ya lo usa {}"
+        | "Déjà utilisé par {}"
+        | "Bereits verwendet von {}"
+        | "Já usado por {}";
     k_taken: "Taken by another app: pick another key"
-        | "يستخدمه تطبيق آخر: اختر مفتاحًا آخر";
+        | "يستخدمه تطبيق آخر: اختر مفتاحًا آخر"
+        | "Ocupado por otra app: elige otra tecla"
+        | "Pris par une autre app : choisissez une autre touche"
+        | "Von anderer App belegt: andere Taste wählen"
+        | "Usado por outro app: escolha outra tecla";
     k_no_service: "No shortcut service here: bind \"{}\" in your desktop's keyboard settings"
-        | "لا توجد هنا خدمة اختصارات: اربط «{}» في إعدادات لوحة المفاتيح في سطح المكتب";
+        | "لا توجد هنا خدمة اختصارات: اربط «{}» في إعدادات لوحة المفاتيح في سطح المكتب"
+        | "Sin servicio de atajos aquí: asigna \"{}\" en la configuración de teclado de tu escritorio"
+        | "Aucun service de raccourcis ici : associez \"{}\" dans les paramètres clavier du bureau"
+        | "Kein Tastenkürzel-Dienst: \"{}\" in den Desktop-Tastatureinstellungen zuweisen"
+        | "Sem serviço de atalhos aqui: associe \"{}\" nas configurações de teclado do sistema";
     win_invalid: "Some saved settings were invalid ({})"
-        | "بعض الإعدادات المحفوظة كانت غير صالحة ({})";
+        | "بعض الإعدادات المحفوظة كانت غير صالحة ({})"
+        | "Algunos ajustes guardados no eran válidos ({})"
+        | "Certains paramètres enregistrés étaient invalides ({})"
+        | "Einige Einstellungen waren ungültig ({})"
+        | "Algumas configurações salvas eram inválidas ({})";
     win_fix_first: "Fix the problems above first"
-        | "أصلح المشكلات أعلاه أولًا";
+        | "أصلح المشكلات أعلاه أولًا"
+        | "Corrige primero los problemas de arriba"
+        | "Corrigez d’abord les problèmes ci-dessus"
+        | "Zuerst obige Probleme beheben"
+        | "Corrija os problemas acima primeiro";
     win_nothing: "Nothing to save"
-        | "لا شيء للحفظ";
+        | "لا شيء للحفظ"
+        | "Nada que guardar"
+        | "Rien à enregistrer"
+        | "Nichts zu speichern"
+        | "Nada para salvar";
     win_save_failed: "Could not save: {}"
-        | "تعذّر الحفظ: {}";
+        | "تعذّر الحفظ: {}"
+        | "No se pudo guardar: {}"
+        | "Échec de l’enregistrement : {}"
+        | "Speichern fehlgeschlagen: {}"
+        | "Falha ao salvar: {}";
     o_waiting: "Waiting…"
-        | "بانتظار الرد…";
+        | "بانتظار الرد…"
+        | "Esperando…"
+        | "En attente…"
+        | "Warten…"
+        | "Aguardando…";
     o_allowed: "Allowed"
-        | "مسموح";
+        | "مسموح"
+        | "Permitido"
+        | "Autorisé"
+        | "Erlaubt"
+        | "Permitido";
     o_answer: "Answer the dialog your desktop shows."
-        | "أجب عن مربع الحوار الذي يعرضه سطح المكتب.";
+        | "أجب عن مربع الحوار الذي يعرضه سطح المكتب."
+        | "Responde al diálogo que muestra tu escritorio."
+        | "Répondez à la boîte de dialogue de votre bureau."
+        | "Den Desktop-Dialog bestätigen."
+        | "Responda à caixa de diálogo exibida pelo sistema.";
     o_can_capture: "OpenCircle can capture your screen now."
-        | "يستطيع OpenCircle الآن التقاط شاشتك.";
+        | "يستطيع OpenCircle الآن التقاط شاشتك."
+        | "OpenCircle ya puede capturar tu pantalla."
+        | "OpenCircle peut maintenant capturer votre écran."
+        | "OpenCircle kann den Bildschirm jetzt erfassen."
+        | "O OpenCircle já pode capturar sua tela.";
     o_said_no: "Your desktop said no. Try again, or allow it later."
-        | "رفض سطح المكتب الطلب. حاول مرة أخرى، أو اسمح به لاحقًا.";
+        | "رفض سطح المكتب الطلب. حاول مرة أخرى، أو اسمح به لاحقًا."
+        | "Tu escritorio lo rechazó. Inténtalo de nuevo o permítelo después."
+        | "Votre bureau a refusé. Réessayez ou autorisez plus tard."
+        | "Der Desktop hat abgelehnt. Erneut versuchen oder später erlauben."
+        | "O sistema recusou. Tente novamente ou permita depois.";
     o_not_allowed: "Not allowed ({}). Try again, or allow it later."
-        | "غير مسموح ({}). حاول مرة أخرى، أو اسمح به لاحقًا.";
+        | "غير مسموح ({}). حاول مرة أخرى، أو اسمح به لاحقًا."
+        | "No permitido ({}). Inténtalo de nuevo o permítelo después."
+        | "Non autorisé ({}). Réessayez ou autorisez plus tard."
+        | "Nicht erlaubt ({}). Erneut versuchen oder später erlauben."
+        | "Não permitido ({}). Tente novamente ou permita depois.";
     o_needs_shots: "OpenCircle needs screenshot permission"
-        | "يحتاج OpenCircle إلى إذن التقاط الشاشة";
+        | "يحتاج OpenCircle إلى إذن التقاط الشاشة"
+        | "OpenCircle necesita permiso para capturar pantalla"
+        | "OpenCircle a besoin de l’autorisation de capture"
+        | "OpenCircle braucht Bildschirmfoto-Berechtigung"
+        | "O OpenCircle precisa de permissão de captura";
     o_done_press: "OpenCircle runs in the tray. Press {}."
-        | "يعمل OpenCircle في علبة النظام. اضغط {}.";
+        | "يعمل OpenCircle في علبة النظام. اضغط {}."
+        | "OpenCircle se ejecuta en la bandeja del sistema. Presiona {}."
+        | "OpenCircle tourne dans la zone de notification. Appuyez sur {}."
+        | "OpenCircle läuft im Infobereich. {} drücken."
+        | "O OpenCircle fica na bandeja do sistema. Pressione {}.";
     o_shots_again: "Your desktop asks only while an OpenCircle window is in front. Click Allow, then Share (or Allow) in its dialog, and press your shortcut again."
-        | "يسأل سطح المكتب فقط حين تكون إحدى نوافذ OpenCircle في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار، ثم اضغط اختصارك مرة أخرى.";
+        | "يسأل سطح المكتب فقط حين تكون إحدى نوافذ OpenCircle في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار، ثم اضغط اختصارك مرة أخرى."
+        | "Tu escritorio solo pregunta con una ventana de OpenCircle al frente. Haz clic en Permitir, luego en Compartir (o Permitir) y presiona tu atajo."
+        | "Votre bureau ne demande que si une fenêtre OpenCircle est active. Cliquez sur Autoriser, puis Partager (ou Autoriser), puis relancez votre raccourci."
+        | "Der Desktop fragt nur, wenn ein OpenCircle-Fenster im Vordergrund ist. Erlauben, dann Teilen (oder Erlauben) klicken und das Tastenkürzel erneut drücken."
+        | "Seu sistema pergunta só com uma janela do OpenCircle em foco. Clique em Permitir, depois Compartilhar (ou Permitir) e pressione o atalho novamente.";
     s_prtsc_desc: "Windows opens its own screen capture with it. To snip with Print Screen, turn off \"Use the Print screen key to open screen capture\" in Windows"
-        | "يفتح Windows أداة التقاط الشاشة الخاصة به بهذا المفتاح. لالتقاط الشاشة بمفتاح Print Screen، أوقف في Windows الخيار «Use the Print screen key to open screen capture»";
+        | "يفتح Windows أداة التقاط الشاشة الخاصة به بهذا المفتاح. لالتقاط الشاشة بمفتاح Print Screen، أوقف في Windows الخيار «Use the Print screen key to open screen capture»"
+        | "Windows abre su propia captura con ella. Para usar Print Screen con Snip, desactiva \"Use the Print screen key to open screen capture\" en Windows"
+        | "Windows ouvre sa propre capture avec cette touche. Pour utiliser Print Screen dans Snip, désactivez \"Utiliser la touche Impr. écran pour ouvrir la capture d’écran\" dans Windows"
+        | "Windows öffnet damit die eigene Aufnahme. Für Snip per Print Screen in Windows \"Use the Print screen key to open screen capture\" deaktivieren"
+        | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative \"Usar a tecla Print Screen para abrir a captura de tela\" no Windows";
     song_token: "API token"
-        | "رمز API";
+        | "رمز API"
+        | "Token de API"
+        | "Jeton API"
+        | "API-Token"
+        | "Token de API";
     k_live_pin: "Live pin"
-        | "التثبيت الحي";
+        | "التثبيت الحي"
+        | "Fijación en vivo"
+        | "Épingle en direct"
+        | "Live-Pin"
+        | "Fixação ao vivo";
     k_record_video: "Record video"
-        | "تسجيل فيديو";
+        | "تسجيل فيديو"
+        | "Grabar video"
+        | "Enregistrer la vidéo"
+        | "Video aufnehmen"
+        | "Gravar vídeo";
     k_record_audio: "Record audio"
-        | "تسجيل صوت";
+        | "تسجيل صوت"
+        | "Grabar audio"
+        | "Enregistrer l’audio"
+        | "Audio aufnehmen"
+        | "Gravar áudio";
 
     // ---- added in part 2a (tray, update widgets, pills, model downloads,
     // translate pill and picker, backend states): for the owner's native review ----
     tray_circle: "Circle to Search"
-        | "البحث بالدائرة";
+        | "البحث بالدائرة"
+        | "Rodea para buscar"
+        | "Entourer pour chercher"
+        | "Circle to Search"
+        | "Circule para Pesquisar";
     tray_translate: "Translate screen"
-        | "ترجمة الشاشة";
+        | "ترجمة الشاشة"
+        | "Traducir pantalla"
+        | "Traduire l’écran"
+        | "Bildschirm übersetzen"
+        | "Traduzir tela";
     tray_click_pins: "Make pins clickable"
-        | "جعل المثبّتات قابلة للنقر";
+        | "جعل المثبّتات قابلة للنقر"
+        | "Hacer clicables las fijaciones"
+        | "Rendre les épingles cliquables"
+        | "Pins anklickbar machen"
+        | "Tornar fixações clicáveis";
     tray_settings: "Settings…"
-        | "الإعدادات…";
+        | "الإعدادات…"
+        | "Configuración…"
+        | "Paramètres…"
+        | "Einstellungen…"
+        | "Configurações…";
     tray_quit: "Quit"
-        | "خروج";
+        | "خروج"
+        | "Salir"
+        | "Quitter"
+        | "Beenden"
+        | "Sair";
     tray_update: "Restart to update"
-        | "أعد التشغيل للتحديث";
+        | "أعد التشغيل للتحديث"
+        | "Reiniciar para actualizar"
+        | "Redémarrer pour mettre à jour"
+        | "Neustart für Update"
+        | "Reiniciar para atualizar";
     tray_update_v: "Restart to update ({})"
-        | "أعد التشغيل للتحديث ({})";
+        | "أعد التشغيل للتحديث ({})"
+        | "Reiniciar para actualizar ({})"
+        | "Redémarrer pour mettre à jour ({})"
+        | "Neustart für Update ({})"
+        | "Reiniciar para atualizar ({})";
     tray_get_v: "Get OpenCircle {}"
-        | "احصل على OpenCircle {}";
+        | "احصل على OpenCircle {}"
+        | "Obtener OpenCircle {}"
+        | "Obtenir OpenCircle {}"
+        | "OpenCircle {} holen"
+        | "Obter OpenCircle {}";
     tray_tip: "OpenCircle · {}"
+        | "OpenCircle · {}"
+        | "OpenCircle · {}"
+        | "OpenCircle · {}"
+        | "OpenCircle · {}"
         | "OpenCircle · {}";
     tray_save: "Save…"
-        | "حفظ…";
+        | "حفظ…"
+        | "Guardar…"
+        | "Enregistrer…"
+        | "Speichern…"
+        | "Salvar…";
     up_out: "OpenCircle {} is out"
-        | "صدر OpenCircle {}";
+        | "صدر OpenCircle {}"
+        | "OpenCircle {} disponible"
+        | "OpenCircle {} est sorti"
+        | "OpenCircle {} ist verfügbar"
+        | "OpenCircle {} disponível";
     up_ready: "OpenCircle {} is ready"
-        | "OpenCircle {} جاهز";
+        | "OpenCircle {} جاهز"
+        | "OpenCircle {} está listo"
+        | "OpenCircle {} est prêt"
+        | "OpenCircle {} ist bereit"
+        | "OpenCircle {} pronto";
     up_updating: "Updating OpenCircle…"
-        | "جارٍ تحديث OpenCircle…";
+        | "جارٍ تحديث OpenCircle…"
+        | "Actualizando OpenCircle…"
+        | "Mise à jour d’OpenCircle…"
+        | "OpenCircle aktualisiert…"
+        | "Atualizando OpenCircle…";
     up_updated: "Updated to {}"
-        | "تم التحديث إلى {}";
+        | "تم التحديث إلى {}"
+        | "Actualizado a {}"
+        | "Mis à jour vers {}"
+        | "Auf {} aktualisiert"
+        | "Atualizado para {}";
     up_line_restart: "Installs when you restart OpenCircle"
-        | "يُثبَّت عند إعادة تشغيل OpenCircle";
+        | "يُثبَّت عند إعادة تشغيل OpenCircle"
+        | "Se instala al reiniciar OpenCircle"
+        | "S’installe au redémarrage d’OpenCircle"
+        | "Installation beim Neustart von OpenCircle"
+        | "Instala ao reiniciar o OpenCircle";
     up_line_setup: "Windows asks once for permission to install"
-        | "سيطلب Windows إذنًا مرة واحدة للتثبيت";
+        | "سيطلب Windows إذنًا مرة واحدة للتثبيت"
+        | "Windows pedirá permiso una vez para instalar"
+        | "Windows demande une fois l’autorisation d’installer"
+        | "Windows fragt einmalig nach der Installationsberechtigung"
+        | "O Windows pede permissão uma vez para instalar";
     up_line_getit: "Update it with your package manager or the release page"
-        | "حدّثه عبر مدير الحزم أو صفحة الإصدار";
+        | "حدّثه عبر مدير الحزم أو صفحة الإصدار"
+        | "Actualízalo con tu gestor de paquetes o desde la página de versiones"
+        | "Mettez à jour via votre gestionnaire de paquets ou la page de sortie"
+        | "Über Paketmanager oder Release-Seite aktualisieren"
+        | "Atualize pelo gerenciador de pacotes ou página de versões";
     // added for stores: a package manager owns this copy (opencircle.managed)
     up_managed_winget: "Updates are managed by winget: run winget upgrade OpenCircle"
-        | "تُدار التحديثات بواسطة winget: شغّل winget upgrade OpenCircle";
+        | "تُدار التحديثات بواسطة winget: شغّل winget upgrade OpenCircle"
+        | "Las actualizaciones las gestiona winget: ejecuta winget upgrade OpenCircle"
+        | "Mises à jour gérées par winget : exécutez winget upgrade OpenCircle"
+        | "Updates über winget verwaltet: winget upgrade OpenCircle ausführen"
+        | "Atualizações gerenciadas pelo winget: execute winget upgrade OpenCircle";
     up_managed_scoop: "Updates are managed by Scoop: run scoop update opencircle"
-        | "تُدار التحديثات بواسطة Scoop: شغّل scoop update opencircle";
+        | "تُدار التحديثات بواسطة Scoop: شغّل scoop update opencircle"
+        | "Las actualizaciones las gestiona Scoop: ejecuta scoop update opencircle"
+        | "Mises à jour gérées par Scoop : exécutez scoop update opencircle"
+        | "Updates über Scoop verwaltet: scoop update opencircle ausführen"
+        | "Atualizações gerenciadas pelo Scoop: execute scoop update opencircle";
     up_managed_store: "Updates come from the Microsoft Store"
-        | "تأتي التحديثات من Microsoft Store";
+        | "تأتي التحديثات من Microsoft Store"
+        | "Las actualizaciones llegan desde Microsoft Store"
+        | "Mises à jour fournies par le Microsoft Store"
+        | "Updates kommen aus dem Microsoft Store"
+        | "Atualizações vêm da Microsoft Store";
     g_start_policy: "Turned on by your organisation"
-        | "تم تشغيله بواسطة مؤسستك";
+        | "تم تشغيله بواسطة مؤسستك"
+        | "Activado por tu organización"
+        | "Activé par votre organisation"
+        | "Von der Organisation aktiviert"
+        | "Ativado pela sua organização";
     g_start_blocked: "Turned off in Windows Settings > Apps > Startup"
-        | "تم إيقافه في إعدادات Windows > التطبيقات > بدء التشغيل";
+        | "تم إيقافه في إعدادات Windows > التطبيقات > بدء التشغيل"
+        | "Desactivado en Configuración de Windows > Aplicaciones > Inicio"
+        | "Désactivé dans Paramètres Windows > Applications > Démarrage"
+        | "In Windows-Einstellungen > Apps > Autostart deaktiviert"
+        | "Desativado em Configurações do Windows > Aplicativos > Inicialização";
     up_managed_other: "Updates are managed by your package manager"
-        | "تُدار التحديثات بواسطة مدير الحزم لديك";
+        | "تُدار التحديثات بواسطة مدير الحزم لديك"
+        | "Las actualizaciones las gestiona tu gestor de paquetes"
+        | "Mises à jour gérées par votre gestionnaire de paquets"
+        | "Updates werden vom Paketmanager verwaltet"
+        | "Atualizações gerenciadas pelo seu gerenciador de pacotes";
     up_line_back: "Back in a few seconds"
-        | "نعود خلال ثوانٍ";
+        | "نعود خلال ثوانٍ"
+        | "Vuelve en unos segundos"
+        | "De retour dans quelques secondes"
+        | "In wenigen Sekunden zurück"
+        | "Volta em alguns segundos";
     up_later: "Later"
-        | "لاحقًا";
+        | "لاحقًا"
+        | "Más tarde"
+        | "Plus tard"
+        | "Später"
+        | "Mais tarde";
     wn_title: "What's new in OpenCircle {}"
-        | "ما الجديد في OpenCircle {}";
+        | "ما الجديد في OpenCircle {}"
+        | "Novedades en OpenCircle {}"
+        | "Nouveautés d’OpenCircle {}"
+        | "Neu in OpenCircle {}"
+        | "Novidades no OpenCircle {}";
     wn_installed: "Updated just now"
-        | "تم التحديث للتو";
+        | "تم التحديث للتو"
+        | "Actualizado recién"
+        | "Mis à jour à l’instant"
+        | "Gerade aktualisiert"
+        | "Atualizado agora";
     wn_highlights: "Highlights"
-        | "أبرز التغييرات";
+        | "أبرز التغييرات"
+        | "Destacados"
+        | "Points clés"
+        | "Highlights"
+        | "Destaques";
     wn_more: "{} more in the full release notes"
-        | "{} أخرى في ملاحظات الإصدار الكاملة";
+        | "{} أخرى في ملاحظات الإصدار الكاملة"
+        | "{} más en las notas de la versión"
+        | "{} autres dans les notes de version"
+        | "{} weitere in den Versionshinweisen"
+        | "mais {} nas notas completas da versão";
     wn_fixes: "Fixes"
-        | "الإصلاحات";
+        | "الإصلاحات"
+        | "Correcciones"
+        | "Corrections"
+        | "Fehlerbehebungen"
+        | "Correções";
     wn_upgrade: "Upgrade notes"
-        | "ملاحظات الترقية";
+        | "ملاحظات الترقية"
+        | "Notas de actualización"
+        | "Notes de mise à niveau"
+        | "Upgrade-Hinweise"
+        | "Notas de atualização";
     wn_done: "Done"
-        | "تم";
+        | "تم"
+        | "Listo"
+        | "Terminé"
+        | "Fertig"
+        | "Concluído";
     wn_full: "Full release notes"
-        | "ملاحظات الإصدار الكاملة";
+        | "ملاحظات الإصدار الكاملة"
+        | "Notas completas de la versión"
+        | "Notes de version complètes"
+        | "Alle Versionshinweise"
+        | "Notas completas da versão";
     pill_copied: "Copied"
-        | "تم النسخ";
+        | "تم النسخ"
+        | "Copiado"
+        | "Copié"
+        | "Kopiert"
+        | "Copiado";
     pill_copy_failed: "Couldn't copy. Close what holds the clipboard and try again."
-        | "تعذّر النسخ. أغلق ما يستخدم الحافظة وحاول مرة أخرى.";
+        | "تعذّر النسخ. أغلق ما يستخدم الحافظة وحاول مرة أخرى."
+        | "No se pudo copiar. Cierra lo que bloquea el portapapeles e inténtalo de nuevo."
+        | "Copie impossible. Fermez ce qui bloque le presse-papiers et réessayez."
+        | "Kopieren fehlgeschlagen. Zwischenablage-App schließen und erneut versuchen."
+        | "Não foi possível copiar. Feche o que ocupa a área de transferência e tente de novo.";
     pill_cant_copy: "Couldn't copy"
-        | "تعذّر النسخ";
+        | "تعذّر النسخ"
+        | "No se pudo copiar"
+        | "Copie impossible"
+        | "Kopieren fehlgeschlagen"
+        | "Falha ao copiar";
     pill_saved: "Saved to {}"
-        | "تم الحفظ في {}";
+        | "تم الحفظ في {}"
+        | "Guardado en {}"
+        | "Enregistré dans {}"
+        | "Gespeichert unter {}"
+        | "Salvo em {}";
     pill_not_saved: "Couldn't save. Pick a folder you can write to in Settings."
-        | "تعذّر الحفظ. اختر في الإعدادات مجلدًا يمكنك الكتابة فيه.";
+        | "تعذّر الحفظ. اختر في الإعدادات مجلدًا يمكنك الكتابة فيه."
+        | "No se pudo guardar. Elige una carpeta con permisos de escritura en Configuración."
+        | "Échec d’enregistrement. Choisissez un dossier accessible dans Paramètres."
+        | "Speichern fehlgeschlagen. Schreibbaren Ordner in Einstellungen wählen."
+        | "Não foi possível salvar. Escolha uma pasta gravável em Configurações.";
     pill_no_browser: "Couldn't open your browser. Check that a default browser is set, then try again."
-        | "تعذّر فتح المتصفح. تأكد من تعيين متصفح افتراضي ثم حاول مرة أخرى.";
+        | "تعذّر فتح المتصفح. تأكد من تعيين متصفح افتراضي ثم حاول مرة أخرى."
+        | "No se pudo abrir el navegador. Comprueba que haya uno predeterminado e inténtalo de nuevo."
+        | "Impossible d’ouvrir le navigateur. Vérifiez votre navigateur par défaut et réessayez."
+        | "Browser konnte nicht geöffnet werden. Standardbrowser prüfen und erneut versuchen."
+        | "Não foi possível abrir o navegador. Verifique o navegador padrão e tente novamente.";
     pill_diag: "Diagnostics copied"
-        | "تم نسخ بيانات التشخيص";
+        | "تم نسخ بيانات التشخيص"
+        | "Diagnóstico copiado"
+        | "Diagnostic copié"
+        | "Diagnose kopiert"
+        | "Diagnóstico copiado";
     pill_pin_gone: "The pinned window closed"
-        | "أُغلقت النافذة المثبّتة";
+        | "أُغلقت النافذة المثبّتة"
+        | "Se cerró la ventana fijada"
+        | "La fenêtre épinglée a été fermée"
+        | "Angeheftetes Fenster geschlossen"
+        | "A janela fixada fechou";
     pill_pin_still: "Can't follow this window: the pin stays still"
-        | "تعذّرت متابعة هذه النافذة: يبقى التثبيت ثابتًا";
+        | "تعذّرت متابعة هذه النافذة: يبقى التثبيت ثابتًا"
+        | "No se puede seguir esta ventana: la fijación queda fija"
+        | "Impossible de suivre cette fenêtre : l’épingle reste fixe"
+        | "Fenster kann nicht verfolgt werden: Pin bleibt statisch"
+        | "Não é possível acompanhar esta janela: a fixação fica parada";
     pill_pins_max: "Up to 4 live pins: close one first"
-        | "حتى 4 تثبيتات حيّة: أغلق أحدها أولًا";
+        | "حتى 4 تثبيتات حيّة: أغلق أحدها أولًا"
+        | "Hasta 4 fijaciones en vivo: cierra una primero"
+        | "Max. 4 épingles en direct : fermez-en une d’abord"
+        | "Maximal 4 Live-Pins: zuerst einen schließen"
+        | "Até 4 fixações ao vivo: feche uma primeiro";
     pill_pins_pick: "Pick a part of one window to pin it live"
-        | "اختر جزءًا من نافذة واحدة لتثبيته حيًّا";
+        | "اختر جزءًا من نافذة واحدة لتثبيته حيًّا"
+        | "Elige parte de una ventana para fijarla en vivo"
+        | "Choisissez une zone d’une fenêtre pour l’épingler en direct"
+        | "Teil eines Fensters zum Live-Anheften wählen"
+        | "Escolha parte de uma janela para fixar ao vivo";
     pill_ctrl_moves: "Ctrl+drag moves"
-        | "اسحب مع Ctrl للتحريك";
+        | "اسحب مع Ctrl للتحريك"
+        | "Ctrl+arrastrar mueve"
+        | "Ctrl+glisser déplace"
+        | "Ctrl+Ziehen bewegt"
+        | "Ctrl+arrastar move";
     pill_chat_pinned: "Pinned · the chat stays open over your apps"
-        | "تم التثبيت · تبقى المحادثة مفتوحة فوق تطبيقاتك";
+        | "تم التثبيت · تبقى المحادثة مفتوحة فوق تطبيقاتك"
+        | "Fijado · el chat queda abierto sobre tus apps"
+        | "Épinglé · le chat reste au-dessus de vos apps"
+        | "Angeheftet · Chat bleibt über anderen Apps"
+        | "Fixado · o chat fica aberto sobre seus apps";
     pill_tray: "OpenCircle is running in the tray. Press {}."
-        | "يعمل OpenCircle في علبة النظام. اضغط {}.";
+        | "يعمل OpenCircle في علبة النظام. اضغط {}."
+        | "OpenCircle está en la bandeja del sistema. Presiona {}."
+        | "OpenCircle tourne dans la zone de notification. Appuyez sur {}."
+        | "OpenCircle läuft im Infobereich. {} drücken."
+        | "O OpenCircle está na bandeja do sistema. Pressione {}.";
     pill_taken_one: "{} is taken by another app: pick another key in Settings"
-        | "{} مستخدم في تطبيق آخر: اختر مفتاحًا آخر في الإعدادات";
+        | "{} مستخدم في تطبيق آخر: اختر مفتاحًا آخر في الإعدادات"
+        | "{} está ocupado por otra app: elige otra tecla en Configuración"
+        | "{} est utilisé par une autre app : changez-le dans Paramètres"
+        | "{} von anderer App belegt: andere Taste in Einstellungen wählen"
+        | "{} está em uso por outro app: escolha outra tecla em Configurações";
     pill_taken_many: "{} are taken by another app: pick another key in Settings"
-        | "{} مستخدمة في تطبيق آخر: اختر مفاتيح أخرى في الإعدادات";
+        | "{} مستخدمة في تطبيق آخر: اختر مفاتيح أخرى في الإعدادات"
+        | "{} están ocupados por otra app: elige otra tecla en Configuración"
+        | "{} sont utilisés par une autre app : changez-les dans Paramètres"
+        | "{} von anderer App belegt: andere Tasten in Einstellungen wählen"
+        | "{} estão em uso por outro app: escolha outra tecla em Configurações";
     md_header: "Local models"
-        | "النماذج المحلية";
+        | "النماذج المحلية"
+        | "Modelos locales"
+        | "Modèles locaux"
+        | "Lokale Modelle"
+        | "Modelos locais";
     md_ocr_name: "Text recognition"
-        | "التعرّف على النص";
+        | "التعرّف على النص"
+        | "Reconocimiento de texto"
+        | "Reconnaissance de texte"
+        | "Texterkennung"
+        | "Reconhecimento de texto";
     md_ocr_title: "Text recognition needs a small download"
-        | "يحتاج التعرّف على النص إلى تنزيل صغير";
+        | "يحتاج التعرّف على النص إلى تنزيل صغير"
+        | "El reconocimiento de texto necesita una descarga pequeña"
+        | "La reconnaissance de texte requiert un téléchargement"
+        | "Texterkennung erfordert einen kleinen Download"
+        | "Reconhecimento de texto precisa de um pequeno download";
     md_ocr_does: "Read text in images"
-        | "قراءة النص في الصور";
+        | "قراءة النص في الصور"
+        | "Leer texto en imágenes"
+        | "Lire le texte dans les images"
+        | "Text in Bildern lesen"
+        | "Ler texto em imagens";
     md_cut_name: "Cut out"
-        | "إزالة الخلفية";
+        | "إزالة الخلفية"
+        | "Recortar fondo"
+        | "Détourer"
+        | "Freistellen"
+        | "Recortar fundo";
     md_cut_title: "Cut out needs a download"
-        | "تحتاج إزالة الخلفية إلى تنزيل";
+        | "تحتاج إزالة الخلفية إلى تنزيل"
+        | "Recortar fondo necesita una descarga"
+        | "Détourer requiert un téléchargement"
+        | "Freistellen braucht Download"
+        | "Recortar fundo exige download";
     md_cut_does: "Remove the background from pictures"
-        | "إزالة الخلفية من الصور";
+        | "إزالة الخلفية من الصور"
+        | "Quitar el fondo de las imágenes"
+        | "Supprimer l’arrière-plan des images"
+        | "Hintergrund aus Bildern entfernen"
+        | "Remover o fundo de imagens";
     md_scripts_name: "Text in other scripts"
-        | "النص بالخطوط الأخرى";
+        | "النص بالخطوط الأخرى"
+        | "Texto en otras escrituras"
+        | "Texte en d’autres écritures"
+        | "Text in anderen Schriften"
+        | "Texto em outros alfabetos";
     md_scripts_title: "This text needs another reader"
-        | "يحتاج هذا النص إلى قارئ آخر";
+        | "يحتاج هذا النص إلى قارئ آخر"
+        | "Este texto necesita otro lector"
+        | "Ce texte requiert un autre lecteur"
+        | "Anderes Erkennungsmodell nötig"
+        | "Este texto precisa de outro leitor";
     md_scripts_does: "Read Arabic, Cyrillic, Chinese and Japanese text"
-        | "قراءة النص العربي والسيريلي والصيني والياباني";
+        | "قراءة النص العربي والسيريلي والصيني والياباني"
+        | "Leer texto árabe, cirílico, chino y japonés"
+        | "Lire le texte arabe, cyrillique, chinois et japonais"
+        | "Arabischen, kyrillischen, chinesischen und japanischen Text lesen"
+        | "Ler texto em árabe, cirílico, chinês e japonês";
     md_tr_name: "Local translation"
-        | "الترجمة على الجهاز";
+        | "الترجمة على الجهاز"
+        | "Traducción local"
+        | "Traduction locale"
+        | "Lokale Übersetzung"
+        | "Tradução local";
     md_tr_title: "Local translation needs a download"
-        | "تحتاج الترجمة على الجهاز إلى تنزيل";
+        | "تحتاج الترجمة على الجهاز إلى تنزيل"
+        | "La traducción local necesita una descarga"
+        | "La traduction locale requiert un téléchargement"
+        | "Lokale Übersetzung erfordert einen Download"
+        | "Tradução local precisa de um download";
     md_tr_does: "Translate without internet"
-        | "الترجمة دون إنترنت";
+        | "الترجمة دون إنترنت"
+        | "Traducir sin internet"
+        | "Traduire sans Internet"
+        | "Ohne Internet übersetzen"
+        | "Traduzir sem internet";
     md_meta: "{} · {} · from {}"
-        | "{} · {} · من {}";
+        | "{} · {} · من {}"
+        | "{} · {} · de {}"
+        | "{} · {} · depuis {}"
+        | "{} · {} · von {}"
+        | "{} · {} · de {}";
     md_downloading: "Downloading {}"
-        | "جارٍ تنزيل {}";
+        | "جارٍ تنزيل {}"
+        | "Descargando {}"
+        | "Téléchargement de {}"
+        | "Lade {}"
+        | "Baixando {}";
     md_checking: "Checking your download"
-        | "جارٍ فحص التنزيل";
+        | "جارٍ فحص التنزيل"
+        | "Comprobando la descarga"
+        | "Vérification du téléchargement"
+        | "Download wird geprüft"
+        | "Verificando o download";
     md_failed: "Download could not finish"
-        | "تعذّر إكمال التنزيل";
+        | "تعذّر إكمال التنزيل"
+        | "No se pudo completar la descarga"
+        | "Le téléchargement n’a pas pu aboutir"
+        | "Download fehlgeschlagen"
+        | "Falha ao concluir download";
     md_on_pc: "{} on this PC; none of your content is sent."
-        | "{} على هذا الجهاز؛ ولا يُرسل أي من محتواك.";
+        | "{} على هذا الجهاز؛ ولا يُرسل أي من محتواك."
+        | "{} en este PC; no se envía nada de tu contenido."
+        | "{} sur ce PC ; aucun contenu n’est envoyé."
+        | "{} auf diesem PC; keine Inhalte werden gesendet."
+        | "{} neste PC; nada do seu conteúdo é enviado.";
     md_download: "Download"
-        | "تنزيل";
+        | "تنزيل"
+        | "Descargar"
+        | "Télécharger"
+        | "Herunterladen"
+        | "Baixar";
     md_not_now: "Not now"
-        | "ليس الآن";
+        | "ليس الآن"
+        | "Ahora no"
+        | "Pas maintenant"
+        | "Nicht jetzt"
+        | "Agora não";
     md_provider: "Use an AI provider instead"
-        | "استخدام مزوّد ذكاء اصطناعي بدلًا من ذلك";
+        | "استخدام مزوّد ذكاء اصطناعي بدلًا من ذلك"
+        | "Usar un proveedor de AI"
+        | "Utiliser un fournisseur AI à la place"
+        | "Stattdessen AI-Anbieter nutzen"
+        | "Usar um provedor de AI";
     md_retrying: "Retrying…"
-        | "جارٍ إعادة المحاولة…";
+        | "جارٍ إعادة المحاولة…"
+        | "Reintentando…"
+        | "Nouvelle tentative…"
+        | "Erneuter Versuch…"
+        | "Tentando novamente…";
     md_progress: "{}"
+        | "{}"
+        | "{}"
+        | "{}"
+        | "{}"
         | "{}";
     md_verifying: "Checking integrity and setting up on this PC…"
-        | "جارٍ فحص السلامة والإعداد على هذا الجهاز…";
+        | "جارٍ فحص السلامة والإعداد على هذا الجهاز…"
+        | "Verificando integridad y configurando en este PC…"
+        | "Vérification de l’intégrité et installation sur ce PC…"
+        | "Integrität wird geprüft und auf diesem PC eingerichtet…"
+        | "Verificando integridade e configurando neste PC…";
     md_try_again: "Try again"
-        | "حاول مرة أخرى";
+        | "حاول مرة أخرى"
+        | "Reintentar"
+        | "Réessayer"
+        | "Erneut versuchen"
+        | "Tentar novamente";
     md_failed_hint: "Try again in a minute. If it keeps failing, check your internet connection."
-        | "حاول مرة أخرى بعد دقيقة. وإن استمر الفشل فتحقق من اتصالك بالإنترنت.";
+        | "حاول مرة أخرى بعد دقيقة. وإن استمر الفشل فتحقق من اتصالك بالإنترنت."
+        | "Inténtalo en un minuto. Si sigue fallando, revisa tu conexión a internet."
+        | "Réessayez dans une minute. Si l’échec persiste, vérifiez votre connexion Internet."
+        | "In einer Minute erneut versuchen. Bei weiteren Fehlern Internetverbindung prüfen."
+        | "Tente em um minuto. Se continuar falhando, verifique sua conexão.";
     md_err_server: "The download server had a problem. Try again in a minute."
-        | "واجه خادم التنزيل مشكلة. حاول مرة أخرى بعد دقيقة.";
+        | "واجه خادم التنزيل مشكلة. حاول مرة أخرى بعد دقيقة."
+        | "El servidor de descargas tuvo un problema. Inténtalo en un minuto."
+        | "Le serveur de téléchargement a rencontré un problème. Réessayez dans une minute."
+        | "Problem beim Download-Server. In einer Minute erneut versuchen."
+        | "O servidor de download teve um problema. Tente em um minuto.";
     md_err_offline: "Could not reach the download server. Check your internet connection, then try again in a minute."
-        | "تعذّر الوصول إلى خادم التنزيل. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى بعد دقيقة.";
+        | "تعذّر الوصول إلى خادم التنزيل. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى بعد دقيقة."
+        | "No se pudo contactar al servidor de descargas. Revisa tu conexión e inténtalo en un minuto."
+        | "Serveur de téléchargement inaccessible. Vérifiez votre connexion, puis réessayez dans une minute."
+        | "Download-Server nicht erreichbar. Internetverbindung prüfen und in einer Minute erneut versuchen."
+        | "Sem acesso ao servidor de download. Verifique sua internet e tente em um minuto.";
     md_err_damaged: "The download was damaged. Try again."
-        | "التنزيل تالف. حاول مرة أخرى.";
+        | "التنزيل تالف. حاول مرة أخرى."
+        | "La descarga estaba dañada. Inténtalo de nuevo."
+        | "Le téléchargement est endommagé. Réessayez."
+        | "Download war beschädigt. Erneut versuchen."
+        | "O download veio corrompido. Tente novamente.";
     md_err_other: "The download could not finish. Try again."
-        | "تعذّر إكمال التنزيل. حاول مرة أخرى.";
+        | "تعذّر إكمال التنزيل. حاول مرة أخرى."
+        | "No se pudo completar la descarga. Inténtalo de nuevo."
+        | "Le téléchargement n’a pas pu aboutir. Réessayez."
+        | "Download fehlgeschlagen. Erneut versuchen."
+        | "Não foi possível concluir o download. Tente novamente.";
     md_read_names: "Read {} text"
-        | "قراءة نص {}";
+        | "قراءة نص {}"
+        | "Leer texto en {}"
+        | "Lire le texte {}"
+        | "{} Text lesen"
+        | "Ler texto em {}";
     tp_online_local: "Online translation didn't answer; translated on this PC"
-        | "لم تستجب الترجمة عبر الإنترنت؛ تُرجم النص على هذا الجهاز";
+        | "لم تستجب الترجمة عبر الإنترنت؛ تُرجم النص على هذا الجهاز"
+        | "La traducción en línea no respondió; traducido en este PC"
+        | "Traduction en ligne sans réponse ; traduit sur ce PC"
+        | "Online-Übersetzung antwortete nicht; lokal auf diesem PC übersetzt"
+        | "Tradução online não respondeu; traduzido neste PC";
     tp_parts_failed: "{} parts not translated"
-        | "أجزاء لم تُترجم: {}";
+        | "أجزاء لم تُترجم: {}"
+        | "{} partes sin traducir"
+        | "{} parties non traduites"
+        | "{} Teile nicht übersetzt"
+        | "{} partes não traduzidas";
     tp_found: "{} text found"
-        | "عُثر على نص بلغة {}";
+        | "عُثر على نص بلغة {}"
+        | "Texto en {} detectado"
+        | "Texte {} détecté"
+        | "{} Text gefunden"
+        | "Texto em {} encontrado";
     tp_get: "Get {} → {}"
-        | "تنزيل {} ← {}";
+        | "تنزيل {} ← {}"
+        | "Obtener {} → {}"
+        | "Obtenir {} → {}"
+        | "{} → {} laden"
+        | "Obter {} → {}";
     tp_translating: "Translating…"
-        | "جارٍ الترجمة…";
+        | "جارٍ الترجمة…"
+        | "Traduciendo…"
+        | "Traduction…"
+        | "Wird übersetzt…"
+        | "Traduzindo…";
     tp_failed: "Translation could not finish"
-        | "تعذّر إكمال الترجمة";
+        | "تعذّر إكمال الترجمة"
+        | "No se pudo completar la traducción"
+        | "La traduction n’a pas pu aboutir"
+        | "Übersetzung fehlgeschlagen"
+        | "Não foi possível concluir a tradução";
     tp_model_broke: "The translation model on this PC could not start"
-        | "تعذّر تشغيل نموذج الترجمة على هذا الجهاز";
+        | "تعذّر تشغيل نموذج الترجمة على هذا الجهاز"
+        | "No se pudo iniciar el modelo de traducción en este PC"
+        | "Le modèle de traduction sur ce PC n’a pas pu démarrer"
+        | "Lokales Übersetzungsmodell konnte nicht starten"
+        | "O modelo de tradução neste PC não iniciou";
     tp_selection_only: "Selected text only"
-        | "النص المحدد فقط";
+        | "النص المحدد فقط"
+        | "Solo texto seleccionado"
+        | "Texte sélectionné uniquement"
+        | "Nur markierter Text"
+        | "Apenas texto selecionado";
     tp_repair: "Repair model"
-        | "إصلاح النموذج";
+        | "إصلاح النموذج"
+        | "Reparar modelo"
+        | "Réparer le modèle"
+        | "Modell reparieren"
+        | "Reparar modelo";
     tp_set_up_ai: "Set up AI"
-        | "إعداد الذكاء الاصطناعي";
+        | "إعداد الذكاء الاصطناعي"
+        | "Configurar AI"
+        | "Configurer l’AI"
+        | "AI einrichten"
+        | "Configurar AI";
     tp_thinking: "Thinking…"
-        | "جارٍ التفكير…";
+        | "جارٍ التفكير…"
+        | "Pensando…"
+        | "Réflexion…"
+        | "Denkt nach…"
+        | "Pensando…";
     tp_explain: "Explain"
-        | "اشرح";
+        | "اشرح"
+        | "Explicar"
+        | "Expliquer"
+        | "Erklären"
+        | "Explicar";
     pk_suggested: "Suggested"
-        | "مقترحة";
+        | "مقترحة"
+        | "Sugeridos"
+        | "Suggérées"
+        | "Vorgeschlagen"
+        | "Sugeridos";
     pk_recent: "Recent"
-        | "الأخيرة";
+        | "الأخيرة"
+        | "Recientes"
+        | "Récentes"
+        | "Zuletzt verwendet"
+        | "Recentes";
     pk_all: "All languages"
-        | "كل اللغات";
+        | "كل اللغات"
+        | "Todos los idiomas"
+        | "Toutes les langues"
+        | "Alle Sprachen"
+        | "Todos os idiomas";
     pk_detect_long: "Detect language"
-        | "اكتشاف اللغة";
+        | "اكتشاف اللغة"
+        | "Detectar idioma"
+        | "Détecter la langue"
+        | "Sprache erkennen"
+        | "Detectar idioma";
     pk_detect: "Detect"
-        | "اكتشاف";
+        | "اكتشاف"
+        | "Detectar"
+        | "Détecter"
+        | "Erkennen"
+        | "Detectar";
     pk_search: "Search languages"
-        | "ابحث عن لغة";
+        | "ابحث عن لغة"
+        | "Buscar idiomas"
+        | "Rechercher une langue"
+        | "Sprachen durchsuchen"
+        | "Pesquisar idiomas";
     pk_none: "No language found"
-        | "لا توجد لغة";
+        | "لا توجد لغة"
+        | "Idioma no encontrado"
+        | "Aucune langue trouvée"
+        | "Keine Sprache gefunden"
+        | "Nenhum idioma encontrado";
     pk_needs_ai: "Needs AI · no local model yet"
-        | "يحتاج الذكاء الاصطناعي · لا نموذج دون اتصال بعد";
+        | "يحتاج الذكاء الاصطناعي · لا نموذج دون اتصال بعد"
+        | "Requiere AI · aún sin modelo local"
+        | "Requiert l’AI · pas de modèle local"
+        | "Braucht AI · noch kein lokales Modell"
+        | "Requer AI · ainda sem modelo local";
     // update status line (Settings > General) and the answers to Check now
     us_updates: "Updates"
-        | "التحديثات";
+        | "التحديثات"
+        | "Actualizaciones"
+        | "Mises à jour"
+        | "Updates"
+        | "Atualizações";
     us_have: "You have {} · {}"
-        | "لديك {} · {}";
+        | "لديك {} · {}"
+        | "Tienes {} · {}"
+        | "Vous avez {} · {}"
+        | "Installiert: {} · {}"
+        | "Você tem {} · {}";
     us_never: "not checked yet"
-        | "لم يُفحص بعد";
+        | "لم يُفحص بعد"
+        | "aún no comprobado"
+        | "jamais vérifié"
+        | "noch nicht geprüft"
+        | "ainda não verificado";
     us_just: "checked just now"
-        | "تم الفحص للتو";
+        | "تم الفحص للتو"
+        | "comprobado ahora"
+        | "vérifié à l’instant"
+        | "gerade geprüft"
+        | "verificado agora";
     us_min: "checked {} min ago"
-        | "تم الفحص قبل {} د";
+        | "تم الفحص قبل {} د"
+        | "comprobado hace {} min"
+        | "vérifié il y a {} min"
+        | "vor {} Min. geprüft"
+        | "verificado há {} min";
     us_hours: "checked {} h ago"
-        | "تم الفحص قبل {} س";
+        | "تم الفحص قبل {} س"
+        | "comprobado hace {} h"
+        | "vérifié il y a {} h"
+        | "vor {} Std. geprüft"
+        | "verificado há {} h";
     us_yesterday: "checked yesterday"
-        | "تم الفحص أمس";
+        | "تم الفحص أمس"
+        | "comprobado ayer"
+        | "vérifié hier"
+        | "gestern geprüft"
+        | "verificado ontem";
     us_days_one: "checked 1 day ago"
-        | "تم الفحص قبل يوم واحد";
+        | "تم الفحص قبل يوم واحد"
+        | "comprobado hace 1 día"
+        | "vérifié il y a 1 jour"
+        | "vor 1 Tag geprüft"
+        | "verificado há 1 dia";
     us_days_two: "checked 2 days ago"
-        | "تم الفحص قبل يومين";
+        | "تم الفحص قبل يومين"
+        | "comprobado hace 2 días"
+        | "vérifié il y a 2 jours"
+        | "vor 2 Tagen geprüft"
+        | "verificado há 2 dias";
     us_days_few: "checked {} days ago"
-        | "تم الفحص قبل {} أيام";
+        | "تم الفحص قبل {} أيام"
+        | "comprobado hace {} días"
+        | "vérifié il y a {} jours"
+        | "vor {} Tagen geprüft"
+        | "verificado há {} dias";
     us_days_many: "checked {} days ago"
-        | "تم الفحص قبل {} يومًا";
+        | "تم الفحص قبل {} يومًا"
+        | "comprobado hace {} días"
+        | "vérifié il y a {} jours"
+        | "vor {} Tagen geprüft"
+        | "verificado há {} dias";
     ua_wait: "GitHub asks to wait: try again in {} min"
-        | "يطلب GitHub الانتظار: حاول مرة أخرى بعد {} د";
+        | "يطلب GitHub الانتظار: حاول مرة أخرى بعد {} د"
+        | "GitHub pide esperar: reintenta en {} min"
+        | "GitHub demande d’attendre : réessayez dans {} min"
+        | "GitHub bittet um Geduld: in {} Min. erneut versuchen"
+        | "O GitHub pediu espera: tente em {} min";
     ua_unreachable: "could not reach GitHub: try again later"
-        | "تعذّر الوصول إلى GitHub: حاول لاحقًا";
+        | "تعذّر الوصول إلى GitHub: حاول لاحقًا"
+        | "no se pudo contactar con GitHub: reintenta luego"
+        | "GitHub inaccessible : réessayez plus tard"
+        | "GitHub nicht erreichbar: später erneut versuchen"
+        | "sem acesso ao GitHub: tente mais tarde";
     ua_out: "OpenCircle {} is out: get it from the release page"
-        | "صدر OpenCircle {}: احصل عليه من صفحة الإصدار";
+        | "صدر OpenCircle {}: احصل عليه من صفحة الإصدار"
+        | "OpenCircle {} está disponible: descárgalo en la página de versiones"
+        | "OpenCircle {} est sorti : obtenez-le sur la page de sortie"
+        | "OpenCircle {} ist verfügbar: über die Release-Seite laden"
+        | "OpenCircle {} saiu: baixe na página de versões";
     ua_ready: "OpenCircle {} is ready: restart OpenCircle to install it"
-        | "OpenCircle {} جاهز: أعد تشغيل OpenCircle لتثبيته";
+        | "OpenCircle {} جاهز: أعد تشغيل OpenCircle لتثبيته"
+        | "OpenCircle {} está listo: reinicia OpenCircle para instalarlo"
+        | "OpenCircle {} est prêt : redémarrez OpenCircle pour l’installer"
+        | "OpenCircle {} ist bereit: OpenCircle zur Installation neu starten"
+        | "OpenCircle {} pronto: reinicie o OpenCircle para instalar";
     ua_current: "OpenCircle {} is up to date"
-        | "OpenCircle {} محدّث";
+        | "OpenCircle {} محدّث"
+        | "OpenCircle {} está actualizado"
+        | "OpenCircle {} est à jour"
+        | "OpenCircle {} ist aktuell"
+        | "OpenCircle {} está atualizado";
     ua_dev: "this is a development build: it does not update itself"
-        | "هذه نسخة تطوير: لا تحدّث نفسها";
+        | "هذه نسخة تطوير: لا تحدّث نفسها"
+        | "esta es una versión de desarrollo: no se actualiza sola"
+        | "version de développement : pas de mise à jour auto"
+        | "Entwicklungsversion: aktualisiert sich nicht selbst"
+        | "esta é uma compilação de desenvolvimento: não se atualiza";
     ua_nofolder: "no data folder: not installed"
-        | "لا يوجد مجلد بيانات: لم يُثبَّت";
+        | "لا يوجد مجلد بيانات: لم يُثبَّت"
+        | "sin carpeta de datos: no instalado"
+        | "aucun dossier de données : non installé"
+        | "Kein Datenordner: nicht installiert"
+        | "sem pasta de dados: não instalado";
     ua_unverified: "OpenCircle {} could not be verified: not installed"
-        | "تعذّر التحقق من OpenCircle {}: لم يُثبَّت";
+        | "تعذّر التحقق من OpenCircle {}: لم يُثبَّت"
+        | "no se pudo verificar OpenCircle {}: no instalado"
+        | "OpenCircle {} n’a pas pu être vérifié : non installé"
+        | "OpenCircle {} konnte nicht geprüft werden: nicht installiert"
+        | "OpenCircle {} não pôde ser verificado: não instalado";
     rv_unicode: "Used by GNOME for Unicode input"
-        | "يستخدمه GNOME لإدخال Unicode";
+        | "يستخدمه GNOME لإدخال Unicode"
+        | "Usado por GNOME para entrada Unicode"
+        | "Utilisé par GNOME pour la saisie Unicode"
+        | "Von GNOME für Unicode-Eingabe genutzt"
+        | "Usado pelo GNOME para entrada Unicode";
     rv_unicode_keys: "Used by GNOME for Unicode input (Ctrl+Shift+U)"
-        | "يستخدمه GNOME لإدخال Unicode (Ctrl+Shift+U)";
+        | "يستخدمه GNOME لإدخال Unicode (Ctrl+Shift+U)"
+        | "Usado por GNOME para entrada Unicode (Ctrl+Shift+U)"
+        | "Utilisé par GNOME pour la saisie Unicode (Ctrl+Shift+U)"
+        | "Von GNOME für Unicode-Eingabe genutzt (Ctrl+Shift+U)"
+        | "Usado pelo GNOME para entrada Unicode (Ctrl+Shift+U)";
     rv_screens: "Used by GNOME for screenshots"
-        | "يستخدمه GNOME للقطات الشاشة";
+        | "يستخدمه GNOME للقطات الشاشة"
+        | "Usado por GNOME para capturas de pantalla"
+        | "Utilisé par GNOME pour les captures d’écran"
+        | "Von GNOME für Bildschirmfotos genutzt"
+        | "Usado pelo GNOME para capturas de tela";
     rv_super: "Super shortcuts are reserved by GNOME"
-        | "اختصارات مفتاح Super محجوزة لدى GNOME";
+        | "اختصارات مفتاح Super محجوزة لدى GNOME"
+        | "Los atajos con Super están reservados por GNOME"
+        | "Les raccourcis Super sont réservés par GNOME"
+        | "Super-Tastenkürzel sind von GNOME reserviert"
+        | "Atalhos com Super são reservados pelo GNOME";
     pr_provider: "Choose a provider (the settings file couldn't be read)"
-        | "اختر مزوّدًا (تعذّرت قراءة ملف الإعدادات)";
+        | "اختر مزوّدًا (تعذّرت قراءة ملف الإعدادات)"
+        | "Elige un proveedor (no se pudo leer el archivo de configuración)"
+        | "Choisissez un fournisseur (fichier de paramètres illisible)"
+        | "Anbieter wählen (Einstellungsdatei nicht lesbar)"
+        | "Escolha um provedor (erro ao ler configurações)";
     pr_model: "Choose a model"
-        | "اختر نموذجًا";
+        | "اختر نموذجًا"
+        | "Elige un modelo"
+        | "Choisissez un modèle"
+        | "Modell wählen"
+        | "Escolha um modelo";
     pr_url: "Enter your server's URL"
-        | "أدخل عنوان خادمك";
+        | "أدخل عنوان خادمك"
+        | "Introduce la URL de tu servidor"
+        | "Saisissez l’URL de votre serveur"
+        | "Server-URL eingeben"
+        | "Digite a URL do servidor";
     pr_url_bad: "Enter a valid server URL (https://…)"
-        | "أدخل عنوان خادم صالحًا (https://…)";
+        | "أدخل عنوان خادم صالحًا (https://…)"
+        | "Introduce una URL de servidor válida (https://…)"
+        | "Saisissez une URL de serveur valide (https://…)"
+        | "Gültige Server-URL eingeben (https://…)"
+        | "Digite uma URL de servidor válida (https://…)";
     pr_invalid: "This value isn't valid"
-        | "هذه القيمة غير صالحة";
+        | "هذه القيمة غير صالحة"
+        | "Este valor no es válido"
+        | "Cette valeur n’est pas valide"
+        | "Ungültiger Wert"
+        | "Este valor não é válido";
     ml_free_at: "Free at {}"
-        | "مجاني لدى {}";
+        | "مجاني لدى {}"
+        | "Gratis en {}"
+        | "Gratuit chez {}"
+        | "Kostenlos bei {}"
+        | "Grátis em {}";
     ml_free_tier: "Free tier at {}"
-        | "باقة مجانية لدى {}";
+        | "باقة مجانية لدى {}"
+        | "Nivel gratuito en {}"
+        | "Offre gratuite chez {}"
+        | "Gratis-Tarif bei {}"
+        | "Plano grátis em {}";
     ml_paid: "Paid at {}"
-        | "مدفوع لدى {}";
+        | "مدفوع لدى {}"
+        | "De pago en {}"
+        | "Payant chez {}"
+        | "Kostenpflichtig bei {}"
+        | "Pago em {}";
     ml_pricing: "Pricing is set by {}"
-        | "الأسعار يحددها {}";
+        | "الأسعار يحددها {}"
+        | "Precios fijados por {}"
+        | "Tarifs fixés par {}"
+        | "Preise festgelegt von {}"
+        | "Preços definidos por {}";
     ml_load: "Load models from {}"
-        | "تحميل النماذج من {}";
+        | "تحميل النماذج من {}"
+        | "Cargar modelos desde {}"
+        | "Charger les modèles de {}"
+        | "Modelle von {} laden"
+        | "Carregar modelos de {}";
     ml_loading: "Loading models…"
-        | "جارٍ تحميل النماذج…";
+        | "جارٍ تحميل النماذج…"
+        | "Cargando modelos…"
+        | "Chargement des modèles…"
+        | "Lade Modelle…"
+        | "Carregando modelos…";
     ml_search: "Search or type a model id"
-        | "ابحث أو اكتب معرّف نموذج";
+        | "ابحث أو اكتب معرّف نموذج"
+        | "Buscar o escribir un ID de modelo"
+        | "Rechercher ou saisir un ID de modèle"
+        | "Modell-ID suchen oder eingeben"
+        | "Pesquise ou digite um ID de modelo";
     ml_use: "Use “{}”"
-        | "استخدام «{}»";
+        | "استخدام «{}»"
+        | "Usar “{}”"
+        | "Utiliser “{}”"
+        | "“{}” verwenden"
+        | "Usar “{}”";
     ml_count: "{} models from {}"
-        | "{} نموذجًا من {}";
+        | "{} نموذجًا من {}"
+        | "{} modelos de {}"
+        | "{} modèles de {}"
+        | "{} Modelle von {}"
+        | "{} modelos de {}";
     ml_the_provider: "the provider"
-        | "المزوّد";
+        | "المزوّد"
+        | "el proveedor"
+        | "le fournisseur"
+        | "dem Anbieter"
+        | "o provedor";
     ml_err_set_up: "Set up this provider first (key, model or server)."
-        | "أعدّ هذا المزوّد أولًا (المفتاح أو النموذج أو الخادم).";
+        | "أعدّ هذا المزوّد أولًا (المفتاح أو النموذج أو الخادم)."
+        | "Configura primero este proveedor (clave, modelo o servidor)."
+        | "Configurez d’abord ce fournisseur (clé, modèle ou serveur)."
+        | "Anbieter zuerst einrichten (Schlüssel, Modell oder Server)."
+        | "Configure este provedor primeiro (chave, modelo ou servidor).";
     ml_err_auth: "The provider refused the key. Check it in Settings."
-        | "رفض المزوّد المفتاح. تحقق منه في الإعدادات.";
+        | "رفض المزوّد المفتاح. تحقق منه في الإعدادات."
+        | "El proveedor rechazó la clave. Revísala en Configuración."
+        | "Le fournisseur a refusé la clé. Vérifiez-la dans Paramètres."
+        | "Anbieter hat den Schlüssel abgelehnt. In Einstellungen prüfen."
+        | "O provedor recusou a chave. Verifique em Configurações.";
     ml_err_limit: "Too many requests. Try again in a minute."
-        | "طلبات كثيرة جدًا. حاول مرة أخرى بعد دقيقة.";
+        | "طلبات كثيرة جدًا. حاول مرة أخرى بعد دقيقة."
+        | "Demasiadas solicitudes. Inténtalo en un minuto."
+        | "Trop de requêtes. Réessayez dans une minute."
+        | "Zu viele Anfragen. In einer Minute erneut versuchen."
+        | "Muitas solicitações. Tente em um minuto.";
     ml_err_server: "The provider had a problem. Try again later."
-        | "واجه المزوّد مشكلة. حاول لاحقًا.";
+        | "واجه المزوّد مشكلة. حاول لاحقًا."
+        | "El proveedor tuvo un problema. Inténtalo más tarde."
+        | "Le fournisseur a rencontré un problème. Réessayez plus tard."
+        | "Problem beim Anbieter. Später erneut versuchen."
+        | "O provedor teve um problema. Tente mais tarde.";
     ml_err_network: "Could not reach the provider. Check your connection."
-        | "تعذّر الوصول إلى المزوّد. تحقق من اتصالك.";
+        | "تعذّر الوصول إلى المزوّد. تحقق من اتصالك."
+        | "No se pudo conectar con el proveedor. Revisa tu conexión."
+        | "Impossible de joindre le fournisseur. Vérifiez votre connexion."
+        | "Anbieter nicht erreichbar. Verbindung prüfen."
+        | "Sem acesso ao provedor. Verifique sua conexão.";
     ml_err_other: "The provider's answer could not be used."
-        | "تعذّر استخدام إجابة المزوّد.";
+        | "تعذّر استخدام إجابة المزوّد."
+        | "No se pudo usar la respuesta del proveedor."
+        | "La réponse du fournisseur n’a pas pu être utilisée."
+        | "Antwort des Anbieters nicht verwendbar."
+        | "Não foi possível usar a resposta do provedor.";
     prov_local: "{} (local)"
-        | "{} (محلي)";
+        | "{} (محلي)"
+        | "{} (local)"
+        | "{} (local)"
+        | "{} (lokal)"
+        | "{} (local)";
     prov_custom: "Custom server"
-        | "خادم مخصّص";
+        | "خادم مخصّص"
+        | "Servidor personalizado"
+        | "Serveur personnalisé"
+        | "Eigener Server"
+        | "Servidor personalizado";
     sc_unknown: "Unknown key “{}”"
-        | "مفتاح غير معروف «{}»";
+        | "مفتاح غير معروف «{}»"
+        | "Tecla desconocida “{}”"
+        | "Touche inconnue “{}”"
+        | "Unbekannte Taste “{}”"
+        | "Tecla desconhecida “{}”";
     sc_shape: "Use modifiers, then one key, like Ctrl+Shift+Space"
-        | "استخدم مفاتيح التعديل ثم مفتاحًا واحدًا، مثل Ctrl+Shift+Space";
+        | "استخدم مفاتيح التعديل ثم مفتاحًا واحدًا، مثل Ctrl+Shift+Space"
+        | "Usa modificadores y una tecla, como Ctrl+Shift+Space"
+        | "Utilisez des modificateurs puis une touche, ex. Ctrl+Shift+Space"
+        | "Zusatztasten und eine Taste nutzen, z. B. Ctrl+Shift+Space"
+        | "Use modificadores e uma tecla, como Ctrl+Shift+Space";
     sc_modifier: "Needs at least one modifier (Ctrl, Alt, Shift, Super)"
-        | "يلزم مفتاح تعديل واحد على الأقل (Ctrl أو Alt أو Shift أو Super)";
+        | "يلزم مفتاح تعديل واحد على الأقل (Ctrl أو Alt أو Shift أو Super)"
+        | "Requiere al menos un modificador (Ctrl, Alt, Shift, Super)"
+        | "Requiert au moins un modificateur (Ctrl, Alt, Shift, Super)"
+        | "Mindestens eine Zusatztaste nötig (Ctrl, Alt, Shift, Super)"
+        | "Requer ao menos um modificador (Ctrl, Alt, Shift, Super)";
     wn_empty: "See the release page for what changed."
-        | "راجع صفحة الإصدار لمعرفة ما تغيّر.";
+        | "راجع صفحة الإصدار لمعرفة ما تغيّر."
+        | "Consulta la página de versiones para ver los cambios."
+        | "Voir la page de sortie pour les changements."
+        | "Änderungen auf der Release-Seite ansehen."
+        | "Veja a página de versões para saber o que mudou.";
 
     // ---------- added with the kit leftovers (the Setup and uninstall window; owner's check) ----------
     su_window_title: "OpenCircle Setup"
-        | "إعداد OpenCircle";
+        | "إعداد OpenCircle"
+        | "Instalación de OpenCircle"
+        | "Installation d’OpenCircle"
+        | "OpenCircle-Setup"
+        | "Instalação do OpenCircle";
     su_title: "OpenCircle"
+        | "OpenCircle"
+        | "OpenCircle"
+        | "OpenCircle"
+        | "OpenCircle"
         | "OpenCircle";
     su_ready: "OpenCircle is ready"
-        | "OpenCircle جاهز";
+        | "OpenCircle جاهز"
+        | "OpenCircle está listo"
+        | "OpenCircle est prêt"
+        | "OpenCircle ist bereit"
+        | "O OpenCircle está pronto";
     su_intro: "Circle anything on your screen to search, read text, translate in place, or ask AI."
-        | "أحِط أي شيء على شاشتك بدائرة لتبحث عنه أو تقرأ نصه أو تترجمه في مكانه أو تسأل عنه الذكاء الاصطناعي.";
+        | "أحِط أي شيء على شاشتك بدائرة لتبحث عنه أو تقرأ نصه أو تترجمه في مكانه أو تسأل عنه الذكاء الاصطناعي."
+        | "Rodea cualquier elemento en pantalla para buscar, leer texto, traducir en el lugar o preguntar a la AI."
+        | "Entourez un élément à l’écran pour chercher, lire le texte, traduire sur place ou demander à l’AI."
+        | "Alles auf dem Bildschirm einkreisen zum Suchen, Textlesen, Übersetzen oder AI fragen."
+        | "Circule algo na tela para pesquisar, ler texto, traduzir no lugar ou perguntar à AI.";
     su_installed: "Installed cleanly. Press {} anytime to circle your screen."
-        | "اكتمل التثبيت. اضغط {} في أي وقت لتحيط شاشتك بدائرة.";
+        | "اكتمل التثبيت. اضغط {} في أي وقت لتحيط شاشتك بدائرة."
+        | "Instalado correctamente. Presiona {} cuando quieras para rodear tu pantalla."
+        | "Installé proprement. Appuyez sur {} à tout moment pour entourer votre écran."
+        | "Sauber installiert. Jederzeit {} drücken, um den Bildschirm einzukreisen."
+        | "Instalado. Pressione {} quando quiser para circular sua tela.";
     su_install: "Install OpenCircle"
-        | "تثبيت OpenCircle";
+        | "تثبيت OpenCircle"
+        | "Instalar OpenCircle"
+        | "Installer OpenCircle"
+        | "OpenCircle installieren"
+        | "Instalar OpenCircle";
     su_update: "Update OpenCircle"
-        | "تحديث OpenCircle";
+        | "تحديث OpenCircle"
+        | "Actualizar OpenCircle"
+        | "Mettre à jour OpenCircle"
+        | "OpenCircle aktualisieren"
+        | "Atualizar OpenCircle";
     su_repair: "Repair OpenCircle"
-        | "إصلاح OpenCircle";
+        | "إصلاح OpenCircle"
+        | "Reparar OpenCircle"
+        | "Réparer OpenCircle"
+        | "OpenCircle reparieren"
+        | "Reparar OpenCircle";
     su_customize: "Customize install"
-        | "تخصيص التثبيت";
+        | "تخصيص التثبيت"
+        | "Personalizar instalación"
+        | "Personnaliser"
+        | "Installation anpassen"
+        | "Personalizar instalação";
     su_for_everyone: "For everyone on this PC"
-        | "لكل مستخدمي هذا الجهاز";
+        | "لكل مستخدمي هذا الجهاز"
+        | "Para todos en este PC"
+        | "Pour tous les utilisateurs du PC"
+        | "Für alle Benutzer auf diesem PC"
+        | "Para todos neste PC";
     su_replaces: "Updates v{} · keeps your settings"
-        | "يحدّث v{} · ويُبقي إعداداتك";
+        | "يحدّث v{} · ويُبقي إعداداتك"
+        | "Actualiza v{} · conserva tu configuración"
+        | "Met à jour v{} · garde vos paramètres"
+        | "Aktualisiert v{} · Einstellungen bleiben"
+        | "Atualiza v{} · mantém suas configurações";
     su_same: "Already installed · repairs it"
-        | "مثبّت بالفعل · سيُصلحه";
+        | "مثبّت بالفعل · سيُصلحه"
+        | "Ya instalado · lo repara"
+        | "Déjà installé · répare l’installation"
+        | "Bereits installiert · repariert es"
+        | "Já instalado · repara o app";
     su_folder: "Folder"
-        | "المجلد";
+        | "المجلد"
+        | "Carpeta"
+        | "Dossier"
+        | "Ordner"
+        | "Pasta";
     su_preparing: "Preparing…"
-        | "جارٍ التحضير…";
+        | "جارٍ التحضير…"
+        | "Preparando…"
+        | "Préparation…"
+        | "Wird vorbereitet…"
+        | "Preparando…";
     su_copying: "Installing OpenCircle to your PC…"
-        | "جارٍ تثبيت OpenCircle على جهازك…";
+        | "جارٍ تثبيت OpenCircle على جهازك…"
+        | "Instalando OpenCircle en tu PC…"
+        | "Installation d’OpenCircle sur votre PC…"
+        | "OpenCircle wird auf diesem PC installiert…"
+        | "Instalando OpenCircle no PC…";
     su_finishing: "Finishing…"
-        | "جارٍ الإنهاء…";
+        | "جارٍ الإنهاء…"
+        | "Finalizando…"
+        | "Finalisation…"
+        | "Wird abgeschlossen…"
+        | "Concluindo…";
     su_launch: "Launch OpenCircle"
-        | "تشغيل OpenCircle";
+        | "تشغيل OpenCircle"
+        | "Abrir OpenCircle"
+        | "Lancer OpenCircle"
+        | "OpenCircle starten"
+        | "Abrir OpenCircle";
     su_starting: "Starting OpenCircle…"
-        | "جارٍ تشغيل OpenCircle…";
+        | "جارٍ تشغيل OpenCircle…"
+        | "Iniciando OpenCircle…"
+        | "Démarrage d’OpenCircle…"
+        | "OpenCircle wird gestartet…"
+        | "Iniciando OpenCircle…";
     su_start_with_windows: "Start with Windows"
-        | "التشغيل مع بدء Windows";
+        | "التشغيل مع بدء Windows"
+        | "Iniciar con Windows"
+        | "Lancer avec Windows"
+        | "Mit Windows starten"
+        | "Iniciar com o Windows";
     su_pick_title: "Choose where to install OpenCircle"
-        | "اختر مكان تثبيت OpenCircle";
+        | "اختر مكان تثبيت OpenCircle"
+        | "Elige dónde instalar OpenCircle"
+        | "Choisissez où installer OpenCircle"
+        | "Installationsordner für OpenCircle wählen"
+        | "Escolha onde instalar o OpenCircle";
     su_uninstall_title: "Uninstall OpenCircle"
-        | "إزالة OpenCircle";
+        | "إزالة OpenCircle"
+        | "Desinstalar OpenCircle"
+        | "Désinstaller OpenCircle"
+        | "OpenCircle deinstallieren"
+        | "Desinstalar OpenCircle";
     su_uninstall_intro: "Removes OpenCircle from this PC. Your settings can stay for a later install."
-        | "يزيل OpenCircle من هذا الجهاز. يمكن أن تبقى إعداداتك لتثبيت لاحق.";
+        | "يزيل OpenCircle من هذا الجهاز. يمكن أن تبقى إعداداتك لتثبيت لاحق."
+        | "Elimina OpenCircle de este PC. Tu configuración puede conservarse para después."
+        | "Supprime OpenCircle de ce PC. Vos paramètres peuvent rester pour plus tard."
+        | "Entfernt OpenCircle von diesem PC. Einstellungen können für später bleiben."
+        | "Remove o OpenCircle deste PC. Suas configurações podem ficar para depois.";
     su_uninstall_intro_remove: "Removes OpenCircle from this PC, with its settings, models and keys."
-        | "يزيل OpenCircle من هذا الجهاز مع إعداداته ونماذجه ومفاتيحه.";
+        | "يزيل OpenCircle من هذا الجهاز مع إعداداته ونماذجه ومفاتيحه."
+        | "Elimina OpenCircle de este PC, junto con su configuración, modelos y claves."
+        | "Supprime OpenCircle de ce PC, avec ses paramètres, modèles et clés."
+        | "Entfernt OpenCircle samt Einstellungen, Modellen und Schlüsseln von diesem PC."
+        | "Remove o OpenCircle deste PC, com configurações, modelos e chaves.";
     su_uninstall: "Uninstall"
-        | "إزالة";
+        | "إزالة"
+        | "Desinstalar"
+        | "Désinstaller"
+        | "Deinstallieren"
+        | "Desinstalar";
     su_your_data: "Settings, models and keys"
-        | "الإعدادات والنماذج والمفاتيح";
+        | "الإعدادات والنماذج والمفاتيح"
+        | "Configuración, modelos y claves"
+        | "Paramètres, modèles et clés"
+        | "Einstellungen, Modelle und Schlüssel"
+        | "Configurações, modelos e chaves";
     su_keep: "Keep"
-        | "إبقاء";
+        | "إبقاء"
+        | "Conservar"
+        | "Conserver"
+        | "Behalten"
+        | "Manter";
     su_remove: "Remove"
-        | "إزالة";
+        | "إزالة"
+        | "Quitar"
+        | "Supprimer"
+        | "Entfernen"
+        | "Remover";
     su_removing: "Removing OpenCircle…"
-        | "جارٍ إزالة OpenCircle…";
+        | "جارٍ إزالة OpenCircle…"
+        | "Desinstalando OpenCircle…"
+        | "Suppression d’OpenCircle…"
+        | "OpenCircle wird entfernt…"
+        | "Removendo OpenCircle…";
     su_closing_when_done: "Closing when it is done…"
-        | "سيُغلق عند الانتهاء…";
+        | "سيُغلق عند الانتهاء…"
+        | "Se cerrará al terminar…"
+        | "Fermeture une fois terminé…"
+        | "Schließt nach Abschluss…"
+        | "Fechando ao terminar…";
     su_removed: "OpenCircle was removed"
-        | "أُزيل OpenCircle";
+        | "أُزيل OpenCircle"
+        | "OpenCircle fue desinstalado"
+        | "OpenCircle a été supprimé"
+        | "OpenCircle wurde entfernt"
+        | "OpenCircle removido";
     su_removed_kept: "Your settings, models and keys are kept for a later install."
-        | "أُبقيت إعداداتك ونماذجك ومفاتيحك لتثبيت لاحق.";
+        | "أُبقيت إعداداتك ونماذجك ومفاتيحك لتثبيت لاحق."
+        | "Tu configuración, modelos y claves se conservan para una instalación posterior."
+        | "Vos paramètres, modèles et clés sont conservés pour plus tard."
+        | "Einstellungen, Modelle und Schlüssel bleiben für später erhalten."
+        | "Configurações, modelos e chaves foram mantidos para futura instalação.";
     su_removed_all: "Your settings, models and keys were removed too."
-        | "أُزيلت إعداداتك ونماذجك ومفاتيحك أيضًا.";
+        | "أُزيلت إعداداتك ونماذجك ومفاتيحك أيضًا."
+        | "También se eliminaron tu configuración, modelos y claves."
+        | "Vos paramètres, modèles et clés ont aussi été supprimés."
+        | "Einstellungen, Modelle und Schlüssel wurden ebenfalls entfernt."
+        | "Configurações, modelos e chaves também foram removidos.";
     su_close: "Close"
-        | "إغلاق";
+        | "إغلاق"
+        | "Cerrar"
+        | "Fermer"
+        | "Schließen"
+        | "Fechar";
     su_no_folder: "Choose a folder."
-        | "اختر مجلدًا.";
+        | "اختر مجلدًا."
+        | "Elige una carpeta."
+        | "Choisissez un dossier."
+        | "Ordner wählen."
+        | "Escolha uma pasta.";
     su_not_local: "Use a folder on this PC, like {}."
-        | "استخدم مجلدًا على هذا الجهاز، مثل {}.";
+        | "استخدم مجلدًا على هذا الجهاز، مثل {}."
+        | "Usa una carpeta en este PC, como {}."
+        | "Utilisez un dossier sur ce PC, comme {}."
+        | "Ordner auf diesem PC wählen, z. B. {}."
+        | "Use uma pasta neste PC, como {}.";
     su_drive_root: "Choose a folder, not a whole drive."
-        | "اختر مجلدًا، لا قرصًا كاملًا.";
+        | "اختر مجلدًا، لا قرصًا كاملًا."
+        | "Elige una carpeta, no una unidad completa."
+        | "Choisissez un dossier, pas un lecteur entier."
+        | "Einen Ordner wählen, kein ganzes Laufwerk."
+        | "Escolha uma pasta, não a unidade inteira.";
     su_bad_character: "A folder name can't contain {}."
-        | "لا يمكن أن يحتوي اسم المجلد على {}.";
+        | "لا يمكن أن يحتوي اسم المجلد على {}."
+        | "El nombre de carpeta no puede contener {}."
+        | "Un nom de dossier ne peut contenir {}."
+        | "Ordnername darf {} nicht enthalten."
+        | "O nome da pasta não pode conter {}.";
     su_reserved: "Windows reserves that name. Choose another."
-        | "يحجز Windows هذا الاسم. اختر اسمًا آخر.";
+        | "يحجز Windows هذا الاسم. اختر اسمًا آخر."
+        | "Windows reserva ese nombre. Elige otro."
+        | "Windows réserve ce nom. Choisissez-en un autre."
+        | "Dieser Name ist von Windows reserviert. Anderen wählen."
+        | "O Windows reserva esse nome. Escolha outro.";
     su_too_long: "That path is too long. Choose a shorter one."
-        | "هذا المسار طويل جدًا. اختر مسارًا أقصر.";
+        | "هذا المسار طويل جدًا. اختر مسارًا أقصر."
+        | "Esa ruta es demasiado larga. Elige una más corta."
+        | "Ce chemin est trop long. Choisissez-en un plus court."
+        | "Pfad ist zu lang. Kürzeren wählen."
+        | "Caminho longo demais. Escolha um mais curto.";
     su_err_cancelled: "Setup was cancelled."
-        | "أُلغي الإعداد.";
+        | "أُلغي الإعداد."
+        | "Se canceló la instalación."
+        | "L’installation a été annulée."
+        | "Setup wurde abgebrochen."
+        | "Instalação cancelada.";
     su_err_busy: "Another installation is running. Wait for it to finish, then try again."
-        | "يجري تثبيت آخر. انتظر حتى ينتهي ثم حاول مرة أخرى.";
+        | "يجري تثبيت آخر. انتظر حتى ينتهي ثم حاول مرة أخرى."
+        | "Hay otra instalación en curso. Espera a que termine e inténtalo de nuevo."
+        | "Une autre installation est en cours. Patientez puis réessayez."
+        | "Eine andere Installation läuft. Abwarten und erneut versuchen."
+        | "Outra instalação está em andamento. Aguarde terminar e tente de novo.";
     su_err_denied: "Windows did not allow the install. Try again and choose Yes when Windows asks."
-        | "لم يسمح Windows بالتثبيت. حاول مرة أخرى واختر «نعم» عندما يسأل Windows.";
+        | "لم يسمح Windows بالتثبيت. حاول مرة أخرى واختر «نعم» عندما يسأل Windows."
+        | "Windows no permitió la instalación. Reintenta y elige Sí cuando Windows pregunte."
+        | "Windows a refusé l’installation. Réessayez et choisissez Oui."
+        | "Windows hat die Installation verweigert. Erneut versuchen und bei Abfrage Ja wählen."
+        | "O Windows não permitiu instalar. Tente de novo e escolha Sim.";
     su_err_other_version: "Another version of OpenCircle is installed. Remove it in Settings > Apps first."
-        | "إصدار آخر من OpenCircle مثبّت. أزله أولًا من الإعدادات > التطبيقات.";
+        | "إصدار آخر من OpenCircle مثبّت. أزله أولًا من الإعدادات > التطبيقات."
+        | "Hay otra versión de OpenCircle instalada. Quítala primero en Configuración > Aplicaciones."
+        | "Une autre version d’OpenCircle est installée. Supprimez-la d’abord dans Paramètres > Applications."
+        | "Andere OpenCircle-Version installiert. Zuerst unter Einstellungen > Apps entfernen."
+        | "Outra versão do OpenCircle está instalada. Remova em Configurações > Aplicativos.";
     su_err_code: "Setup could not finish (Windows Installer error {})."
-        | "تعذّر إكمال الإعداد (خطأ Windows Installer رقم {}).";
+        | "تعذّر إكمال الإعداد (خطأ Windows Installer رقم {})."
+        | "No se pudo completar la instalación (error de Windows Installer {})."
+        | "L’installation a échoué (erreur Windows Installer {})."
+        | "Setup konnte nicht abgeschlossen werden (Windows Installer-Fehler {})."
+        | "A instalação falhou (erro {} do Windows Installer).";
     su_err_windows_only: "The setup runs on Windows only."
-        | "يعمل الإعداد على Windows فقط.";
+        | "يعمل الإعداد على Windows فقط."
+        | "El instalador solo funciona en Windows."
+        | "L’installateur fonctionne uniquement sur Windows."
+        | "Das Setup läuft nur unter Windows."
+        | "O instalador funciona apenas no Windows.";
     su_not_started: "OpenCircle did not start. Start it from the Start menu."
-        | "لم يبدأ OpenCircle. شغّله من قائمة ابدأ.";
+        | "لم يبدأ OpenCircle. شغّله من قائمة ابدأ."
+        | "OpenCircle no inició. Ábrelo desde el menú Inicio."
+        | "OpenCircle n’a pas démarré. Lancez-le depuis le menu Démarrer."
+        | "OpenCircle wurde nicht gestartet. Über das Startmenü starten."
+        | "O OpenCircle não iniciou. Abra pelo menu Iniciar.";
     su_forget_ask: "Also remove your OpenCircle settings, downloaded models and saved keys?\n\nChoose No to keep them for a later install."
-        | "هل تريد أيضًا إزالة إعدادات OpenCircle والنماذج التي نزّلتها والمفاتيح المحفوظة؟\n\nاختر «لا» لإبقائها لتثبيت لاحق.";
+        | "هل تريد أيضًا إزالة إعدادات OpenCircle والنماذج التي نزّلتها والمفاتيح المحفوظة؟\n\nاختر «لا» لإبقائها لتثبيت لاحق."
+        | "¿Eliminar también tu configuración de OpenCircle, modelos descargados y claves guardadas?\n\nElige No para conservarlos para una instalación posterior."
+        | "Supprimer aussi vos paramètres OpenCircle, modèles téléchargés et clés enregistrées ?\n\nChoisissez Non pour les conserver."
+        | "OpenCircle-Einstellungen, geladene Modelle und gespeicherte Schlüssel ebenfalls entfernen?\n\nNein wählen, um sie für später zu behalten."
+        | "Também remover configurações, modelos baixados e chaves salvas do OpenCircle?\n\nEscolha Não para manter para uma instalação futura.";
     // added in part 2b: the overlay's bar, hints and action names
     c_copy: "Copy"
-        | "نسخ";
+        | "نسخ"
+        | "Copiar"
+        | "Copier"
+        | "Kopieren"
+        | "Copiar";
     c_save: "Save"
-        | "حفظ";
+        | "حفظ"
+        | "Guardar"
+        | "Enregistrer"
+        | "Speichern"
+        | "Salvar";
     act_search: "Search in browser"
-        | "بحث في المتصفح";
+        | "بحث في المتصفح"
+        | "Buscar en el navegador"
+        | "Chercher dans le navigateur"
+        | "Im Browser suchen"
+        | "Pesquisar no navegador";
     act_copy_text: "Copy text"
-        | "نسخ النص";
+        | "نسخ النص"
+        | "Copiar texto"
+        | "Copier le texte"
+        | "Text kopieren"
+        | "Copiar texto";
     act_translate: "Translate"
-        | "ترجمة";
+        | "ترجمة"
+        | "Traducir"
+        | "Traduire"
+        | "Übersetzen"
+        | "Traduzir";
     // the right-click menu on selected text (#201)
     ctx_search: "Search the web"
-        | "بحث في الويب";
+        | "بحث في الويب"
+        | "Buscar en la web"
+        | "Rechercher sur le web"
+        | "Im Web suchen"
+        | "Pesquisar na web";
     ctx_select_all: "Select all text"
-        | "تحديد كل النص";
+        | "تحديد كل النص"
+        | "Seleccionar todo el texto"
+        | "Tout sélectionner"
+        | "Alles auswählen"
+        | "Selecionar todo o texto";
     ctx_open_link: "Open {}"
-        | "فتح {}";
+        | "فتح {}"
+        | "Abrir {}"
+        | "Ouvrir {}"
+        | "{} öffnen"
+        | "Abrir {}";
     ctx_send_email: "Send email to {}"
-        | "إرسال بريد إلى {}";
+        | "إرسال بريد إلى {}"
+        | "Enviar correo a {}"
+        | "Envoyer un e-mail à {}"
+        | "E-Mail an {} senden"
+        | "Enviar e-mail para {}";
     tp_show_translation: "Show translation"
-        | "إظهار الترجمة";
+        | "إظهار الترجمة"
+        | "Mostrar traducción"
+        | "Afficher la traduction"
+        | "Übersetzung anzeigen"
+        | "Mostrar tradução";
     st_not_for_tool: "Not for this tool"
-        | "لا ينطبق على هذه الأداة";
+        | "لا ينطبق على هذه الأداة"
+        | "No aplica a esta herramienta"
+        | "Non disponible pour cet outil"
+        | "Nicht für dieses Werkzeug"
+        | "Não para esta ferramenta";
     sn_why_capturing:"Finish the long capture first"
-        | "أنهِ الالتقاط الطويل أولًا";
+        | "أنهِ الالتقاط الطويل أولًا"
+        | "Termina primero la captura larga"
+        | "Terminez d’abord la capture longue"
+        | "Zuerst die lange Aufnahme beenden"
+        | "Termine a captura longa primeiro";
     sn_why_no_long: "Not available on this desktop"
-        | "غير متاح على سطح المكتب هذا";
+        | "غير متاح على سطح المكتب هذا"
+        | "No disponible en este escritorio"
+        | "Indisponible sur ce bureau"
+        | "Auf diesem Desktop nicht verfügbar"
+        | "Indisponível neste ambiente";
     sn_why_live_only: "Only over the live screen"
-        | "متاح فقط فوق الشاشة المباشرة";
+        | "متاح فقط فوق الشاشة المباشرة"
+        | "Solo sobre la pantalla en vivo"
+        | "Uniquement sur l’écran en direct"
+        | "Nur über dem Live-Bildschirm"
+        | "Apenas sobre a tela ao vivo";
     bar_key_copy: "copy"
-        | "نسخ";
+        | "نسخ"
+        | "copiar"
+        | "copier"
+        | "kopieren"
+        | "copiar";
     bar_key_save: "save"
-        | "حفظ";
+        | "حفظ"
+        | "guardar"
+        | "enregistrer"
+        | "speichern"
+        | "salvar";
     bar_press_key: "Press {}"
-        | "اضغط {}";
+        | "اضغط {}"
+        | "Presiona {}"
+        | "Appuyez sur {}"
+        | "{} drücken"
+        | "Pressione {}";
     bar_hint: "Circle, drag or tap anything · Esc to close"
-        | "ارسم دائرة أو اسحب أو انقر على أي شيء · Esc للإغلاق";
+        | "ارسم دائرة أو اسحب أو انقر على أي شيء · Esc للإغلاق"
+        | "Rodea, arrastra o toca algo · Esc para cerrar"
+        | "Entourez, glissez ou cliquez · Esc pour fermer"
+        | "Einkreisen, ziehen oder tippen · Esc schließt"
+        | "Circule, arraste ou toque em algo · Esc fecha";
     bar_protected: "This window is protected; it can't be captured"
-        | "هذه النافذة محمية؛ لا يمكن التقاطها";
+        | "هذه النافذة محمية؛ لا يمكن التقاطها"
+        | "Esta ventana está protegida; no se puede capturar"
+        | "Fenêtre protégée ; capture impossible"
+        | "Geschütztes Fenster; Erfassung nicht möglich"
+        | "Esta janela é protegida; não pode ser capturada";
     bar_ask_1: "Ask OpenCircle AI about your screen…"
-        | "اسأل ذكاء OpenCircle الاصطناعي عن شاشتك…";
+        | "اسأل ذكاء OpenCircle الاصطناعي عن شاشتك…"
+        | "Pregunta a OpenCircle AI sobre tu pantalla…"
+        | "Interroger OpenCircle AI sur votre écran…"
+        | "OpenCircle AI zum Bildschirm fragen…"
+        | "Perguntar à OpenCircle AI sobre a tela…";
     bar_ask_2: "Ask AI about your screen…"
-        | "اسأل الذكاء الاصطناعي عن شاشتك…";
+        | "اسأل الذكاء الاصطناعي عن شاشتك…"
+        | "Pregunta a la AI sobre tu pantalla…"
+        | "Demander à l’AI sur votre écran…"
+        | "AI zum Bildschirm fragen…"
+        | "Perguntar à AI sobre sua tela…";
     bar_ask_3: "Ask OpenCircle AI…"
-        | "اسأل ذكاء OpenCircle…";
+        | "اسأل ذكاء OpenCircle…"
+        | "Pregunta a OpenCircle AI…"
+        | "Demander à OpenCircle AI…"
+        | "OpenCircle AI fragen…"
+        | "Perguntar à OpenCircle AI…";
     bar_ask_4: "Ask AI…"
-        | "اسأل الذكاء الاصطناعي…";
+        | "اسأل الذكاء الاصطناعي…"
+        | "Preguntar a la AI…"
+        | "Demander à l’AI…"
+        | "AI fragen…"
+        | "Perguntar à AI…";
     bar_screen_in: "Screen included"
-        | "الشاشة مضمّنة";
+        | "الشاشة مضمّنة"
+        | "Pantalla incluida"
+        | "Écran inclus"
+        | "Bildschirm enthalten"
+        | "Tela incluída";
     bar_question_only: "Question only"
-        | "السؤال فقط";
+        | "السؤال فقط"
+        | "Solo pregunta"
+        | "Question seule"
+        | "Nur Frage"
+        | "Apenas pergunta";
     bar_open_chat: "Open OpenCircle AI chat"
-        | "فتح محادثة ذكاء OpenCircle";
+        | "فتح محادثة ذكاء OpenCircle"
+        | "Abrir chat de OpenCircle AI"
+        | "Ouvrir le chat OpenCircle AI"
+        | "OpenCircle AI-Chat öffnen"
+        | "Abrir chat do OpenCircle AI";
     bar_live: "Live translate (Beta)"
-        | "الترجمة الحية (تجريبي)";
+        | "الترجمة الحية (تجريبي)"
+        | "Traducción en vivo (Beta)"
+        | "Traduction en direct (Bêta)"
+        | "Live-Übersetzung (Beta)"
+        | "Tradução ao vivo (Beta)";
     bar_song: "Song search"
-        | "البحث عن أغنية";
+        | "البحث عن أغنية"
+        | "Buscar canción"
+        | "Recherche de titre"
+        | "Songsuche"
+        | "Busca de música";
     bar_snip_image: "Snip image"
-        | "لقطة للصورة";
+        | "لقطة للصورة"
+        | "Snip de imagen"
+        | "Capturer l’image"
+        | "Bild-Snip"
+        | "Snip da imagem";
     bar_snip_screen: "Capture"
-        | "الالتقاط";
+        | "الالتقاط"
+        | "Capturar"
+        | "Capturer"
+        | "Erfassen"
+        | "Capturar";
     bar_select_text: "Select text"
-        | "تحديد النص";
+        | "تحديد النص"
+        | "Seleccionar texto"
+        | "Sélectionner du texte"
+        | "Text auswählen"
+        | "Selecionar texto";
     bar_reading: "Reading text…"
-        | "جارٍ قراءة النص…";
+        | "جارٍ قراءة النص…"
+        | "Leyendo texto…"
+        | "Lecture du texte…"
+        | "Text wird erkannt…"
+        | "Lendo texto…";
     bar_qr: "QR code: {}"
-        | "رمز QR: {}";
+        | "رمز QR: {}"
+        | "Código QR: {}"
+        | "Code QR : {}"
+        | "QR-Code: {}"
+        | "Código QR: {}";
     bar_qr_marks: "Hidden text-direction marks"
-        | "علامات اتجاه نص مخفية";
+        | "علامات اتجاه نص مخفية"
+        | "Marcas ocultas de dirección de texto"
+        | "Marques de direction cachées"
+        | "Versteckte Textrichtungszeichen"
+        | "Marcas ocultas de direção de texto";
     bar_open_link: "Open link · {}"
-        | "فتح الرابط · {}";
+        | "فتح الرابط · {}"
+        | "Abrir enlace · {}"
+        | "Ouvrir le lien · {}"
+        | "Link öffnen · {}"
+        | "Abrir link · {}";
     bar_open_host: "Open {}"
-        | "فتح {}";
+        | "فتح {}"
+        | "Abrir {}"
+        | "Ouvrir {}"
+        | "{} öffnen"
+        | "Abrir {}";
     bar_write_to: "Write {}"
-        | "مراسلة {}";
+        | "مراسلة {}"
+        | "Escribir a {}"
+        | "Écrire à {}"
+        | "An {} schreiben"
+        | "Escrever para {}";
     pill_failed: "That didn't work"
-        | "لم تنجح العملية";
+        | "لم تنجح العملية"
+        | "No funcionó"
+        | "Cela n’a pas fonctionné"
+        | "Das hat nicht geklappt"
+        | "Não funcionou";
     pill_qr_copied: "QR text copied"
-        | "تم نسخ نص رمز QR";
+        | "تم نسخ نص رمز QR"
+        | "Texto QR copiado"
+        | "Texte QR copié"
+        | "QR-Text kopiert"
+        | "Texto do QR copiado";
     pill_browser_short: "Couldn't open your browser"
-        | "تعذّر فتح المتصفح";
+        | "تعذّر فتح المتصفح"
+        | "No se pudo abrir tu navegador"
+        | "Impossible d’ouvrir le navigateur"
+        | "Browser konnte nicht geöffnet werden"
+        | "Não foi possível abrir o navegador";
     pill_text_copied: "Text copied"
-        | "تم نسخ النص";
+        | "تم نسخ النص"
+        | "Texto copiado"
+        | "Texte copié"
+        | "Text kopiert"
+        | "Texto copiado";
     pill_no_text_copied: "No text copied"
-        | "لم يُنسخ أي نص";
+        | "لم يُنسخ أي نص"
+        | "No se copió texto"
+        | "Aucun texte copié"
+        | "Kein Text kopiert"
+        | "Sem texto copiado";
     pre_explain: "Explain"
-        | "اشرح";
+        | "اشرح"
+        | "Explicar"
+        | "Expliquer"
+        | "Erklären"
+        | "Explicar";
     pre_summarize: "Summarize"
-        | "لخّص";
+        | "لخّص"
+        | "Resumir"
+        | "Résumer"
+        | "Zusammenfassen"
+        | "Resumir";
     pre_scam: "Is this a scam?"
-        | "هل هذا احتيال؟";
+        | "هل هذا احتيال؟"
+        | "¿Es una estafa?"
+        | "Est-ce une arnaque ?"
+        | "Ist das Betrug?"
+        | "Isso é golpe?";
     pre_fact: "Fact-check"
-        | "تحقق من الحقائق";
+        | "تحقق من الحقائق"
+        | "Verificar hechos"
+        | "Vérifier les faits"
+        | "Faktencheck"
+        | "Checar fatos";
     pre_solve: "Solve step by step"
-        | "حلّ خطوة بخطوة";
+        | "حلّ خطوة بخطوة"
+        | "Resolver paso a paso"
+        | "Résoudre étape par étape"
+        | "Schritt für Schritt lösen"
+        | "Resolver passo a passo";
     // added in part 2b: the AI chat
     c_edit: "Edit"
-        | "تعديل";
+        | "تعديل"
+        | "Editar"
+        | "Modifier"
+        | "Bearbeiten"
+        | "Editar";
     chat_new: "+ New"
-        | "+ جديدة";
+        | "+ جديدة"
+        | "+ Nuevo"
+        | "+ Nouveau"
+        | "+ Neu"
+        | "+ Novo";
     chat_new_tip: "New chat"
-        | "محادثة جديدة";
+        | "محادثة جديدة"
+        | "Nuevo chat"
+        | "Nouveau chat"
+        | "Neuer Chat"
+        | "Novo chat";
     chat_unpin: "Unpin chat"
-        | "إلغاء تثبيت المحادثة";
+        | "إلغاء تثبيت المحادثة"
+        | "Desfijar chat"
+        | "Détacher le chat"
+        | "Chat lösen"
+        | "Desafixar chat";
     chat_close: "Close chat"
-        | "إغلاق المحادثة";
+        | "إغلاق المحادثة"
+        | "Cerrar chat"
+        | "Fermer le chat"
+        | "Chat schließen"
+        | "Fechar chat";
     chat_pin: "Pin chat"
-        | "تثبيت المحادثة";
+        | "تثبيت المحادثة"
+        | "Fijar chat"
+        | "Épingler le chat"
+        | "Chat anheften"
+        | "Fixar chat";
     chat_ready: "Getting ready…"
-        | "جارٍ التحضير…";
+        | "جارٍ التحضير…"
+        | "Preparando…"
+        | "Préparation…"
+        | "Wird vorbereitet…"
+        | "Preparando…";
     chat_thought: "Thought for {} s"
-        | "فكّر لمدة {} ث";
+        | "فكّر لمدة {} ث"
+        | "Pensó durante {} s"
+        | "Réfléchi pendant {} s"
+        | "{} s nachgedacht"
+        | "Pensou por {} s";
     chat_opening: "Opening your browser…"
-        | "جارٍ فتح المتصفح…";
+        | "جارٍ فتح المتصفح…"
+        | "Abriendo tu navegador…"
+        | "Ouverture du navigateur…"
+        | "Browser wird geöffnet…"
+        | "Abrindo seu navegador…";
     chat_regenerate: "Regenerate"
-        | "إعادة التوليد";
+        | "إعادة التوليد"
+        | "Regenerar"
+        | "Régénérer"
+        | "Neu generieren"
+        | "Gerar novamente";
     chat_lens: "Search the image with Lens"
-        | "البحث عن الصورة عبر Lens";
+        | "البحث عن الصورة عبر Lens"
+        | "Buscar la imagen con Lens"
+        | "Chercher l’image avec Lens"
+        | "Bild mit Lens suchen"
+        | "Pesquisar imagem no Lens";
     chat_stopped: "Stopped."
-        | "أُوقف.";
+        | "أُوقف."
+        | "Detenido."
+        | "Arrêté."
+        | "Gestoppt."
+        | "Interrompido.";
     chat_intro: "Circle anything on your screen or ask a question below."
-        | "ارسم دائرة حول أي شيء في شاشتك أو اطرح سؤالًا أدناه.";
+        | "ارسم دائرة حول أي شيء في شاشتك أو اطرح سؤالًا أدناه."
+        | "Rodea cualquier cosa en tu pantalla o haz una pregunta abajo."
+        | "Entourez un élément à l’écran ou posez une question ci-dessous."
+        | "Beliebigen Bereich einkreisen oder unten eine Frage stellen."
+        | "Circule algo na tela ou faça uma pergunta abaixo.";
     chat_region: "Selected screen region · {}"
-        | "منطقة الشاشة المحددة · {}";
+        | "منطقة الشاشة المحددة · {}"
+        | "Región seleccionada · {}"
+        | "Zone d’écran sélectionnée · {}"
+        | "Ausgewählter Bereich · {}"
+        | "Região da tela selecionada · {}";
     chat_no_shot: "Screenshot not kept"
-        | "لم تُحفظ لقطة الشاشة";
+        | "لم تُحفظ لقطة الشاشة"
+        | "Captura no guardada"
+        | "Capture non conservée"
+        | "Screenshot nicht gespeichert"
+        | "Captura não mantida";
     chat_attached: "Screen selection attached"
-        | "تم إرفاق تحديد الشاشة";
+        | "تم إرفاق تحديد الشاشة"
+        | "Selección de pantalla adjunta"
+        | "Sélection d’écran jointe"
+        | "Bildschirmauswahl angehängt"
+        | "Seleção de tela anexada";
     chat_include: "Include screen"
-        | "تضمين الشاشة";
+        | "تضمين الشاشة"
+        | "Incluir pantalla"
+        | "Inclure l’écran"
+        | "Bildschirm einbeziehen"
+        | "Incluir tela";
     chat_stop: "Stop"
-        | "إيقاف";
+        | "إيقاف"
+        | "Detener"
+        | "Arrêter"
+        | "Stopp"
+        | "Parar";
     chat_jump: "Jump to latest"
-        | "إلى الأحدث";
+        | "إلى الأحدث"
+        | "Ir al final"
+        | "Voir le dernier"
+        | "Zum Neuesten"
+        | "Ir para a última";
     chat_web_ask: "Let the AI search the web for recent facts? Only the search words go to DuckDuckGo and Wikipedia, never your screen."
-        | "هل تسمح للذكاء الاصطناعي بالبحث في الويب عن أحدث المعلومات؟ تُرسل كلمات البحث فقط إلى DuckDuckGo وWikipedia، ولا تُرسل شاشتك أبدًا.";
+        | "هل تسمح للذكاء الاصطناعي بالبحث في الويب عن أحدث المعلومات؟ تُرسل كلمات البحث فقط إلى DuckDuckGo وWikipedia، ولا تُرسل شاشتك أبدًا."
+        | "¿Permitir que la AI busque datos recientes en la web? Solo se envían las palabras de búsqueda a DuckDuckGo y Wikipedia, nunca tu pantalla."
+        | "Autoriser l’AI à chercher sur le web ? Seuls les mots-clés vont à DuckDuckGo et Wikipedia, jamais votre écran."
+        | "Darf die AI im Web nach aktuellen Fakten suchen? Nur Suchbegriffe gehen an DuckDuckGo und Wikipedia, nie der Bildschirm."
+        | "Permitir que a AI pesquise fatos recentes na web? Só os termos de busca vão ao DuckDuckGo e à Wikipedia, nunca sua tela.";
     chat_web_on: "Search the web"
-        | "ابحث في الويب";
+        | "ابحث في الويب"
+        | "Buscar en la web"
+        | "Rechercher sur le web"
+        | "Im Web suchen"
+        | "Pesquisar na web";
     chat_web_no: "Not now"
-        | "ليس الآن";
+        | "ليس الآن"
+        | "Ahora no"
+        | "Pas maintenant"
+        | "Nicht jetzt"
+        | "Agora não";
     chat_web_off: "Web search is off in Settings. Turn it on to search for this?"
-        | "البحث في الويب متوقف في الإعدادات. هل تريد تشغيله للبحث عن هذا؟";
+        | "البحث في الويب متوقف في الإعدادات. هل تريد تشغيله للبحث عن هذا؟"
+        | "La búsqueda web está desactivada en Configuración. ¿Activarla para buscar esto?"
+        | "La recherche web est désactivée dans Paramètres. L’activer pour cette recherche ?"
+        | "Websuche ist in den Einstellungen aus. Zum Suchen einschalten?"
+        | "A busca na web está desativada em Configurações. Ativar para pesquisar isso?";
     chat_web_turn_on: "Turn on"
-        | "تشغيل";
+        | "تشغيل"
+        | "Activar"
+        | "Activer"
+        | "Einschalten"
+        | "Ativar";
     chat_web_down: "Web search isn't available right now, so this answer doesn't use it."
-        | "البحث في الويب غير متاح الآن، لذا لا تعتمد هذه الإجابة عليه.";
+        | "البحث في الويب غير متاح الآن، لذا لا تعتمد هذه الإجابة عليه."
+        | "La búsqueda web no está disponible ahora, así que esta respuesta no la usa."
+        | "La recherche web est indisponible pour l’instant ; cette réponse ne l’utilise pas."
+        | "Websuche ist gerade nicht verfügbar und wird für diese Antwort nicht genutzt."
+        | "A busca na web está indisponível agora, então esta resposta não a utiliza.";
     chat_sources: "Sources:"
-        | "المصادر:";
+        | "المصادر:"
+        | "Fuentes:"
+        | "Sources :"
+        | "Quellen:"
+        | "Fontes:";
     chat_send: "Send"
-        | "إرسال";
+        | "إرسال"
+        | "Enviar"
+        | "Envoyer"
+        | "Senden"
+        | "Enviar";
     chat_back: "Back to the chat"
-        | "العودة إلى المحادثة";
+        | "العودة إلى المحادثة"
+        | "Volver al chat"
+        | "Retour au chat"
+        | "Zurück zum Chat"
+        | "Voltar ao chat";
     chat_workspace: "Workspace"
-        | "مساحة العمل";
+        | "مساحة العمل"
+        | "Espacio de trabajo"
+        | "Espace de travail"
+        | "Arbeitsbereich"
+        | "Espaço de trabalho";
     chat_tab_settings: "Settings"
-        | "الإعدادات";
+        | "الإعدادات"
+        | "Configuración"
+        | "Paramètres"
+        | "Einstellungen"
+        | "Configurações";
     chat_search: "Search chats…"
-        | "ابحث في المحادثات…";
+        | "ابحث في المحادثات…"
+        | "Buscar chats…"
+        | "Chercher des chats…"
+        | "Chats durchsuchen…"
+        | "Pesquisar chats…";
     chat_hist_off: "Chat history is off (Settings, Ask AI). Nothing is saved."
-        | "سجل المحادثات متوقف (الإعدادات، صفحة «اسأل الذكاء الاصطناعي»). لا يُحفظ شيء.";
+        | "سجل المحادثات متوقف (الإعدادات، صفحة «اسأل الذكاء الاصطناعي»). لا يُحفظ شيء."
+        | "Historial de chat inactivo (Configuración, Preguntar a la AI). No guarda."
+        | "Historique désactivé (Paramètres, Demander à l’AI). Rien n’est enregistré."
+        | "Chat-Verlauf ist aus (Einstellungen, AI fragen). Nichts wird gespeichert."
+        | "Histórico de chats desativado (Configurações, Perguntar à AI). Nada é salvo.";
     chat_none: "No saved chats yet."
-        | "لا توجد محادثات محفوظة بعد.";
+        | "لا توجد محادثات محفوظة بعد."
+        | "Sin chats guardados aún."
+        | "Aucun chat enregistré."
+        | "Keine gespeicherten Chats."
+        | "Nenhum chat salvo ainda.";
     chat_no_match: "No matching conversations"
-        | "لا توجد محادثات مطابقة";
+        | "لا توجد محادثات مطابقة"
+        | "Sin conversaciones coincidentes"
+        | "Aucune conversation correspondante"
+        | "Keine passenden Chats"
+        | "Nenhuma conversa correspondente";
     chat_clear: "Clear all"
-        | "مسح الكل";
+        | "مسح الكل"
+        | "Borrar todo"
+        | "Tout effacer"
+        | "Alle leeren"
+        | "Limpar tudo";
     chat_local: "Local on this PC"
-        | "محلي على هذا الجهاز";
+        | "محلي على هذا الجهاز"
+        | "Local en este PC"
+        | "Local sur ce PC"
+        | "Lokal auf diesem PC"
+        | "Local neste PC";
     chat_classifier: "This looks like a safety classifier: it rates messages instead of answering them. Pick a chat model."
-        | "يبدو أن هذا مصنّف أمان: يقيّم الرسائل بدل أن يجيب عنها. اختر نموذج محادثة.";
+        | "يبدو أن هذا مصنّف أمان: يقيّم الرسائل بدل أن يجيب عنها. اختر نموذج محادثة."
+        | "Parece un clasificador de seguridad: evalúa mensajes en vez de responderlos. Elige un modelo de chat."
+        | "Ceci semble être un classifieur de sécurité : il note les messages au lieu de répondre. Choisissez un modèle de chat."
+        | "Das scheint ein Sicherheitsklassifizierer zu sein, der Nachrichten nur bewertet. Ein Chat-Modell wählen."
+        | "Isso parece um classificador de segurança: ele avalia mensagens em vez de responder. Escolha um modelo de chat.";
     chat_open_ai: "Open AI & model settings →"
-        | "فتح إعدادات الذكاء الاصطناعي والنموذج ←";
+        | "فتح إعدادات الذكاء الاصطناعي والنموذج ←"
+        | "Abrir configuración de AI y modelo →"
+        | "Paramètres AI et modèles →"
+        | "AI- & Modelleinstellungen öffnen →"
+        | "Abrir configurações de AI e modelo →";
     chat_ph_first: "Message OpenCircle AI…"
-        | "اكتب رسالة إلى ذكاء OpenCircle…";
+        | "اكتب رسالة إلى ذكاء OpenCircle…"
+        | "Escribe a OpenCircle AI…"
+        | "Écrire à OpenCircle AI…"
+        | "Nachricht an OpenCircle AI…"
+        | "Mensagem para OpenCircle AI…";
     chat_ph_follow: "Ask a follow-up…"
-        | "اطرح سؤال متابعة…";
+        | "اطرح سؤال متابعة…"
+        | "Haz otra pregunta…"
+        | "Question de suivi…"
+        | "Nachfrage stellen…"
+        | "Faça outra pergunta…";
     chat_just: "Just now"
-        | "الآن";
+        | "الآن"
+        | "Ahora mismo"
+        | "À l’instant"
+        | "Gerade eben"
+        | "Agora mesmo";
     chat_min_ago: "{}m ago"
-        | "قبل {} د";
+        | "قبل {} د"
+        | "Hace {} min"
+        | "il y a {} min"
+        | "vor {} Min."
+        | "há {} min";
     chat_hour_ago: "{}h ago"
-        | "قبل {} س";
+        | "قبل {} س"
+        | "Hace {} h"
+        | "il y a {} h"
+        | "vor {} Std."
+        | "há {} h";
     chat_yesterday: "Yesterday"
-        | "أمس";
+        | "أمس"
+        | "Ayer"
+        | "Hier"
+        | "Gestern"
+        | "Ontem";
     chat_opened: "Opened in your browser."
-        | "فُتح في المتصفح.";
+        | "فُتح في المتصفح."
+        | "Abierto en tu navegador."
+        | "Ouvert dans votre navigateur."
+        | "Im Browser geöffnet."
+        | "Aberto no seu navegador.";
     chat_opened_short: "Opened in your browser"
-        | "فُتح في المتصفح";
+        | "فُتح في المتصفح"
+        | "Abierto en tu navegador"
+        | "Ouvert dans votre navigateur"
+        | "Im Browser geöffnet"
+        | "Aberto no seu navegador";
     chat_opened_sel: "Opened in your browser with your selection"
-        | "فُتح في المتصفح مع تحديدك";
+        | "فُتح في المتصفح مع تحديدك"
+        | "Abierto en tu navegador con tu selección"
+        | "Ouvert dans votre navigateur avec votre sélection"
+        | "Mit Auswahl im Browser geöffnet"
+        | "Aberto no seu navegador com sua seleção";
     chat_copied_dot: "Copied."
-        | "تم النسخ.";
+        | "تم النسخ."
+        | "Copiado."
+        | "Copié."
+        | "Kopiert."
+        | "Copiado.";
     chat_browser_name: "Browser (Google AI Mode)"
-        | "المتصفح (Google AI Mode)";
+        | "المتصفح (Google AI Mode)"
+        | "Navegador (Google AI Mode)"
+        | "Navigateur (Google AI Mode)"
+        | "Browser (Google AI Mode)"
+        | "Navegador (Google AI Mode)";
     // the error cards (headline, fix) - the provider's own message stays as received
     err_unset: "AI isn't set up yet"
-        | "لم يُعدّ الذكاء الاصطناعي بعد";
+        | "لم يُعدّ الذكاء الاصطناعي بعد"
+        | "AI sin configurar aún"
+        | "AI non configurée"
+        | "AI nicht eingerichtet"
+        | "AI ainda não configurada";
     err_auth: "The API key was rejected"
-        | "رُفض مفتاح API";
+        | "رُفض مفتاح API"
+        | "Se rechazó la clave de API"
+        | "La clé API a été refusée"
+        | "API-Schlüssel wurde abgelehnt"
+        | "A chave de API foi recusada";
     err_limit: "Too many requests, wait a moment"
-        | "طلبات كثيرة جدًا، انتظر قليلًا";
+        | "طلبات كثيرة جدًا، انتظر قليلًا"
+        | "Demasiadas solicitudes, espera un momento"
+        | "Trop de requêtes, patientez un instant"
+        | "Zu viele Anfragen, kurz warten"
+        | "Muitas solicitações, aguarde um instante";
     err_busy: "{} is busy right now"
-        | "{} مشغول الآن";
+        | "{} مشغول الآن"
+        | "{} está ocupado ahora"
+        | "{} est occupé pour l’instant"
+        | "{} ist gerade ausgelastet"
+        | "{} está ocupado agora";
     err_the_provider: "The AI provider"
-        | "مزوّد الذكاء الاصطناعي";
+        | "مزوّد الذكاء الاصطناعي"
+        | "El proveedor de AI"
+        | "Le fournisseur AI"
+        | "Der AI-Anbieter"
+        | "O provedor de AI";
     err_no_model: "This model isn't available"
-        | "هذا النموذج غير متاح";
+        | "هذا النموذج غير متاح"
+        | "Este modelo no está disponible"
+        | "Ce modèle n’est pas disponible"
+        | "Dieses Modell ist nicht verfügbar"
+        | "Este modelo não está disponível";
     err_turned_down: "{} turned the request down"
-        | "رفض {} الطلب";
+        | "رفض {} الطلب"
+        | "{} rechazó la solicitud"
+        | "{} a refusé la requête"
+        | "{} hat die Anfrage abgelehnt"
+        | "{} recusou a solicitação";
     err_blocked: "The answer was blocked"
-        | "حُجبت الإجابة";
+        | "حُجبت الإجابة"
+        | "La respuesta fue bloqueada"
+        | "La réponse a été bloquée"
+        | "Die Antwort wurde blockiert"
+        | "A resposta foi bloqueada";
     err_no_conn: "No connection"
-        | "لا يوجد اتصال";
+        | "لا يوجد اتصال"
+        | "Sin conexión"
+        | "Aucune connexion"
+        | "Keine Verbindung"
+        | "Sem conexão";
     err_dropped: "The connection dropped"
-        | "انقطع الاتصال";
+        | "انقطع الاتصال"
+        | "Se perdió la conexión"
+        | "La connexion a été interrompue"
+        | "Verbindung unterbrochen"
+        | "A conexão caiu";
     err_unreadable: "{} sent an answer OpenCircle can't read"
-        | "أرسل {} إجابة لا يستطيع OpenCircle قراءتها";
+        | "أرسل {} إجابة لا يستطيع OpenCircle قراءتها"
+        | "{} envió una respuesta que OpenCircle no puede leer"
+        | "{} a envoyé une réponse illisible par OpenCircle"
+        | "{} hat eine unlesbare Antwort gesendet"
+        | "{} enviou resposta ilegível para o OpenCircle";
     err_empty: "{} sent an empty answer"
-        | "أرسل {} إجابة فارغة";
+        | "أرسل {} إجابة فارغة"
+        | "{} envió una respuesta vacía"
+        | "{} a envoyé une réponse vide"
+        | "{} sendete eine leere Antwort"
+        | "{} enviou uma resposta vazia";
     err_empty_detail: "The model's reply had no text. Try again, or choose another model."
-        | "لم يكن في رد النموذج أي نص. أعد المحاولة أو اختر نموذجا آخر.";
+        | "لم يكن في رد النموذج أي نص. أعد المحاولة أو اختر نموذجا آخر."
+        | "La respuesta del modelo no tenía texto. Inténtalo de nuevo o elige otro modelo."
+        | "La réponse du modèle ne contient aucun texte. Réessayez ou choisissez un autre modèle."
+        | "Die Antwort des Modells enthielt keinen Text. Erneut versuchen oder ein anderes Modell wählen."
+        | "A resposta do modelo não tinha texto. Tente novamente ou escolha outro modelo.";
     err_local: "Local translation failed"
-        | "فشلت الترجمة على الجهاز";
+        | "فشلت الترجمة على الجهاز"
+        | "Error en la traducción local"
+        | "Échec de la traduction locale"
+        | "Lokale Übersetzung fehlgeschlagen"
+        | "Falha na tradução local";
     err_already: "Already in {}"
-        | "النص بـ{} بالفعل";
+        | "النص بـ{} بالفعل"
+        | "Ya está en {}"
+        | "Déjà en {}"
+        | "Bereits auf {}"
+        | "Já está em {}";
     err_browser: "Couldn't open your browser"
-        | "تعذّر فتح المتصفح";
+        | "تعذّر فتح المتصفح"
+        | "No se pudo abrir tu navegador"
+        | "Impossible d’ouvrir le navigateur"
+        | "Browser konnte nicht geöffnet werden"
+        | "Não foi possível abrir o navegador";
     err_declined: "The model declined to answer this request."
-        | "رفض النموذج الإجابة عن هذا الطلب.";
+        | "رفض النموذج الإجابة عن هذا الطلب."
+        | "El modelo rechazó responder esta solicitud."
+        | "Le modèle a refusé de répondre à cette requête."
+        | "Das Modell hat diese Anfrage abgelehnt."
+        | "O modelo recusou responder a esta solicitação.";
     fix_model: "Choose another model"
-        | "اختر نموذجًا آخر";
+        | "اختر نموذجًا آخر"
+        | "Elegir otro modelo"
+        | "Choisir un autre modèle"
+        | "Anderes Modell wählen"
+        | "Escolher outro modelo";
     fix_key: "Check the key"
-        | "تحقق من المفتاح";
+        | "تحقق من المفتاح"
+        | "Revisar la clave"
+        | "Vérifier la clé"
+        | "Schlüssel prüfen"
+        | "Verificar a chave";
     fix_settings: "Open settings"
-        | "فتح الإعدادات";
+        | "فتح الإعدادات"
+        | "Abrir configuración"
+        | "Ouvrir Paramètres"
+        | "Einstellungen öffnen"
+        | "Abrir configurações";
     fix_retry: "Retry"
-        | "إعادة المحاولة";
+        | "إعادة المحاولة"
+        | "Reintentar"
+        | "Réessayer"
+        | "Erneut versuchen"
+        | "Tentar novamente";
     err_details: "Show details"
-        | "إظهار التفاصيل";
+        | "إظهار التفاصيل"
+        | "Mostrar detalles"
+        | "Afficher les détails"
+        | "Details anzeigen"
+        | "Mostrar detalhes";
     err_hide: "Hide details"
-        | "إخفاء التفاصيل";
+        | "إخفاء التفاصيل"
+        | "Ocultar detalles"
+        | "Masquer les détails"
+        | "Details ausblenden"
+        | "Ocultar detalhes";
     chat_del: "Del"
-        | "حذف";
+        | "حذف"
+        | "Elim."
+        | "Suppr"
+        | "Löschen"
+        | "Excluir";
     chat_load_failed: "Couldn't open that chat"
-        | "تعذّر فتح هذه المحادثة";
+        | "تعذّر فتح هذه المحادثة"
+        | "No se pudo abrir ese chat"
+        | "Impossible d’ouvrir ce chat"
+        | "Chat konnte nicht geöffnet werden"
+        | "Não foi possível abrir esse chat";
     // added in part 2b: Snip (tool and group names, toolbar, panels, More, Steps, long capture, ruler, colour picker, freeze hints)
     tl_select: "Select"
-        | "تحديد";
+        | "تحديد"
+        | "Seleccionar"
+        | "Sélectionner"
+        | "Auswählen"
+        | "Selecionar";
     tl_crop: "Crop"
-        | "اقتصاص";
+        | "اقتصاص"
+        | "Recortar"
+        | "Recadrer"
+        | "Zuschneiden"
+        | "Recortar";
     tl_rect: "Rectangle"
-        | "مستطيل";
+        | "مستطيل"
+        | "Rectángulo"
+        | "Rectangle"
+        | "Rechteck"
+        | "Retângulo";
     tl_ellipse: "Ellipse"
-        | "شكل بيضاوي";
+        | "شكل بيضاوي"
+        | "Elipse"
+        | "Ellipse"
+        | "Ellipse"
+        | "Elipse";
     tl_line: "Line"
-        | "خط";
+        | "خط"
+        | "Línea"
+        | "Ligne"
+        | "Linie"
+        | "Linha";
     tl_arrow: "Arrow"
-        | "سهم";
+        | "سهم"
+        | "Flecha"
+        | "Flèche"
+        | "Pfeil"
+        | "Seta";
     tl_arrow_label: "Arrow with a label"
-        | "سهم بتسمية";
+        | "سهم بتسمية"
+        | "Flecha con etiqueta"
+        | "Flèche avec étiquette"
+        | "Pfeil mit Beschriftung"
+        | "Seta com rótulo";
     tl_pen: "Pen"
-        | "قلم";
+        | "قلم"
+        | "Lápiz"
+        | "Stylo"
+        | "Stift"
+        | "Caneta";
     tl_highlighter: "Highlighter"
-        | "قلم تمييز";
+        | "قلم تمييز"
+        | "Resaltador"
+        | "Surligneur"
+        | "Textmarker"
+        | "Marca-texto";
     tl_text: "Text"
-        | "نص";
+        | "نص"
+        | "Texto"
+        | "Texte"
+        | "Text"
+        | "Texto";
     tl_label: "Text on a background"
-        | "نص على خلفية";
+        | "نص على خلفية"
+        | "Texto con fondo"
+        | "Texte sur fond"
+        | "Text auf Hintergrund"
+        | "Texto com fundo";
     tl_callout: "Callout"
-        | "فقاعة";
+        | "فقاعة"
+        | "Globo de texto"
+        | "Légende"
+        | "Sprechblase"
+        | "Balão";
     tl_step: "Numbered steps"
-        | "خطوات مرقمة";
+        | "خطوات مرقمة"
+        | "Pasos numerados"
+        | "Étapes numérotées"
+        | "Nummerierte Schritte"
+        | "Etapas numeradas";
     tl_pointer: "Pointer"
-        | "مؤشر";
+        | "مؤشر"
+        | "Puntero"
+        | "Pointeur"
+        | "Zeiger"
+        | "Ponteiro";
     tl_blur: "Blur"
-        | "تمويه";
+        | "تمويه"
+        | "Desenfocar"
+        | "Flouter"
+        | "Weichzeichnen"
+        | "Desfocar";
     tl_redact: "Redact"
-        | "حجب";
+        | "حجب"
+        | "Censurar"
+        | "Masquer"
+        | "Schwärzen"
+        | "Ocultar";
     tl_spotlight: "Spotlight"
-        | "تسليط الضوء";
+        | "تسليط الضوء"
+        | "Foco"
+        | "Projecteur"
+        | "Hervorheben"
+        | "Destaque";
     tl_magnify: "Magnify"
-        | "تكبير";
+        | "تكبير"
+        | "Lupa"
+        | "Loupe"
+        | "Lupe"
+        | "Lupa";
     sn_mag_circle: "Circle"
-        | "دائرة";
+        | "دائرة"
+        | "Círculo"
+        | "Cercle"
+        | "Kreis"
+        | "Círculo";
     sn_mag_square: "Rounded square"
-        | "مربع مستدير";
+        | "مربع مستدير"
+        | "Cuadrado redondeado"
+        | "Carré arrondi"
+        | "Abgerundetes Quadrat"
+        | "Quadrado arredondado";
     grp_shapes: "Shapes"
-        | "الأشكال";
+        | "الأشكال"
+        | "Formas"
+        | "Formes"
+        | "Formen"
+        | "Formas";
     grp_draw: "Draw"
-        | "الرسم";
+        | "الرسم"
+        | "Dibujar"
+        | "Dessiner"
+        | "Zeichnen"
+        | "Desenhar";
     grp_hide: "Hide"
-        | "الإخفاء";
+        | "الإخفاء"
+        | "Ocultar"
+        | "Masquer"
+        | "Verbergen"
+        | "Ocultar";
     sn_move: "Move toolbar"
-        | "تحريك شريط الأدوات";
+        | "تحريك شريط الأدوات"
+        | "Mover barra"
+        | "Déplacer la barre"
+        | "Symbolleiste verschieben"
+        | "Mover barra";
     sn_drag_out: "Drag the picture into any app"
-        | "اسحب الصورة إلى أي تطبيق";
+        | "اسحب الصورة إلى أي تطبيق"
+        | "Arrastra la imagen a cualquier app"
+        | "Glisser l’image vers une app"
+        | "Bild in eine beliebige App ziehen"
+        | "Arraste a imagem para qualquer app";
     sn_colour: "Colour"
-        | "اللون";
+        | "اللون"
+        | "Color"
+        | "Couleur"
+        | "Farbe"
+        | "Cor";
     sn_undo: "Undo"
-        | "تراجع";
+        | "تراجع"
+        | "Deshacer"
+        | "Annuler"
+        | "Rückgängig"
+        | "Desfazer";
     rec_discarded: "Recording discarded"
-        | "تم تجاهل التسجيل";
+        | "تم تجاهل التسجيل"
+        | "Grabación descartada"
+        | "Enregistrement ignoré"
+        | "Aufnahme verworfen"
+        | "Gravação descartada";
     rec_cleared: "Recordings removed: {}"
-        | "أُزيلت التسجيلات: {}";
+        | "أُزيلت التسجيلات: {}"
+        | "Grabaciones eliminadas: {}"
+        | "Enregistrements supprimés : {}"
+        | "Entfernte Aufnahmen: {}"
+        | "Gravações removidas: {}";
     sn_closed: "Snip closed"
-        | "أُغلقت اللقطة";
+        | "أُغلقت اللقطة"
+        | "Snip cerrado"
+        | "Snip fermé"
+        | "Snip geschlossen"
+        | "Snip fechado";
     sn_redo: "Redo"
-        | "إعادة";
+        | "إعادة"
+        | "Rehacer"
+        | "Rétablir"
+        | "Wiederholen"
+        | "Refazer";
     sn_more: "More"
-        | "المزيد";
+        | "المزيد"
+        | "Más"
+        | "Plus"
+        | "Mehr"
+        | "Mais";
     sn_size: "Size"
-        | "الحجم";
+        | "الحجم"
+        | "Tamaño"
+        | "Taille"
+        | "Größe"
+        | "Tamanho";
     sn_font_size: "Font size"
-        | "حجم الخط";
+        | "حجم الخط"
+        | "Tamaño de fuente"
+        | "Taille de police"
+        | "Schriftgröße"
+        | "Tamanho da fonte";
     sn_outline: "Outline"
-        | "الإطار";
+        | "الإطار"
+        | "Contorno"
+        | "Contour"
+        | "Kontur"
+        | "Contorno";
     sn_fill: "Fill"
-        | "التعبئة";
+        | "التعبئة"
+        | "Relleno"
+        | "Remplissage"
+        | "Füllung"
+        | "Preenchimento";
     sn_label: "Label"
-        | "تسمية";
+        | "تسمية"
+        | "Etiqueta"
+        | "Étiquette"
+        | "Beschriftung"
+        | "Rótulo";
     sn_sans: "Sans"
-        | "سانس";
+        | "سانس"
+        | "Sans"
+        | "Sans"
+        | "Sans"
+        | "Sans";
     sn_serif: "Serif"
-        | "سيريف";
+        | "سيريف"
+        | "Serif"
+        | "Serif"
+        | "Serif"
+        | "Serif";
     sn_mono: "Mono"
-        | "أحادي";
+        | "أحادي"
+        | "Mono"
+        | "Mono"
+        | "Mono"
+        | "Mono";
     sn_none: "None"
-        | "بلا";
+        | "بلا"
+        | "Ninguno"
+        | "Aucun"
+        | "Keine"
+        | "Nenhum";
     sn_back_outline: "Outline"
-        | "إطار";
+        | "إطار"
+        | "Contorno"
+        | "Contour"
+        | "Kontur"
+        | "Contorno";
     sn_box: "Box"
-        | "مربع";
+        | "مربع"
+        | "Caja"
+        | "Cadre"
+        | "Kasten"
+        | "Caixa";
     sn_bold: "Bold"
-        | "عريض";
+        | "عريض"
+        | "Negrita"
+        | "Gras"
+        | "Fett"
+        | "Negrito";
     sn_pointer: "Pointer"
-        | "مؤشر";
+        | "مؤشر"
+        | "Puntero"
+        | "Pointeur"
+        | "Zeiger"
+        | "Ponteiro";
     sn_legend: "Legend"
-        | "وسيلة الإيضاح";
+        | "وسيلة الإيضاح"
+        | "Leyenda"
+        | "Légende"
+        | "Legende"
+        | "Legenda";
     sn_auto: "Auto"
-        | "تلقائي";
+        | "تلقائي"
+        | "Auto"
+        | "Auto"
+        | "Auto"
+        | "Auto";
     sn_brush: "Brush"
-        | "الفرشاة";
+        | "الفرشاة"
+        | "Pincel"
+        | "Pinceau"
+        | "Pinsel"
+        | "Pincel";
     sn_light: "Light"
-        | "خفيف";
+        | "خفيف"
+        | "Suave"
+        | "Léger"
+        | "Leicht"
+        | "Leve";
     sn_medium: "Medium"
-        | "متوسط";
+        | "متوسط"
+        | "Medio"
+        | "Moyen"
+        | "Mittel"
+        | "Médio";
     sn_strong: "Strong"
-        | "قوي";
+        | "قوي"
+        | "Fuerte"
+        | "Fort"
+        | "Stark"
+        | "Forte";
     sn_style_soft: "Soft"
-        | "ناعم";
+        | "ناعم"
+        | "Suave"
+        | "Doux"
+        | "Weich"
+        | "Suave";
     sn_style_frost: "Frost"
-        | "صقيع";
+        | "صقيع"
+        | "Escarcha"
+        | "Givre"
+        | "Frost"
+        | "Fosco";
     sn_style_pixelate: "Pixelate"
-        | "تبكسل";
+        | "تبكسل"
+        | "Pixelar"
+        | "Pixelliser"
+        | "Verpixeln"
+        | "Pixelar";
     sn_style_blur: "Blur (look only)"
-        | "تمويه (للمظهر فقط)";
+        | "تمويه (للمظهر فقط)"
+        | "Desenfocar (visual)"
+        | "Flouter (visuel seul)"
+        | "Weichzeichnen (nur Optik)"
+        | "Desfocar (só visual)";
     sn_style_frosted: "Frosted"
-        | "زجاجي";
+        | "زجاجي"
+        | "Esmerilado"
+        | "Givré"
+        | "Milchglas"
+        | "Jateado";
     sn_style_progressive: "Progressive"
-        | "متدرّج";
+        | "متدرّج"
+        | "Progresivo"
+        | "Progressif"
+        | "Progressiv"
+        | "Progressivo";
     sn_looks_note: "For looks, not for secrets"
-        | "للمظهر فقط، وليس للأسرار";
+        | "للمظهر فقط، وليس للأسرار"
+        | "Solo estético, no para secretos"
+        | "Visuel uniquement, pas sécurisé"
+        | "Nur Optik, nicht für Vertrauliches"
+        | "Apenas visual, não para segredos";
     sn_hide_shape: "Hide this shape"
-        | "إخفاء هذا الشكل";
+        | "إخفاء هذا الشكل"
+        | "Ocultar esta forma"
+        | "Masquer cette forme"
+        | "Diese Form ausblenden"
+        | "Ocultar esta forma";
     sn_hide_outline: "Its outline"
-        | "حدّه";
+        | "حدّه"
+        | "Su contorno"
+        | "Son contour"
+        | "Ihre Kontur"
+        | "Seu contorno";
     sn_line_help: "Line help"
-        | "مساعدة السطر";
+        | "مساعدة السطر"
+        | "Guía de línea"
+        | "Aide à la ligne"
+        | "Linienhilfe"
+        | "Guia de linha";
     sn_uses_colour: "Uses the colour"
-        | "يستخدم اللون";
+        | "يستخدم اللون"
+        | "Usa el color"
+        | "Utilise la couleur"
+        | "Nutzt die Farbe"
+        | "Usa a cor";
     sn_steps_of: "{} of {} steps"
-        | "{} من {} خطوات";
+        | "{} من {} خطوات"
+        | "{} de {} pasos"
+        | "{} sur {} étapes"
+        | "{} von {} Schritten"
+        | "{} de {} etapas";
     sn_update_step: "Update step"
-        | "حدّث الخطوة";
+        | "حدّث الخطوة"
+        | "Actualizar paso"
+        | "Mettre à jour"
+        | "Schritt aktualisieren"
+        | "Atualizar etapa";
     sn_update_tip: "Update the step"
-        | "حدّث الخطوة";
+        | "حدّث الخطوة"
+        | "Actualizar el paso"
+        | "Mettre à jour l’étape"
+        | "Schritt aktualisieren"
+        | "Atualizar a etapa";
     sn_add_step: "Add step"
-        | "أضف الخطوة";
+        | "أضف الخطوة"
+        | "Añadir paso"
+        | "Ajouter l’étape"
+        | "Schritt hinzufügen"
+        | "Adicionar etapa";
     sn_add_tip: "Add as the next step"
-        | "أضف كخطوة تالية";
+        | "أضف كخطوة تالية"
+        | "Añadir como siguiente paso"
+        | "Ajouter comme étape suivante"
+        | "Als nächsten Schritt hinzufügen"
+        | "Adicionar como próxima etapa";
     sn_steps_full: "Steps full"
-        | "الخطوات ممتلئة";
+        | "الخطوات ممتلئة"
+        | "Pasos llenos"
+        | "Étapes pleines"
+        | "Schritte voll"
+        | "Etapas cheias";
     sn_steps_full_tip: "Steps full (12 of 12) · Copy all or clear to add more"
-        | "الخطوات ممتلئة (12 من 12) · انسخ الكل أو امسح لإضافة المزيد";
+        | "الخطوات ممتلئة (12 من 12) · انسخ الكل أو امسح لإضافة المزيد"
+        | "Pasos llenos (12 de 12) · Copia todo o borra para añadir más"
+        | "Étapes pleines (12 sur 12) · Tout copier ou effacer pour ajouter"
+        | "Schritte voll (12 von 12) · Alle kopieren oder leeren"
+        | "Etapas cheias (12 de 12) · Copie tudo ou limpe para adicionar mais";
     sn_long_capture: "Long capture"
-        | "لقطة طويلة";
+        | "لقطة طويلة"
+        | "Captura larga"
+        | "Capture longue"
+        | "Lange Aufnahme"
+        | "Captura longa";
     sn_add_to_steps: "Add to steps"
-        | "أضف إلى الخطوات";
+        | "أضف إلى الخطوات"
+        | "Añadir a Pasos"
+        | "Ajouter aux étapes"
+        | "Zu Schritten hinzufügen"
+        | "Adicionar às etapas";
     tl_eraser: "Eraser"
-        | "ممحاة";
+        | "ممحاة"
+        | "Borrador"
+        | "Gomme"
+        | "Radierer"
+        | "Borracha";
     sn_whole_drawing: "Whole drawing"
-        | "الرسم كاملًا";
+        | "الرسم كاملًا"
+        | "Todo el dibujo"
+        | "Tout le dessin"
+        | "Ganze Zeichnung"
+        | "Desenho inteiro";
     tray_studio: "OpenCircle Studio"
-        | "استوديو OpenCircle";
+        | "استوديو OpenCircle"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio";
     st_title: "OpenCircle Studio"
-        | "استوديو OpenCircle";
+        | "استوديو OpenCircle"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio";
     st_empty_title: "No picture open"
-        | "لا توجد صورة مفتوحة";
+        | "لا توجد صورة مفتوحة"
+        | "Sin imagen abierta"
+        | "Aucune image ouverte"
+        | "Kein Bild geöffnet"
+        | "Nenhuma imagem aberta";
     st_empty_hint: "Drop a picture here, open one or paste one."
-        | "أفلت صورة هنا، أو افتح صورة أو الصقها.";
+        | "أفلت صورة هنا، أو افتح صورة أو الصقها."
+        | "Suelta una imagen aquí, abre una o pégala."
+        | "Déposez, ouvrez ou collez une image ici."
+        | "Bild hierher ziehen, öffnen oder einfügen."
+        | "Solte uma imagem aqui, abra ou cole uma.";
     st_empty_steps_hint: "Your steps are on the right. Click one to open it."
-        | "خطواتك في اللوحة الجانبية. اضغط على خطوة لفتحها.";
+        | "خطواتك في اللوحة الجانبية. اضغط على خطوة لفتحها."
+        | "Tus pasos están a la derecha. Haz clic en uno para abrirlo."
+        | "Vos étapes sont à droite. Cliquez sur l’une d’elles pour l’ouvrir."
+        | "Die Schritte sind rechts. Zum Öffnen anklicken."
+        | "Suas etapas ficam à direita. Clique em uma para abrir.";
     st_open: "Open…"
-        | "فتح…";
+        | "فتح…"
+        | "Abrir…"
+        | "Ouvrir…"
+        | "Öffnen…"
+        | "Abrir…";
     st_paste: "Paste"
-        | "لصق";
+        | "لصق"
+        | "Pegar"
+        | "Coller"
+        | "Einfügen"
+        | "Colar";
     st_size: "Size"
-        | "الحجم";
+        | "الحجم"
+        | "Tamaño"
+        | "Taille"
+        | "Größe"
+        | "Tamanho";
     st_edit_text: "Edit text"
-        | "تحرير النص";
+        | "تحرير النص"
+        | "Editar texto"
+        | "Modifier le texte"
+        | "Text bearbeiten"
+        | "Editar texto";
     st_select_text: "Select text"
-        | "تحديد النص";
+        | "تحديد النص"
+        | "Seleccionar texto"
+        | "Sélectionner du texte"
+        | "Text auswählen"
+        | "Selecionar texto";
     st_edit_pick: "Pick a line on the picture"
-        | "اختر سطرًا على الصورة";
+        | "اختر سطرًا على الصورة"
+        | "Elige una línea en la imagen"
+        | "Choisissez une ligne sur l’image"
+        | "Zeile im Bild auswählen"
+        | "Escolha uma linha na imagem";
     st_edit_reading: "Finding the lines…"
-        | "جارٍ البحث عن الأسطر…";
+        | "جارٍ البحث عن الأسطر…"
+        | "Buscando líneas…"
+        | "Recherche des lignes…"
+        | "Zeilen werden gesucht…"
+        | "Encontrando linhas…";
     st_edit_type: "Type the new text"
-        | "اكتب النص الجديد";
+        | "اكتب النص الجديد"
+        | "Escribe el nuevo texto"
+        | "Tapez le nouveau texte"
+        | "Neuen Text eingeben"
+        | "Digite o novo texto";
     st_edit_done: "Done"
-        | "تم";
+        | "تم"
+        | "Listo"
+        | "Terminé"
+        | "Fertig"
+        | "Concluído";
     st_edit_failed: "This line can't be redrawn cleanly here"
-        | "تعذّر إعادة رسم هذا السطر بشكل نظيف هنا";
+        | "تعذّر إعادة رسم هذا السطر بشكل نظيف هنا"
+        | "No se puede redibujar esta línea con claridad aquí"
+        | "Impossible de redessiner cette ligne proprement"
+        | "Diese Zeile lässt sich hier nicht sauber neu zeichnen"
+        | "Esta linha não pode ser redesenhada com nitidez aqui";
     st_cut_out: "Cut out"
-        | "إزالة الخلفية";
+        | "إزالة الخلفية"
+        | "Recortar fondo"
+        | "Détourer"
+        | "Freistellen"
+        | "Recortar fundo";
     st_cut_before: "Before"
-        | "قبل";
+        | "قبل"
+        | "Antes"
+        | "Avant"
+        | "Vorher"
+        | "Antes";
     st_cut_after: "After"
-        | "بعد";
+        | "بعد"
+        | "Después"
+        | "Après"
+        | "Nachher"
+        | "Depois";
     st_cut_note: "On this PC · Ctrl+Z brings the background back"
-        | "على هذا الجهاز · Ctrl+Z يعيد الخلفية";
+        | "على هذا الجهاز · Ctrl+Z يعيد الخلفية"
+        | "En este PC · Ctrl+Z restaura el fondo"
+        | "Sur ce PC · Ctrl+Z restaure l’arrière-plan"
+        | "Auf diesem PC · Ctrl+Z holt den Hintergrund zurück"
+        | "Neste PC · Ctrl+Z restaura o fundo";
     st_cut_failed: "Couldn't cut out this picture"
-        | "تعذّرت إزالة الخلفية من هذه الصورة";
+        | "تعذّرت إزالة الخلفية من هذه الصورة"
+        | "No se pudo recortar fondo de esta imagen"
+        | "Impossible de détourer cette image"
+        | "Bild konnte nicht freigestellt werden"
+        | "Falha ao recortar fundo desta imagem";
     st_cut_nothing: "No background to remove here"
-        | "لا توجد خلفية لإزالتها هنا";
+        | "لا توجد خلفية لإزالتها هنا"
+        | "No hay fondo que quitar aquí"
+        | "Aucun arrière-plan à retirer ici"
+        | "Kein Hintergrund zum Entfernen vorhanden"
+        | "Nenhum fundo para remover aqui";
     st_read_failed: "Couldn't read the text in this picture"
-        | "تعذّرت قراءة النص في هذه الصورة";
+        | "تعذّرت قراءة النص في هذه الصورة"
+        | "No se pudo leer el texto de esta imagen"
+        | "Impossible de lire le texte de cette image"
+        | "Text im Bild konnte nicht erkannt werden"
+        | "Não foi possível ler o texto desta imagem";
     st_zoom_in: "Zoom in"
-        | "تكبير";
+        | "تكبير"
+        | "Acercar"
+        | "Zoom avant"
+        | "Vergrößern"
+        | "Ampliar";
     st_zoom_out: "Zoom out"
-        | "تصغير";
+        | "تصغير"
+        | "Alejar"
+        | "Zoom arrière"
+        | "Verkleinern"
+        | "Reduzir";
     st_fit: "Fit"
-        | "ملاءمة";
+        | "ملاءمة"
+        | "Ajustar"
+        | "Ajuster"
+        | "Anpassen"
+        | "Ajustar";
     st_ask_hint: "Your drawings are not saved yet."
-        | "رسوماتك لم تُحفظ بعد.";
+        | "رسوماتك لم تُحفظ بعد."
+        | "Tus dibujos aún no están guardados."
+        | "Vos dessins ne sont pas enregistrés."
+        | "Zeichnungen sind noch nicht gespeichert."
+        | "Seus desenhos ainda não foram salvos.";
     st_ask_close: "Save the changes to this picture?"
-        | "هل تحفظ التغييرات على هذه الصورة؟";
+        | "هل تحفظ التغييرات على هذه الصورة؟"
+        | "¿Guardar los cambios en esta imagen?"
+        | "Enregistrer les modifications de cette image ?"
+        | "Änderungen an diesem Bild speichern?"
+        | "Salvar as alterações desta imagem?";
     st_dont_save: "Don't save"
-        | "لا تحفظ";
+        | "لا تحفظ"
+        | "No guardar"
+        | "Ne pas enregistrer"
+        | "Nicht speichern"
+        | "Não salvar";
     st_unreadable: "Couldn't open this picture"
-        | "تعذّر فتح هذه الصورة";
+        | "تعذّر فتح هذه الصورة"
+        | "No se pudo abrir esta imagen"
+        | "Impossible d’ouvrir cette image"
+        | "Bild konnte nicht geöffnet werden"
+        | "Não foi possível abrir esta imagem";
     st_no_picture: "The clipboard has no picture"
-        | "لا توجد صورة في الحافظة";
+        | "لا توجد صورة في الحافظة"
+        | "Sin imagen en el portapapeles"
+        | "Aucune image dans le presse-papiers"
+        | "Kein Bild in der Zwischenablage"
+        | "Não há imagem na área de transferência";
     st_open_title: "Open a picture"
-        | "افتح صورة";
+        | "افتح صورة"
+        | "Abrir una imagen"
+        | "Ouvrir une image"
+        | "Bild öffnen"
+        | "Abrir imagem";
     st_pictures: "Pictures"
-        | "الصور";
+        | "الصور"
+        | "Imágenes"
+        | "Images"
+        | "Bilder"
+        | "Imagens";
     st_steps: "Steps"
-        | "الخطوات";
+        | "الخطوات"
+        | "Pasos"
+        | "Étapes"
+        | "Schritte"
+        | "Etapas";
     st_step: "Step"
-        | "الخطوة";
+        | "الخطوة"
+        | "Paso"
+        | "Étape"
+        | "Schritt"
+        | "Etapa";
     st_steps_none: "No steps yet. In Snip, More > Add to steps puts a capture here."
-        | "لا توجد خطوات بعد. في لقطة الشاشة، «المزيد» > «أضف إلى الخطوات» يضع اللقطة هنا.";
+        | "لا توجد خطوات بعد. في لقطة الشاشة، «المزيد» > «أضف إلى الخطوات» يضع اللقطة هنا."
+        | "Aún no hay pasos. En Snip, Más > Añadir a Pasos coloca una captura aquí."
+        | "Aucune étape. Dans Snip, Plus > Ajouter aux étapes ajoute une capture ici."
+        | "Noch keine Schritte. In Snip fügt Mehr > Zu Schritten hinzufügen eine Aufnahme hinzu."
+        | "Nenhuma etapa ainda. No Snip, Mais > Adicionar às etapas coloca uma captura aqui.";
     st_step_tip: "Open on the canvas · drag to reorder"
-        | "افتحها على اللوحة · اسحب لتغيير الترتيب";
+        | "افتحها على اللوحة · اسحب لتغيير الترتيب"
+        | "Abrir en el lienzo · arrastra para reordenar"
+        | "Ouvrir sur la toile · glisser pour réorganiser"
+        | "Auf Fläche öffnen · Ziehen zum Sortieren"
+        | "Abrir na tela · arraste para reordenar";
     st_steps_hint: "Click opens a step. Drag to reorder."
-        | "انقر لفتح الخطوة. اسحب لإعادة الترتيب.";
+        | "انقر لفتح الخطوة. اسحب لإعادة الترتيب."
+        | "Clic abre un paso. Arrastra para reordenar."
+        | "Clic : ouvrir. Glisser : réorganiser."
+        | "Klick öffnet Schritt. Ziehen ordnet neu."
+        | "Clique abre a etapa. Arraste para reordenar.";
     st_export: "Export"
-        | "تصدير";
+        | "تصدير"
+        | "Exportar"
+        | "Exporter"
+        | "Exportieren"
+        | "Exportar";
     st_export_back: "Back to the steps"
-        | "العودة إلى الخطوات";
+        | "العودة إلى الخطوات"
+        | "Volver a Pasos"
+        | "Retour aux étapes"
+        | "Zurück zu den Schritten"
+        | "Voltar às etapas";
     st_export_go: "Export…"
-        | "تصدير…";
+        | "تصدير…"
+        | "Exportar…"
+        | "Exporter…"
+        | "Exportieren…"
+        | "Exportar…";
     st_export_md: "Markdown (.md + images)"
-        | "Markdown (.md مع الصور)";
+        | "Markdown (.md مع الصور)"
+        | "Markdown (.md + imágenes)"
+        | "Markdown (.md + images)"
+        | "Markdown (.md + Bilder)"
+        | "Markdown (.md + imagens)";
     st_export_html: "HTML page"
-        | "صفحة HTML";
+        | "صفحة HTML"
+        | "Página HTML"
+        | "Page HTML"
+        | "HTML-Seite"
+        | "Página HTML";
     st_export_images: "Images folder"
-        | "مجلد صور";
+        | "مجلد صور"
+        | "Carpeta de imágenes"
+        | "Dossier d’images"
+        | "Bilderordner"
+        | "Pasta de imagens";
     st_export_walkthrough: "Walkthrough: GIF, MP4, WebM…"
-        | "شرح متحرك: GIF وMP4 وWebM…";
+        | "شرح متحرك: GIF وMP4 وWebM…"
+        | "Guía visual: GIF, MP4, WebM…"
+        | "Guide animé : GIF, MP4, WebM…"
+        | "Ablauf: GIF, MP4, WebM…"
+        | "Guia animado: GIF, MP4, WebM…";
     st_walk_where: "Export the walkthrough"
-        | "تصدير الشرح المتحرك";
+        | "تصدير الشرح المتحرك"
+        | "Exportar la guía visual"
+        | "Exporter le guide animé"
+        | "Ablauf exportieren"
+        | "Exportar guia animado";
     st_walk_cap: "A video is 4096 px on its long edge at most."
-        | "الفيديو بطول 4096 بكسل على أطول ضلع كحد أقصى.";
+        | "الفيديو بطول 4096 بكسل على أطول ضلع كحد أقصى."
+        | "Un video tiene como máximo 4096 px en su lado largo."
+        | "Une vidéo fait 4096 px max sur le grand côté."
+        | "Ein Video ist an der langen Kante höchstens 4096 px groß."
+        | "O vídeo tem no máximo 4096 px no lado maior.";
     st_export_pic: "Picture"
-        | "الصورة";
+        | "الصورة"
+        | "Imagen"
+        | "Image"
+        | "Bild"
+        | "Imagem";
     st_export_walk: "Walkthrough"
-        | "شرح متحرك";
+        | "شرح متحرك"
+        | "Guía visual"
+        | "Guide animé"
+        | "Ablauf"
+        | "Guia animado";
     st_walk_format: "Format"
-        | "الصيغة";
+        | "الصيغة"
+        | "Formato"
+        | "Format"
+        | "Format"
+        | "Formato";
     st_walk_busy: "Encoding {} of {}…"
-        | "جارٍ الترميز {} من {}…";
+        | "جارٍ الترميز {} من {}…"
+        | "Codificando {} de {}…"
+        | "Encodage {} sur {}…"
+        | "Kodiere {} von {}…"
+        | "Codificando {} de {}…";
     st_pdf_note: "PDF: one page the picture's size"
-        | "PDF: صفحة واحدة بحجم الصورة";
+        | "PDF: صفحة واحدة بحجم الصورة"
+        | "PDF: una página del tamaño de la imagen"
+        | "PDF : une page à la taille de l’image"
+        | "PDF: eine Seite in Bildgröße"
+        | "PDF: uma página no tamanho da imagem";
     st_lossless: "Lossless"
-        | "بلا فقد";
+        | "بلا فقد"
+        | "Sin pérdida"
+        | "Sans perte"
+        | "Verlustfrei"
+        | "Sem perdas";
     st_walk_from: "From"
-        | "من";
+        | "من"
+        | "Desde"
+        | "Source"
+        | "Aus"
+        | "De";
     st_walk_steps: "Steps"
-        | "الخطوات";
+        | "الخطوات"
+        | "Pasos"
+        | "Étapes"
+        | "Schritte"
+        | "Etapas";
     st_walk_edits: "Edits of this picture"
-        | "تعديلات هذه الصورة";
+        | "تعديلات هذه الصورة"
+        | "Ediciones de esta imagen"
+        | "Modifications de cette image"
+        | "Bearbeitungen dieses Bildes"
+        | "Edições desta imagem";
     st_walk_frame: "Frame time"
-        | "مدة الإطار";
+        | "مدة الإطار"
+        | "Duración por cuadro"
+        | "Durée par image"
+        | "Bilddauer"
+        | "Tempo por quadro";
     st_walk_s: "s"
-        | "ث";
+        | "ث"
+        | "s"
+        | "s"
+        | "s"
+        | "s";
     st_walk_number: "Number the frames"
-        | "ترقيم الإطارات";
+        | "ترقيم الإطارات"
+        | "Numerar cuadros"
+        | "Numéroter les images"
+        | "Frames nummerieren"
+        | "Numerar quadros";
     st_walk_loop: "Loop"
-        | "تكرار";
+        | "تكرار"
+        | "Bucle"
+        | "En boucle"
+        | "Endlosschleife"
+        | "Repetir";
     st_walk_frames: "Frames"
-        | "الإطارات";
+        | "الإطارات"
+        | "Cuadros"
+        | "Images"
+        | "Frames"
+        | "Quadros";
     st_walk_about: "about"
-        | "نحو";
+        | "نحو"
+        | "aprox."
+        | "environ"
+        | "ca."
+        | "cerca de";
     st_walk_note: "Draws each step as a frame; not a screen recording."
-        | "يرسم كل خطوة كإطار؛ ليس تسجيلًا للشاشة.";
+        | "يرسم كل خطوة كإطار؛ ليس تسجيلًا للشاشة."
+        | "Dibuja cada paso como un cuadro; no es una grabación de pantalla."
+        | "Chaque étape devient une image ; pas une capture vidéo."
+        | "Zeichnet jeden Schritt als Frame; keine Bildschirmaufnahme."
+        | "Desenha cada etapa como um quadro; não é gravação de tela.";
     st_walk_pc: "Made on this PC; nothing is uploaded."
-        | "يُصنع على هذا الجهاز، ولا يُرفع شيء.";
+        | "يُصنع على هذا الجهاز، ولا يُرفع شيء."
+        | "Hecho en este PC; no se sube nada."
+        | "Créé sur ce PC ; rien n’est envoyé."
+        | "Auf diesem PC erstellt; nichts wird hochgeladen."
+        | "Feito neste PC; nada é enviado.";
     st_export_where: "Export the picture"
-        | "تصدير الصورة";
+        | "تصدير الصورة"
+        | "Exportar la imagen"
+        | "Exporter l’image"
+        | "Bild exportieren"
+        | "Exportar imagem";
     st_export_folder: "Choose a folder for the steps"
-        | "اختر مجلدًا للخطوات";
+        | "اختر مجلدًا للخطوات"
+        | "Elige una carpeta para los pasos"
+        | "Choisir un dossier pour les étapes"
+        | "Ordner für Schritte wählen"
+        | "Escolha uma pasta para as etapas";
     st_quality: "Quality"
-        | "الجودة";
+        | "الجودة"
+        | "Calidad"
+        | "Qualité"
+        | "Qualität"
+        | "Qualidade";
     st_original: "Original"
-        | "الأصلي";
+        | "الأصلي"
+        | "Original"
+        | "Original"
+        | "Original"
+        | "Original";
     st_exported_card: "Exported · {}"
-        | "تم التصدير · {}";
+        | "تم التصدير · {}"
+        | "Exportado · {}"
+        | "Exporté · {}"
+        | "Exportiert · {}"
+        | "Exportado · {}";
     st_card_open: "Open"
-        | "فتح";
+        | "فتح"
+        | "Abrir"
+        | "Ouvrir"
+        | "Öffnen"
+        | "Abrir";
     st_show_folder: "Show in folder"
-        | "إظهار في المجلد";
+        | "إظهار في المجلد"
+        | "Mostrar en carpeta"
+        | "Voir dans le dossier"
+        | "Im Ordner anzeigen"
+        | "Mostrar na pasta";
     st_export_webp_big: "WebP can't hold a picture over 16,384 px on a side. Pick a smaller size, or another format."
-        | "لا يتّسع WebP لصورة يتجاوز ضلعها 16384 بكسل. اختر حجمًا أصغر أو صيغة أخرى.";
+        | "لا يتّسع WebP لصورة يتجاوز ضلعها 16384 بكسل. اختر حجمًا أصغر أو صيغة أخرى."
+        | "WebP no admite imágenes de más de 16,384 px por lado. Elige un tamaño menor u otro formato."
+        | "WebP ne dépasse pas 16 384 px par côté. Choisissez une taille inférieure ou un autre format."
+        | "WebP unterstützt maximal 16.384 px pro Seite. Kleinere Größe oder anderes Format wählen."
+        | "WebP não suporta imagem acima de 16.384 px por lado. Escolha um tamanho menor ou outro formato.";
     st_export_pdf_wide: "A PDF page can't be wider than 19,200 px. Pick a smaller size."
-        | "لا يمكن أن يتجاوز عرض صفحة PDF 19200 بكسل. اختر حجمًا أصغر.";
+        | "لا يمكن أن يتجاوز عرض صفحة PDF 19200 بكسل. اختر حجمًا أصغر."
+        | "Una página PDF no puede superar 19,200 px de ancho. Elige un tamaño menor."
+        | "Une page PDF ne dépasse pas 19 200 px de large. Choisissez une taille inférieure."
+        | "Eine PDF-Seite darf höchstens 19.200 px breit sein. Kleinere Größe wählen."
+        | "Uma página PDF não pode exceder 19.200 px de largura. Escolha um tamanho menor.";
     sn_pin: "Pin to screen"
-        | "تثبيت على الشاشة";
+        | "تثبيت على الشاشة"
+        | "Fijar en pantalla"
+        | "Épingler à l’écran"
+        | "An Bildschirm anheften"
+        | "Fixar na tela";
     sn_pin_still: "Pin"
-        | "تثبيت";
+        | "تثبيت"
+        | "Fijar"
+        | "Épingler"
+        | "Anheften"
+        | "Fixar";
     sn_live_pin: "Live pin"
-        | "تثبيت مباشر";
+        | "تثبيت مباشر"
+        | "Fijación en vivo"
+        | "Épingle en direct"
+        | "Live-Pin"
+        | "Fixação ao vivo";
     sn_pin_hint: "Keeps this picture on top of your windows"
-        | "يُبقي هذه الصورة فوق نوافذك";
+        | "يُبقي هذه الصورة فوق نوافذك"
+        | "Mantiene esta imagen sobre tus ventanas"
+        | "Maintient cette image au-dessus de vos fenêtres"
+        | "Hält dieses Bild über anderen Fenstern"
+        | "Mantém esta imagem sobre suas janelas";
     sn_live_pin_hint: "Keeps this area live on top of your windows"
-        | "يُبقي هذه المنطقة حيّة فوق نوافذك";
+        | "يُبقي هذه المنطقة حيّة فوق نوافذك"
+        | "Mantiene esta área en vivo sobre tus ventanas"
+        | "Maintient cette zone en direct au-dessus de vos fenêtres"
+        | "Hält diesen Bereich live über anderen Fenstern"
+        | "Mantém esta área ao vivo sobre suas janelas";
     sn_share: "Share"
-        | "مشاركة";
+        | "مشاركة"
+        | "Compartir"
+        | "Partager"
+        | "Teilen"
+        | "Compartilhar";
     sn_colour_picker: "Colour picker"
-        | "منتقي الألوان";
+        | "منتقي الألوان"
+        | "Selector de color"
+        | "Pipette"
+        | "Farbpipette"
+        | "Seletor de cores";
     sn_ruler: "Screen ruler"
-        | "مسطرة الشاشة";
+        | "مسطرة الشاشة"
+        | "Regla de pantalla"
+        | "Règle d’écran"
+        | "Bildschirmlineal"
+        | "Régua de tela";
     sn_show_original: "Show original"
-        | "إظهار الأصل";
+        | "إظهار الأصل"
+        | "Mostrar original"
+        | "Afficher l’original"
+        | "Original anzeigen"
+        | "Mostrar original";
     sn_no_text: "No text found in this area"
-        | "لا يوجد نص في هذه المنطقة";
+        | "لا يوجد نص في هذه المنطقة"
+        | "No se encontró texto en esta área"
+        | "Aucun texte trouvé dans cette zone"
+        | "Kein Text in diesem Bereich gefunden"
+        | "Nenhum texto encontrado nesta área";
     sn_one_screen: "Translate works on one screen at a time"
-        | "الترجمة تعمل على شاشة واحدة في كل مرة";
+        | "الترجمة تعمل على شاشة واحدة في كل مرة"
+        | "Traducir funciona en una pantalla a la vez"
+        | "Traduire fonctionne sur un écran à la fois"
+        | "Übersetzen funktioniert nur auf einem Bildschirm"
+        | "Traduzir funciona em uma tela por vez";
     sn_opens_browser: "Opens in your browser with this picture"
-        | "يفتح في متصفحك مع هذه الصورة";
+        | "يفتح في متصفحك مع هذه الصورة"
+        | "Se abre en tu navegador con esta imagen"
+        | "Ouvre cette image dans votre navigateur"
+        | "Öffnet dieses Bild im Browser"
+        | "Abre no navegador com esta imagem";
     sn_nudge_px: "1 px"
-        | "1 بكسل";
+        | "1 بكسل"
+        | "1 px"
+        | "1 px"
+        | "1 px"
+        | "1 px";
     sn_nudge_10: "10 px"
-        | "10 بكسل";
+        | "10 بكسل"
+        | "10 px"
+        | "10 px"
+        | "10 px"
+        | "10 px";
     sn_nudge_resize: "Resize"
-        | "تغيير الحجم";
+        | "تغيير الحجم"
+        | "Redimensionar"
+        | "Redimensionner"
+        | "Größe ändern"
+        | "Redimensionar";
     sn_nudge_copy: "Copy"
-        | "نسخ";
+        | "نسخ"
+        | "Copiar"
+        | "Copier"
+        | "Kopieren"
+        | "Copiar";
     sn_nudge_back: "Back"
-        | "رجوع";
+        | "رجوع"
+        | "Atrás"
+        | "Retour"
+        | "Zurück"
+        | "Voltar";
     sn_hint_click_window: "Click a window"
-        | "انقر على نافذة";
+        | "انقر على نافذة"
+        | "Clic en una ventana"
+        | "Cliquer sur une fenêtre"
+        | "Fenster anklicken"
+        | "Clique numa janela";
     sn_hint_drag: "Drag an area"
-        | "اسحب منطقة";
+        | "اسحب منطقة"
+        | "Arrastra un área"
+        | "Glisser une zone"
+        | "Bereich aufziehen"
+        | "Arraste uma área";
     sn_hint_full: "Full screen (or wheel up)"
-        | "ملء الشاشة (أو عجلة للأعلى)";
+        | "ملء الشاشة (أو عجلة للأعلى)"
+        | "Pantalla completa (o rueda arriba)"
+        | "Plein écran (ou molette haut)"
+        | "Vollbild (oder Mausrad hoch)"
+        | "Tela cheia (ou role para cima)";
     sn_hint_all: "All screens"
-        | "كل الشاشات";
+        | "كل الشاشات"
+        | "Todas las pantallas"
+        | "Tous les écrans"
+        | "Alle Bildschirme"
+        | "Todas as telas";
     sn_hint_cancel: "Cancel"
-        | "إلغاء";
+        | "إلغاء"
+        | "Cancelar"
+        | "Annuler"
+        | "Abbrechen"
+        | "Cancelar";
     sn_hint_click_screen: "Click for this screen or drag an area · Esc to close"
-        | "انقر لهذه الشاشة أو اسحب منطقة · Esc للإغلاق";
+        | "انقر لهذه الشاشة أو اسحب منطقة · Esc للإغلاق"
+        | "Clic para esta pantalla o arrastra un área · Esc para cerrar"
+        | "Cliquer pour cet écran ou glisser une zone · Esc pour fermer"
+        | "Klicken für Bildschirm oder Bereich ziehen · Esc schließt"
+        | "Clique para esta tela ou arraste uma área · Esc para fechar";
     sn_element: "Element"
-        | "عنصر";
+        | "عنصر"
+        | "Elemento"
+        | "Élément"
+        | "Element"
+        | "Elemento";
     sn_window: "Window"
-        | "نافذة";
+        | "نافذة"
+        | "Ventana"
+        | "Fenêtre"
+        | "Fenster"
+        | "Janela";
     sn_screen: "Screen"
-        | "الشاشة";
+        | "الشاشة"
+        | "Pantalla"
+        | "Écran"
+        | "Bildschirm"
+        | "Tela";
     sn_recent_capture: "A recent capture"
-        | "لقطة حديثة";
+        | "لقطة حديثة"
+        | "Una captura reciente"
+        | "Une capture récente"
+        | "Letzte Aufnahme"
+        | "Captura recente";
     sn_recent: "Recent"
-        | "الأخيرة";
+        | "الأخيرة"
+        | "Recientes"
+        | "Récentes"
+        | "Zuletzt"
+        | "Recentes";
     sn_clear_recent: "Clear recent captures"
-        | "مسح اللقطات الأخيرة";
+        | "مسح اللقطات الأخيرة"
+        | "Borrar capturas recientes"
+        | "Effacer les captures récentes"
+        | "Letzte Aufnahmen leeren"
+        | "Limpar capturas recentes";
     sn_capturing: "Capturing…"
-        | "جارٍ الالتقاط…";
+        | "جارٍ الالتقاط…"
+        | "Capturando…"
+        | "Capture…"
+        | "Erfassen…"
+        | "Capturando…";
     sn_capturing_in: "Capturing in {} s · open a menu now"
-        | "الالتقاط خلال {} ث · افتح قائمة الآن";
+        | "الالتقاط خلال {} ث · افتح قائمة الآن"
+        | "Capturando en {} s · abre un menú ahora"
+        | "Capture dans {} s · ouvrez un menu"
+        | "Aufnahme in {} s · Menü jetzt öffnen"
+        | "Capturando em {} s · abra um menu agora";
     sn_snapped: "Snapped"
-        | "ملتقطة";
+        | "ملتقطة"
+        | "Capturada"
+        | "Capturée"
+        | "Erfasst"
+        | "Ajustado";
     sn_step_failed: "This step could not be added"
-        | "تعذّرت إضافة هذه الخطوة";
+        | "تعذّرت إضافة هذه الخطوة"
+        | "No se pudo añadir este paso"
+        | "Impossible d’ajouter cette étape"
+        | "Schritt konnte nicht hinzugefügt werden"
+        | "Não foi possível adicionar esta etapa";
     sn_step_failed_h: "A step could not be added"
-        | "تعذّرت إضافة خطوة";
+        | "تعذّرت إضافة خطوة"
+        | "No se pudo añadir un paso"
+        | "Impossible d’ajouter une étape"
+        | "Schritt nicht hinzugefügt"
+        | "Não foi possível adicionar a etapa";
     sn_step_failed_d: "Capture it again; your other steps are safe."
-        | "التقطها مرة أخرى؛ خطواتك الأخرى بأمان.";
+        | "التقطها مرة أخرى؛ خطواتك الأخرى بأمان."
+        | "Captúralo de nuevo; tus otros pasos están a salvo."
+        | "Capturez-la à nouveau ; vos autres étapes sont intactes."
+        | "Erneut erfassen; andere Schritte bleiben erhalten."
+        | "Capture novamente; suas outras etapas estão salvas.";
     sn_step_again: "Capture again"
-        | "التقاط مرة أخرى";
+        | "التقاط مرة أخرى"
+        | "Capturar de nuevo"
+        | "Capturer à nouveau"
+        | "Erneut erfassen"
+        | "Capturar novamente";
     cap_failed: "OpenCircle could not capture the screen"
-        | "تعذّر على OpenCircle التقاط الشاشة";
+        | "تعذّر على OpenCircle التقاط الشاشة"
+        | "OpenCircle no pudo capturar la pantalla"
+        | "OpenCircle n’a pas pu capturer l’écran"
+        | "OpenCircle konnte den Bildschirm nicht erfassen"
+        | "O OpenCircle não conseguiu capturar a tela";
     cap_failed_d: "The screen could not be read. Try again; if it keeps failing, restart OpenCircle."
-        | "تعذّرت قراءة الشاشة. حاول مرة أخرى؛ وإن استمر الفشل فأعد تشغيل OpenCircle.";
+        | "تعذّرت قراءة الشاشة. حاول مرة أخرى؛ وإن استمر الفشل فأعد تشغيل OpenCircle."
+        | "No se pudo leer la pantalla. Inténtalo de nuevo; si sigue fallando, reinicia OpenCircle."
+        | "L’écran n’a pas pu être lu. Réessayez ; si le problème persiste, redémarrez OpenCircle."
+        | "Bildschirm konnte nicht gelesen werden. Erneut versuchen oder OpenCircle neu starten."
+        | "Não foi possível ler a tela. Tente novamente; se persistir, reinicie o OpenCircle.";
     cap_failed_wayland: "Your desktop said no. Try again; if it keeps failing, allow it in the desktop's screen sharing settings."
-        | "رفض سطح المكتب الطلب. حاول مرة أخرى؛ وإن استمر الفشل فاسمح بذلك من إعدادات مشاركة الشاشة.";
+        | "رفض سطح المكتب الطلب. حاول مرة أخرى؛ وإن استمر الفشل فاسمح بذلك من إعدادات مشاركة الشاشة."
+        | "Tu escritorio rechazó el permiso. Inténtalo de nuevo; si sigue fallando, permítelo en la configuración de pantalla compartida."
+        | "Votre bureau a refusé. Réessayez ou autorisez-le dans les paramètres de partage d’écran."
+        | "Desktop hat abgelehnt. Erneut versuchen oder Bildschirmfreigabe in den Desktop-Einstellungen erlauben."
+        | "Seu desktop recusou. Tente novamente; se persistir, permita nas configurações de compartilhamento de tela.";
     sn_steps_cleared: "Steps cleared"
-        | "مُسحت الخطوات";
+        | "مُسحت الخطوات"
+        | "Pasos borrados"
+        | "Étapes effacées"
+        | "Schritte geleert"
+        | "Etapas limpas";
     sn_step_copy_all: "Copy all"
-        | "نسخ الكل";
+        | "نسخ الكل"
+        | "Copiar todo"
+        | "Tout copier"
+        | "Alle kopieren"
+        | "Copiar tudo";
     sn_step_studio: "Studio"
-        | "استوديو";
+        | "استوديو"
+        | "Studio"
+        | "Studio"
+        | "Studio"
+        | "Studio";
     sn_step_clear: "Clear steps"
-        | "مسح الخطوات";
+        | "مسح الخطوات"
+        | "Borrar pasos"
+        | "Effacer les étapes"
+        | "Schritte leeren"
+        | "Limpar etapas";
     sn_step_tip: "Step · click to copy · double-click to edit"
-        | "خطوة · انقر للنسخ · انقر مرتين للتعديل";
+        | "خطوة · انقر للنسخ · انقر مرتين للتعديل"
+        | "Paso · clic para copiar · doble clic para editar"
+        | "Étape · cliquer pour copier · double-cliquer pour modifier"
+        | "Schritt · Klick kopiert · Doppelklick bearbeitet"
+        | "Etapa · clique para copiar · clique duplo para editar";
     sn_scroll_hint: "Scroll to capture the page"
-        | "مرّر لالتقاط الصفحة";
+        | "مرّر لالتقاط الصفحة"
+        | "Desplázate para capturar la página"
+        | "Faites défiler pour capturer la page"
+        | "Zum Erfassen der Seite scrollen"
+        | "Role para capturar a página";
     sn_page_jumped: "The page jumped: scroll back a little"
-        | "قفزت الصفحة: مرّر للخلف قليلًا";
+        | "قفزت الصفحة: مرّر للخلف قليلًا"
+        | "La página saltó: retrocede un poco"
+        | "La page a sauté : remontez un peu"
+        | "Seite gesprungen: etwas zurückscrollen"
+        | "A página saltou: role um pouco para cima";
     sn_limit: "Limit reached"
-        | "بلغت الحد";
+        | "بلغت الحد"
+        | "Límite alcanzado"
+        | "Limite atteinte"
+        | "Limit erreicht"
+        | "Limite atingido";
     sn_scroll_back: "Scroll back"
-        | "مرّر للخلف";
+        | "مرّر للخلف"
+        | "Desplaza hacia atrás"
+        | "Remonter"
+        | "Zurückscrollen"
+        | "Rolar de volta";
     sn_lc_tip: "Tip: drag just the part that scrolls for a cleaner page"
-        | "نصيحة: اسحب الجزء الذي يتمرّر فقط لصفحة أنظف";
+        | "نصيحة: اسحب الجزء الذي يتمرّر فقط لصفحة أنظف"
+        | "Consejo: arrastra solo la parte desplazable para una página más limpia"
+        | "Astuce : glissez juste la zone qui défile pour une page plus nette"
+        | "Tipp: Nur den scrollenden Bereich ziehen für ein saubereres Ergebnis"
+        | "Dica: arraste só a área que rola para uma página mais limpa";
     sn_keys_after_done: "Keys work after Done"
-        | "المفاتيح تعمل بعد «تم»";
+        | "المفاتيح تعمل بعد «تم»"
+        | "Teclas activas tras Listo"
+        | "Touches actives après Terminé"
+        | "Tasten aktiv nach Fertig"
+        | "Teclas ativas após Concluído";
     sn_px: "{} px"
-        | "{} بكسل";
+        | "{} بكسل"
+        | "{} px"
+        | "{} px"
+        | "{} px"
+        | "{} px";
     sn_ruler_drag: "Drag to measure"
-        | "اسحب للقياس";
+        | "اسحب للقياس"
+        | "Arrastra para medir"
+        | "Glisser pour mesurer"
+        | "Zum Messen ziehen"
+        | "Arraste para medir";
     sn_ruler_gap: "Point at a gap"
-        | "أشر إلى فراغ";
+        | "أشر إلى فراغ"
+        | "Apunta a un espacio"
+        | "Pointer un espace"
+        | "Auf Abstand zeigen"
+        | "Aponte para um vão";
     sn_ruler_line: "Line: any angle (Shift: 45°)"
-        | "خط: أي زاوية (Shift: 45°)";
+        | "خط: أي زاوية (Shift: 45°)"
+        | "Línea: cualquier ángulo (Shift: 45°)"
+        | "Ligne : tout angle (Shift : 45°)"
+        | "Linie: beliebiger Winkel (Shift: 45°)"
+        | "Linha: qualquer ângulo (Shift: 45°)";
     sn_ruler_across: "Across: to the nearest edges"
-        | "أفقي: إلى أقرب حافتين";
+        | "أفقي: إلى أقرب حافتين"
+        | "Horizontal: hasta los bordes cercanos"
+        | "Horizontal : aux bords les plus proches"
+        | "Waagerecht: bis zu den nächsten Kanten"
+        | "Horizontal: até as bordas mais próximas";
     sn_ruler_updown: "Up and down: to the nearest edges"
-        | "رأسي: إلى أقرب حافتين";
+        | "رأسي: إلى أقرب حافتين"
+        | "Vertical: hasta los bordes cercanos"
+        | "Vertical : aux bords les plus proches"
+        | "Senkrecht: bis zu den nächsten Kanten"
+        | "Vertical: até as bordas mais próximas";
     sn_ruler_box: "Box: width × height"
-        | "مربع: العرض × الارتفاع";
+        | "مربع: العرض × الارتفاع"
+        | "Caja: ancho × alto"
+        | "Cadre : largeur × hauteur"
+        | "Kasten: Breite × Höhe"
+        | "Caixa: largura × altura";
     sn_close: "Close"
-        | "إغلاق";
+        | "إغلاق"
+        | "Cerrar"
+        | "Fermer"
+        | "Schließen"
+        | "Fechar";
     sn_pick_copies: "Click copies HEX"
-        | "النقر ينسخ HEX";
+        | "النقر ينسخ HEX"
+        | "Clic copia HEX"
+        | "Cliquer copie HEX"
+        | "Klick kopiert HEX"
+        | "Clique copia HEX";
     sn_pick_recent: "Picked colours show here"
-        | "تظهر هنا الألوان المختارة";
+        | "تظهر هنا الألوان المختارة"
+        | "Aquí aparecen los colores tomados"
+        | "Couleurs prélevées ici"
+        | "Gewählte Farben erscheinen hier"
+        | "Cores selecionadas aparecem aqui";
     ps_red_short: "Red box"
-        | "مربع أحمر";
+        | "مربع أحمر"
+        | "Caja roja"
+        | "Cadre rouge"
+        | "Roter Rahmen"
+        | "Caixa vermelha";
     ps_hl_short: "Highlight"
-        | "تمييز";
+        | "تمييز"
+        | "Resaltar"
+        | "Surligner"
+        | "Hervorheben"
+        | "Realce";
     sn_pick_image: "Pick a colour from the image"
-        | "اختر لونًا من الصورة";
+        | "اختر لونًا من الصورة"
+        | "Tomar color de la imagen"
+        | "Prélever une couleur de l’image"
+        | "Farbe aus dem Bild wählen"
+        | "Escolher uma cor da imagem";
     cp_recent: "Recent"
-        | "الأخيرة";
+        | "الأخيرة"
+        | "Recientes"
+        | "Récentes"
+        | "Zuletzt"
+        | "Recentes";
     sn_copy_style: "Copy style"
-        | "نسخ النمط";
+        | "نسخ النمط"
+        | "Copiar estilo"
+        | "Copier le style"
+        | "Stil kopieren"
+        | "Copiar estilo";
     sn_paste_style: "Paste style"
-        | "لصق النمط";
+        | "لصق النمط"
+        | "Pegar estilo"
+        | "Coller le style"
+        | "Stil einfügen"
+        | "Colar estilo";
     sn_presets: "Presets"
-        | "الإعدادات المسبقة";
+        | "الإعدادات المسبقة"
+        | "Preajustes"
+        | "Préréglages"
+        | "Vorlagen"
+        | "Predefinições";
     // added in part 2b: pins, window titles, pills, the live controller and the song search
     pin_op_100: "Opacity: 100 %"
-        | "الشفافية: 100 %";
+        | "الشفافية: 100 %"
+        | "Opacidad: 100 %"
+        | "Opacité : 100 %"
+        | "Deckkraft: 100 %"
+        | "Opacidade: 100 %";
     pin_op_80: "Opacity: 80 %"
-        | "الشفافية: 80 %";
+        | "الشفافية: 80 %"
+        | "Opacidad: 80 %"
+        | "Opacité : 80 %"
+        | "Deckkraft: 80 %"
+        | "Opacidade: 80 %";
     pin_op_60: "Opacity: 60 %"
-        | "الشفافية: 60 %";
+        | "الشفافية: 60 %"
+        | "Opacidad: 60 %"
+        | "Opacité : 60 %"
+        | "Deckkraft: 60 %"
+        | "Opacidade: 60 %";
     pin_op_40: "Opacity: 40 %"
-        | "الشفافية: 40 %";
+        | "الشفافية: 40 %"
+        | "Opacidad: 40 %"
+        | "Opacité : 40 %"
+        | "Deckkraft: 40 %"
+        | "Opacidade: 40 %";
     pin_through: "Let clicks pass through (back: tray menu)"
-        | "السماح بمرور النقرات (للعودة: قائمة علبة النظام)";
+        | "السماح بمرور النقرات (للعودة: قائمة علبة النظام)"
+        | "Dejar pasar clics (volver: bandeja del sistema)"
+        | "Laisser passer les clics (retour : zone de notification)"
+        | "Klicks durchlassen (zurück: Infobereich-Menü)"
+        | "Deixar cliques passarem (voltar: bandeja do sistema)";
     pin_hold_ctrl: "Hold Ctrl to move or close"
-        | "اضغط Ctrl مطولاً للتحريك أو الإغلاق";
+        | "اضغط Ctrl مطولاً للتحريك أو الإغلاق"
+        | "Mantén Ctrl para mover o cerrar"
+        | "Maintenir Ctrl pour déplacer ou fermer"
+        | "Ctrl halten: verschieben/schließen"
+        | "Segure Ctrl para mover ou fechar";
     win_t_perm_head: "Screenshot permission"
-        | "إذن التقاط الشاشة";
+        | "إذن التقاط الشاشة"
+        | "Permiso de captura"
+        | "Accès à la capture d’écran"
+        | "Screenshot-Berechtigung"
+        | "Permissão de captura";
     win_t_pin: "OpenCircle pin"
-        | "تثبيت OpenCircle";
+        | "تثبيت OpenCircle"
+        | "Fijación de OpenCircle"
+        | "Épingle OpenCircle"
+        | "OpenCircle-Pin"
+        | "Fixação do OpenCircle";
     win_t_steps: "OpenCircle steps"
-        | "خطوات OpenCircle";
+        | "خطوات OpenCircle"
+        | "Pasos de OpenCircle"
+        | "Étapes OpenCircle"
+        | "OpenCircle-Schritte"
+        | "Etapas do OpenCircle";
     win_t_update: "OpenCircle update"
-        | "تحديث OpenCircle";
+        | "تحديث OpenCircle"
+        | "Actualizar OpenCircle"
+        | "Mise à jour OpenCircle"
+        | "OpenCircle-Update"
+        | "Atualização do OpenCircle";
     win_t_update_status: "OpenCircle update status"
-        | "حالة تحديث OpenCircle";
+        | "حالة تحديث OpenCircle"
+        | "Estado al actualizar OpenCircle"
+        | "État de mise à jour OpenCircle"
+        | "OpenCircle-Updatestatus"
+        | "Status da atualização do OpenCircle";
     win_t_menu: "OpenCircle menu"
-        | "قائمة OpenCircle";
+        | "قائمة OpenCircle"
+        | "Menú de OpenCircle"
+        | "Menu OpenCircle"
+        | "OpenCircle-Menü"
+        | "Menu do OpenCircle";
     dlg_folder: "Choose the save folder"
-        | "اختر مجلد الحفظ";
+        | "اختر مجلد الحفظ"
+        | "Elegir carpeta de guardado"
+        | "Choisir le dossier d’enregistrement"
+        | "Speicherordner wählen"
+        | "Escolher pasta de salvamento";
     pill_blank: "Nothing was sent: this area is one plain colour. Select an area with a picture or text in it."
-        | "لم يُرسَل شيء: هذه المنطقة بلون واحد. حدّد منطقة فيها صورة أو نص.";
+        | "لم يُرسَل شيء: هذه المنطقة بلون واحد. حدّد منطقة فيها صورة أو نص."
+        | "No se envió nada: esta área es de un solo color. Selecciona un área con una imagen o texto."
+        | "Rien envoyé : zone de couleur unie. Sélectionnez une zone avec image ou texte."
+        | "Nichts gesendet: Bereich ist einfarbig. Bereich mit Bild oder Text auswählen."
+        | "Nada foi enviado: esta área tem uma única cor sólida. Selecione uma área com imagem ou texto.";
     pill_need_reader: "Get the text reader first: press Copy text in the overlay."
-        | "نزّل قارئ النص أولًا: اضغط «نسخ النص» على الشاشة المجمّدة.";
+        | "نزّل قارئ النص أولًا: اضغط «نسخ النص» على الشاشة المجمّدة."
+        | "Descarga primero el lector de texto: pulsa Copiar texto en la superposición."
+        | "Téléchargez d’abord le lecteur : cliquez sur Copier le texte dans l’overlay."
+        | "Zuerst Texterkennung laden: Text kopieren im Overlay wählen."
+        | "Obtenha o leitor de texto primeiro: pressione Copiar texto na sobreposição.";
     pill_no_text: "No text found in the selection."
-        | "لم يُعثر على نص في التحديد.";
+        | "لم يُعثر على نص في التحديد."
+        | "No se encontró texto en la selección."
+        | "Aucun texte trouvé dans la sélection."
+        | "Kein Text in der Auswahl gefunden."
+        | "Nenhum texto encontrado na seleção.";
     chip_drag: "Drag"
-        | "اسحب";
+        | "اسحب"
+        | "Arrastrar"
+        | "Glisser"
+        | "Ziehen"
+        | "Arrastar";
     lc_about: "{} (about {} MB)"
-        | "{} (حوالي {} MB)";
+        | "{} (حوالي {} MB)"
+        | "{} (aprox. {} MB)"
+        | "{} (environ {} Mo)"
+        | "{} (ca. {} MB)"
+        | "{} (cerca de {} MB)";
     lc_resume: "Resume"
-        | "استئناف";
+        | "استئناف"
+        | "Reanudar"
+        | "Reprendre"
+        | "Fortsetzen"
+        | "Retomar";
     lc_pause: "Pause"
-        | "إيقاف مؤقت";
+        | "إيقاف مؤقت"
+        | "Pausar"
+        | "Pause"
+        | "Pausieren"
+        | "Pausar";
     lc_hide: "Hide"
-        | "إخفاء";
+        | "إخفاء"
+        | "Ocultar"
+        | "Masquer"
+        | "Ausblenden"
+        | "Ocultar";
     lc_failed: "Download failed: {}"
-        | "فشل التنزيل: {}";
+        | "فشل التنزيل: {}"
+        | "Error de descarga: {}"
+        | "Échec du téléchargement : {}"
+        | "Download fehlgeschlagen: {}"
+        | "Falha ao baixar: {}";
     lc_needs: "Live translate needs {}. Download it? Nothing you translate leaves your PC."
-        | "تحتاج الترجمة الحية إلى {}. هل تريد تنزيله؟ لا يغادر ما تترجمه جهازك.";
+        | "تحتاج الترجمة الحية إلى {}. هل تريد تنزيله؟ لا يغادر ما تترجمه جهازك."
+        | "Traducción en vivo necesita {}. ¿Descargarlo? Nada de lo que traduces sale de tu PC."
+        | "Traduction en direct requiert {}. Télécharger ? Rien ne quitte votre PC."
+        | "Live-Übersetzung benötigt {}. Herunterladen? Übersetztes bleibt auf diesem PC."
+        | "Tradução ao vivo precisa de {}. Baixar? Nada traduzido sai do seu PC.";
     sg_listening: "Listening… {} s"
-        | "جارٍ الاستماع… {} ث";
+        | "جارٍ الاستماع… {} ث"
+        | "Escuchando… {} s"
+        | "Écoute… {} s"
+        | "Hört zu… {} s"
+        | "Ouvindo… {} s";
     sg_identifying: "Identifying…"
-        | "جارٍ التعرّف…";
+        | "جارٍ التعرّف…"
+        | "Identificando…"
+        | "Identification…"
+        | "Wird erkannt…"
+        | "Identificando…";
     win_t_live: "OpenCircle live translate"
-        | "الترجمة الحية في OpenCircle";
+        | "الترجمة الحية في OpenCircle"
+        | "Traducción en vivo de OpenCircle"
+        | "Traduction en direct OpenCircle"
+        | "OpenCircle Live-Übersetzung"
+        | "Tradução ao vivo do OpenCircle";
     win_t_live_ctl: "OpenCircle live translate controls"
-        | "عناصر تحكم الترجمة الحية في OpenCircle";
+        | "عناصر تحكم الترجمة الحية في OpenCircle"
+        | "Controles de Traducción en vivo de OpenCircle"
+        | "Contrôles Traduction en direct OpenCircle"
+        | "OpenCircle Live-Übersetzung Steuerung"
+        | "Controles da Tradução ao vivo do OpenCircle";
     win_t_chat: "OpenCircle AI"
-        | "ذكاء OpenCircle";
+        | "ذكاء OpenCircle"
+        | "OpenCircle AI"
+        | "OpenCircle AI"
+        | "OpenCircle AI"
+        | "OpenCircle AI";
     live_note: "Games must run borderless or windowed"
-        | "يجب تشغيل الألعاب بلا إطار أو في نافذة";
+        | "يجب تشغيل الألعاب بلا إطار أو في نافذة"
+        | "Los juegos deben ejecutarse sin bordes o en ventana"
+        | "Les jeux doivent être en fenêtré ou sans bordure"
+        | "Spiele müssen rahmenlos oder im Fenster laufen"
+        | "Jogos devem rodar em janela ou sem bordas";
     // added for the model update (the lighter OptimaMT decoders, 2026-11-11)
     tp_updating: "Updating the translation model · {} of {}"
-        | "جارٍ تحديث نموذج الترجمة · {} من {}";
+        | "جارٍ تحديث نموذج الترجمة · {} من {}"
+        | "Actualizando modelo de traducción · {} de {}"
+        | "Mise à jour du modèle de traduction · {} sur {}"
+        | "Übersetzungsmodell wird aktualisiert · {} von {}"
+        | "Atualizando modelo de tradução · {} de {}";
     tp_update_paused: "Model update paused · it continues next time"
-        | "توقّف تحديث النموذج مؤقتًا · يُستأنف في المرة القادمة";
+        | "توقّف تحديث النموذج مؤقتًا · يُستأنف في المرة القادمة"
+        | "Actualización pausada · continúa la próxima vez"
+        | "Mise à jour en pause · reprendra la prochaine fois"
+        | "Modell-Update pausiert · wird nächstes Mal fortgesetzt"
+        | "Atualização do modelo pausada · continua na próxima vez";
     tr_models: "Translation models"
-        | "نماذج الترجمة";
+        | "نماذج الترجمة"
+        | "Modelos de traducción"
+        | "Modèles de traduction"
+        | "Übersetzungsmodelle"
+        | "Modelos de tradução";
     tr_models_old: "{} of {} are an older, heavier version"
-        | "{} من أصل {} نسخة أقدم وأثقل";
+        | "{} من أصل {} نسخة أقدم وأثقل"
+        | "{} de {} son una versión anterior más pesada"
+        | "{} sur {} sont d’une version plus ancienne et lourde"
+        | "{} von {} sind eine ältere, größere Version"
+        | "{} de {} são de uma versão antiga e mais pesada";
     tr_models_update: "Update now (about {})"
-        | "التحديث الآن (نحو {})";
+        | "التحديث الآن (نحو {})"
+        | "Actualizar ahora (aprox. {})"
+        | "Mettre à jour (environ {})"
+        | "Jetzt aktualisieren (ca. {})"
+        | "Atualizar agora (cerca de {})";
     tr_models_updating: "Updating · {} of {}"
-        | "جارٍ التحديث · {} من {}";
+        | "جارٍ التحديث · {} من {}"
+        | "Actualizando · {} de {}"
+        | "Mise à jour · {} sur {}"
+        | "Aktualisierung · {} von {}"
+        | "Atualizando · {} de {}";
     tr_models_current: "Your translation models are up to date."
-        | "نماذج الترجمة لديك محدّثة.";
+        | "نماذج الترجمة لديك محدّثة."
+        | "Tus modelos de traducción están al día."
+        | "Vos modèles de traduction sont à jour."
+        | "Übersetzungsmodelle sind aktuell."
+        | "Seus modelos de tradução estão atualizados.";
     tr_optima: "Local translation runs on OptimaMT models stored on this PC. Credits are in About."
-        | "تعمل الترجمة المحلية بنماذج OptimaMT المخزّنة على جهازك. الشكر في «حول».";
+        | "تعمل الترجمة المحلية بنماذج OptimaMT المخزّنة على جهازك. الشكر في «حول»."
+        | "La traducción local usa modelos OptimaMT en este PC. Créditos en Acerca de."
+        | "La traduction locale utilise les modèles OptimaMT sur ce PC. Crédits dans À propos."
+        | "Lokale Übersetzung nutzt OptimaMT-Modelle auf diesem PC. Hinweise unter Über."
+        | "A tradução local usa modelos OptimaMT salvos neste PC. Créditos em Sobre.";
     tr_optima_link: "OptimaMT on Hugging Face"
-        | "OptimaMT على Hugging Face";
+        | "OptimaMT على Hugging Face"
+        | "OptimaMT en Hugging Face"
+        | "OptimaMT sur Hugging Face"
+        | "OptimaMT auf Hugging Face"
+        | "OptimaMT no Hugging Face";
     // the per-game glossary (0.2.0, planning #13)
     gl_tip: "Glossary"
-        | "قاموس المصطلحات";
+        | "قاموس المصطلحات"
+        | "Glosario"
+        | "Glossaire"
+        | "Glossar"
+        | "Glossário";
     gl_tip_on: "Glossary: {}"
-        | "قاموس المصطلحات: {}";
+        | "قاموس المصطلحات: {}"
+        | "Glosario: {}"
+        | "Glossaire : {}"
+        | "Glossar: {}"
+        | "Glossário: {}";
     gl_none: "None"
-        | "بدون";
+        | "بدون"
+        | "Ninguno"
+        | "Aucun"
+        | "Keines"
+        | "Nenhum";
     gl_new: "New glossary"
-        | "قاموس جديد";
+        | "قاموس جديد"
+        | "Nuevo glosario"
+        | "Nouveau glossaire"
+        | "Neues Glossar"
+        | "Novo glossário";
     gl_edit: "Edit glossaries…"
-        | "تحرير القواميس…";
+        | "تحرير القواميس…"
+        | "Editar glosarios…"
+        | "Modifier les glossaires…"
+        | "Glossare bearbeiten…"
+        | "Editar glossários…";
     gl_row: "Glossary"
-        | "قاموس المصطلحات";
+        | "قاموس المصطلحات"
+        | "Glosario"
+        | "Glossaire"
+        | "Glossar"
+        | "Glossário";
     gl_row_desc: "A game's names and terms, kept as they are or always translated the same way"
-        | "أسماء ومصطلحات لعبة، تبقى كما هي أو تُترجم دائمًا بالطريقة نفسها";
+        | "أسماء ومصطلحات لعبة، تبقى كما هي أو تُترجم دائمًا بالطريقة نفسها"
+        | "Nombres y términos de un juego, conservados tal cual o traducidos siempre igual"
+        | "Noms et termes d’un jeu, gardés tels quels ou toujours traduits pareil"
+        | "Spielnamen und Begriffe unverändert lassen oder immer gleich übersetzen"
+        | "Nomes e termos de um jogo, mantidos como estão ou traduzidos sempre igual";
     gl_edit_btn: "Edit"
-        | "تحرير";
+        | "تحرير"
+        | "Editar"
+        | "Modifier"
+        | "Bearbeiten"
+        | "Editar";
     gl_choice: "{} · {}"
+        | "{} · {}"
+        | "{} · {}"
+        | "{} · {}"
+        | "{} · {}"
         | "{} · {}";
     gl_terms_one: "1 term"
-        | "مصطلح واحد";
+        | "مصطلح واحد"
+        | "1 término"
+        | "1 terme"
+        | "1 Begriff"
+        | "1 termo";
     gl_terms_two: "2 terms"
-        | "مصطلحان";
+        | "مصطلحان"
+        | "2 términos"
+        | "2 termes"
+        | "2 Begriffe"
+        | "2 termos";
     gl_terms_few: "{} terms"
-        | "{} مصطلحات";
+        | "{} مصطلحات"
+        | "{} términos"
+        | "{} termes"
+        | "{} Begriffe"
+        | "{} termos";
     gl_terms_many: "{} terms"
-        | "{} مصطلحًا";
+        | "{} مصطلحًا"
+        | "{} términos"
+        | "{} termes"
+        | "{} Begriffe"
+        | "{} termos";
     gl_delete_glossary: "Delete glossary"
-        | "حذف القاموس";
+        | "حذف القاموس"
+        | "Eliminar glosario"
+        | "Supprimer le glossaire"
+        | "Glossar löschen"
+        | "Excluir glossário";
     gl_crumb: "Glossaries"
-        | "القواميس";
+        | "القواميس"
+        | "Glosarios"
+        | "Glossaires"
+        | "Glossare"
+        | "Glossários";
     gl_rename: "Rename"
-        | "إعادة تسمية";
+        | "إعادة تسمية"
+        | "Renombrar"
+        | "Renommer"
+        | "Umbenennen"
+        | "Renomear";
     gl_import: "Import…"
-        | "استيراد…";
+        | "استيراد…"
+        | "Importar…"
+        | "Importer…"
+        | "Importieren…"
+        | "Importar…";
     gl_export: "Export…"
-        | "تصدير…";
+        | "تصدير…"
+        | "Exportar…"
+        | "Exporter…"
+        | "Exportieren…"
+        | "Exportar…";
     gl_delete: "Delete"
-        | "حذف";
+        | "حذف"
+        | "Eliminar"
+        | "Supprimer"
+        | "Löschen"
+        | "Excluir";
     gl_delete_q: "Delete the glossary “{}”?"
-        | "حذف القاموس «{}»؟";
+        | "حذف القاموس «{}»؟"
+        | "¿Eliminar el glosario “{}”?"
+        | "Supprimer le glossaire “{}” ?"
+        | "Glossar “{}” löschen?"
+        | "Excluir o glossário “{}”?";
     gl_name: "Glossary name"
-        | "اسم القاموس";
+        | "اسم القاموس"
+        | "Nombre del glosario"
+        | "Nom du glossaire"
+        | "Glossarname"
+        | "Nome do glossário";
     gl_windows: "Use for windows named"
-        | "استخدمه للنوافذ المسمّاة";
+        | "استخدمه للنوافذ المسمّاة"
+        | "Usar en ventanas llamadas"
+        | "Pour les fenêtres nommées"
+        | "Für Fenster mit Titel"
+        | "Usar em janelas chamadas";
     gl_windows_desc: "Window titles that pick this glossary by themselves, separated by commas"
-        | "عناوين نوافذ تختار هذا القاموس تلقائيًا، تفصل بينها فواصل";
+        | "عناوين نوافذ تختار هذا القاموس تلقائيًا، تفصل بينها فواصل"
+        | "Títulos de ventana que activan este glosario automáticamente, separados por comas"
+        | "Titres de fenêtres sélectionnant ce glossaire automatiquement, séparés par des virgules"
+        | "Fenstertitel, die dieses Glossar automatisch wählen (kommagetrennt)"
+        | "Títulos de janela que ativam este glossário sozinhos, separados por vírgula";
     gl_search: "Search terms"
-        | "ابحث في المصطلحات";
+        | "ابحث في المصطلحات"
+        | "Buscar términos"
+        | "Rechercher des termes"
+        | "Begriffe suchen"
+        | "Pesquisar termos";
     gl_add: "Add term"
-        | "إضافة مصطلح";
+        | "إضافة مصطلح"
+        | "Añadir término"
+        | "Ajouter un terme"
+        | "Begriff hinzufügen"
+        | "Adicionar termo";
     gl_col_screen: "On screen"
-        | "على الشاشة";
+        | "على الشاشة"
+        | "En pantalla"
+        | "À l’écran"
+        | "Auf Bildschirm"
+        | "Na tela";
     gl_kept: "Kept as is"
-        | "يبقى كما هو";
+        | "يبقى كما هو"
+        | "Sin traducir"
+        | "Gardé tel quel"
+        | "Unverändert"
+        | "Mantido como está";
     gl_removed: "Term removed"
-        | "أُزيل المصطلح";
+        | "أُزيل المصطلح"
+        | "Término eliminado"
+        | "Terme retiré"
+        | "Begriff entfernt"
+        | "Termo removido";
     gl_undo: "Undo"
-        | "تراجع";
+        | "تراجع"
+        | "Deshacer"
+        | "Annuler"
+        | "Rückgängig"
+        | "Desfazer";
     gl_merged: "{} terms added · {} kept yours · {} duplicates"
-        | "أضيفت {} مصطلحات · بقيت {} من مصطلحاتك · {} مكرّرة";
+        | "أضيفت {} مصطلحات · بقيت {} من مصطلحاتك · {} مكرّرة"
+        | "{} añadidos · {} tuyos conservados · {} duplicados"
+        | "{} termes ajoutés · {} conservés · {} doublons"
+        | "{} Begriffe hinzugefügt · {} eigene behalten · {} Duplikate"
+        | "{} termos adicionados · {} mantidos · {} duplicados";
     gl_too_big: "Importing would make this glossary too big (at most 5,000 terms and 1 MB). Nothing was changed."
-        | "سيصبح هذا القاموس أكبر من الحد المسموح (5000 مصطلح و1 ميغابايت). لم يتغير شيء.";
+        | "سيصبح هذا القاموس أكبر من الحد المسموح (5000 مصطلح و1 ميغابايت). لم يتغير شيء."
+        | "Importar haría este glosario demasiado grande (máx. 5,000 términos y 1 MB). No se cambió nada."
+        | "L’importation dépasserait la limite (5 000 termes et 1 Mo max). Rien n’a été modifié."
+        | "Import würde das Glossar zu groß machen (max. 5.000 Begriffe und 1 MB). Nichts geändert."
+        | "Importar deixaria este glossário grande demais (máx. 5.000 termos e 1 MB). Nada foi alterado.";
     gl_more_rows: "{} more terms: search to narrow the list"
-        | "{} مصطلحات أخرى: ابحث لتضييق القائمة";
+        | "{} مصطلحات أخرى: ابحث لتضييق القائمة"
+        | "{} términos más: busca para filtrar la lista"
+        | "{} autres termes : recherchez pour filtrer"
+        | "{} weitere Begriffe: zum Eingrenzen suchen"
+        | "Mais {} termos: pesquise para filtrar";
     gl_hint: "Leave the translation empty to keep a name as it is."
-        | "اترك الترجمة فارغة لإبقاء الاسم كما هو.";
+        | "اترك الترجمة فارغة لإبقاء الاسم كما هو."
+        | "Deja la traducción vacía para conservar un nombre tal cual."
+        | "Laissez la traduction vide pour garder un nom tel quel."
+        | "Übersetzung leer lassen, um Namen unverändert zu behalten."
+        | "Deixe a tradução vazia para manter o nome como está.";
     gl_empty: "No terms yet"
-        | "لا مصطلحات بعد";
+        | "لا مصطلحات بعد"
+        | "Aún no hay términos"
+        | "Aucun terme"
+        | "Noch keine Begriffe"
+        | "Sem termos ainda";
     gl_default_name: "New glossary"
-        | "قاموس جديد";
+        | "قاموس جديد"
+        | "Nuevo glosario"
+        | "Nouveau glossaire"
+        | "Neues Glossar"
+        | "Novo glossário";
     gl_failed: "Could not use the file: {}"
-        | "تعذّر استخدام الملف: {}";
+        | "تعذّر استخدام الملف: {}"
+        | "No se pudo usar el archivo: {}"
+        | "Impossible d’utiliser le fichier : {}"
+        | "Datei konnte nicht verwendet werden: {}"
+        | "Não foi possível usar o arquivo: {}";
     dlg_gl_open: "Import a glossary"
-        | "استيراد قاموس";
+        | "استيراد قاموس"
+        | "Importar un glosario"
+        | "Importer un glossaire"
+        | "Glossar importieren"
+        | "Importar glossário";
     dlg_gl_save: "Export the glossary"
-        | "تصدير القاموس";
+        | "تصدير القاموس"
+        | "Exportar el glosario"
+        | "Exporter le glossaire"
+        | "Glossar exportieren"
+        | "Exportar glossário";
     gl_add_card: "Add to glossary"
-        | "إضافة إلى القاموس";
+        | "إضافة إلى القاموس"
+        | "Añadir al glosario"
+        | "Ajouter au glossaire"
+        | "Zum Glossar hinzufügen"
+        | "Adicionar ao glossário";
     gl_keep: "Keep as is"
-        | "يبقى كما هو";
+        | "يبقى كما هو"
+        | "Dejar tal cual"
+        | "Garder tel quel"
+        | "Unverändert"
+        | "Manter como está";
     gl_always: "Always as"
-        | "دائمًا";
+        | "دائمًا"
+        | "Siempre como"
+        | "Toujours comme"
+        | "Immer als"
+        | "Sempre como";
     gl_in_glossary: "In"
-        | "في";
+        | "في"
+        | "En"
+        | "Dans"
+        | "In"
+        | "Em";
     gl_save_tag: "“{}” saved · {}"
-        | "حُفظ «{}» · {}";
+        | "حُفظ «{}» · {}"
+        | "“{}” guardado · {}"
+        | "“{}” enregistré · {}"
+        | "“{}” gespeichert · {}"
+        | "“{}” salvo · {}";
     gl_names: "Names seen often"
-        | "أسماء تتكرر";
+        | "أسماء تتكرر"
+        | "Nombres frecuentes"
+        | "Noms fréquents"
+        | "Häufige Namen"
+        | "Nomes frequentes";
     gl_names_tip: "{} · {} names to review"
-        | "{} · {} أسماء للمراجعة";
+        | "{} · {} أسماء للمراجعة"
+        | "{} · {} nombres por revisar"
+        | "{} · {} noms à vérifier"
+        | "{} · {} Namen zum Prüfen"
+        | "{} · {} nomes para revisar";
     gl_translate_as: "Translate as…"
-        | "ترجمتها إلى…";
+        | "ترجمتها إلى…"
+        | "Traducir como…"
+        | "Traduire par…"
+        | "Übersetzen als…"
+        | "Traduzir como…";
     gl_reject: "Reject"
-        | "رفض";
+        | "رفض"
+        | "Rechazar"
+        | "Rejeter"
+        | "Ablehnen"
+        | "Rejeitar";
     gl_sug_save: "Save"
-        | "حفظ";
+        | "حفظ"
+        | "Guardar"
+        | "Enregistrer"
+        | "Speichern"
+        | "Salvar";
     // added in the Arabic finish (the backend sentences the UI shows, 2026-11-12)
     tx_not_rgba: "The captured picture could not be read."
-        | "تعذّرت قراءة الصورة الملتقطة.";
+        | "تعذّرت قراءة الصورة الملتقطة."
+        | "No se pudo leer la imagen capturada."
+        | "Impossible de lire l’image capturée."
+        | "Erfasstes Bild konnte nicht gelesen werden."
+        | "Não foi possível ler a imagem capturada.";
     tx_nothing_there: "Nothing to translate there."
-        | "لا يوجد ما يُترجم هناك.";
+        | "لا يوجد ما يُترجم هناك."
+        | "No hay nada que traducir ahí."
+        | "Rien à traduire ici."
+        | "Dort gibt es nichts zu übersetzen."
+        | "Nada para traduzir aí.";
     lv_capture_failed: "Couldn't capture the screen: {}"
-        | "تعذّر التقاط الشاشة: {}";
+        | "تعذّر التقاط الشاشة: {}"
+        | "No se pudo capturar la pantalla: {}"
+        | "Impossible de capturer l’écran : {}"
+        | "Bildschirm konnte nicht erfasst werden: {}"
+        | "Não foi possível capturar a tela: {}";
     sh_title: "OpenCircle capture"
-        | "لقطة OpenCircle";
+        | "لقطة OpenCircle"
+        | "Captura de OpenCircle"
+        | "Capture OpenCircle"
+        | "OpenCircle-Aufnahme"
+        | "Captura do OpenCircle";
     lc_what_ocr: "the {} text-recognition model"
-        | "نموذج التعرّف على النص ({})";
+        | "نموذج التعرّف على النص ({})"
+        | "el modelo de reconocimiento de texto {}"
+        | "le modèle de reconnaissance de texte {}"
+        | "das {}-Texterkennungsmodell"
+        | "o modelo de reconhecimento de texto {}";
     lc_what_pair: "the {} → {} local translation model"
-        | "نموذج الترجمة المحلي {} ← {}";
+        | "نموذج الترجمة المحلي {} ← {}"
+        | "el modelo de traducción local {} → {}"
+        | "le modèle de traduction locale {} → {}"
+        | "das lokale Übersetzungsmodell {} → {}"
+        | "o modelo de tradução local {} → {}";
     sc_latin: "Latin"
-        | "اللاتينية";
+        | "اللاتينية"
+        | "latino"
+        | "latin"
+        | "Lateinisch"
+        | "Latino";
     sc_arabic: "Arabic"
-        | "العربية";
+        | "العربية"
+        | "árabe"
+        | "arabe"
+        | "Arabisch"
+        | "Árabe";
     sc_cyrillic: "Cyrillic"
-        | "السيريلية";
+        | "السيريلية"
+        | "cirílico"
+        | "cyrillique"
+        | "Kyrillisch"
+        | "Cirílico";
     sc_cjk: "Chinese and Japanese"
-        | "الصينية واليابانية";
+        | "الصينية واليابانية"
+        | "chino y japonés"
+        | "chinois et japonais"
+        | "Chinesisch und Japanisch"
+        | "Chinês e japonês";
     ai_bad_provider: "Your AI provider setting \"{}\" isn't recognised. Fix it in Settings > Ask AI."
-        | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف. أصلحه في الإعدادات > اسأل الذكاء الاصطناعي.";
+        | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف. أصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
+        | "No se reconoce tu proveedor de AI \"{}\". Corrígelo en Configuración > Preguntar a la AI."
+        | "Fournisseur AI \"{}\" non reconnu. Corrigez-le dans Paramètres > Demander à l’AI."
+        | "AI-Anbieter \"{}\" nicht erkannt. In Einstellungen > AI fragen korrigieren."
+        | "O provedor de AI \"{}\" não é reconhecido. Corrija em Configurações > Perguntar à AI.";
     ai_unreadable: "Your settings file couldn't be read; AI is off until you fix it in Settings > Ask AI."
-        | "تعذّرت قراءة ملف الإعدادات؛ الذكاء الاصطناعي متوقف حتى تصلحه في الإعدادات > اسأل الذكاء الاصطناعي.";
+        | "تعذّرت قراءة ملف الإعدادات؛ الذكاء الاصطناعي متوقف حتى تصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
+        | "No se leyó tu archivo de configuración; la AI queda inactiva hasta corregirlo en Configuración > Preguntar a la AI."
+        | "Fichier de paramètres illisible ; l’AI est désactivée jusqu’à correction dans Paramètres > Demander à l’AI."
+        | "Einstellungsdatei unlesbar; AI bleibt aus bis zur Korrektur in Einstellungen > AI fragen."
+        | "Não foi possível ler suas configurações; a AI fica desativada até corrigir em Configurações > Perguntar à AI.";
     ai_nothing_sent: "Nothing was sent anywhere."
-        | "لم يُرسَل شيء إلى أي مكان.";
+        | "لم يُرسَل شيء إلى أي مكان."
+        | "No se envió nada a ningún sitio."
+        | "Rien n’a été envoyé."
+        | "Nichts wurde gesendet."
+        | "Nada foi enviado.";
     ai_needs_key: "This needs an AI provider with an API key: Google AI Mode in your browser cannot send text back.\n\nIn Settings > Ask AI choose AI provider, pick yours and add your key."
-        | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API: لا يستطيع وضع Google AI في متصفحك إرسال النص عائدًا.\n\nفي الإعدادات > اسأل الذكاء الاصطناعي اختر مزوّد الذكاء الاصطناعي ثم أضف مفتاحك.";
+        | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API: لا يستطيع وضع Google AI في متصفحك إرسال النص عائدًا.\n\nفي الإعدادات > اسأل الذكاء الاصطناعي اختر مزوّد الذكاء الاصطناعي ثم أضف مفتاحك."
+        | "Esto necesita un proveedor de AI con clave de API: Google AI Mode en tu navegador no puede devolver texto.\n\nEn Configuración > Preguntar a la AI elige Proveedor de AI, selecciona el tuyo y añade tu clave."
+        | "Requiert un fournisseur AI avec clé API : Google AI Mode dans votre navigateur ne renvoie pas de texte.\n\nDans Paramètres > Demander à l’AI, choisissez un fournisseur et ajoutez votre clé."
+        | "Erfordert einen AI-Anbieter mit API-Schlüssel: Google AI Mode im Browser kann keinen Text zurücksenden.\n\nUnter Einstellungen > AI fragen einen AI-Anbieter wählen und Schlüssel hinzufügen."
+        | "Isso exige um provedor de AI com chave de API: o Google AI Mode no navegador não pode retornar texto.\n\nEm Configurações > Perguntar à AI, escolha o provedor de AI e adicione sua chave.";
     ai_not_set_up: "AI is not set up yet: {}."
-        | "لم يُعدّ الذكاء الاصطناعي بعد: {}.";
+        | "لم يُعدّ الذكاء الاصطناعي بعد: {}."
+        | "La AI aún no está configurada: {}."
+        | "AI non configurée : {}."
+        | "AI ist noch nicht eingerichtet: {}."
+        | "AI não configurada: {}.";
     ai_no_key: "no API key is saved"
-        | "لا يوجد مفتاح API محفوظ";
+        | "لا يوجد مفتاح API محفوظ"
+        | "sin clave de API guardada"
+        | "aucune clé API enregistrée"
+        | "kein API-Schlüssel gespeichert"
+        | "nenhuma chave de API salva";
     ai_no_endpoint: "no endpoint (base_url) is set"
-        | "لم يُحدَّد عنوان الخادم (base_url)";
+        | "لم يُحدَّد عنوان الخادم (base_url)"
+        | "no se definió un endpoint (base_url)"
+        | "aucun serveur (base_url) défini"
+        | "kein Endpunkt (base_url) gesetzt"
+        | "nenhum endpoint (base_url) definido";
     ai_no_model: "no model is set"
-        | "لم يُحدَّد نموذج";
+        | "لم يُحدَّد نموذج"
+        | "sin modelo elegido"
+        | "aucun modèle défini"
+        | "kein Modell gewählt"
+        | "nenhum modelo definido";
     ai_steps: "1. In {} add:\n{}\n\n2. Save the API key in the system keyring, never in that file.\n{}\n\nThen restart OpenCircle and press A again.\n\nEasier: tray icon > Settings > Ask AI does all of this and needs no restart."
-        | "1. في {} أضف:\n{}\n\n2. احفظ مفتاح API في سلسلة مفاتيح النظام، وليس في ذلك الملف.\n{}\n\nثم أعد تشغيل OpenCircle واضغط A مجددًا.\n\nالأسهل: أيقونة الشريط > الإعدادات > اسأل الذكاء الاصطناعي تفعل كل هذا دون إعادة تشغيل.";
+        | "1. في {} أضف:\n{}\n\n2. احفظ مفتاح API في سلسلة مفاتيح النظام، وليس في ذلك الملف.\n{}\n\nثم أعد تشغيل OpenCircle واضغط A مجددًا.\n\nالأسهل: أيقونة الشريط > الإعدادات > اسأل الذكاء الاصطناعي تفعل كل هذا دون إعادة تشغيل."
+        | "1. En {} añade:\n{}\n\n2. Guarda la clave de API en el llavero del sistema, nunca en ese archivo.\n{}\n\nLuego reinicia OpenCircle y pulsa A otra vez.\n\nMás fácil: bandeja del sistema > Configuración > Preguntar a la AI hace todo sin reiniciar."
+        | "1. Dans {}, ajoutez :\n{}\n\n2. Enregistrez la clé API dans le trousseau système, jamais dans ce fichier.\n{}\n\nPuis redémarrez OpenCircle et appuyez sur A.\n\nPlus simple : zone de notification > Paramètres > Demander à l’AI le fait sans redémarrer."
+        | "1. In {} hinzufügen:\n{}\n\n2. API-Schlüssel im System-Schlüsselbund speichern, nie in dieser Datei.\n{}\n\nDann OpenCircle neu starten und erneut A drücken.\n\nEinfacher: Infobereich-Symbol > Einstellungen > AI fragen erledigt alles ohne Neustart."
+        | "1. Em {} adicione:\n{}\n\n2. Salve a chave de API no chaveiro do sistema, nunca nesse arquivo.\n{}\n\nDepois reinicie o OpenCircle e pressione A novamente.\n\nMais fácil: bandeja do sistema > Configurações > Perguntar à AI faz tudo sem reiniciar.";
     ai_config_file: "the OpenCircle config file"
-        | "ملف إعدادات OpenCircle";
+        | "ملف إعدادات OpenCircle"
+        | "el archivo config de OpenCircle"
+        | "le fichier de config OpenCircle"
+        | "der OpenCircle-Konfigurationsdatei"
+        | "arquivo de configuração do OpenCircle";
     ai_keyring_linux: "In a terminal: {}\nthen paste the key."
-        | "في الطرفية: {}\nثم الصق المفتاح.";
+        | "في الطرفية: {}\nثم الصق المفتاح."
+        | "En una terminal: {}\ny luego pega la clave."
+        | "Dans un terminal : {}\npuis collez la clé."
+        | "Im Terminal: {}\ndann den Schlüssel einfügen."
+        | "No terminal: {}\ndepois cole a chave.";
     ai_keyring_windows: "Credential Manager > Windows Credentials > Add a generic credential:\naddress {}.opencircle, user name {}, password = the key."
-        | "مدير بيانات الاعتماد > بيانات اعتماد Windows > إضافة بيانات اعتماد عامة:\nالعنوان {}.opencircle، اسم المستخدم {}، كلمة المرور = المفتاح.";
+        | "مدير بيانات الاعتماد > بيانات اعتماد Windows > إضافة بيانات اعتماد عامة:\nالعنوان {}.opencircle، اسم المستخدم {}، كلمة المرور = المفتاح."
+        | "Administrador de credenciales > Credenciales de Windows > Agregar una credencial genérica:\ndirección {}.opencircle, usuario {}, contraseña = la clave."
+        | "Gestionnaire d’identification > Informations d’identification Windows > Ajouter :\nadresse {}.opencircle, utilisateur {}, mot de passe = la clé."
+        | "Anmeldeinformationsverwaltung > Windows-Anmeldeinformationen > Generische Anmeldeinformationen hinzufügen:\nAdresse {}.opencircle, Benutzername {}, Kennwort = Schlüssel."
+        | "Gerenciador de Credenciais > Credenciais do Windows > Adicionar credencial genérica:\nendereço {}.opencircle, usuário {}, senha = a chave.";
     ai_keyring_other: "Service \"opencircle\", account \"{}\"."
-        | "الخدمة «opencircle»، الحساب «{}».";
+        | "الخدمة «opencircle»، الحساب «{}»."
+        | "Servicio \"opencircle\", cuenta \"{}\"."
+        | "Service \"opencircle\", compte \"{}\"."
+        | "Dienst \"opencircle\", Konto \"{}\"."
+        | "Serviço \"opencircle\", conta \"{}\".";
     k_managed_gnome: "Your desktop manages this shortcut: change it in Settings → Apps → OpenCircle → Global Shortcuts"
-        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من الإعدادات ← التطبيقات ← OpenCircle ← الاختصارات العامة";
+        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من الإعدادات ← التطبيقات ← OpenCircle ← الاختصارات العامة"
+        | "Tu escritorio gestiona este atajo: cámbialo en Configuración → Aplicaciones → OpenCircle → Atajos globales"
+        | "Raccourci géré par votre bureau : modifiez-le dans Paramètres → Applications → OpenCircle → Raccourcis globaux"
+        | "Desktop verwaltet dieses Tastenkürzel: ändern unter Einstellungen → Apps → OpenCircle → Globale Tastenkürzel"
+        | "Seu desktop gerencia este atalho: altere em Configurações → Aplicativos → OpenCircle → Atalhos globais";
     k_managed_kde: "Your desktop manages this shortcut: change it in System Settings → Shortcuts → OpenCircle"
-        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات النظام ← الاختصارات ← OpenCircle";
+        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات النظام ← الاختصارات ← OpenCircle"
+        | "Tu escritorio gestiona este atajo: cámbialo en Preferencias del sistema → Atajos → OpenCircle"
+        | "Raccourci géré par votre bureau : modifiez-le dans Configuration du système → Raccourcis → OpenCircle"
+        | "Desktop verwaltet dieses Tastenkürzel: ändern unter Systemeinstellungen → Kurzbefehle → OpenCircle"
+        | "Seu desktop gerencia este atalho: altere em Configurações do sistema → Atalhos → OpenCircle";
     k_managed_other: "Your desktop manages this shortcut: change it in its keyboard shortcut settings"
-        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات اختصارات لوحة المفاتيح فيه";
+        | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات اختصارات لوحة المفاتيح فيه"
+        | "Tu escritorio gestiona este atajo: cámbialo en su configuración de atajos de teclado"
+        | "Raccourci géré par votre bureau : modifiez-le dans ses paramètres de raccourcis clavier"
+        | "Desktop verwaltet dieses Tastenkürzel: in den Tastenkürzel-Einstellungen ändern"
+        | "Seu desktop gerencia este atalho: altere nas configurações de atalhos de teclado";
     reading_count: "Reading text · {} of {} lines"
-        | "جارٍ قراءة النص · {} من {} سطرًا";
+        | "جارٍ قراءة النص · {} من {} سطرًا"
+        | "Leyendo texto · {} de {} líneas"
+        | "Lecture de texte · {} sur {} lignes"
+        | "Texterkennung · {} von {} Zeilen"
+        | "Lendo texto · {} de {} linhas";
     no_text: "No text found on this screen"
-        | "لم يُعثر على نص في هذه الشاشة";
+        | "لم يُعثر على نص في هذه الشاشة"
+        | "No se encontró texto en esta pantalla"
+        | "Aucun texte trouvé sur cet écran"
+        | "Kein Text auf diesem Bildschirm gefunden"
+        | "Nenhum texto encontrado nesta tela";
     md_read_arabic: "Read Arabic text"
-        | "قراءة النص العربي";
+        | "قراءة النص العربي"
+        | "Leer texto árabe"
+        | "Lire le texte arabe"
+        | "Arabischen Text erkennen"
+        | "Ler texto em árabe";
     md_read_cyrillic: "Read Cyrillic text"
-        | "قراءة النص السيريلي";
+        | "قراءة النص السيريلي"
+        | "Leer texto cirílico"
+        | "Lire le texte cyrillique"
+        | "Kyrillischen Text erkennen"
+        | "Ler texto em cirílico";
     md_read_cjk: "Read Chinese and Japanese text"
-        | "قراءة النص الصيني والياباني";
+        | "قراءة النص الصيني والياباني"
+        | "Leer texto chino y japonés"
+        | "Lire le texte chinois et japonais"
+        | "Chinesischen und japanischen Text erkennen"
+        | "Ler texto em chinês e japonês";
     st_menu_file: "File"
-        | "ملف";
+        | "ملف"
+        | "Archivo"
+        | "Fichier"
+        | "Datei"
+        | "Arquivo";
     st_menu_edit: "Edit"
-        | "تحرير";
+        | "تحرير"
+        | "Editar"
+        | "Édition"
+        | "Bearbeiten"
+        | "Editar";
     st_menu_view: "View"
-        | "عرض";
+        | "عرض"
+        | "Ver"
+        | "Affichage"
+        | "Ansicht"
+        | "Exibir";
     st_new_snip: "New snip"
-        | "لقطة جديدة";
+        | "لقطة جديدة"
+        | "Nuevo Snip"
+        | "Nouveau Snip"
+        | "Neuer Snip"
+        | "Novo snip";
     st_save_as: "Save as…"
-        | "حفظ باسم…";
+        | "حفظ باسم…"
+        | "Guardar como…"
+        | "Enregistrer sous…"
+        | "Speichern unter…"
+        | "Salvar como…";
     st_copy_picture: "Copy picture"
-        | "نسخ الصورة";
+        | "نسخ الصورة"
+        | "Copiar imagen"
+        | "Copier l’image"
+        | "Bild kopieren"
+        | "Copiar imagem";
     st_prefs: "Preferences…"
-        | "التفضيلات…";
+        | "التفضيلات…"
+        | "Preferencias…"
+        | "Préférences…"
+        | "Einstellungen…"
+        | "Preferências…";
     st_shortcuts: "Keyboard shortcuts"
-        | "اختصارات لوحة المفاتيح";
+        | "اختصارات لوحة المفاتيح"
+        | "Atajos de teclado"
+        | "Raccourcis clavier"
+        | "Tastenkürzel"
+        | "Atalhos de teclado";
     st_close: "Close"
-        | "إغلاق";
+        | "إغلاق"
+        | "Cerrar"
+        | "Fermer"
+        | "Schließen"
+        | "Fechar";
     st_cut: "Cut"
-        | "قص";
+        | "قص"
+        | "Cortar"
+        | "Couper"
+        | "Ausschneiden"
+        | "Recortar";
     st_duplicate: "Duplicate"
-        | "تكرار";
+        | "تكرار"
+        | "Duplicar"
+        | "Dupliquer"
+        | "Duplizieren"
+        | "Duplicar";
     st_delete: "Delete"
-        | "حذف";
+        | "حذف"
+        | "Eliminar"
+        | "Supprimer"
+        | "Löschen"
+        | "Excluir";
     st_forward: "Bring forward"
-        | "إلى الأمام";
+        | "إلى الأمام"
+        | "Traer adelante"
+        | "Avancer d’un plan"
+        | "Nach vorn"
+        | "Avançar";
     st_backward: "Send backward"
-        | "إلى الخلف";
+        | "إلى الخلف"
+        | "Enviar atrás"
+        | "Reculer d’un plan"
+        | "Nach hinten"
+        | "Recuar";
     st_to_front: "Bring to front"
-        | "إلى الواجهة";
+        | "إلى الواجهة"
+        | "Traer al frente"
+        | "Premier plan"
+        | "Ganz nach vorn"
+        | "Trazer para frente";
     st_to_back: "Send to back"
-        | "إلى الخلفية";
+        | "إلى الخلفية"
+        | "Enviar al fondo"
+        | "Arrière-plan"
+        | "Ganz nach hinten"
+        | "Enviar para trás";
     st_actions_menu: "Actions"
-        | "إجراءات";
+        | "إجراءات"
+        | "Acciones"
+        | "Actions"
+        | "Aktionen"
+        | "Ações";
     st_hide_steps: "Hide the Steps sidebar"
-        | "إخفاء الشريط الجانبي للخطوات";
+        | "إخفاء الشريط الجانبي للخطوات"
+        | "Ocultar panel de Pasos"
+        | "Masquer la barre Étapes"
+        | "Schritte-Seitenleiste ausblenden"
+        | "Ocultar barra de Etapas";
     st_pin_steps: "Keep open · the picture makes room"
-        | "ابقِها مفتوحة · تفسح الصورة المجال";
+        | "ابقِها مفتوحة · تفسح الصورة المجال"
+        | "Mantener abierto · la imagen deja espacio"
+        | "Garder ouverte · l’image laisse la place"
+        | "Offen lassen · Bild macht Platz"
+        | "Manter aberta · a imagem dá espaço";
     st_unpin_steps: "Unpin · slides over the picture"
-        | "إلغاء التثبيت · تنزلق فوق الصورة";
+        | "إلغاء التثبيت · تنزلق فوق الصورة"
+        | "Desfijar · se desliza sobre la imagen"
+        | "Détacher · glisse sur l’image"
+        | "Lösen · gleitet über das Bild"
+        | "Desafixar · desliza sobre a imagem";
     st_step_pictures: "Pictures…"
-        | "صور…";
+        | "صور…"
+        | "Imágenes…"
+        | "Images…"
+        | "Bilder…"
+        | "Imagens…";
     st_step_paste: "Paste"
-        | "لصق";
+        | "لصق"
+        | "Pegar"
+        | "Coller"
+        | "Einfügen"
+        | "Colar";
     st_step_this: "This picture"
-        | "هذه الصورة";
+        | "هذه الصورة"
+        | "Esta imagen"
+        | "Cette image"
+        | "Dieses Bild"
+        | "Esta imagem";
     st_add_step: "Add step"
-        | "إضافة خطوة";
+        | "إضافة خطوة"
+        | "Añadir paso"
+        | "Ajouter une étape"
+        | "Schritt hinzufügen"
+        | "Adicionar etapa";
     st_paste_step: "Paste as step"
-        | "لصق كخطوة";
+        | "لصق كخطوة"
+        | "Pegar como paso"
+        | "Coller comme étape"
+        | "Als Schritt einfügen"
+        | "Colar como etapa";
     st_position: "Position"
-        | "الموضع";
+        | "الموضع"
+        | "Posición"
+        | "Position"
+        | "Position"
+        | "Posição";
     st_more: "More"
-        | "المزيد";
+        | "المزيد"
+        | "Más"
+        | "Plus"
+        | "Mehr"
+        | "Mais";
     st_show_recordings: "Show recordings"
-        | "إظهار التسجيلات";
+        | "إظهار التسجيلات"
+        | "Mostrar grabaciones"
+        | "Afficher les enregistrements"
+        | "Aufnahmen anzeigen"
+        | "Mostrar gravações";
     st_recent_pictures: "Recent pictures"
-        | "الصور الأخيرة";
+        | "الصور الأخيرة"
+        | "Imágenes recientes"
+        | "Images récentes"
+        | "Letzte Bilder"
+        | "Imagens recentes";
     st_opacity: "Opacity"
-        | "العتمة";
+        | "العتمة"
+        | "Opacidad"
+        | "Opacité"
+        | "Deckkraft"
+        | "Opacidade";
     st_order: "Order"
-        | "الترتيب";
+        | "الترتيب"
+        | "Orden"
+        | "Ordre"
+        | "Reihenfolge"
+        | "Ordem";
     st_merge: "Merge into picture"
-        | "دمج في الصورة";
+        | "دمج في الصورة"
+        | "Combinar en la imagen"
+        | "Fusionner dans l’image"
+        | "Mit Bild zusammenführen"
+        | "Mesclar na imagem";
     st_n_objects: "{} objects"
-        | "{} كائنات";
+        | "{} كائنات"
+        | "{} objetos"
+        | "{} objets"
+        | "{} Objekte"
+        | "{} objetos";
     st_hint_select: "Click an object to edit it"
-        | "انقر كائنًا لتحريره";
+        | "انقر كائنًا لتحريره"
+        | "Haz clic en un objeto para editarlo"
+        | "Cliquez un objet pour le modifier"
+        | "Objekt zum Bearbeiten anklicken"
+        | "Clique em um objeto para editá-lo";
     st_sc_title: "Keyboard shortcuts"
-        | "اختصارات لوحة المفاتيح";
+        | "اختصارات لوحة المفاتيح"
+        | "Atajos de teclado"
+        | "Raccourcis clavier"
+        | "Tastenkürzel"
+        | "Atalhos de teclado";
     st_sc_copy: "Copy, cut, paste the selection"
-        | "نسخ المحدد وقصه ولصقه";
+        | "نسخ المحدد وقصه ولصقه"
+        | "Copiar, cortar y pegar la selección"
+        | "Copier, couper, coller la sélection"
+        | "Auswahl kopieren, ausschneiden, einfügen"
+        | "Copiar, recortar e colar a seleção";
     st_sc_whole: "Copy the whole picture"
-        | "نسخ الصورة كاملة";
+        | "نسخ الصورة كاملة"
+        | "Copiar toda la imagen"
+        | "Copier toute l’image"
+        | "Ganzes Bild kopieren"
+        | "Copiar a imagem inteira";
     st_sc_dup: "Duplicate, delete, select all"
-        | "تكرار وحذف وتحديد الكل";
+        | "تكرار وحذف وتحديد الكل"
+        | "Duplicar, eliminar, seleccionar todo"
+        | "Dupliquer, supprimer, tout sélectionner"
+        | "Duplizieren, löschen, alles auswählen"
+        | "Duplicar, excluir, selecionar tudo";
     st_sc_undo: "Undo, redo"
-        | "تراجع وإعادة";
+        | "تراجع وإعادة"
+        | "Deshacer, rehacer"
+        | "Annuler, rétablir"
+        | "Rückgängig, Wiederholen"
+        | "Desfazer, refazer";
     st_sc_nudge: "Nudge 1 px, 10 px"
-        | "تحريك 1 بكسل، 10 بكسل";
+        | "تحريك 1 بكسل، 10 بكسل"
+        | "Mover 1 px, 10 px"
+        | "Décaler de 1 px, 10 px"
+        | "1 px / 10 px verschieben"
+        | "Mover 1 px, 10 px";
     st_sc_order: "Bring forward, send backward"
-        | "إلى الأمام وإلى الخلف";
+        | "إلى الأمام وإلى الخلف"
+        | "Traer adelante, enviar atrás"
+        | "Avancer, reculer d’un plan"
+        | "Nach vorn, nach hinten"
+        | "Avançar, recuar";
     st_ui_larger: "Interface larger"
-        | "تكبير الواجهة";
+        | "تكبير الواجهة"
+        | "Interfaz más grande"
+        | "Interface plus grande"
+        | "Oberfläche größer"
+        | "Interface maior";
     st_ui_smaller: "Interface smaller"
-        | "تصغير الواجهة";
+        | "تصغير الواجهة"
+        | "Interfaz más pequeña"
+        | "Interface plus petite"
+        | "Oberfläche kleiner"
+        | "Interface menor";
     st_ui_reset: "Interface size: reset"
-        | "حجم الواجهة: إعادة";
+        | "حجم الواجهة: إعادة"
+        | "Interfaz: restablecer"
+        | "Interface : réinitialiser"
+        | "Oberflächengröße: zurücksetzen"
+        | "Tamanho da interface: redefinir";
     pf_grp_opening: "Opening"
-        | "الفتح";
+        | "الفتح"
+        | "Al abrir"
+        | "Ouverture"
+        | "Öffnen"
+        | "Abertura";
     pf_grp_sidebar: "Steps sidebar"
-        | "الشريط الجانبي للخطوات";
+        | "الشريط الجانبي للخطوات"
+        | "Panel de Pasos"
+        | "Barre Étapes"
+        | "Schritte-Seitenleiste"
+        | "Barra de Etapas";
     pf_grp_closing: "Closing"
-        | "الإغلاق";
+        | "الإغلاق"
+        | "Al cerrar"
+        | "Fermeture"
+        | "Schließen"
+        | "Fechamento";
     pf_grp_theme: "Theme"
-        | "السمة";
+        | "السمة"
+        | "Tema"
+        | "Thème"
+        | "Design"
+        | "Tema";
     pf_grp_where: "Where to save"
-        | "مكان الحفظ";
+        | "مكان الحفظ"
+        | "Dónde guardar"
+        | "Où enregistrer"
+        | "Speicherort"
+        | "Onde salvar";
     pf_grp_file: "The file"
-        | "الملف";
+        | "الملف"
+        | "El archivo"
+        | "Fichier"
+        | "Die Datei"
+        | "Arquivo";
     pf_grp_copy: "Copy"
-        | "النسخ";
+        | "النسخ"
+        | "Copiar"
+        | "Copier"
+        | "Kopieren"
+        | "Copiar";
     pf_grp_paste: "Paste"
-        | "اللصق";
+        | "اللصق"
+        | "Pegar"
+        | "Coller"
+        | "Einfügen"
+        | "Colar";
     pf_grp_drag: "Dragging a picture out"
-        | "سحب الصورة إلى الخارج";
+        | "سحب الصورة إلى الخارج"
+        | "Al arrastrar una imagen fuera"
+        | "Glisser l’image dehors"
+        | "Bild herausziehen"
+        | "Arrastar imagem para fora";
     pf_grp_tools: "Tools"
-        | "الأدوات";
+        | "الأدوات"
+        | "Herramientas"
+        | "Outils"
+        | "Werkzeuge"
+        | "Ferramentas";
     pf_grp_view: "View"
-        | "العرض";
+        | "العرض"
+        | "Ver"
+        | "Affichage"
+        | "Ansicht"
+        | "Exibir";
     pf_grp_commands: "Studio commands"
-        | "أوامر الاستوديو";
+        | "أوامر الاستوديو"
+        | "Comandos de Studio"
+        | "Commandes Studio"
+        | "Studio-Befehle"
+        | "Comandos do Studio";
     pf_grp_fixed: "Editing keys (fixed)"
-        | "مفاتيح التحرير (ثابتة)";
+        | "مفاتيح التحرير (ثابتة)"
+        | "Teclas de edición (fijas)"
+        | "Touches d’édition (fixes)"
+        | "Bearbeitungstasten (fest)"
+        | "Teclas de edição (fixas)";
     pf_sub_general: "How the Studio opens, closes and remembers your work."
-        | "كيف يفتح الاستوديو ويُغلق ويتذكر عملك.";
+        | "كيف يفتح الاستوديو ويُغلق ويتذكر عملك."
+        | "Cómo Studio se abre, se cierra y recuerda tu trabajo."
+        | "Ouverture, fermeture et mémorisation dans Studio."
+        | "Wie Studio öffnet, schließt und Arbeit merkt."
+        | "Como o Studio abre, fecha e lembra seu trabalho.";
     pf_sub_appearance: "The Studio's theme and the canvas behind the picture."
-        | "سمة الاستوديو وخلفية اللوحة خلف الصورة.";
+        | "سمة الاستوديو وخلفية اللوحة خلف الصورة."
+        | "El tema de Studio y el lienzo detrás de la imagen."
+        | "Thème de Studio et toile derrière l’image."
+        | "Studio-Design und Fläche hinter dem Bild."
+        | "O tema do Studio e a tela atrás da imagem.";
     pf_sub_saving: "Where pictures go and what file they become."
-        | "أين تذهب الصور وبأي ملف تُحفظ.";
+        | "أين تذهب الصور وبأي ملف تُحفظ."
+        | "Dónde van las imágenes y qué archivo generan."
+        | "Dossier de destination et format des images."
+        | "Wohin Bilder gehen und in welchem Format."
+        | "Onde as imagens vão e qual arquivo geram.";
     pf_sub_copy: "What copy, paste and dragging a picture out do."
-        | "ما تفعله أوامر النسخ واللصق وسحب الصورة.";
+        | "ما تفعله أوامر النسخ واللصق وسحب الصورة."
+        | "Qué hacen copiar, pegar y arrastrar una imagen fuera."
+        | "Comportement du copier, coller et glisser-déposer."
+        | "Verhalten beim Kopieren, Einfügen und Herausziehen."
+        | "O que copiar, colar e arrastar imagem fazem.";
     pf_sub_editing: "Tools, snapping, zoom and the mouse wheel."
-        | "الأدوات والالتصاق والتكبير وعجلة الفأرة.";
+        | "الأدوات والالتصاق والتكبير وعجلة الفأرة."
+        | "Herramientas, ajuste, zoom y rueda del ratón."
+        | "Outils, magnétisme, zoom et molette."
+        | "Werkzeuge, Einrasten, Zoom und Mausrad."
+        | "Ferramentas, ajuste, zoom e roda do mouse.";
     pf_sub_shortcuts: "Click a key to change it; Esc stops."
-        | "انقر مفتاحاً لتغييره؛ Esc للإيقاف.";
+        | "انقر مفتاحاً لتغييره؛ Esc للإيقاف."
+        | "Haz clic en una tecla para cambiarla; Esc detiene."
+        | "Cliquez une touche pour la modifier ; Esc arrête."
+        | "Taste zum Ändern anklicken; Esc bricht ab."
+        | "Clique em uma tecla para alterar; Esc cancela.";
     pf_key_press: "Press the new keys…"
-        | "اضغط المفاتيح الجديدة…";
+        | "اضغط المفاتيح الجديدة…"
+        | "Pulsa las nuevas teclas…"
+        | "Appuyez sur les touches…"
+        | "Neue Tasten drücken…"
+        | "Pressione as novas teclas…";
     pf_key_none: "Not set"
-        | "غير محدد";
+        | "غير محدد"
+        | "Sin definir"
+        | "Non défini"
+        | "Nicht festgelegt"
+        | "Não definido";
     pf_key_taken: "{} is already used by {}"
-        | "{} مستخدم بالفعل في {}";
+        | "{} مستخدم بالفعل في {}"
+        | "{} ya lo usa {}"
+        | "{} est déjà utilisé par {}"
+        | "{} wird bereits von {} verwendet"
+        | "{} já está em uso por {}";
     pf_key_fixed: "{} is a fixed editing key"
-        | "{} مفتاح تحرير ثابت";
+        | "{} مفتاح تحرير ثابت"
+        | "{} es una tecla de edición fija"
+        | "{} est une touche d’édition fixe"
+        | "{} ist eine feste Bearbeitungstaste"
+        | "{} é uma tecla de edição fixa";
     pf_keys_reset_all: "Reset all keys"
-        | "إعادة كل المفاتيح";
+        | "إعادة كل المفاتيح"
+        | "Restablecer todas las teclas"
+        | "Réinitialiser les touches"
+        | "Alle Tasten zurücksetzen"
+        | "Redefinir teclas";
     pf_settings_tip: "Studio preferences"
-        | "تفضيلات الاستوديو";
+        | "تفضيلات الاستوديو"
+        | "Preferencias de Studio"
+        | "Préférences de Studio"
+        | "Studio-Einstellungen"
+        | "Preferências do Studio";
     st_sc_ui: "Interface size"
-        | "حجم الواجهة";
+        | "حجم الواجهة"
+        | "Tamaño de interfaz"
+        | "Taille de l’interface"
+        | "Oberflächengröße"
+        | "Tamanho da interface";
     st_sc_zoom: "Zoom in, out, fit, 100 %"
-        | "تكبير وتصغير وملاءمة و100 %";
+        | "تكبير وتصغير وملاءمة و100 %"
+        | "Acercar, alejar, ajustar, 100 %"
+        | "Zoom +, -, ajuster, 100 %"
+        | "Zoom +, −, anpassen, 100 %"
+        | "Ampliar, reduzir, ajustar, 100 %";
     st_sc_file: "Open, save, save as"
-        | "فتح وحفظ وحفظ باسم";
+        | "فتح وحفظ وحفظ باسم"
+        | "Abrir, guardar, guardar como"
+        | "Ouvrir, enregistrer, enregistrer sous"
+        | "Öffnen, speichern, speichern unter"
+        | "Abrir, salvar, salvar como";
     st_sc_misc: "New snip, close, settings"
-        | "لقطة جديدة وإغلاق وإعدادات";
+        | "لقطة جديدة وإغلاق وإعدادات"
+        | "Nuevo Snip, cerrar, configuración"
+        | "Nouveau Snip, fermer, paramètres"
+        | "Neuer Snip, schließen, Einstellungen"
+        | "Novo snip, fechar, configurações";
     st_restore_title: "Restore your unsaved work?"
-        | "استعادة عملك غير المحفوظ؟";
+        | "استعادة عملك غير المحفوظ؟"
+        | "¿Restaurar tu trabajo sin guardar?"
+        | "Restaurer le travail non enregistré ?"
+        | "Ungespeicherte Arbeit wiederherstellen?"
+        | "Restaurar trabalho não salvo?";
     st_restore_hint: "OpenCircle closed before this was saved."
-        | "أُغلق OpenCircle قبل حفظ هذا.";
+        | "أُغلق OpenCircle قبل حفظ هذا."
+        | "OpenCircle se cerró antes de guardar esto."
+        | "OpenCircle s’est fermé avant l’enregistrement."
+        | "OpenCircle wurde vor dem Speichern geschlossen."
+        | "O OpenCircle fechou antes de salvar isso.";
     st_restore: "Restore"
-        | "استعادة";
+        | "استعادة"
+        | "Restaurar"
+        | "Restaurer"
+        | "Wiederherstellen"
+        | "Restaurar";
     st_discard: "Discard"
-        | "تجاهل";
+        | "تجاهل"
+        | "Descartar"
+        | "Ignorer"
+        | "Verwerfen"
+        | "Descartar";
     st_actual: "Actual size"
-        | "الحجم الفعلي";
+        | "الحجم الفعلي"
+        | "Tamaño real"
+        | "Taille réelle"
+        | "Originalgröße"
+        | "Tamanho real";
     nav_studio: "OpenCircle Studio"
-        | "استوديو OpenCircle";
+        | "استوديو OpenCircle"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio";
     ss_quick: "Quick widget"
-        | "الأداة السريعة";
+        | "الأداة السريعة"
+        | "Widget rápido"
+        | "Widget rapide"
+        | "Schnell-Widget"
+        | "Widget rápido";
     ss_studio: "Studio"
-        | "الاستوديو";
+        | "الاستوديو"
+        | "Studio"
+        | "Studio"
+        | "Studio"
+        | "Studio";
     ss_open_in: "Open pictures in"
-        | "فتح الصور في";
+        | "فتح الصور في"
+        | "Abrir imágenes en"
+        | "Ouvrir les images dans"
+        | "Bilder öffnen in"
+        | "Abrir imagens em";
     ss_open_in_d: "Where a picture opens after a snip"
-        | "المكان الذي تُفتح فيه الصورة بعد اللقطة";
+        | "المكان الذي تُفتح فيه الصورة بعد اللقطة"
+        | "Dónde se abre una imagen tras un Snip"
+        | "Où ouvrir l’image après un Snip"
+        | "Wo ein Bild nach einem Snip geöffnet wird"
+        | "Onde uma imagem abre após um snip";
     ss_reopen: "Reopen the last picture on start"
-        | "إعادة فتح آخر صورة عند البدء";
+        | "إعادة فتح آخر صورة عند البدء"
+        | "Reabrir la última imagen al iniciar"
+        | "Rouvrir la dernière image au démarrage"
+        | "Letztes Bild beim Start wieder öffnen"
+        | "Reabrir última imagem ao iniciar";
     ss_reopen_d: "The Studio opens with the picture you were editing"
-        | "يفتح الاستوديو بالصورة التي كنت تعدّلها";
+        | "يفتح الاستوديو بالصورة التي كنت تعدّلها"
+        | "Studio se abre con la imagen que estabas editando"
+        | "Studio s’ouvre sur l’image en cours d’édition"
+        | "Studio öffnet mit dem zuletzt bearbeiteten Bild"
+        | "O Studio abre com a imagem que você estava editando";
     ss_ask_unsaved: "Ask before closing with unsaved changes"
-        | "السؤال قبل الإغلاق مع تغييرات غير محفوظة";
+        | "السؤال قبل الإغلاق مع تغييرات غير محفوظة"
+        | "Preguntar al cerrar con cambios sin guardar"
+        | "Demander avant de fermer si non enregistré"
+        | "Vor Schließen mit ungespeicherten Änderungen fragen"
+        | "Perguntar ao fechar com alterações não salvas";
     ss_ask_unsaved_d: "Save, Don't save or Cancel"
-        | "حفظ أو عدم الحفظ أو إلغاء";
+        | "حفظ أو عدم الحفظ أو إلغاء"
+        | "Guardar, No guardar o Cancelar"
+        | "Enregistrer, Ne pas enregistrer ou Annuler"
+        | "Speichern, Nicht speichern oder Abbrechen"
+        | "Salvar, Não salvar ou Cancelar";
     ss_keep: "Keep unsaved work if OpenCircle closes unexpectedly"
-        | "الاحتفاظ بالعمل غير المحفوظ عند الإغلاق المفاجئ";
+        | "الاحتفاظ بالعمل غير المحفوظ عند الإغلاق المفاجئ"
+        | "Conservar trabajo sin guardar si OpenCircle se cierra de golpe"
+        | "Garder le travail non enregistré si OpenCircle ferme brutalement"
+        | "Ungespeicherte Arbeit bei unerwartetem Schließen behalten"
+        | "Manter trabalho não salvo se o OpenCircle fechar de repente";
     ss_keep_d: "A private copy stays on this PC while a picture is unsaved. Restore or discard it at the next start"
-        | "تبقى نسخة خاصة على هذا الجهاز ما دامت الصورة غير محفوظة. يمكنك استعادتها أو حذفها عند البدء التالي";
+        | "تبقى نسخة خاصة على هذا الجهاز ما دامت الصورة غير محفوظة. يمكنك استعادتها أو حذفها عند البدء التالي"
+        | "Se guarda una copia privada en este PC mientras la imagen no se guarde. Restáurala o descártala al iniciar"
+        | "Une copie privée reste sur ce PC tant que l’image n’est pas enregistrée. Restaurez ou ignorez au démarrage suivant"
+        | "Eine lokale Kopie bleibt auf diesem PC, bis gespeichert wird. Beim nächsten Start wiederherstellen oder verwerfen"
+        | "Uma cópia privada fica neste PC enquanto não for salva. Restaure ou descarte ao abrir";
     ss_recent: "Recent files shown"
-        | "الملفات الأخيرة المعروضة";
+        | "الملفات الأخيرة المعروضة"
+        | "Recientes mostrados"
+        | "Fichiers récents affichés"
+        | "Angezeigte letzte Dateien"
+        | "Arquivos recentes exibidos";
     ss_recent_d: "0 hides the list"
-        | "القيمة 0 تخفي القائمة";
+        | "القيمة 0 تخفي القائمة"
+        | "0 oculta la lista"
+        | "0 masque la liste"
+        | "0 blendet die Liste aus"
+        | "0 oculta a lista";
     ss_folder: "Save folder"
-        | "مجلد الحفظ";
+        | "مجلد الحفظ"
+        | "Carpeta de guardado"
+        | "Dossier d’enregistrement"
+        | "Speicherordner"
+        | "Pasta de salvamento";
     ss_folder_d: "Set once in Capture, under Saving"
-        | "يُضبط مرة واحدة في الالتقاط، ضمن الحفظ";
+        | "يُضبط مرة واحدة في الالتقاط، ضمن الحفظ"
+        | "Se configura una vez en Captura, en Guardado"
+        | "Défini une fois dans Capture, sous Enregistrement"
+        | "Einmalig in Aufnahme unter Speichern festgelegt"
+        | "Definido em Captura, em Salvamento";
     ss_folder_open: "Open Capture"
-        | "افتح الالتقاط";
+        | "افتح الالتقاط"
+        | "Abrir Captura"
+        | "Ouvrir Capture"
+        | "Aufnahme öffnen"
+        | "Abrir Captura";
     ss_name: "File name"
-        | "اسم الملف";
+        | "اسم الملف"
+        | "Nombre de archivo"
+        | "Nom du fichier"
+        | "Dateiname"
+        | "Nome do arquivo";
     ss_name_d: "{date} and {time} are filled in when you save"
-        | "يُملأ {date} و{time} عند الحفظ";
+        | "يُملأ {date} و{time} عند الحفظ"
+        | "{date} y {time} se rellenan al guardar"
+        | "{date} et {time} sont remplis à l’enregistrement"
+        | "{date} und {time} werden beim Speichern eingesetzt"
+        | "{date} e {time} são preenchidos ao salvar";
     ss_format: "Default format"
-        | "الصيغة الافتراضية";
+        | "الصيغة الافتراضية"
+        | "Formato predeterminado"
+        | "Format par défaut"
+        | "Standardformat"
+        | "Formato padrão";
     ss_format_d: "The file Save writes"
-        | "الملف الذي يكتبه الحفظ";
+        | "الملف الذي يكتبه الحفظ"
+        | "Formato que escribe Guardar"
+        | "Format utilisé par Enregistrer"
+        | "Dateiformat beim Speichern"
+        | "Arquivo criado ao Salvar";
     ss_quality: "Quality"
-        | "الجودة";
+        | "الجودة"
+        | "Calidad"
+        | "Qualité"
+        | "Qualität"
+        | "Qualidade";
     ss_quality_d: "For JPEG; higher is larger"
-        | "لصيغة JPEG؛ الأعلى أكبر حجما";
+        | "لصيغة JPEG؛ الأعلى أكبر حجما"
+        | "Para JPEG; mayor calidad pesa más"
+        | "Pour JPEG ; plus élevé = plus lourd"
+        | "Für JPEG; höher = größere Datei"
+        | "Para JPEG; maior gera arquivo maior";
     ss_size: "Picture size"
-        | "حجم الصورة";
+        | "حجم الصورة"
+        | "Tamaño de imagen"
+        | "Taille d’image"
+        | "Bildgröße"
+        | "Tamanho da imagem";
     ss_size_d: "Same setting as in Snip"
-        | "الإعداد نفسه الموجود في اللقطة";
+        | "الإعداد نفسه الموجود في اللقطة"
+        | "La misma opción que en Snip"
+        | "Même paramètre que dans Snip"
+        | "Gleiche Einstellung wie in Snip"
+        | "Mesma configuração do Snip";
     ss_ask_where: "Ask where to save every time"
-        | "السؤال عن مكان الحفظ كل مرة";
+        | "السؤال عن مكان الحفظ كل مرة"
+        | "Preguntar dónde guardar cada vez"
+        | "Toujours demander où enregistrer"
+        | "Speicherort jedes Mal abfragen"
+        | "Perguntar onde salvar sempre";
     ss_ask_where_d: "Always show the Save dialog"
-        | "عرض نافذة الحفظ دائما";
+        | "عرض نافذة الحفظ دائما"
+        | "Mostrar siempre el diálogo Guardar"
+        | "Afficher la boîte Enregistrer"
+        | "Speichern-Dialog immer anzeigen"
+        | "Sempre mostrar a caixa Salvar";
     ss_copy_path: "Copy the file path after saving"
-        | "نسخ مسار الملف بعد الحفظ";
+        | "نسخ مسار الملف بعد الحفظ"
+        | "Copiar ruta del archivo tras guardar"
+        | "Copier le chemin après enregistrement"
+        | "Dateipfad nach dem Speichern kopieren"
+        | "Copiar caminho do arquivo após salvar";
     ss_copy_path_d: "Paste it into a chat or a message"
-        | "الصقه في محادثة أو رسالة";
+        | "الصقه في محادثة أو رسالة"
+        | "Pégala en un chat o mensaje"
+        | "À coller dans un chat ou message"
+        | "In einen Chat oder eine Nachricht einfügen"
+        | "Cole em um chat ou mensagem";
     ss_ctrlc: "Ctrl+C with nothing selected copies the picture"
-        | "Ctrl+C دون تحديد ينسخ الصورة";
+        | "Ctrl+C دون تحديد ينسخ الصورة"
+        | "Ctrl+C sin selección copia la imagen"
+        | "Ctrl+C sans sélection copie l’image"
+        | "Ctrl+C ohne Auswahl kopiert das Bild"
+        | "Ctrl+C sem seleção copia a imagem";
     ss_ctrlc_d: "Ctrl+Shift+C always copies the whole picture"
-        | "Ctrl+Shift+C ينسخ الصورة كاملة دائما";
+        | "Ctrl+Shift+C ينسخ الصورة كاملة دائما"
+        | "Ctrl+Shift+C siempre copia toda la imagen"
+        | "Ctrl+Shift+C copie toujours toute l’image"
+        | "Ctrl+Shift+C kopiert immer das ganze Bild"
+        | "Ctrl+Shift+C sempre copia a imagem inteira";
     ss_paste_obj: "Pasted pictures stay movable objects"
-        | "الصور الملصوقة تبقى عناصر قابلة للتحريك";
+        | "الصور الملصوقة تبقى عناصر قابلة للتحريك"
+        | "Las imágenes pegadas siguen siendo movibles"
+        | "Les images collées restent déplaçables"
+        | "Eingefügte Bilder bleiben beweglich"
+        | "Imagens coladas ficam como objetos móveis";
     ss_paste_obj_d: "Off merges a pasted picture into the picture at once"
-        | "عند الإيقاف تُدمج الصورة الملصوقة فورا";
+        | "عند الإيقاف تُدمج الصورة الملصوقة فورا"
+        | "Desactivado combina la imagen pegada al instante"
+        | "Désactivé : fusionne aussitôt l’image collée"
+        | "Aus führt ein eingefügtes Bild sofort zusammen"
+        | "Desativado mescla a imagem colada imediatamente";
     ss_grow: "Grow the canvas past the edge"
-        | "توسيع اللوحة خارج الحافة";
+        | "توسيع اللوحة خارج الحافة"
+        | "Ampliar lienzo más allá del borde"
+        | "Étendre la toile au-delà du bord"
+        | "Fläche über den Rand hinaus erweitern"
+        | "Expandir a tela além da borda";
     ss_grow_d: "A pasted or moved object may reach beyond the picture"
-        | "قد يتجاوز العنصر الملصوق أو المنقول حدود الصورة";
+        | "قد يتجاوز العنصر الملصوق أو المنقول حدود الصورة"
+        | "Un objeto pegado o movido puede salir de la imagen"
+        | "Un objet collé ou déplacé peut dépasser l’image"
+        | "Eingefügte oder verschobene Objekte dürfen überstehen"
+        | "Um objeto colado ou movido pode passar da imagem";
     ss_drag: "Drag-out file type"
-        | "نوع الملف عند السحب للخارج";
+        | "نوع الملف عند السحب للخارج"
+        | "Formato al arrastrar"
+        | "Format au glisser-déposer"
+        | "Dateityp beim Herausziehen"
+        | "Tipo de arquivo ao arrastar";
     ss_drag_d: "The file made when you drag the picture to another app"
-        | "الملف الناتج عند سحب الصورة إلى تطبيق آخر";
+        | "الملف الناتج عند سحب الصورة إلى تطبيق آخر"
+        | "El archivo creado al arrastrar la imagen a otra app"
+        | "Fichier créé en glissant l’image vers une autre app"
+        | "Erstellte Datei beim Ziehen in eine andere App"
+        | "O arquivo criado ao arrastar a imagem para outro app";
     ss_tool_styles: "Reset tool styles"
-        | "إعادة ضبط أنماط الأدوات";
+        | "إعادة ضبط أنماط الأدوات"
+        | "Restablecer estilos"
+        | "Réinitialiser les styles d’outils"
+        | "Werkzeugstile zurücksetzen"
+        | "Redefinir estilos";
     ss_tool_styles_d: "Colours and sizes go back to the defaults"
-        | "تعود الألوان والأحجام إلى الافتراضي";
+        | "تعود الألوان والأحجام إلى الافتراضي"
+        | "Los colores y tamaños vuelven a sus valores iniciales"
+        | "Couleurs et tailles reviennent par défaut"
+        | "Farben und Größen auf Standard zurücksetzen"
+        | "Cores e tamanhos voltam ao padrão";
     ss_tool_styles_done: "Tool styles are at the defaults"
-        | "أنماط الأدوات على الوضع الافتراضي";
+        | "أنماط الأدوات على الوضع الافتراضي"
+        | "Estilos de herramienta por defecto"
+        | "Les styles d’outils sont par défaut"
+        | "Werkzeugstile sind auf Standard"
+        | "Estilos das ferramentas estão no padrão";
     ss_prefs: "Studio preferences"
-        | "تفضيلات الاستوديو";
+        | "تفضيلات الاستوديو"
+        | "Preferencias de Studio"
+        | "Préférences de Studio"
+        | "Studio-Einstellungen"
+        | "Preferências do Studio";
     ss_prefs_d: "Theme, saving, copy and paste, editing"
-        | "السمة والحفظ والنسخ واللصق والتحرير";
+        | "السمة والحفظ والنسخ واللصق والتحرير"
+        | "Tema, guardado, copiar y pegar, edición"
+        | "Thème, enregistrement, copier-coller, édition"
+        | "Design, Speichern, Kopieren und Einfügen, Bearbeiten"
+        | "Tema, salvamento, copiar e colar, edição";
     ss_prefs_open: "Open Studio preferences"
-        | "فتح تفضيلات الاستوديو";
+        | "فتح تفضيلات الاستوديو"
+        | "Abrir preferencias de Studio"
+        | "Ouvrir les préférences Studio"
+        | "Studio-Einstellungen öffnen"
+        | "Abrir preferências do Studio";
     pf_tab_saving: "Saving and export"
-        | "الحفظ والتصدير";
+        | "الحفظ والتصدير"
+        | "Guardado y exportación"
+        | "Enregistrement et export"
+        | "Speichern und Exportieren"
+        | "Salvar e exportar";
     pf_tab_copy: "Copy and paste"
-        | "النسخ واللصق";
+        | "النسخ واللصق"
+        | "Copiar y pegar"
+        | "Copier-coller"
+        | "Kopieren und Einfügen"
+        | "Copiar e colar";
     pf_tab_editing: "Editing"
-        | "التحرير";
+        | "التحرير"
+        | "Edición"
+        | "Édition"
+        | "Bearbeiten"
+        | "Edição";
     pf_theme: "Theme"
-        | "السمة";
+        | "السمة"
+        | "Tema"
+        | "Thème"
+        | "Design"
+        | "Tema";
     pf_ui_size_d: "Text and controls of the Studio window; also in the View menu"
-        | "نصوص نافذة الاستوديو وعناصر التحكم فيها؛ وهي أيضاً في قائمة عرض";
+        | "نصوص نافذة الاستوديو وعناصر التحكم فيها؛ وهي أيضاً في قائمة عرض"
+        | "Texto y controles de Studio; también en el menú Ver"
+        | "Texte et contrôles de Studio ; aussi dans Affichage"
+        | "Text und Elemente im Studio-Fenster; auch im Menü Ansicht"
+        | "Texto e controles da janela do Studio; também no menu Exibir";
     pf_theme_d: "Follow OpenCircle, or give the Studio its own theme"
-        | "مثل OpenCircle، أو سمة خاصة بالاستوديو";
+        | "مثل OpenCircle، أو سمة خاصة بالاستوديو"
+        | "Seguir a OpenCircle o dar a Studio su propio tema"
+        | "Suivre OpenCircle ou choisir un thème pour Studio"
+        | "OpenCircle folgen oder eigenes Studio-Design wählen"
+        | "Seguir o OpenCircle ou dar ao Studio seu próprio tema";
     pf_theme_follow: "Follow OpenCircle"
-        | "مثل OpenCircle";
+        | "مثل OpenCircle"
+        | "Seguir a OpenCircle"
+        | "Suivre OpenCircle"
+        | "OpenCircle folgen"
+        | "Seguir OpenCircle";
     pf_steps_side: "Steps sidebar side"
-        | "جانب شريط الخطوات";
+        | "جانب شريط الخطوات"
+        | "Lado del panel de Pasos"
+        | "Côté de la barre Étapes"
+        | "Position der Schritte-Leiste"
+        | "Lado da barra de Etapas";
     pf_steps_side_d: "The tools stay on the other edge"
-        | "تبقى الأدوات على الحافة الأخرى";
+        | "تبقى الأدوات على الحافة الأخرى"
+        | "Las herramientas quedan en el otro borde"
+        | "Les outils restent de l’autre côté"
+        | "Werkzeuge bleiben auf der anderen Seite"
+        | "As ferramentas ficam na outra borda";
     pf_side_start: "Left"
-        | "اليمين";
+        | "اليمين"
+        | "Izquierda"
+        | "Gauche"
+        | "Links"
+        | "Esquerda";
     pf_side_end: "Right"
-        | "اليسار";
+        | "اليسار"
+        | "Derecha"
+        | "Droite"
+        | "Rechts"
+        | "Direita";
     pf_steps_start: "Show Steps when the Studio opens"
-        | "إظهار الخطوات عند فتح الاستوديو";
+        | "إظهار الخطوات عند فتح الاستوديو"
+        | "Mostrar Pasos al abrir Studio"
+        | "Afficher Étapes à l’ouverture de Studio"
+        | "Schritte beim Studio-Start anzeigen"
+        | "Mostrar Etapas ao abrir o Studio";
     pf_steps_start_d: "Off keeps the sidebar closed until you open it"
-        | "عند الإيقاف يبقى الشريط مغلقا حتى تفتحه";
+        | "عند الإيقاف يبقى الشريط مغلقا حتى تفتحه"
+        | "Desactivado mantiene el panel cerrado hasta que lo abras"
+        | "Désactivé : barre fermée jusqu’à son ouverture"
+        | "Aus lässt die Seitenleiste geschlossen, bis sie geöffnet wird"
+        | "Desativado mantém a barra fechada até você abrir";
     pf_start_screen: "Show the start screen"
-        | "إظهار شاشة البداية";
+        | "إظهار شاشة البداية"
+        | "Mostrar pantalla de inicio"
+        | "Afficher l’écran d’accueil"
+        | "Startbildschirm anzeigen"
+        | "Mostrar tela inicial";
     pf_start_screen_d: "Open, Paste and recent files when no picture is open"
-        | "فتح ولصق والملفات الأخيرة عند عدم وجود صورة";
+        | "فتح ولصق والملفات الأخيرة عند عدم وجود صورة"
+        | "Abrir, Pegar y archivos recientes cuando no hay imagen abierta"
+        | "Ouvrir, Coller et fichiers récents sans image ouverte"
+        | "Öffnen, Einfügen und letzte Dateien, wenn kein Bild offen ist"
+        | "Abrir, Colar e recentes quando nenhuma imagem está aberta";
     pf_keys_note: "Your Snip key is in Settings > Shortcuts"
-        | "مفتاح لقطة الشاشة في الإعدادات > الاختصارات";
+        | "مفتاح لقطة الشاشة في الإعدادات > الاختصارات"
+        | "Tu tecla de Snip está en Configuración > Atajos"
+        | "Votre touche Snip est dans Paramètres > Raccourcis"
+        | "Snip-Taste unter Einstellungen > Tastenkürzel"
+        | "A tecla do Snip fica em Configurações > Atalhos";
     sn_studio_btn: "Open in OpenCircle Studio"
-        | "فتح في OpenCircle Studio";
+        | "فتح في OpenCircle Studio"
+        | "Abrir en OpenCircle Studio"
+        | "Ouvrir dans OpenCircle Studio"
+        | "In OpenCircle Studio öffnen"
+        | "Abrir no OpenCircle Studio";
     sn_studio_hint: "Edit more in OpenCircle Studio"
-        | "حرّر أكثر في OpenCircle Studio";
+        | "حرّر أكثر في OpenCircle Studio"
+        | "Edita más en OpenCircle Studio"
+        | "Modifier davantage dans OpenCircle Studio"
+        | "Weiterbearbeiten in OpenCircle Studio"
+        | "Edite mais no OpenCircle Studio";
     mv_transition: "Transition"
-        | "الانتقال";
+        | "الانتقال"
+        | "Transición"
+        | "Transition"
+        | "Übergang"
+        | "Transição";
     mv_tr_cut: "Cut"
-        | "قطع";
+        | "قطع"
+        | "Corte"
+        | "Coupe"
+        | "Schnitt"
+        | "Corte";
     mv_tr_fade: "Crossfade"
-        | "تلاشٍ";
+        | "تلاشٍ"
+        | "Fundido"
+        | "Fondu enchaîné"
+        | "Überblenden"
+        | "Dissolver";
     mv_tr_slide: "Slide"
-        | "انزلاق";
+        | "انزلاق"
+        | "Deslizar"
+        | "Glissement"
+        | "Gleiten"
+        | "Deslizar";
     mv_tr_push: "Push"
-        | "دفع";
+        | "دفع"
+        | "Empujar"
+        | "Poussée"
+        | "Schieben"
+        | "Empurrar";
     mv_tr_zoom: "Zoom"
-        | "تكبير";
+        | "تكبير"
+        | "Zoom"
+        | "Zoom"
+        | "Zoom"
+        | "Zoom";
     mv_tr_wipe: "Wipe"
-        | "مسح";
+        | "مسح"
+        | "Barrido"
+        | "Balayage"
+        | "Wischen"
+        | "Varrer";
     mv_duration: "Transition length"
-        | "مدة الانتقال";
+        | "مدة الانتقال"
+        | "Duración de transición"
+        | "Durée de transition"
+        | "Übergangsdauer"
+        | "Duração da transição";
     ss_snap: "Snap to edges and objects"
-        | "الالتصاق بالحواف والعناصر";
+        | "الالتصاق بالحواف والعناصر"
+        | "Ajustar a bordes y objetos"
+        | "Aligner sur les bords et objets"
+        | "An Kanten und Objekten einrasten"
+        | "Ajustar a bordas e objetos";
     ss_snap_d: "Guides help you line things up"
-        | "خطوط إرشاد تساعدك على المحاذاة";
+        | "خطوط إرشاد تساعدك على المحاذاة"
+        | "Las guías te ayudan a alinear elementos"
+        | "Des repères vous aident à aligner"
+        | "Hilfslinien erleichtern das Ausrichten"
+        | "Guias ajudam a alinhar elementos";
     ss_grid: "Pixel grid at high zoom"
-        | "شبكة البكسل عند التكبير";
+        | "شبكة البكسل عند التكبير"
+        | "Cuadrícula de píxeles (zoom)"
+        | "Grille de pixels au zoom fort"
+        | "Pixelraster bei starkem Zoom"
+        | "Grade de pixels em zoom alto";
     ss_grid_d: "Shows each pixel when zoomed in far"
-        | "تُظهر كل بكسل عند التكبير الشديد";
+        | "تُظهر كل بكسل عند التكبير الشديد"
+        | "Muestra cada píxel al acercar mucho"
+        | "Affiche chaque pixel en zoom rapproché"
+        | "Zeigt einzelne Pixel bei starker Vergrößerung"
+        | "Mostra cada pixel com zoom elevado";
     ss_bg: "Background around the picture"
-        | "الخلفية حول الصورة";
+        | "الخلفية حول الصورة"
+        | "Fondo alrededor de la imagen"
+        | "Arrière-plan autour de l’image"
+        | "Hintergrund um das Bild"
+        | "Fundo ao redor da imagem";
     ss_bg_d: "What shows past the picture's edge"
-        | "ما يظهر خلف حافة الصورة";
+        | "ما يظهر خلف حافة الصورة"
+        | "Lo que se ve más allá del borde de la imagen"
+        | "Visible au-delà du bord de l’image"
+        | "Bereich außerhalb der Bildränder"
+        | "O que aparece além da borda da imagem";
     ss_bg_theme: "Theme"
-        | "السمة";
+        | "السمة"
+        | "Tema"
+        | "Thème"
+        | "Design"
+        | "Tema";
     ss_bg_check: "Checkerboard"
-        | "رقعة الشطرنج";
+        | "رقعة الشطرنج"
+        | "Damero"
+        | "Damier"
+        | "Schachbrett"
+        | "Quadriculado";
     ss_bg_dark: "Dark"
-        | "داكن";
+        | "داكن"
+        | "Oscuro"
+        | "Sombre"
+        | "Dunkel"
+        | "Escuro";
     ss_bg_theme_d: "Calm, follows light or dark"
-        | "هادئة، تتبع الفاتح أو الداكن";
+        | "هادئة، تتبع الفاتح أو الداكن"
+        | "Suave, sigue claro u oscuro"
+        | "Sobre, suit le mode clair ou sombre"
+        | "Ruhig, folgt Hell oder Dunkel"
+        | "Suave, segue claro ou escuro";
     ss_bg_check_d: "Shows transparent areas"
-        | "تُظهر المناطق الشفافة";
+        | "تُظهر المناطق الشفافة"
+        | "Muestra las áreas transparentes"
+        | "Montre les zones transparentes"
+        | "Zeigt transparente Bereiche"
+        | "Mostra áreas transparentes";
     ss_bg_dark_d: "Always dark, best for light pictures"
-        | "داكنة دائمًا، الأفضل للصور الفاتحة";
+        | "داكنة دائمًا، الأفضل للصور الفاتحة"
+        | "Siempre oscuro, ideal para imágenes claras"
+        | "Toujours sombre, idéal pour images claires"
+        | "Immer dunkel, ideal für helle Bilder"
+        | "Sempre escuro, ideal para imagens claras";
     ss_png_d: "Sharp, larger files"
-        | "حادة، ملفات أكبر";
+        | "حادة، ملفات أكبر"
+        | "Nítido, mayor tamaño"
+        | "Net, fichiers plus lourds"
+        | "Scharf, größere Dateien"
+        | "Nítido, arquivos maiores";
     ss_jpeg_d: "Smaller files, set the quality"
-        | "ملفات أصغر، اختر الجودة";
+        | "ملفات أصغر، اختر الجودة"
+        | "Archivos más pequeños, ajusta la calidad"
+        | "Fichiers plus légers, qualité réglable"
+        | "Kleinere Dateien, Qualität wählbar"
+        | "Arquivos menores, ajuste a qualidade";
     ss_zoom: "Zoom on open"
-        | "التكبير عند الفتح";
+        | "التكبير عند الفتح"
+        | "Zoom al abrir"
+        | "Zoom à l’ouverture"
+        | "Zoom beim Öffnen"
+        | "Zoom ao abrir";
     ss_zoom_d: "How big a picture first shows"
-        | "حجم الصورة عند الفتح";
+        | "حجم الصورة عند الفتح"
+        | "Tamaño inicial al abrir una imagen"
+        | "Taille initiale de l’image"
+        | "Anfängliche Darstellungsgröße"
+        | "Tamanho inicial da imagem";
     ss_zoom_fit: "Fit"
-        | "ملاءمة";
+        | "ملاءمة"
+        | "Ajustar"
+        | "Ajuster"
+        | "Anpassen"
+        | "Ajustar";
     ss_zoom_100: "100 %"
+        | "100 %"
+        | "100 %"
+        | "100 %"
+        | "100 %"
         | "100 %";
     ss_wheel: "Mouse wheel"
-        | "عجلة الفأرة";
+        | "عجلة الفأرة"
+        | "Rueda del ratón"
+        | "Molette de la souris"
+        | "Mausrad"
+        | "Roda do mouse";
     ss_wheel_d: "Ctrl+wheel does the other"
-        | "Ctrl مع العجلة يفعل الآخر";
+        | "Ctrl مع العجلة يفعل الآخر"
+        | "Ctrl+rueda hace lo otro"
+        | "Ctrl+molette fait l’inverse"
+        | "Ctrl+Mausrad macht das andere"
+        | "Ctrl+roda faz a outra ação";
     ss_wheel_scroll: "Scrolls"
-        | "تمرير";
+        | "تمرير"
+        | "Desplaza"
+        | "Fait défiler"
+        | "Scrollt"
+        | "Rola";
     ss_wheel_zoom: "Zooms"
-        | "تكبير";
+        | "تكبير"
+        | "Hace zoom"
+        | "Zoome"
+        | "Zoomt"
+        | "Dá zoom";
     st_unsaved_picture: "Unsaved picture"
-        | "صورة غير محفوظة";
+        | "صورة غير محفوظة"
+        | "Imagen sin guardar"
+        | "Image non enregistrée"
+        | "Ungespeichertes Bild"
+        | "Imagem não salva";
     st_select_all: "Select all"
-        | "تحديد الكل";
+        | "تحديد الكل"
+        | "Seleccionar todo"
+        | "Tout sélectionner"
+        | "Alles auswählen"
+        | "Selecionar tudo";
     st_lock_ratio: "Lock ratio"
-        | "قفل النسبة";
+        | "قفل النسبة"
+        | "Bloquear proporción"
+        | "Verrouiller les proportions"
+        | "Seitenverhältnis sperren"
+        | "Travar proporção";
     st_deselect: "Deselect"
-        | "إلغاء التحديد";
+        | "إلغاء التحديد"
+        | "Deseleccionar"
+        | "Désélectionner"
+        | "Auswahl aufheben"
+        | "Desmarcar";
     st_clear: "Clear"
-        | "مسح";
+        | "مسح"
+        | "Borrar"
+        | "Effacer"
+        | "Leeren"
+        | "Limpar";
     st_open_recent: "Open recent"
-        | "فتح الأخيرة";
+        | "فتح الأخيرة"
+        | "Abrir recientes"
+        | "Ouvrir récent"
+        | "Zuletzt geöffnet"
+        | "Abrir recente";
     st_arrange: "Arrange"
-        | "ترتيب";
+        | "ترتيب"
+        | "Organizar"
+        | "Disposer"
+        | "Anordnen"
+        | "Organizar";
     st_snap: "Snap to edges and objects"
-        | "الالتصاق بالحواف والكائنات";
+        | "الالتصاق بالحواف والكائنات"
+        | "Ajustar a bordes y objetos"
+        | "Aligner sur les bords et objets"
+        | "An Kanten und Objekten einrasten"
+        | "Ajustar a bordas e objetos";
     st_grid: "Pixel grid at high zoom"
-        | "شبكة البكسل عند التكبير";
+        | "شبكة البكسل عند التكبير"
+        | "Cuadrícula de píxeles (zoom)"
+        | "Grille de pixels au zoom fort"
+        | "Pixelraster bei starkem Zoom"
+        | "Grade de pixels em zoom alto";
     st_untitled: "Untitled"
-        | "بدون عنوان";
+        | "بدون عنوان"
+        | "Sin título"
+        | "Sans titre"
+        | "Unbenannt"
+        | "Sem título";
     st_ago_now: "just now"
-        | "الآن";
+        | "الآن"
+        | "ahora mismo"
+        | "à l’instant"
+        | "gerade eben"
+        | "agora mesmo";
     st_ago_min: "{} min ago"
-        | "قبل {} د";
+        | "قبل {} د"
+        | "hace {} min"
+        | "il y a {} min"
+        | "vor {} Min."
+        | "há {} min";
     st_ago_h: "{} h ago"
-        | "قبل {} س";
+        | "قبل {} س"
+        | "hace {} h"
+        | "il y a {} h"
+        | "vor {} Std."
+        | "há {} h";
     st_ago_d: "{} d ago"
-        | "قبل {} ي";
+        | "قبل {} ي"
+        | "hace {} d"
+        | "il y a {} j"
+        | "vor {} T."
+        | "há {} d";
     st_sc_sub: "Change them in Settings > Studio"
-        | "غيّرها من الإعدادات > الاستوديو";
+        | "غيّرها من الإعدادات > الاستوديو"
+        | "Cámbialos en Configuración > Studio"
+        | "Modifiez-les dans Paramètres > Studio"
+        | "Ändern unter Einstellungen > Studio"
+        | "Altere em Configurações > Studio";
     st_sc_foot: "Ctrl+C copies the selected object; with nothing selected it copies the picture. Ctrl+Shift+C always copies the picture."
-        | "Ctrl+C ينسخ العنصر المحدد؛ بلا تحديد ينسخ الصورة. Ctrl+Shift+C ينسخ الصورة دائمًا.";
+        | "Ctrl+C ينسخ العنصر المحدد؛ بلا تحديد ينسخ الصورة. Ctrl+Shift+C ينسخ الصورة دائمًا."
+        | "Ctrl+C copia el objeto seleccionado; sin selección copia la imagen. Ctrl+Shift+C siempre copia la imagen."
+        | "Ctrl+C copie l’objet sélectionné ; sans sélection, il copie l’image. Ctrl+Shift+C copie toujours l’image."
+        | "Ctrl+C kopiert das gewählte Objekt; ohne Auswahl das Bild. Ctrl+Shift+C kopiert immer das Bild."
+        | "Ctrl+C copia o objeto selecionado; sem seleção, copia a imagem. Ctrl+Shift+C sempre copia a imagem.";
     st_sc_edit: "Edit shortcuts…"
-        | "تعديل الاختصارات…";
+        | "تعديل الاختصارات…"
+        | "Editar atajos…"
+        | "Modifier les raccourcis…"
+        | "Tastenkürzel bearbeiten…"
+        | "Editar atalhos…";
     st_sc_pan: "Pan the picture: hold, then drag"
-        | "تحريك الصورة: اضغط مطولًا ثم اسحب";
+        | "تحريك الصورة: اضغط مطولًا ثم اسحب"
+        | "Mover la imagen: mantén pulsado y arrastra"
+        | "Déplacer l’image : maintenir puis glisser"
+        | "Bild schwenken: halten, dann ziehen"
+        | "Mover a imagem: segure e arraste";
     st_sc_steps: "Add to steps"
-        | "إضافة إلى الخطوات";
+        | "إضافة إلى الخطوات"
+        | "Añadir a Pasos"
+        | "Ajouter aux étapes"
+        | "Zu Schritten hinzufügen"
+        | "Adicionar às etapas";
     st_sc_g_tools: "Tools"
-        | "الأدوات";
+        | "الأدوات"
+        | "Herramientas"
+        | "Outils"
+        | "Werkzeuge"
+        | "Ferramentas";
     st_sc_g_edit: "Editing"
-        | "التحرير";
+        | "التحرير"
+        | "Edición"
+        | "Édition"
+        | "Bearbeiten"
+        | "Edição";
     st_sc_g_view: "View and files"
-        | "العرض والملفات";
+        | "العرض والملفات"
+        | "Ver y archivos"
+        | "Affichage et fichiers"
+        | "Ansicht und Dateien"
+        | "Exibir e arquivos";
     st_later: "Later"
-        | "لاحقًا";
+        | "لاحقًا"
+        | "Más tarde"
+        | "Plus tard"
+        | "Später"
+        | "Mais tarde";
     st_restore_failed: "This copy couldn't be restored. It is kept."
-        | "تعذّرت استعادة هذه النسخة. تم الاحتفاظ بها.";
+        | "تعذّرت استعادة هذه النسخة. تم الاحتفاظ بها."
+        | "No se pudo restaurar esta copia. Se conserva."
+        | "Impossible de restaurer cette copie. Elle est conservée."
+        | "Wiederherstellung fehlgeschlagen. Kopie bleibt erhalten."
+        | "Não foi possível restaurar esta cópia. Ela foi mantida.";
     st_grow_far: "The picture can't grow that far"
-        | "لا يمكن توسيع الصورة إلى هذا الحد";
+        | "لا يمكن توسيع الصورة إلى هذا الحد"
+        | "La imagen no puede crecer tanto"
+        | "L’image ne peut pas s’étendre si loin"
+        | "Das Bild kann nicht so weit erweitert werden"
+        | "A imagem não pode expandir tanto";
     st_grow_big: "The picture would get too large"
-        | "ستصبح الصورة كبيرة جدًا";
+        | "ستصبح الصورة كبيرة جدًا"
+        | "La imagen sería demasiado grande"
+        | "L’image deviendrait trop grande"
+        | "Das Bild würde zu groß werden"
+        | "A imagem ficaria grande demais";
     nav_ai_search: "AI and Search"
-        | "الذكاء الاصطناعي والبحث";
+        | "الذكاء الاصطناعي والبحث"
+        | "AI y Búsqueda"
+        | "AI et recherche"
+        | "AI und Suche"
+        | "AI e Pesquisa";
     nav_extensions: "Extensions"
-        | "الإضافات";
+        | "الإضافات"
+        | "Extensiones"
+        | "Extensions"
+        | "Erweiterungen"
+        | "Extensões";
     pg_general: "Language, startup, saving and updates."
-        | "اللغة والتشغيل والحفظ والتحديثات.";
+        | "اللغة والتشغيل والحفظ والتحديثات."
+        | "Idioma, inicio, guardado y actualizaciones."
+        | "Langue, démarrage, enregistrement et mises à jour."
+        | "Sprache, Autostart, Speichern und Updates."
+        | "Idioma, inicialização, salvamento e atualizações.";
     pg_appearance: "Themes, and the glow around your screen while OpenCircle is open."
-        | "السمات، والتوهج حول شاشتك أثناء عمل OpenCircle.";
+        | "السمات، والتوهج حول شاشتك أثناء عمل OpenCircle."
+        | "Temas y el brillo alrededor de tu pantalla con OpenCircle abierto."
+        | "Thèmes et halo autour de votre écran quand OpenCircle est ouvert."
+        | "Designs und der Rahmenleuchteffekt, solange OpenCircle offen ist."
+        | "Temas e o brilho nas bordas da tela com o OpenCircle aberto.";
     pg_ai: "Search your screen in your browser, or ask an AI about what you circled."
-        | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة.";
+        | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة."
+        | "Busca tu pantalla en el navegador o pregunta a una AI sobre lo que rodeaste."
+        | "Cherchez votre écran dans votre navigateur ou interrogez une AI sur ce que vous entourez."
+        | "Bildschirm im Browser durchsuchen oder AI zum Eingekreisten fragen."
+        | "Pesquise sua tela no navegador ou pergunte à AI sobre o que circulou.";
     pg_extensions: "Optional tools you add only when you want them. Not added means nothing on disk and nothing running."
-        | "أدوات اختيارية تضيفها عندما تريد. غير المُضافة لا تشغل مساحة ولا تعمل.";
+        | "أدوات اختيارية تضيفها عندما تريد. غير المُضافة لا تشغل مساحة ولا تعمل."
+        | "Herramientas opcionales que añades solo si quieres. Sin añadir no ocupan disco ni se ejecutan."
+        | "Outils optionnels ajoutés seulement si voulu. Non ajouté = rien sur le disque ni en cours."
+        | "Optionale Werkzeuge nur bei Bedarf. Nicht hinzugefügt heißt kein Speicherplatz und kein Hintergrundprozess."
+        | "Ferramentas opcionais adicionadas só quando quiser. Sem adicionar, nada fica no disco ou rodando.";
     pg_about: "What OpenCircle is, who made it, and what it is built on."
-        | "ما هو OpenCircle، ومن صنعه، وعلى ماذا يعتمد.";
+        | "ما هو OpenCircle، ومن صنعه، وعلى ماذا يعتمد."
+        | "Qué es OpenCircle, quién lo creó y en qué se basa."
+        | "Ce qu’est OpenCircle, son auteur et ses composants."
+        | "Was OpenCircle ist, wer es erstellt hat und worauf es basiert."
+        | "O que é o OpenCircle, quem o fez e em que foi construído.";
     win_collapse: "Collapse"
-        | "طي";
+        | "طي"
+        | "Contraer"
+        | "Réduire"
+        | "Einklappen"
+        | "Recolher";
     win_search_most: "Most used"
-        | "الأكثر استخدامًا";
+        | "الأكثر استخدامًا"
+        | "Más usados"
+        | "Les plus utilisés"
+        | "Häufig genutzt"
+        | "Mais usados";
     win_search_type: "Type to search every setting"
-        | "اكتب للبحث في كل إعداد";
+        | "اكتب للبحث في كل إعداد"
+        | "Escribe para buscar cada opción"
+        | "Saisissez pour chercher un paramètre"
+        | "Tippen, um alle Einstellungen zu suchen"
+        | "Digite para pesquisar configurações";
     win_search_count: "{} results"
-        | "{} نتائج";
+        | "{} نتائج"
+        | "{} resultados"
+        | "{} résultats"
+        | "{} Ergebnisse"
+        | "{} resultados";
     ext_none_title: "No optional tools yet"
-        | "لا أدوات اختيارية بعد";
+        | "لا أدوات اختيارية بعد"
+        | "Sin herramientas opcionales"
+        | "Aucun outil optionnel"
+        | "Noch keine optionalen Werkzeuge"
+        | "Sem ferramentas opcionais";
     ext_none_desc: "Optional tools appear here when there are some to add. Nothing is installed or running until you add one."
-        | "تظهر الأدوات الاختيارية هنا عندما يتوفر ما يمكن إضافته. لا شيء مثبّت أو يعمل حتى تضيف واحدة.";
+        | "تظهر الأدوات الاختيارية هنا عندما يتوفر ما يمكن إضافته. لا شيء مثبّت أو يعمل حتى تضيف واحدة."
+        | "Las herramientas opcionales aparecen aquí cuando haya alguna para añadir. Nada se instala ni se ejecuta hasta que añadas una."
+        | "Les outils optionnels s’affichent ici dès qu’il y en a. Rien n’est installé ni actif avant ajout."
+        | "Optionale Werkzeuge erscheinen hier, sobald verfügbar. Nichts wird installiert oder gestartet, bis es hinzugefügt wird."
+        | "Ferramentas opcionais aparecem aqui quando disponíveis. Nada é instalado ou executado até você adicionar.";
     ext_tier_core: "Core"
-        | "الأساسية";
+        | "الأساسية"
+        | "Núcleo"
+        | "Essentiel"
+        | "Kern"
+        | "Núcleo";
     ext_tier_core_d: "always there"
-        | "موجودة دائمًا";
+        | "موجودة دائمًا"
+        | "siempre disponible"
+        | "toujours présent"
+        | "immer dabei"
+        | "sempre ativo";
     ext_tier_ext: "Extensions"
-        | "الإضافات";
+        | "الإضافات"
+        | "Extensiones"
+        | "Extensions"
+        | "Erweiterungen"
+        | "Extensões";
     ext_tier_ext_d: "added on demand"
-        | "تُضاف عند الطلب";
+        | "تُضاف عند الطلب"
+        | "bajo demanda"
+        | "ajoutées à la demande"
+        | "bei Bedarf hinzugefügt"
+        | "sob demanda";
     ext_tier_labs: "Labs"
-        | "ميزات تجريبية";
+        | "ميزات تجريبية"
+        | "Labs"
+        | "Labs"
+        | "Labs"
+        | "Labs";
     ext_tier_labs_d: "still experiments"
-        | "ما زالت تجارب";
+        | "ما زالت تجارب"
+        | "aún experimentales"
+        | "encore expérimentaux"
+        | "noch experimentell"
+        | "ainda em teste";
     gp_basics: "Basics"
-        | "الأساسيات";
+        | "الأساسيات"
+        | "Básicos"
+        | "Généralités"
+        | "Grundlagen"
+        | "Básico";
     gp_saving: "Saving"
-        | "الحفظ";
+        | "الحفظ"
+        | "Guardado"
+        | "Enregistrement"
+        | "Speichern"
+        | "Salvamento";
     g_default_search_d: "Opens results in your browser"
-        | "يفتح النتائج في متصفحك";
+        | "يفتح النتائج في متصفحك"
+        | "Abre resultados en tu navegador"
+        | "Ouvre les résultats dans le navigateur"
+        | "Öffnet Ergebnisse im Browser"
+        | "Abre os resultados no navegador";
     g_default_ai_d: "Asks about what you selected"
-        | "يسأل عمّا حدّدته";
+        | "يسأل عمّا حدّدته"
+        | "Pregunta sobre lo seleccionado"
+        | "Interroge l’AI sur votre sélection"
+        | "Fragt nach dem Ausgewählten"
+        | "Pergunta sobre o que você selecionou";
     g_default_text_d: "Copies the text you selected"
-        | "ينسخ النص الذي حدّدته";
+        | "ينسخ النص الذي حدّدته"
+        | "Copia el texto seleccionado"
+        | "Copie le texte sélectionné"
+        | "Kopiert den ausgewählten Text"
+        | "Copia o texto selecionado";
     g_default_copy_d: "Copies the picture"
-        | "ينسخ الصورة";
+        | "ينسخ الصورة"
+        | "Copia la imagen"
+        | "Copie l’image"
+        | "Kopiert das Bild"
+        | "Copia a imagem";
     pv_kept: "Kept on this PC"
-        | "المحفوظ على هذا الجهاز";
+        | "المحفوظ على هذا الجهاز"
+        | "Guardado en este PC"
+        | "Conservé sur ce PC"
+        | "Auf diesem PC gespeichert"
+        | "Mantido neste PC";
     l_sec: "Selection"
-        | "التحديد";
+        | "التحديد"
+        | "Selección"
+        | "Sélection"
+        | "Auswahl"
+        | "Seleção";
     l_sel_snap_d: "Snap: a rounded box with corners to drag"
-        | "الالتصاق: مربع بزوايا مستديرة قابل للسحب";
+        | "الالتصاق: مربع بزوايا مستديرة قابل للسحب"
+        | "Ajustar: recuadro redondeado con esquinas ajustables"
+        | "Aimanter : cadre arrondi aux coins ajustables"
+        | "Einrasten: abgerundeter Rahmen mit ziehbaren Ecken"
+        | "Ajustar: caixa arredondada com cantos arrastáveis";
     l_sel_drawn_d: "Keeps your own circle exactly as drawn"
-        | "يُبقي دائرتك كما رسمتها تمامًا";
+        | "يُبقي دائرتك كما رسمتها تمامًا"
+        | "Mantiene tu círculo exactamente como lo dibujaste"
+        | "Garde votre tracé exactement tel quel"
+        | "Behält den Kreis genau wie gezeichnet"
+        | "Mantém seu círculo exatamente como desenhado";
     t_auto_d: "Picks the best reader for the language on screen"
-        | "يختار أفضل قارئ للغة المعروضة على الشاشة";
+        | "يختار أفضل قارئ للغة المعروضة على الشاشة"
+        | "Elige el mejor lector para el idioma en pantalla"
+        | "Choisit le meilleur lecteur pour la langue affichée"
+        | "Wählt die beste Texterkennung für die Bildschirmsprache"
+        | "Escolhe o melhor leitor para o idioma na tela";
     t_fast_d: "Windows' own reader. The quickest"
-        | "قارئ Windows نفسه. الأسرع";
+        | "قارئ Windows نفسه. الأسرع"
+        | "Lector nativo de Windows. El más rápido"
+        | "Lecteur intégré de Windows. Le plus rapide"
+        | "Windows-eigene Erkennung. Am schnellsten"
+        | "Leitor do Windows. O mais rápido";
     t_accurate_d: "PaddleOCR. Best on small or mixed text"
-        | "PaddleOCR. الأفضل للنص الصغير أو المختلط";
+        | "PaddleOCR. الأفضل للنص الصغير أو المختلط"
+        | "PaddleOCR. Mejor en texto pequeño o mixto"
+        | "PaddleOCR. Idéal pour texte petit ou mixte"
+        | "PaddleOCR. Optimal für kleinen oder gemischten Text"
+        | "PaddleOCR. Melhor para texto pequeno ou misto";
     cap_snip_d: "Pictures, marked up"
-        | "صور مع تدوين";
+        | "صور مع تدوين"
+        | "Imágenes con anotaciones"
+        | "Images annotées"
+        | "Bilder mit Markierungen"
+        | "Imagens com anotações";
     cap_video_d: "Screen recordings"
-        | "تسجيلات الشاشة";
+        | "تسجيلات الشاشة"
+        | "Grabaciones de pantalla"
+        | "Enregistrements d’écran"
+        | "Bildschirmvideos"
+        | "Gravações de tela";
     cap_audio_d: "Sound only"
-        | "صوت فقط";
+        | "صوت فقط"
+        | "Solo sonido"
+        | "Son uniquement"
+        | "Nur Ton"
+        | "Somente áudio";
     cap_studio: "Studio"
-        | "استوديو اللقطات";
+        | "استوديو اللقطات"
+        | "Studio"
+        | "Studio"
+        | "Studio"
+        | "Studio";
     cap_studio_d: "The full editor"
-        | "المحرر الكامل";
+        | "المحرر الكامل"
+        | "El editor completo"
+        | "L’éditeur complet"
+        | "Kompletter Editor"
+        | "O editor completo";
     cap_countdown_d: "Time to get ready before recording starts"
-        | "وقت للاستعداد قبل بدء التسجيل";
+        | "وقت للاستعداد قبل بدء التسجيل"
+        | "Tiempo para prepararte antes de grabar"
+        | "Temps pour vous préparer avant l’enregistrement"
+        | "Vorlaufzeit vor Beginn der Aufnahme"
+        | "Tempo para se preparar antes de gravar";
     cap_mic: "Microphone at start"
-        | "الميكروفون عند البدء";
+        | "الميكروفون عند البدء"
+        | "Micrófono al iniciar"
+        | "Micro au démarrage"
+        | "Mikrofon beim Start"
+        | "Microfone ao iniciar";
     cap_mic_d: "You can mute it on the bar any time"
-        | "يمكنك كتمه من الشريط في أي وقت";
+        | "يمكنك كتمه من الشريط في أي وقت"
+        | "Puedes silenciarlo en la barra cuando quieras"
+        | "Vous pouvez le couper sur la barre à tout moment"
+        | "Jederzeit über die Leiste stummschaltbar"
+        | "Você pode silenciar na barra quando quiser";
     cap_pc: "PC sound at start"
-        | "صوت الجهاز عند البدء";
+        | "صوت الجهاز عند البدء"
+        | "Sonido del PC al inicio"
+        | "Son du PC au démarrage"
+        | "PC-Ton beim Start"
+        | "Som do PC ao iniciar";
     cap_pc_d: "Record what your PC plays"
-        | "تسجيل ما يشغّله جهازك";
+        | "تسجيل ما يشغّله جهازك"
+        | "Grabar lo que reproduce tu PC"
+        | "Enregistrer ce que joue votre PC"
+        | "Tonausgabe des PCs aufnehmen"
+        | "Gravar o áudio do seu PC";
     cap_ptr: "Show mouse pointer"
-        | "إظهار مؤشر الماوس";
+        | "إظهار مؤشر الماوس"
+        | "Mostrar puntero del ratón"
+        | "Afficher le pointeur"
+        | "Mauszeiger anzeigen"
+        | "Mostrar ponteiro do mouse";
     cap_ptr_d: "Draw the pointer into the video"
-        | "رسم المؤشر في الفيديو";
+        | "رسم المؤشر في الفيديو"
+        | "Dibujar el puntero en el video"
+        | "Inclure le pointeur dans la vidéo"
+        | "Mauszeiger im Video mit aufzeichnen"
+        | "Desenhar o ponteiro no vídeo";
     cap_res: "Resolution"
-        | "الدقة";
+        | "الدقة"
+        | "Resolución"
+        | "Résolution"
+        | "Auflösung"
+        | "Resolução";
     cap_res_d: "Lower sizes shrink the whole recording, nothing is cut off."
-        | "الأحجام الأصغر تصغّر التسجيل بالكامل دون قصّ أي جزء.";
+        | "الأحجام الأصغر تصغّر التسجيل بالكامل دون قصّ أي جزء."
+        | "Tamaños menores reducen toda la grabación sin recortar nada."
+        | "Les tailles inférieures réduisent tout l’enregistrement, sans rien couper."
+        | "Kleinere Größen skalieren die gesamte Aufnahme, nichts wird abgeschnitten."
+        | "Tamanhos menores reduzem toda a gravação, sem cortar nada.";
     cap_res_orig: "Original"
-        | "الأصلي";
+        | "الأصلي"
+        | "Original"
+        | "Originale"
+        | "Original"
+        | "Original";
     cap_res_1080: "1080p"
+        | "1080p"
+        | "1080p"
+        | "1080p"
+        | "1080p"
         | "1080p";
     cap_res_720: "720p"
+        | "720p"
+        | "720p"
+        | "720p"
+        | "720p"
         | "720p";
     cap_fps: "Frame rate"
-        | "معدل الإطارات";
+        | "معدل الإطارات"
+        | "Cuadros por segundo"
+        | "Images par seconde"
+        | "Bildrate"
+        | "Taxa de quadros";
     cap_fps_d: "Higher is sharper and makes a bigger file"
-        | "الأعلى أوضح ويعطي ملفًا أكبر";
+        | "الأعلى أوضح ويعطي ملفًا أكبر"
+        | "Más alto se ve más nítido y pesa más"
+        | "Plus élevé = plus fluide et fichier plus lourd"
+        | "Höher ist flüssiger und erzeugt größere Dateien"
+        | "Mais alta fica mais nítida e gera arquivo maior";
     cap_border_gnome: "The recording border isn't shown on Wayland desktops."
-        | "لا يظهر إطار التسجيل على أسطح مكتب Wayland.";
+        | "لا يظهر إطار التسجيل على أسطح مكتب Wayland."
+        | "El borde de grabación no se muestra en escritorios Wayland."
+        | "La bordure d’enregistrement ne s’affiche pas sous Wayland."
+        | "Der Aufnahmerahmen wird auf Wayland-Desktops nicht angezeigt."
+        | "A borda de gravação não é exibida em desktops Wayland.";
 
     cap_fps_15: "15 fps"
+        | "15 fps"
+        | "15 fps"
+        | "15 fps"
+        | "15 fps"
         | "15 fps";
     cap_fps_30: "30 fps"
+        | "30 fps"
+        | "30 fps"
+        | "30 fps"
+        | "30 fps"
         | "30 fps";
     cap_fps_60: "60 fps"
+        | "60 fps"
+        | "60 fps"
+        | "60 fps"
+        | "60 fps"
         | "60 fps";
     cap_quality: "Quality"
-        | "الجودة";
+        | "الجودة"
+        | "Calidad"
+        | "Qualité"
+        | "Qualität"
+        | "Qualidade";
     cap_quality_d: "Balances sharpness and file size"
-        | "يوازن بين الوضوح وحجم الملف";
+        | "يوازن بين الوضوح وحجم الملف"
+        | "Equilibra nitidez y tamaño del archivo"
+        | "Équilibre netteté et taille du fichier"
+        | "Balance aus Schärfe und Dateigröße"
+        | "Equilibra nitidez e tamanho do arquivo";
     cap_quality_std: "Standard"
-        | "عادية";
+        | "عادية"
+        | "Estándar"
+        | "Standard"
+        | "Standard"
+        | "Padrão";
     cap_quality_high: "High"
-        | "عالية";
+        | "عالية"
+        | "Alta"
+        | "Élevée"
+        | "Hoch"
+        | "Alta";
     cap_quality_small: "Small"
-        | "صغيرة";
+        | "صغيرة"
+        | "Pequeña"
+        | "Compacte"
+        | "Klein"
+        | "Pequena";
     cap_devices: "Sound devices"
-        | "أجهزة الصوت";
+        | "أجهزة الصوت"
+        | "Dispositivos de sonido"
+        | "Périphériques audio"
+        | "Audiogeräte"
+        | "Dispositivos de som";
     cap_mic_device: "Microphone device"
-        | "جهاز الميكروفون";
+        | "جهاز الميكروفون"
+        | "Micrófono de entrada"
+        | "Microphone"
+        | "Mikrofongerät"
+        | "Dispositivo de microfone";
     cap_mic_device_d: "Used by Video and Audio"
-        | "يستخدمه الفيديو والصوت";
+        | "يستخدمه الفيديو والصوت"
+        | "Usado por Video y Audio"
+        | "Utilisé par Vidéo et Audio"
+        | "Genutzt von Video und Audio"
+        | "Usado por Vídeo e Áudio";
     cap_default_mic: "Default microphone"
-        | "الميكروفون الافتراضي";
+        | "الميكروفون الافتراضي"
+        | "Micrófono predeterminado"
+        | "Micro par défaut"
+        | "Standardmikrofon"
+        | "Microfone padrão";
     cap_pictures: "Pictures folder"
-        | "مجلد الصور";
+        | "مجلد الصور"
+        | "Carpeta de imágenes"
+        | "Dossier Images"
+        | "Bilderordner"
+        | "Pasta de imagens";
     cap_pictures_d: "Where pictures are saved"
-        | "أين تُحفظ الصور";
+        | "أين تُحفظ الصور"
+        | "Dónde se guardan las imágenes"
+        | "Où enregistrer les images"
+        | "Speicherort für Bilder"
+        | "Onde as imagens são salvas";
     cap_videos: "Videos folder"
-        | "مجلد الفيديو";
+        | "مجلد الفيديو"
+        | "Carpeta de videos"
+        | "Dossier Vidéos"
+        | "Videoordner"
+        | "Pasta de vídeos";
     cap_videos_d: "Where videos are saved"
-        | "أين يُحفظ الفيديو";
+        | "أين يُحفظ الفيديو"
+        | "Dónde se guardan los videos"
+        | "Où enregistrer les vidéos"
+        | "Speicherort für Videos"
+        | "Onde os vídeos são salvos";
     cap_audios: "Audio folder"
-        | "مجلد الصوت";
+        | "مجلد الصوت"
+        | "Carpeta de audio"
+        | "Dossier Audio"
+        | "Audioordner"
+        | "Pasta de áudio";
     cap_audios_d: "Where audio recordings are saved"
-        | "أين تُحفظ التسجيلات الصوتية";
+        | "أين تُحفظ التسجيلات الصوتية"
+        | "Dónde se guardan las grabaciones de audio"
+        | "Où enregistrer les fichiers audio"
+        | "Speicherort für Audioaufnahmen"
+        | "Onde as gravações de áudio são salvas";
     sn_capture: "Capture"
-        | "الالتقاط";
+        | "الالتقاط"
+        | "Captura"
+        | "Capture"
+        | "Aufnahme"
+        | "Captura";
     sn_picture: "Picture"
-        | "الصورة";
+        | "الصورة"
+        | "Imagen"
+        | "Image"
+        | "Bild"
+        | "Imagem";
     sn_mode_picture: "Picture"
-        | "صورة";
+        | "صورة"
+        | "Imagen"
+        | "Image"
+        | "Bild"
+        | "Imagem";
     sn_capture_back: "Back to the main bar"
-        | "العودة إلى الشريط الرئيسي";
+        | "العودة إلى الشريط الرئيسي"
+        | "Volver a la barra principal"
+        | "Retour à la barre principale"
+        | "Zurück zur Hauptleiste"
+        | "Voltar à barra principal";
     sn_mode_video: "Video"
-        | "فيديو";
+        | "فيديو"
+        | "Video"
+        | "Vidéo"
+        | "Video"
+        | "Vídeo";
     sn_mode_audio: "Audio"
-        | "صوت";
+        | "صوت"
+        | "Audio"
+        | "Audio"
+        | "Audio"
+        | "Áudio";
     ss_after_d: "Where a picture opens once you have picked an area"
-        | "أين تُفتح الصورة بعد اختيار منطقة";
+        | "أين تُفتح الصورة بعد اختيار منطقة"
+        | "Dónde se abre la imagen tras elegir un área"
+        | "Où ouvrir l’image une fois la zone choisie"
+        | "Wo ein Bild nach der Bereichsauswahl geöffnet wird"
+        | "Onde a imagem abre após escolher uma área";
     c_see_how: "See how it works"
-        | "شاهد كيف يعمل";
+        | "شاهد كيف يعمل"
+        | "Ver cómo funciona"
+        | "Voir comment ça marche"
+        | "So funktioniert es"
+        | "Veja como funciona";
     sec_answers: "Answers"
-        | "الإجابات";
+        | "الإجابات"
+        | "Respuestas"
+        | "Réponses"
+        | "Antworten"
+        | "Respostas";
     sec_chat: "Chat"
-        | "المحادثة";
+        | "المحادثة"
+        | "Chat"
+        | "Chat"
+        | "Chat"
+        | "Chat";
     ai_c_browser_d: "Opens Google AI Mode in your browser. No key, no setup."
-        | "يفتح Google AI Mode في متصفحك. دون مفتاح ودون إعداد.";
+        | "يفتح Google AI Mode في متصفحك. دون مفتاح ودون إعداد."
+        | "Abre Google AI Mode en tu navegador. Sin clave ni configuración."
+        | "Ouvre Google AI Mode dans votre navigateur. Sans clé ni réglage."
+        | "Öffnet Google AI Mode im Browser. Ohne Schlüssel, ohne Einrichtung."
+        | "Abre o Google AI Mode no navegador. Sem chave nem configuração.";
     ai_c_or: "OpenRouter account"
-        | "حساب OpenRouter";
+        | "حساب OpenRouter"
+        | "Cuenta de OpenRouter"
+        | "Compte OpenRouter"
+        | "OpenRouter-Konto"
+        | "Conta OpenRouter";
     ai_c_or_d: "Sign in once in your browser. A chat you can pin above your apps."
-        | "سجّل الدخول مرة واحدة في متصفحك. محادثة يمكنك تثبيتها فوق تطبيقاتك.";
+        | "سجّل الدخول مرة واحدة في متصفحك. محادثة يمكنك تثبيتها فوق تطبيقاتك."
+        | "Inicia sesión una vez en el navegador. Un chat que puedes fijar sobre tus apps."
+        | "Connectez-vous une fois dans le navigateur. Un chat épinglable sur vos apps."
+        | "Einmal im Browser anmelden. Chat lässt sich über Apps anheften."
+        | "Entre uma vez no navegador. Um chat que você pode fixar sobre seus apps.";
     ai_c_own: "Your own provider and key"
-        | "مزوّدك ومفتاحك";
+        | "مزوّدك ومفتاحك"
+        | "Tu propio proveedor y clave"
+        | "Votre fournisseur et votre clé"
+        | "Eigener Anbieter und Schlüssel"
+        | "Seu próprio provedor e chave";
     ai_c_own_d: "OpenAI, Anthropic, Gemini, a local model or any server you name."
-        | "OpenAI أو Anthropic أو Gemini أو نموذج محلي أو أي خادم تحدده.";
+        | "OpenAI أو Anthropic أو Gemini أو نموذج محلي أو أي خادم تحدده."
+        | "OpenAI, Anthropic, Gemini, un modelo local o cualquier servidor."
+        | "OpenAI, Anthropic, Gemini, un modèle local ou tout autre serveur."
+        | "OpenAI, Anthropic, Gemini, ein lokales Modell oder ein eigener Server."
+        | "OpenAI, Anthropic, Gemini, um modelo local ou qualquer servidor.";
     sec_languages: "Languages"
-        | "اللغات";
+        | "اللغات"
+        | "Idiomas"
+        | "Langues"
+        | "Sprachen"
+        | "Idiomas";
     sec_models: "Offline models"
-        | "النماذج دون اتصال";
+        | "النماذج دون اتصال"
+        | "Modelos sin conexión"
+        | "Modèles hors ligne"
+        | "Offline-Modelle"
+        | "Modelos offline";
     sec_games: "Games"
-        | "الألعاب";
+        | "الألعاب"
+        | "Juegos"
+        | "Jeux"
+        | "Spiele"
+        | "Jogos";
     tr_c_local_d: "The fastest. No key, and nothing leaves your PC."
-        | "الأسرع. دون مفتاح ولا يغادر شيء حاسوبك.";
+        | "الأسرع. دون مفتاح ولا يغادر شيء حاسوبك."
+        | "El más rápido. Sin clave y nada sale de tu PC."
+        | "Le plus rapide. Sans clé, et rien ne quitte votre PC."
+        | "Am schnellsten. Ohne Schlüssel, nichts verlässt den PC."
+        | "O mais rápido. Sem chave e nada sai do seu PC.";
     tr_c_ai_d: "Your AI provider. Reads more naturally, can be slower."
-        | "مزوّد الذكاء الاصطناعي لديك. أسلوبه أطبع وقد يكون أبطأ.";
+        | "مزوّد الذكاء الاصطناعي لديك. أسلوبه أطبع وقد يكون أبطأ."
+        | "Tu proveedor de AI. Más natural, puede ser más lento."
+        | "Votre fournisseur AI. Plus naturel, parfois plus lent."
+        | "Eigener AI-Anbieter. Klingt natürlicher, kann langsamer sein."
+        | "Seu provedor de AI. Mais natural, porém pode ser mais lento.";
     tr_c_online_d: "Free web translator. Needs internet; only the text is sent."
-        | "مترجم ويب مجاني. يحتاج إنترنت ويُرسل النص فقط.";
+        | "مترجم ويب مجاني. يحتاج إنترنت ويُرسل النص فقط."
+        | "Traductor web gratis. Requiere internet; solo se envía el texto."
+        | "Traducteur web gratuit. Internet requis ; seul le texte est envoyé."
+        | "Kostenloser Web-Übersetzer. Internet nötig; nur Text wird gesendet."
+        | "Tradutor web gratuito. Requer internet; apenas o texto é enviado.";
     sec_theme: "Theme"
-        | "السمة";
+        | "السمة"
+        | "Tema"
+        | "Thème"
+        | "Design"
+        | "Tema";
     sec_border: "Screen border"
-        | "حافة الشاشة";
+        | "حافة الشاشة"
+        | "Borde de pantalla"
+        | "Bordure d’écran"
+        | "Bildschirmrand"
+        | "Borda da tela";
     sec_motion: "Motion"
-        | "الحركة";
+        | "الحركة"
+        | "Movimiento"
+        | "Animations"
+        | "Bewegung"
+        | "Movimento";
     ap_mode: "Mode"
-        | "الوضع";
+        | "الوضع"
+        | "Modo"
+        | "Mode"
+        | "Modus"
+        | "Modo";
     ap_mode_d: "Light, dark, or follow your system. With System you pick a theme for each."
-        | "فاتح أو داكن أو يتبع نظامك. مع «النظام» تختار سمة لكل وضع.";
+        | "فاتح أو داكن أو يتبع نظامك. مع «النظام» تختار سمة لكل وضع."
+        | "Claro, oscuro o según el sistema. Con Sistema eliges un tema para cada uno."
+        | "Clair, sombre ou système. Avec Système, choisissez un thème pour chaque."
+        | "Hell, dunkel oder System. Bei System wird für beide ein Design gewählt."
+        | "Claro, escuro ou seguir o sistema. Em Sistema, você escolhe um tema para cada.";
     ap_light: "Light"
-        | "فاتح";
+        | "فاتح"
+        | "Claro"
+        | "Clair"
+        | "Hell"
+        | "Claro";
     ap_light_d: "Always light"
-        | "فاتح دائمًا";
+        | "فاتح دائمًا"
+        | "Siempre claro"
+        | "Toujours clair"
+        | "Immer hell"
+        | "Sempre claro";
     ap_dark: "Dark"
-        | "داكن";
+        | "داكن"
+        | "Oscuro"
+        | "Sombre"
+        | "Dunkel"
+        | "Escuro";
     ap_dark_d: "Always dark"
-        | "داكن دائمًا";
+        | "داكن دائمًا"
+        | "Siempre oscuro"
+        | "Toujours sombre"
+        | "Immer dunkel"
+        | "Sempre escuro";
     ap_system: "System"
-        | "النظام";
+        | "النظام"
+        | "Sistema"
+        | "Système"
+        | "System"
+        | "Sistema";
     ap_system_d: "Follows your system"
-        | "يتبع نظامك";
+        | "يتبع نظامك"
+        | "Sigue a tu sistema"
+        | "Suit votre système"
+        | "Folgt dem System"
+        | "Segue o sistema";
     ap_colour: "Colour theme"
-        | "سمة الألوان";
+        | "سمة الألوان"
+        | "Tema de color"
+        | "Thème de couleurs"
+        | "Farbdesign"
+        | "Tema de cores";
     ap_colour_d: "One theme for light, one for dark. The Settings window and every floating widget use them."
-        | "سمة للوضع الفاتح وأخرى للداكن. تستخدمها نافذة الإعدادات وكل عنصر عائم.";
+        | "سمة للوضع الفاتح وأخرى للداكن. تستخدمها نافذة الإعدادات وكل عنصر عائم."
+        | "Un tema para claro y otro para oscuro. Se aplican a Configuración y widgets flotantes."
+        | "Un thème clair, un sombre. Utilisés par Paramètres et tous les widgets flottants."
+        | "Ein Design für Hell, eines für Dunkel. Gilt für Einstellungen und schwebende Widgets."
+        | "Um tema para o claro e outro para o escuro. Usados em Configurações e nos widgets.";
     ap_when_light: "When it is light"
-        | "عندما يكون الوضع فاتحًا";
+        | "عندما يكون الوضع فاتحًا"
+        | "En modo claro"
+        | "En mode clair"
+        | "Im hellen Modus"
+        | "Quando estiver claro";
     ap_when_dark: "When it is dark"
-        | "عندما يكون الوضع داكنًا";
+        | "عندما يكون الوضع داكنًا"
+        | "En modo oscuro"
+        | "En mode sombre"
+        | "Im dunklen Modus"
+        | "Quando estiver escuro";
     st_opening: "Opening"
-        | "الفتح";
+        | "الفتح"
+        | "Al abrir"
+        | "Ouverture"
+        | "Öffnen"
+        | "Abertura";
     rec_pause: "Pause"
-        | "إيقاف مؤقت";
+        | "إيقاف مؤقت"
+        | "Pausar"
+        | "Pause"
+        | "Pausieren"
+        | "Pausar";
     rec_resume: "Resume"
-        | "استئناف";
+        | "استئناف"
+        | "Reanudar"
+        | "Reprendre"
+        | "Fortsetzen"
+        | "Retomar";
     rec_stop: "Stop and save"
-        | "إيقاف وحفظ";
+        | "إيقاف وحفظ"
+        | "Detener y guardar"
+        | "Arrêter et enregistrer"
+        | "Stoppen und speichern"
+        | "Parar e salvar";
     rec_discard: "Discard recording"
-        | "تجاهل التسجيل";
+        | "تجاهل التسجيل"
+        | "Descartar grabación"
+        | "Ignorer l’enregistrement"
+        | "Aufnahme verwerfen"
+        | "Descartar gravação";
     rec_mic: "Microphone"
-        | "الميكروفون";
+        | "الميكروفون"
+        | "Micrófono"
+        | "Microphone"
+        | "Mikrofon"
+        | "Microfone";
     rec_mic_muted: "Mic muted"
-        | "الميكروفون مكتوم";
+        | "الميكروفون مكتوم"
+        | "Mic. silenciado"
+        | "Micro coupé"
+        | "Mikrofon stumm"
+        | "Microfone mudo";
     rec_fps: "fps"
-        | "إطار/ث";
+        | "إطار/ث"
+        | "fps"
+        | "fps"
+        | "fps"
+        | "fps";
     rec_mic_pick: "Choose the microphone"
-        | "اختر الميكروفون";
+        | "اختر الميكروفون"
+        | "Elegir el micrófono"
+        | "Choisir le microphone"
+        | "Mikrofon wählen"
+        | "Escolher microfone";
     rec_sound: "Sound from your PC"
-        | "صوت الجهاز";
+        | "صوت الجهاز"
+        | "Sonido de tu PC"
+        | "Son de votre PC"
+        | "Ton vom PC"
+        | "Som do seu PC";
     rec_hide: "Hide in the recording"
-        | "إخفاء في التسجيل";
+        | "إخفاء في التسجيل"
+        | "Ocultar en la grabación"
+        | "Masquer dans l’enregistrement"
+        | "In der Aufnahme verbergen"
+        | "Ocultar na gravação";
     rec_hide_area: "Hide an area"
-        | "إخفاء منطقة";
+        | "إخفاء منطقة"
+        | "Ocultar un área"
+        | "Masquer une zone"
+        | "Bereich verbergen"
+        | "Ocultar uma área";
     rec_hide_app: "Hide an app"
-        | "إخفاء تطبيق";
+        | "إخفاء تطبيق"
+        | "Ocultar una app"
+        | "Masquer une app"
+        | "App verbergen"
+        | "Ocultar um app";
     rec_hide_clear: "Show everything again"
-        | "إظهار كل شيء من جديد";
+        | "إظهار كل شيء من جديد"
+        | "Mostrar todo de nuevo"
+        | "Tout réafficher"
+        | "Alles wieder anzeigen"
+        | "Mostrar tudo novamente";
     rec_off: "Off"
-        | "إيقاف";
+        | "إيقاف"
+        | "Desactivado"
+        | "Désactivé"
+        | "Aus"
+        | "Desativado";
     sn_capture_go: "Capture"
-        | "التقاط";
+        | "التقاط"
+        | "Capturar"
+        | "Capturer"
+        | "Erfassen"
+        | "Capturar";
     rec_record: "Record"
-        | "تسجيل";
+        | "تسجيل"
+        | "Grabar"
+        | "Enregistrer"
+        | "Aufnehmen"
+        | "Gravar";
     rec_cancel: "Cancel"
-        | "إلغاء";
+        | "إلغاء"
+        | "Cancelar"
+        | "Annuler"
+        | "Abbrechen"
+        | "Cancelar";
     rec_err_mic: "No microphone found"
-        | "لم يُعثر على ميكروفون";
+        | "لم يُعثر على ميكروفون"
+        | "No se encontró micrófono"
+        | "Aucun microphone trouvé"
+        | "Kein Mikrofon gefunden"
+        | "Microfone não encontrado";
     rec_err_mic_d: "Computer sound still works. Record without a microphone, or plug one in and try again."
-        | "صوت الجهاز ما زال يعمل. سجّل بدون ميكروفون، أو وصّل واحدًا وحاول مرة أخرى.";
+        | "صوت الجهاز ما زال يعمل. سجّل بدون ميكروفون، أو وصّل واحدًا وحاول مرة أخرى."
+        | "El sonido del PC sigue funcionando. Graba sin micrófono o conecta uno e inténtalo de nuevo."
+        | "Le son du PC fonctionne toujours. Enregistrez sans micro ou branchez-en un et réessayez."
+        | "PC-Ton funktioniert weiterhin. Ohne Mikrofon aufnehmen oder eines anschließen und erneut versuchen."
+        | "O som do PC ainda funciona. Grave sem microfone ou conecte um e tente novamente.";
     rec_err_mic_fix: "Record without microphone"
-        | "سجّل بدون ميكروفون";
+        | "سجّل بدون ميكروفون"
+        | "Grabar sin micrófono"
+        | "Enregistrer sans micro"
+        | "Ohne Mikrofon aufnehmen"
+        | "Gravar sem microfone";
     rec_try_again: "Try again"
-        | "حاول مرة أخرى";
+        | "حاول مرة أخرى"
+        | "Reintentar"
+        | "Réessayer"
+        | "Erneut versuchen"
+        | "Tentar novamente";
     rec_err_encoder: "Recording could not start"
-        | "تعذّر بدء التسجيل";
+        | "تعذّر بدء التسجيل"
+        | "No se pudo iniciar la grabación"
+        | "Impossible de démarrer l’enregistrement"
+        | "Aufnahme konnte nicht starten"
+        | "Não foi possível iniciar a gravação";
     rec_err_encoder_d: "The recorder did not start on this PC. Try again, or restart OpenCircle."
-        | "لم يبدأ المسجّل على هذا الجهاز. حاول مرة أخرى أو أعد تشغيل OpenCircle.";
+        | "لم يبدأ المسجّل على هذا الجهاز. حاول مرة أخرى أو أعد تشغيل OpenCircle."
+        | "La grabadora no inició en este PC. Inténtalo de nuevo o reinicia OpenCircle."
+        | "L’enregistreur n’a pas démarré sur ce PC. Réessayez ou redémarrez OpenCircle."
+        | "Der Rekorder ist auf diesem PC nicht gestartet. Erneut versuchen oder OpenCircle neu starten."
+        | "O gravador não iniciou neste PC. Tente novamente ou reinicie o OpenCircle.";
     rec_err_pipewire: "Screen recording needs GStreamer's PipeWire plugin (gstreamer1.0-pipewire); install it, then restart OpenCircle."
-        | "تسجيل الشاشة يحتاج إلى إضافة PipeWire لـ GStreamer (gstreamer1.0-pipewire)؛ ثبّتها ثم أعد تشغيل OpenCircle.";
+        | "تسجيل الشاشة يحتاج إلى إضافة PipeWire لـ GStreamer (gstreamer1.0-pipewire)؛ ثبّتها ثم أعد تشغيل OpenCircle."
+        | "Grabar pantalla requiere el complemento PipeWire de GStreamer (gstreamer1.0-pipewire); instálalo y reinicia OpenCircle."
+        | "L’enregistrement d’écran requiert le plugin PipeWire de GStreamer (gstreamer1.0-pipewire) ; installez-le puis redémarrez OpenCircle."
+        | "Bildschirmaufnahme benötigt das PipeWire-Plugin für GStreamer (gstreamer1.0-pipewire); installieren und OpenCircle neu starten."
+        | "A gravação de tela precisa do plugin PipeWire do GStreamer (gstreamer1.0-pipewire); instale e reinicie o OpenCircle.";
     rec_err_write: "The recording could not be written"
-        | "تعذّرت كتابة التسجيل";
+        | "تعذّرت كتابة التسجيل"
+        | "No se pudo escribir la grabación"
+        | "Impossible d’écrire l’enregistrement"
+        | "Aufnahme konnte nicht geschrieben werden"
+        | "Não foi possível gravar o arquivo";
     rec_err_write_d: "What was recorded before is kept. Check the disk, then record again."
-        | "ما سُجّل قبل ذلك محفوظ. تحقق من القرص ثم سجّل مرة أخرى.";
+        | "ما سُجّل قبل ذلك محفوظ. تحقق من القرص ثم سجّل مرة أخرى."
+        | "Lo grabado antes se conserva. Revisa el disco y vuelve a grabar."
+        | "Ce qui a été enregistré est conservé. Vérifiez le disque puis recommencez."
+        | "Bisher Aufgenommenes bleibt erhalten. Speicher prüfen und erneut aufnehmen."
+        | "O trecho gravado foi mantido. Verifique o disco e grave novamente.";
     rec_err_write_keep: "Save what was recorded"
-        | "احفظ ما سُجّل";
+        | "احفظ ما سُجّل"
+        | "Guardar lo grabado"
+        | "Enregistrer ce qui a été capturé"
+        | "Aufgenommenes speichern"
+        | "Salvar o que foi gravado";
     rec_save_failed: "The recording could not be saved. It is kept: press Save to try again."
-        | "تعذّر حفظ التسجيل. هو محفوظ: اضغط حفظ للمحاولة مرة أخرى.";
+        | "تعذّر حفظ التسجيل. هو محفوظ: اضغط حفظ للمحاولة مرة أخرى."
+        | "No se pudo guardar la grabación. Se conserva: pulsa Guardar para reintentar."
+        | "Échec de l’enregistrement. Le fichier est conservé : cliquez sur Enregistrer pour réessayer."
+        | "Aufnahme konnte nicht gespeichert werden. Sie bleibt erhalten: Speichern erneut drücken."
+        | "Não foi possível salvar a gravação. Ela foi mantida: clique em Salvar para tentar de novo.";
     rec_err_disk: "Not enough disk space"
-        | "لا توجد مساحة كافية على القرص";
+        | "لا توجد مساحة كافية على القرص"
+        | "Espacio insuficiente en disco"
+        | "Espace disque insuffisant"
+        | "Nicht genügend Speicherplatz"
+        | "Espaço em disco insuficiente";
     rec_err_disk_d: "Nothing was recorded. Recording needs 2 GB free on {}: free some space there, then try again."
-        | "لم يُسجَّل شيء. يحتاج التسجيل إلى 2 غيغابايت فارغة على {}: أخلِ بعض المساحة هناك ثم حاول مرة أخرى.";
+        | "لم يُسجَّل شيء. يحتاج التسجيل إلى 2 غيغابايت فارغة على {}: أخلِ بعض المساحة هناك ثم حاول مرة أخرى."
+        | "No se grabó nada. Se necesitan 2 GB libres en {}: libera espacio e inténtalo de nuevo."
+        | "Rien n’a été enregistré. Il faut 2 Go libres sur {} : libérez de l’espace puis réessayez."
+        | "Nichts aufgenommen. Aufnahme benötigt 2 GB frei auf {}: Speicherplatz freigeben und erneut versuchen."
+        | "Nada foi gravado. A gravação precisa de 2 GB livres em {}: libere espaço e tente novamente.";
     rec_err_folder: "The recording folder could not be used"
-        | "تعذّر استخدام مجلد التسجيل";
+        | "تعذّر استخدام مجلد التسجيل"
+        | "No se pudo usar la carpeta de grabación"
+        | "Impossible d’utiliser le dossier d’enregistrement"
+        | "Aufnahmeordner nicht verwendbar"
+        | "Não foi possível usar a pasta de gravação";
     rec_err_folder_d: "Nothing was recorded. Check that {} can be written to, then try again."
-        | "لم يُسجَّل شيء. تحقق من إمكانية الكتابة على {} ثم حاول مرة أخرى.";
+        | "لم يُسجَّل شيء. تحقق من إمكانية الكتابة على {} ثم حاول مرة أخرى."
+        | "No se grabó nada. Comprueba que se pueda escribir en {} e inténtalo de nuevo."
+        | "Rien n’a été enregistré. Vérifiez que {} est accessible en écriture puis réessayez."
+        | "Nichts aufgenommen. Schreibrechte für {} prüfen und erneut versuchen."
+        | "Nada foi gravado. Verifique se {} permite escrita e tente novamente.";
     trim_len_unknown: "Length not known yet"
-        | "الطول غير معروف بعد";
+        | "الطول غير معروف بعد"
+        | "Duración aún desconocida"
+        | "Durée encore inconnue"
+        | "Länge noch unbekannt"
+        | "Duração ainda desconhecida";
     rec_move_busy: "The recording is still being saved. Wait for it."
-        | "ما زال التسجيل قيد الحفظ. انتظر حتى ينتهي.";
+        | "ما زال التسجيل قيد الحفظ. انتظر حتى ينتهي."
+        | "La grabación aún se está guardando. Espera."
+        | "Enregistrement en cours de sauvegarde. Patientez."
+        | "Aufnahme wird noch gespeichert. Bitte warten."
+        | "A gravação ainda está sendo salva. Aguarde.";
     rec_err_gst: "Install your system's GStreamer video plugins, then try again."
-        | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى.";
+        | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى."
+        | "Instala los complementos de video de GStreamer de tu sistema e inténtalo de nuevo."
+        | "Installez les plugins vidéo GStreamer de votre système puis réessayez."
+        | "GStreamer-Videoplugins des Systems installieren und erneut versuchen."
+        | "Instale os plugins de vídeo do GStreamer no sistema e tente novamente.";
     rec_one_screen: "The area spans two screens: only the screen with the larger part is recorded."
-        | "المنطقة تمتد على شاشتين: تُسجَّل الشاشة التي تحوي الجزء الأكبر منها فقط.";
+        | "المنطقة تمتد على شاشتين: تُسجَّل الشاشة التي تحوي الجزء الأكبر منها فقط."
+        | "El área abarca dos pantallas: solo se graba la pantalla con la mayor parte."
+        | "La zone couvre deux écrans : seul l’écran contenant la plus grande partie est enregistré."
+        | "Bereich erstreckt sich über zwei Bildschirme: nur der Bildschirm mit dem größeren Anteil wird aufgenommen."
+        | "A área cruza duas telas: apenas a tela com a maior parte será gravada.";
     rec_err_refused: "Your desktop said no"
-        | "رفض سطح المكتب الطلب";
+        | "رفض سطح المكتب الطلب"
+        | "Tu escritorio dijo no"
+        | "Votre bureau a refusé"
+        | "Desktop hat abgelehnt"
+        | "Seu desktop recusou";
     rec_err_refused_d: "Nothing was recorded. Try again and allow screen sharing when the desktop asks."
-        | "لم يُسجَّل شيء. حاول مرة أخرى واسمح بمشاركة الشاشة عندما يسأل سطح المكتب.";
+        | "لم يُسجَّل شيء. حاول مرة أخرى واسمح بمشاركة الشاشة عندما يسأل سطح المكتب."
+        | "No se grabó nada. Inténtalo de nuevo y permite compartir pantalla cuando lo pida."
+        | "Rien n’a été enregistré. Réessayez et autorisez le partage d’écran."
+        | "Nichts aufgenommen. Erneut versuchen und Bildschirmfreigabe auf Nachfrage erlauben."
+        | "Nada foi gravado. Tente novamente e permita o compartilhamento de tela quando solicitado.";
     rec_err_noanswer: "The desktop did not answer the screen share"
-        | "لم يردّ سطح المكتب على مشاركة الشاشة";
+        | "لم يردّ سطح المكتب على مشاركة الشاشة"
+        | "El escritorio no respondió al compartir pantalla"
+        | "Le bureau n’a pas répondu au partage d’écran"
+        | "Desktop hat auf die Bildschirmfreigabe nicht geantwortet"
+        | "O desktop não respondeu ao compartilhamento de tela";
     rec_err_noanswer_d: "Nothing was recorded. Try again and answer the desktop's sharing dialog sooner."
-        | "لم يُسجَّل شيء. حاول مرة أخرى وأجب عن نافذة المشاركة في سطح المكتب أسرع.";
+        | "لم يُسجَّل شيء. حاول مرة أخرى وأجب عن نافذة المشاركة في سطح المكتب أسرع."
+        | "No se grabó nada. Inténtalo de nuevo y responde antes al diálogo del escritorio."
+        | "Rien n’a été enregistré. Réessayez et répondez plus vite à la boîte de partage."
+        | "Nichts aufgenommen. Erneut versuchen und den Freigabedialog schneller bestätigen."
+        | "Nada foi gravado. Tente novamente e responda à caixa de compartilhamento mais rápido.";
     rec_copy: "Copy"
-        | "نسخ";
+        | "نسخ"
+        | "Copiar"
+        | "Copier"
+        | "Kopieren"
+        | "Copiar";
     rec_save: "Save"
-        | "حفظ";
+        | "حفظ"
+        | "Guardar"
+        | "Enregistrer"
+        | "Speichern"
+        | "Salvar";
     rec_open_with: "Open with…"
-        | "فتح باستخدام…";
+        | "فتح باستخدام…"
+        | "Abrir con…"
+        | "Ouvrir avec…"
+        | "Öffnen mit…"
+        | "Abrir com…";
     rec_mic_silent_h: "OpenCircle can't hear your microphone"
-        | "لا يستطيع OpenCircle سماع الميكروفون";
+        | "لا يستطيع OpenCircle سماع الميكروفون"
+        | "OpenCircle no oye tu micrófono"
+        | "OpenCircle n’entend pas votre micro"
+        | "OpenCircle empfängt keinen Mikrofonton"
+        | "O OpenCircle não ouve seu microfone";
     rec_mic_silent_d: "No sound is coming from your microphone. Check that it is not muted and that microphone access is allowed."
-        | "لا يصل صوت من الميكروفون. تأكّد من أنه غير مكتوم وأن إذن الميكروفون مفعّل.";
+        | "لا يصل صوت من الميكروفون. تأكّد من أنه غير مكتوم وأن إذن الميكروفون مفعّل."
+        | "No llega sonido de tu micrófono. Comprueba que no esté silenciado y tenga permiso de acceso."
+        | "Aucun son ne provient du micro. Vérifiez qu’il n’est pas coupé et que l’accès est autorisé."
+        | "Vom Mikrofon kommt kein Ton. Prüfen, ob es nicht stumm ist und Mikrofonzugriff erlaubt ist."
+        | "Nenhum som vem do microfone. Verifique se não está mudo e se o acesso está permitido.";
     rec_mic_settings: "Microphone settings"
-        | "إعدادات الميكروفون";
+        | "إعدادات الميكروفون"
+        | "Configuración del micrófono"
+        | "Paramètres du micro"
+        | "Mikrofoneinstellungen"
+        | "Configurações de microfone";
     rec_mic_silent_dismiss: "Dismiss"
-        | "إغلاق";
+        | "إغلاق"
+        | "Descartar"
+        | "Fermer"
+        | "Schließen"
+        | "Dispensar";
     rec_sound_toggle: "Record PC sound"
-        | "تسجيل صوت الجهاز";
+        | "تسجيل صوت الجهاز"
+        | "Grabar sonido del PC"
+        | "Enregistrer le son du PC"
+        | "PC-Ton aufnehmen"
+        | "Gravar som do PC";
     rec_options: "Recording options"
-        | "خيارات التسجيل";
+        | "خيارات التسجيل"
+        | "Opciones de grabación"
+        | "Options d’enregistrement"
+        | "Aufnahmeoptionen"
+        | "Opções de gravação";
     rec_fps_h: "Frame rate"
-        | "معدل الإطارات";
+        | "معدل الإطارات"
+        | "Cuadros por segundo"
+        | "Images par seconde"
+        | "Bildrate"
+        | "Taxa de quadros";
     rec_cursor: "Show cursor"
-        | "إظهار المؤشر";
+        | "إظهار المؤشر"
+        | "Mostrar cursor"
+        | "Afficher le curseur"
+        | "Mauszeiger anzeigen"
+        | "Mostrar cursor";
     rec_countdown: "Countdown"
-        | "العد التنازلي";
+        | "العد التنازلي"
+        | "Cuenta atrás"
+        | "Compte à rebours"
+        | "Countdown"
+        | "Contagem regressiva";
     rec_countdown_3s: "3 seconds"
-        | "3 ثوانٍ";
+        | "3 ثوانٍ"
+        | "3 segundos"
+        | "3 secondes"
+        | "3 Sekunden"
+        | "3 segundos";
     rec_countdown_5s: "5 seconds"
-        | "5 ثوانٍ";
+        | "5 ثوانٍ"
+        | "5 segundos"
+        | "5 secondes"
+        | "5 Sekunden"
+        | "5 segundos";
     rec_countdown_10s: "10 seconds"
-        | "10 ثوانٍ";
+        | "10 ثوانٍ"
+        | "10 segundos"
+        | "10 secondes"
+        | "10 Sekunden"
+        | "10 segundos";
     rec_on: "On"
-        | "مفعّل";
+        | "مفعّل"
+        | "Activado"
+        | "Activé"
+        | "Ein"
+        | "Ativado";
     g_rec_save_on_stop: "Save recordings when they stop"
-        | "حفظ التسجيلات عند إيقافها";
+        | "حفظ التسجيلات عند إيقافها"
+        | "Guardar grabaciones al detener"
+        | "Enregistrer les enregistrements à l’arrêt"
+        | "Aufnahmen beim Stoppen speichern"
+        | "Salvar gravações ao parar";
     g_rec_save_on_stop_d: "Save video to Videos/OpenCircle and audio to Music/OpenCircle automatically on Stop"
-        | "حفظ الفيديو في Videos/OpenCircle والصوت في Music/OpenCircle تلقائيًا عند الإيقاف";
+        | "حفظ الفيديو في Videos/OpenCircle والصوت في Music/OpenCircle تلقائيًا عند الإيقاف"
+        | "Guarda video en Videos/OpenCircle y audio en Music/OpenCircle automáticamente al detener"
+        | "Enregistre auto la vidéo dans Videos/OpenCircle et l’audio dans Music/OpenCircle à l’arrêt"
+        | "Video automatisch in Videos/OpenCircle und Audio in Music/OpenCircle bei Stopp speichern"
+        | "Salva vídeos em Videos/OpenCircle e áudio em Music/OpenCircle automaticamente ao parar";
     rec_saved_in: "Saved to {}"
-        | "تم الحفظ في {}";
+        | "تم الحفظ في {}"
+        | "Guardado en {}"
+        | "Enregistré dans {}"
+        | "Gespeichert unter {}"
+        | "Salvo em {}";
     rec_show_folder: "Show in folder"
-        | "إظهار في المجلد";
+        | "إظهار في المجلد"
+        | "Mostrar en carpeta"
+        | "Voir dans le dossier"
+        | "Im Ordner anzeigen"
+        | "Mostrar na pasta";
     rec_delete: "Delete"
-        | "حذف";
+        | "حذف"
+        | "Eliminar"
+        | "Supprimer"
+        | "Löschen"
+        | "Excluir";
     rec_play: "Play"
-        | "تشغيل";
+        | "تشغيل"
+        | "Reproducir"
+        | "Lire"
+        | "Abspielen"
+        | "Reproduzir";
     rec_play_failed: "The recording could not be played here."
-        | "تعذّر تشغيل التسجيل هنا.";
+        | "تعذّر تشغيل التسجيل هنا."
+        | "No se pudo reproducir la grabación aquí."
+        | "Impossible de lire l’enregistrement ici."
+        | "Aufnahme konnte hier nicht abgespielt werden."
+        | "Não foi possível reproduzir a gravação aqui.";
     rec_copied: "Copied"
-        | "تم النسخ";
+        | "تم النسخ"
+        | "Copiado"
+        | "Copié"
+        | "Kopiert"
+        | "Copiado";
     rec_close: "Close"
-        | "إغلاق";
+        | "إغلاق"
+        | "Cerrar"
+        | "Fermer"
+        | "Schließen"
+        | "Fechar";
     rec_not_saved_btn: "Not saved · Save"
-        | "غير محفوظ · حفظ";
+        | "غير محفوظ · حفظ"
+        | "Sin guardar · Guardar"
+        | "Non enregistré · Enregistrer"
+        | "Nicht gespeichert · Speichern"
+        | "Não salvo · Salvar";
     win_t_record: "OpenCircle recording"
-        | "تسجيل OpenCircle";
+        | "تسجيل OpenCircle"
+        | "Grabación de OpenCircle"
+        | "Enregistrement OpenCircle"
+        | "OpenCircle-Aufnahme"
+        | "Gravação do OpenCircle";
     rec_mute: "Mute microphone"
-        | "كتم الميكروفون";
+        | "كتم الميكروفون"
+        | "Silenciar micrófono"
+        | "Couper le micro"
+        | "Mikrofon stummschalten"
+        | "Silenciar microfone";
     rec_unmute: "Unmute microphone"
-        | "إلغاء كتم الميكروفون";
+        | "إلغاء كتم الميكروفون"
+        | "Activar micrófono"
+        | "Réactiver le micro"
+        | "Mikrofon aktivieren"
+        | "Ativar microfone";
     ap_themes_n: "{} themes"
-        | "{} سمات";
+        | "{} سمات"
+        | "{} temas"
+        | "{} thèmes"
+        | "{} Designs"
+        | "{} temas";
     t_read_lang: "Reading language"
-        | "لغة القراءة";
+        | "لغة القراءة"
+        | "Idioma de lectura"
+        | "Langue de lecture"
+        | "Erkennungssprache"
+        | "Idioma de leitura";
     t_read_lang_d: "Other scripts use a reader that downloads the first time you need it"
-        | "تستخدم اللغات الأخرى قارئًا يُنزَّل عند أول حاجة إليه";
+        | "تستخدم اللغات الأخرى قارئًا يُنزَّل عند أول حاجة إليه"
+        | "Otras escrituras usan un lector que se descarga la primera vez que lo necesitas"
+        | "Les autres alphabets utilisent un lecteur téléchargé à la première utilisation"
+        | "Andere Schriften nutzen ein Modell, das beim ersten Bedarf geladen wird"
+        | "Outros alfabetos usam um leitor baixado na primeira vez que você precisa";
     tr_m_ok: "Up to date"
-        | "محدّث";
+        | "محدّث"
+        | "Al día"
+        | "À jour"
+        | "Aktuell"
+        | "Atualizado";
     tr_m_old: "Older version"
-        | "إصدار أقدم";
+        | "إصدار أقدم"
+        | "Versión anterior"
+        | "Ancienne version"
+        | "Ältere Version"
+        | "Versão antiga";
     tr_m_update: "Update"
-        | "تحديث";
+        | "تحديث"
+        | "Actualizar"
+        | "Mettre à jour"
+        | "Aktualisieren"
+        | "Atualizar";
     tr_m_stopped: "Stopped"
-        | "متوقف";
+        | "متوقف"
+        | "Detenido"
+        | "Arrêté"
+        | "Gestoppt"
+        | "Parado";
     tr_m_add: "Add a language pair"
-        | "إضافة زوج لغات";
+        | "إضافة زوج لغات"
+        | "Añadir par de idiomas"
+        | "Ajouter une paire de langues"
+        | "Sprachpaar hinzufügen"
+        | "Adicionar par de idiomas";
     tr_m_get: "Download"
-        | "تنزيل";
+        | "تنزيل"
+        | "Descargar"
+        | "Télécharger"
+        | "Herunterladen"
+        | "Baixar";
     tr_m_none: "No offline language pairs installed yet."
-        | "لا توجد أزواج لغات مثبتة بعد.";
+        | "لا توجد أزواج لغات مثبتة بعد."
+        | "Aún no hay pares de idiomas sin conexión instalados."
+        | "Aucune paire hors ligne installée."
+        | "Noch keine Offline-Sprachpaare installiert."
+        | "Nenhum par de idiomas offline instalado ainda.";
     tr_pair_meta: "{} → {} · {} MB"
-        | "{} → {} · {} م.ب";
+        | "{} → {} · {} م.ب"
+        | "{} → {} · {} MB"
+        | "{} → {} · {} Mo"
+        | "{} → {} · {} MB"
+        | "{} → {} · {} MB";
     gl_note: "Glossaries show up only on a game screen, as a button on the translate pill. They never apply in a browser or a normal app."
-        | "تظهر القواميس على شاشة اللعبة فقط، كزر في شريط الترجمة. ولا تُطبَّق في المتصفح أو التطبيقات العادية.";
+        | "تظهر القواميس على شاشة اللعبة فقط، كزر في شريط الترجمة. ولا تُطبَّق في المتصفح أو التطبيقات العادية."
+        | "Los glosarios solo aparecen en juegos, como un botón en la barra de traducción. Nunca se aplican en navegadores ni apps normales."
+        | "Les glossaires n’apparaissent que sur un jeu, dans la bulle de traduction. Jamais dans un navigateur ou une app normale."
+        | "Glossare erscheinen nur auf Spielbildschirmen als Schaltfläche in der Übersetzungsleiste. Nie im Browser oder in normalen Apps."
+        | "Glossários aparecem apenas na tela de jogos, como um botão na barra de tradução. Nunca se aplicam a navegadores ou apps comuns.";
     c_hide_demo: "Hide the demo"
-        | "إخفاء العرض";
+        | "إخفاء العرض"
+        | "Ocultar demo"
+        | "Masquer la démo"
+        | "Demo ausblenden"
+        | "Ocultar demo";
     c_how_it_works: "How it works"
-        | "كيف يعمل";
+        | "كيف يعمل"
+        | "Cómo funciona"
+        | "Comment ça marche"
+        | "So funktioniert es"
+        | "Como funciona";
     c_replay: "Replay"
-        | "إعادة";
+        | "إعادة"
+        | "Repetir"
+        | "Rejouer"
+        | "Erneut abspielen"
+        | "Rever";
     c_clip_of: "{} of {}"
-        | "{} من {}";
+        | "{} من {}"
+        | "{} de {}"
+        | "{} sur {}"
+        | "{} von {}"
+        | "{} de {}";
     c_demo_note: "Plays once when opened, then rests on the last frame. A still picture if you reduce motion."
-        | "يُعرض مرة عند الفتح ثم يتوقف عند اللقطة الأخيرة. صورة ثابتة إن قلّلت الحركة.";
+        | "يُعرض مرة عند الفتح ثم يتوقف عند اللقطة الأخيرة. صورة ثابتة إن قلّلت الحركة."
+        | "Se reproduce una vez al abrir y queda en el último cuadro. Imagen fija si reduces movimiento."
+        | "Se joue une fois à l’ouverture, puis reste sur la dernière image. Image fixe si animations réduites."
+        | "Spielt beim Öffnen einmal ab und bleibt beim letzten Bild. Standbild bei reduzierter Bewegung."
+        | "Reproduz uma vez ao abrir e para no último quadro. Imagem estática se reduzir movimento.";
     c_bigger: "Bigger"
-        | "تكبير";
+        | "تكبير"
+        | "Más grande"
+        | "Agrandir"
+        | "Größer"
+        | "Maior";
     c_rm_still: "Reduced motion: still picture"
-        | "الحركة المخفّضة: صورة ثابتة";
+        | "الحركة المخفّضة: صورة ثابتة"
+        | "Movimiento reducido: imagen fija"
+        | "Animations réduites : image fixe"
+        | "Reduzierte Bewegung: Standbild"
+        | "Movimento reduzido: imagem estática";
     trim_eyebrow: "Trim"
-        | "قص";
+        | "قص"
+        | "Recortar"
+        | "Rogner"
+        | "Kürzen"
+        | "Aparar";
     trim_video_title: "Trim recording"
-        | "قص التسجيل";
+        | "قص التسجيل"
+        | "Recortar grabación"
+        | "Rogner l’enregistrement"
+        | "Aufnahme kürzen"
+        | "Aparar gravação";
     trim_audio_title: "Trim audio"
-        | "قص التسجيل الصوتي";
+        | "قص التسجيل الصوتي"
+        | "Recortar audio"
+        | "Rogner l’audio"
+        | "Audio kürzen"
+        | "Aparar áudio";
     trim_video_kind: "Recording"
-        | "تسجيل";
+        | "تسجيل"
+        | "Grabación"
+        | "Enregistrement"
+        | "Aufnahme"
+        | "Gravação";
     trim_audio_kind: "Audio recording"
-        | "تسجيل صوتي";
+        | "تسجيل صوتي"
+        | "Grabación de audio"
+        | "Enregistrement audio"
+        | "Audioaufnahme"
+        | "Gravação de áudio";
     trim_start: "Start"
-        | "البداية";
+        | "البداية"
+        | "Inicio"
+        | "Début"
+        | "Start"
+        | "Início";
     trim_end: "End"
-        | "النهاية";
+        | "النهاية"
+        | "Fin"
+        | "Fin"
+        | "Ende"
+        | "Fim";
     trim_keeping: "Keeping"
-        | "سيُحفظ";
+        | "سيُحفظ"
+        | "Conservando"
+        | "Conservé"
+        | "Behalten"
+        | "Mantendo";
     trim_of: "of"
-        | "من";
+        | "من"
+        | "de"
+        | "sur"
+        | "von"
+        | "de";
     trim_save_copy: "Save as copy"
-        | "حفظ كنسخة";
+        | "حفظ كنسخة"
+        | "Guardar como copia"
+        | "Enregistrer une copie"
+        | "Als Kopie speichern"
+        | "Salvar como cópia";
     trim_save: "Save trimmed"
-        | "حفظ بعد القص";
+        | "حفظ بعد القص"
+        | "Guardar recorte"
+        | "Enregistrer rogné"
+        | "Gekürzt speichern"
+        | "Salvar aparado";
     trim_saving: "Saving the trimmed recording…"
-        | "جارٍ حفظ التسجيل المقصوص…";
+        | "جارٍ حفظ التسجيل المقصوص…"
+        | "Guardando la grabación recortada…"
+        | "Enregistrement de la version rognée…"
+        | "Gekürzte Aufnahme wird gespeichert…"
+        | "Salvando gravação aparada…";
     trim_stop: "Stop"
-        | "إيقاف";
+        | "إيقاف"
+        | "Detener"
+        | "Arrêter"
+        | "Stopp"
+        | "Parar";
     trim_saved: "Saved"
-        | "تم الحفظ";
+        | "تم الحفظ"
+        | "Guardado"
+        | "Enregistré"
+        | "Gespeichert"
+        | "Salvo";
     rec_err_h264: "Playing or trimming videos needs an H.264 decoder for GStreamer, e.g. gstreamer1.0-libav; install it, then restart OpenCircle."
-        | "تشغيل الفيديو أو قصّه يحتاج إلى مفكّك H.264 لـ GStreamer، مثل gstreamer1.0-libav؛ ثبّته ثم أعد تشغيل OpenCircle.";
+        | "تشغيل الفيديو أو قصّه يحتاج إلى مفكّك H.264 لـ GStreamer، مثل gstreamer1.0-libav؛ ثبّته ثم أعد تشغيل OpenCircle."
+        | "Reproducir o recortar videos requiere un decodificador H.264 para GStreamer, p. ej. gstreamer1.0-libav; instálalo y reinicia OpenCircle."
+        | "Lire ou rogner une vidéo requiert un décodeur H.264 pour GStreamer, ex. gstreamer1.0-libav ; installez-le puis redémarrez OpenCircle."
+        | "Zum Abspielen oder Kürzen von Videos wird ein H.264-Decoder für GStreamer benötigt, z. B. gstreamer1.0-libav; installieren und OpenCircle neu starten."
+        | "Reproduzir ou aparar vídeos precisa de um decodificador H.264 para GStreamer, ex.: gstreamer1.0-libav; instale e reinicie o OpenCircle.";
     trim_failed: "The trimmed recording could not be saved. The original is kept."
-        | "تعذّر حفظ التسجيل المقصوص. بقي الملف الأصلي كما هو.";
+        | "تعذّر حفظ التسجيل المقصوص. بقي الملف الأصلي كما هو."
+        | "No se pudo guardar la grabación recortada. Se conserva la original."
+        | "Impossible d’enregistrer la version rognée. L’original est conservé."
+        | "Gekürzte Aufnahme konnte nicht gespeichert werden. Das Original bleibt erhalten."
+        | "Não foi possível salvar a gravação aparada. O original foi mantido.";
     export_more: "More ways to save"
-        | "طرق حفظ أخرى";
+        | "طرق حفظ أخرى"
+        | "Más formas de guardar"
+        | "Enregistrer autrement"
+        | "Weitere Speicheroptionen"
+        | "Mais opções para salvar";
     export_mp4: "Save as MP4"
-        | "حفظ بصيغة MP4";
+        | "حفظ بصيغة MP4"
+        | "Guardar como MP4"
+        | "Enregistrer en MP4"
+        | "Als MP4 speichern"
+        | "Salvar como MP4";
     export_no_sound: "Save without sound"
-        | "حفظ بدون صوت";
+        | "حفظ بدون صوت"
+        | "Guardar sin sonido"
+        | "Enregistrer sans le son"
+        | "Ohne Ton speichern"
+        | "Salvar sem som";
     export_gif: "Save as GIF"
-        | "حفظ بصيغة GIF";
+        | "حفظ بصيغة GIF"
+        | "Guardar como GIF"
+        | "Enregistrer en GIF"
+        | "Als GIF speichern"
+        | "Salvar como GIF";
     export_sound_only: "Save sound only"
-        | "حفظ الصوت فقط";
+        | "حفظ الصوت فقط"
+        | "Guardar solo sonido"
+        | "Enregistrer le son seul"
+        | "Nur Ton speichern"
+        | "Salvar apenas áudio";
     export_exact: "Exact cut (slower)"
-        | "قص دقيق (أبطأ)";
+        | "قص دقيق (أبطأ)"
+        | "Corte exacto (más lento)"
+        | "Coupe exacte (plus lent)"
+        | "Exakter Schnitt (langsamer)"
+        | "Corte exato (mais lento)";
     export_gif_long: "Long clips make large GIFs"
-        | "المقاطع الطويلة تعطي ملفات GIF كبيرة";
+        | "المقاطع الطويلة تعطي ملفات GIF كبيرة"
+        | "Los clips largos crean GIF grandes"
+        | "Les clips longs font des GIF lourds"
+        | "Lange Clips ergeben große GIFs"
+        | "Clipes longos geram GIFs grandes";
     export_gif_too_long: "A GIF can be at most 60 seconds. Trim the clip first."
-        | "أقصى مدة لملف GIF هي 60 ثانية. قصّ المقطع أولاً.";
+        | "أقصى مدة لملف GIF هي 60 ثانية. قصّ المقطع أولاً."
+        | "Un GIF puede durar como máximo 60 segundos. Recorta el clip primero."
+        | "Un GIF dure 60 secondes maximum. Rognez d’abord le clip."
+        | "Ein GIF darf höchstens 60 Sekunden lang sein. Clip zuerst kürzen."
+        | "Um GIF pode ter no máximo 60 segundos. Apare o clipe primeiro.";
     export_saving: "Saving…"
-        | "جارٍ الحفظ…";
+        | "جارٍ الحفظ…"
+        | "Guardando…"
+        | "Enregistrement…"
+        | "Wird gespeichert…"
+        | "Salvando…";
     export_busy: "Another save is running. Wait for it or stop it first."
-        | "هناك عملية حفظ أخرى جارية. انتظرها أو أوقفها أولاً.";
+        | "هناك عملية حفظ أخرى جارية. انتظرها أو أوقفها أولاً."
+        | "Hay otro guardado en curso. Espera o detenlo primero."
+        | "Un autre enregistrement est en cours. Patientez ou arrêtez-le d’abord."
+        | "Ein anderer Speichervorgang läuft. Zuerst abwarten oder stoppen."
+        | "Outro salvamento está em andamento. Aguarde ou pare primeiro.";
     export_failed: "The file could not be saved. The recording is kept."
-        | "تعذّر حفظ الملف. بقي التسجيل كما هو.";
+        | "تعذّر حفظ الملف. بقي التسجيل كما هو."
+        | "No se pudo guardar el archivo. Se conserva la grabación."
+        | "Impossible d’enregistrer le fichier. L’enregistrement est conservé."
+        | "Datei konnte nicht gespeichert werden. Die Aufnahme bleibt erhalten."
+        | "Não foi possível salvar o arquivo. A gravação foi mantida.";
 }

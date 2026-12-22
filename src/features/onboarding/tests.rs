@@ -290,6 +290,11 @@ fn your_language_comes_first_and_the_pick_lands_in_the_config() {
     pick(&mut s, picker::Msg::First);
     assert_eq!(s.config().translate.target, "fr");
     assert_eq!(s.config().general.language, "fr");
+    // (L-01: the app speaks French from here)
+    assert_eq!(
+        crate::shared::app_language::current(),
+        crate::shared::app_language::Lang::Fr
+    );
     assert!(s.picker.is_open(), "the list stays");
     // Tab (the source list elsewhere) changes nothing here
     pick(&mut s, picker::Msg::Key(picker::Nav::Tab));
@@ -297,7 +302,7 @@ fn your_language_comes_first_and_the_pick_lands_in_the_config() {
     let t = texts(&s);
     assert!(
         t.iter()
-            .any(|t| t.contains("English → French local translation") && t.contains("MB")),
+            .any(|t| t.contains("Anglais → Français") && t.contains("Mo")),
         "the model the first translation downloads: {t:?}"
     );
     let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {
@@ -554,6 +559,33 @@ fn every_step_in_arabic_matches_its_golden_image() {
     app_language::set(Lang::En);
     theme::apply(Theme::Dark);
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// L-01: every step, in every language, shows all its words: nothing drawn past
+/// its box, out of the window or cut with "…".
+#[test]
+fn l01_every_step_is_readable_in_every_language() {
+    use crate::shared::app_language::{self, Lang};
+    let bad = crate::shared::kit::testing::every_language(|| {
+        let lang = app_language::current();
+        let mut bad = Vec::new();
+        for wayland in [false, true] {
+            for page in STEPS {
+                let mut s = state(None).on_wayland(wayland);
+                app_language::set(Lang::En);
+                update(
+                    &mut s,
+                    Message::Language(picker::Msg::Pick(lang.code().into())),
+                );
+                s.step = page.id;
+                let found = shot::unreadable(|| view(&s), WINDOW_SIZE);
+                bad.extend(found.into_iter().map(|f| format!("{:?}: {f}", page.id)));
+            }
+        }
+        bad
+    });
+    theme::apply(Theme::Dark);
+    assert!(bad.is_empty(), "{bad:#?}");
 }
 
 /// W108 (owner round 3): the step tabs fit one line each in every language, on Linux's

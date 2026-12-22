@@ -1211,3 +1211,48 @@ pub fn two_tone_column(
             })
     })
 }
+
+/// What of `view` (laid out in `size`) can't be read as written: drawn past its
+/// own box, out of the window's reach, or cut short with "…" (L-01: a longer
+/// language must grow or wrap, never clip).
+pub fn unreadable<'a, Message: 'a>(
+    view: impl Fn() -> Element<'a, Message>,
+    size: Size,
+) -> Vec<String> {
+    let mut bad = drawn_past_their_box(view(), size);
+    bad.extend((out_of_reach(view(), size).into_iter()).map(|t| format!("out of reach: {t:?}")));
+    bad.extend((cut_texts(view(), size).into_iter()).map(|t| format!("cut: {t:?}")));
+    bad
+}
+
+/// The drawn texts of `view` that end in a "…" the string table didn't write.
+fn cut_texts<Message>(view: Element<'_, Message>, size: Size) -> Vec<String> {
+    let mut renderer = renderer();
+    let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+    let style = renderer::Style {
+        text_color: Color::WHITE,
+    };
+    ui.draw(
+        &mut renderer,
+        &Theme::Dark,
+        &style,
+        mouse::Cursor::Unavailable,
+    );
+    let mut cut = Vec::new();
+    for layer in renderer.layers() {
+        for text in layer.text.iter().flat_map(|item| item.as_slice()) {
+            let iced_tiny_skia::graphics::text::Text::Paragraph { paragraph, .. } = text else {
+                continue;
+            };
+            let Some(p) = paragraph.upgrade() else {
+                continue;
+            };
+            let lines: Vec<&str> = p.buffer().lines.iter().map(|l| l.text()).collect();
+            let content = lines.join("\n");
+            if content.contains('…') && !crate::shared::app_language::is_table_text(&content) {
+                cut.push(content);
+            }
+        }
+    }
+    cut
+}

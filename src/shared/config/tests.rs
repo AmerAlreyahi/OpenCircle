@@ -1266,6 +1266,22 @@ fn older_files_load_quietly_and_schema_9_drops_the_retired_keys() {
     );
 }
 
+/// L-01: the app language takes the six codes (additive: an old file loads as
+/// it did); a code a newer version wrote is warned about and follows "your
+/// language".
+#[test]
+fn l01_app_language_takes_the_six_codes_and_survives_a_newer_one() {
+    let load = |code: &str| Config::parse(&format!("[general]\napp_language = \"{code}\"\n"));
+    for code in ["", "en", "ar", "es", "fr", "de", "pt"] {
+        let (c, w) = load(code);
+        assert_eq!(c.general.app_language, code);
+        assert!(!w.iter().any(|w| w.contains("app_language")), "{w:?}");
+    }
+    let (c, w) = load("ja");
+    assert_eq!(c.general.app_language, "");
+    assert!(w.iter().any(|w| w.contains("app_language")), "{w:?}");
+}
+
 /// Additive only: every key of the frozen v3 default file is still written, so
 /// an older OpenCircle reads a v4 file with its own keys.
 #[test]

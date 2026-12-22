@@ -6,6 +6,7 @@
 //! or a click opens the page and marks the row, or the choice that reveals it.
 use super::pages;
 use super::state::{CaptureTab, Section, State};
+use crate::shared::app_language::fold;
 use crate::shared::app_language::tr;
 use crate::shared::kit::setting_row;
 
@@ -46,21 +47,6 @@ pub struct Search {
     index: Vec<Entry>,
     /// The hit Enter opens.
     pub at: usize,
-}
-
-/// What Arabic search ignores: the vowel marks and the tatweel; the alef forms,
-/// ta marbuta and alef maqsura match their plain letters; case is ignored.
-pub fn fold(s: &str) -> String {
-    s.chars()
-        .filter(|c| !matches!(*c, '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}'))
-        .map(|c| match c {
-            'أ' | 'إ' | 'آ' | 'ٱ' => 'ا',
-            'ة' => 'ه',
-            'ى' => 'ي',
-            c => c,
-        })
-        .flat_map(char::to_lowercase)
-        .collect()
 }
 
 impl Search {

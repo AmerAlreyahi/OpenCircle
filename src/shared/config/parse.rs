@@ -114,8 +114,8 @@ impl Config {
                 d.general.app_language,
                 &mut w,
                 |s: &String| match s.as_str() {
-                    "" | "en" | "ar" => Ok(()),
-                    _ => Err("expected \"en\" or \"ar\"".into()),
+                    "" | "en" | "ar" | "es" | "fr" | "de" | "pt" => Ok(()),
+                    _ => Err("expected \"en\", \"ar\", \"es\", \"fr\", \"de\" or \"pt\"".into()),
                 },
             );
             c.general.widget_size =

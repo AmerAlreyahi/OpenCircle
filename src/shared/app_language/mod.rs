@@ -1,8 +1,8 @@
-//! App language (owner, 2026-11-11): the UI's words in English and Arabic
-//! from ONE table (`strings.rs`), and the language the app speaks.
+//! App language (owner, 2026-11-11): the UI's words in English, Arabic,
+//! Spanish, French, German and Portuguese (Brazil) from ONE table (`strings.rs`), and the language the app speaks.
 //!
 //! A string is a key of `S` (`tr(S::g_lang)`, or `t!(g_lang)`): a missing
-//! key does not compile, a missing Arabic string does not compile, and a
+//! key does not compile, a missing translation does not compile, and a
 //! lookup is an index into a const table (no hashing, no file, no network).
 //! Values put into a sentence go through `fmt` (`{}` placeholders): in
 //! Arabic each one is a first-strong isolate (U+2068 … U+2069), so a
@@ -22,20 +22,29 @@ use std::cell::Cell;
 pub use strings::S;
 use strings::TABLE;
 
-/// The UI languages, in the order Settings lists them.
+/// The UI languages, in the order Settings lists them (and the table's columns).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     En = 0,
     Ar = 1,
+    Es = 2,
+    Fr = 3,
+    De = 4,
+    /// Brazilian Portuguese (a "pt-PT" system gets it too).
+    Pt = 5,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 2] = [Lang::En, Lang::Ar];
+    pub const ALL: [Lang; 6] = [Lang::En, Lang::Ar, Lang::Es, Lang::Fr, Lang::De, Lang::Pt];
 
     pub fn code(self) -> &'static str {
         match self {
             Lang::En => "en",
             Lang::Ar => "ar",
+            Lang::Es => "es",
+            Lang::Fr => "fr",
+            Lang::De => "de",
+            Lang::Pt => "pt",
         }
     }
 
@@ -52,10 +61,15 @@ impl Lang {
         TABLE[self.name_key() as usize][self as usize]
     }
 
+    /// Its name's key (in itself: the key's own column).
     fn name_key(self) -> S {
         match self {
             Lang::En => S::lang_en,
             Lang::Ar => S::lang_ar,
+            Lang::Es => S::lang_es,
+            Lang::Fr => S::lang_fr,
+            Lang::De => S::lang_de,
+            Lang::Pt => S::lang_pt,
         }
     }
 
@@ -134,7 +148,15 @@ thread_local! {
 pub struct Choice(pub &'static str);
 
 /// The App language list: your language, then each language in its own name.
-pub const CHOICES: [Choice; 3] = [Choice(""), Choice("en"), Choice("ar")];
+pub const CHOICES: [Choice; 7] = [
+    Choice(""),
+    Choice("en"),
+    Choice("ar"),
+    Choice("es"),
+    Choice("fr"),
+    Choice("de"),
+    Choice("pt"),
+];
 
 impl std::fmt::Display for Choice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -162,6 +184,15 @@ pub fn tr(s: S) -> &'static str {
 #[cfg(any(target_os = "linux", test))]
 pub fn english(s: S) -> &'static str {
     TABLE[s as usize][Lang::En as usize]
+}
+
+/// `s` is a string of the table as it is (an ellipsis of its own, not a cut).
+#[cfg(test)]
+pub fn is_table_text(s: &str) -> bool {
+    TABLE
+        .iter()
+        .flatten()
+        .any(|t| t.trim_start_matches(RLM) == s.trim_start_matches(RLM))
 }
 
 /// `tr(s)` without its leading direction mark (tests compare names with it).
@@ -199,18 +230,51 @@ pub fn fmt(s: S, args: &[&dyn std::fmt::Display]) -> String {
 }
 
 /// A count in a sentence: `forms` = [one, two, few (3-10), many (11+ and
-/// the rest)], each a key whose `{}` is the count. English uses one and
-/// many; Arabic's forms follow its plural rules (CLDR: 0 and 100 take
+/// the rest)], each a key whose `{}` is the count. Every language but Arabic
+/// uses one (1) and many (French and Portuguese say 0 as many too); Arabic's forms follow its plural rules (CLDR: 0 and 100 take
 /// "many" here, which Arabic writes as its "other").
 pub fn count(n: usize, forms: [S; 4]) -> String {
     let form = match (current(), n) {
         (_, 1) => forms[0],
-        (Lang::En, _) => forms[3],
         (Lang::Ar, 2) => forms[1],
         (Lang::Ar, n) if (3..=10).contains(&(n % 100)) => forms[2],
-        (Lang::Ar, _) => forms[3],
+        _ => forms[3],
     };
     fmt(form, &[&n])
+}
+
+/// What a search ignores, in every UI language: case, Latin accents ("é" = "e",
+/// "ß" = "ss") and Arabic's vowel marks and tatweel; the Arabic alef forms, ta
+/// marbuta and alef maqsura match their plain letters.
+pub fn fold(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            // combining accents, Arabic harakat and tatweel
+            '\u{0300}'..='\u{036F}' | '\u{064B}'..='\u{065F}' | '\u{0670}' | '\u{0640}' => "",
+            'أ' | 'إ' | 'آ' | 'ٱ' => "ا",
+            'ة' => "ه",
+            'ى' => "ي",
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+            'ç' => "c",
+            'è' | 'é' | 'ê' | 'ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' => "i",
+            'ñ' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => "o",
+            'ù' | 'ú' | 'û' | 'ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'ß' => "ss",
+            'œ' => "oe",
+            'æ' => "ae",
+            '’' => "'",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(plain);
+    }
+    out
 }
 
 /// A translate language's name in the app's language ("ar" -> "Arabic" /
