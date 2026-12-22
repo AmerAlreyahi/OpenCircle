@@ -122,10 +122,12 @@ impl ModelList {
         if asked.provider != now.provider || asked.base_url != now.base_url {
             return;
         }
-        let name =
-            Preset::of(asked).map_or_else(|| t!(ml_the_provider).to_string(), |p| p.to_string());
+        let preset = Preset::of(asked);
         self.loading = false;
-        self.said = Some(n.map(|n| fmt(S::ml_count, &[&n, &name])));
+        self.said = Some(n.map(|n| match preset {
+            Some(p) => fmt(S::ml_count, &[&n, &p]),
+            None => fmt(S::ml_count_custom, &[&n]),
+        }));
         self.refresh(now);
     }
 

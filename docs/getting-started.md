@@ -10,7 +10,7 @@ page (see the [README](../README.md#install)).
   OpenCircle** (Windows asks for permission once). **Customize install** picks
   another folder. At the end choose whether OpenCircle starts with Windows, then
   **Launch OpenCircle**. The setup window speaks Windows' display language
-  (English, or Arabic right to left). Running a newer setup updates OpenCircle in place and
+  (one of the app's languages below, else English). Running a newer setup updates OpenCircle in place and
   keeps your settings and downloaded models; running the same one again repairs it.
   Uninstall it in **Settings > Apps**: it asks whether your settings, downloaded
   models and saved keys go too.
@@ -31,8 +31,8 @@ in **Settings > General**.
 ## First run
 
 A short setup asks your language first (it becomes the translate target, and
-the step names the local model your first translation downloads; pick
-Arabic and the rest of the setup, and the app, turn Arabic at once), then shows
+the step names the local model your first translation downloads; pick one of
+the app's languages and the rest of the setup, and the app, switch at once), then shows
 your shortcut, an optional AI provider, a theme (12 to pick from) and whether
 OpenCircle starts with Windows. On Linux under Wayland it also asks the desktop
 for screenshot permission once. A **Try it** step lets you press your own
@@ -47,12 +47,14 @@ can turn it off there or later in Settings. See
 
 ## App language
 
-OpenCircle's windows, menus, tray, pills and setup are in English or Arabic.
+OpenCircle's windows, menus, tray, pills and setup are in English, Arabic,
+Spanish, French, German or Portuguese (Brazil).
 **Settings > General > App language** chooses: *Your language* follows the
-language you picked at the first start (when the app has it, else English), or
-pick English or العربية yourself. In Arabic the whole layout is mirrored, right
-to left. Other languages you pick at the first start set the translate target
-only.
+language you picked at the first start (or your system's language if you picked
+none; English when the app does not have it), or pick English, العربية, Español,
+Français, Deutsch or Português yourself. In Arabic the whole layout is mirrored,
+right to left. Any other language picked at the first start sets the translate
+target only.
 
 **Settings > General > Widget size** (S, M, L or XL) sets how big the floating
 bars, toolbars and cards are: the recording bar, the Snip toolbar, the Steps strip

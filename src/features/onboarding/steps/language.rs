@@ -12,7 +12,7 @@ use super::super::flow::{Message, State};
 use crate::features::text_reading::screens::model_download::mb;
 use crate::features::translate::lang::{self, AUTO};
 use crate::features::translate::mt;
-use crate::shared::app_language::{S, fmt, language_name};
+use crate::shared::app_language::{S, fmt, name_in_sentence};
 use crate::shared::kit::card::card;
 use crate::shared::kit::dir;
 use crate::shared::kit::text::{paragraph, sub, text};
@@ -44,14 +44,14 @@ pub fn view(state: &State) -> Element<'_, Message> {
 /// Which local model translating into `target` downloads the first time,
 /// and its size (English text: the most common source).
 pub(crate) fn model_note(target: &str) -> String {
-    let name = language_name(target);
+    let name = name_in_sentence(target);
     if lang::find(target).is_some_and(|l| l.code == "en") {
         return t!(o_model_en).into();
     }
     let label = |p: &mt::Pair| {
         fmt(
             S::o_model_pair,
-            &[&language_name(p.source), &language_name(p.target)],
+            &[&name_in_sentence(p.source), &name_in_sentence(p.target)],
         )
     };
     match mt::next("en", target) {

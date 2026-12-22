@@ -1471,7 +1471,7 @@ mod real {
         for target in ["en", "de", "es", "ar"] {
             assert_eq!(routes("linux_fr", target), Ok(vec!["fr"]), "fr -> {target}");
         }
-        assert_eq!(routes("linux_en", "en"), Err(AiError::AlreadyIn("English")));
+        assert_eq!(routes("linux_en", "en"), Err(AiError::AlreadyIn("en")));
         for target in ["fr", "ar"] {
             assert_eq!(routes("linux_en", target), Ok(vec!["en"]), "en -> {target}");
         }

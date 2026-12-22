@@ -302,7 +302,7 @@ fn your_language_comes_first_and_the_pick_lands_in_the_config() {
     let t = texts(&s);
     assert!(
         t.iter()
-            .any(|t| t.contains("Anglais → Français") && t.contains("Mo")),
+            .any(|t| t.contains("anglais → français") && t.contains("Mo")),
         "the model the first translation downloads: {t:?}"
     );
     let Outcome::Finished(cfg) = update(&mut s, Message::Finish) else {

@@ -3081,6 +3081,17 @@ fn apply(cfg: Config) {
     apply_from(&config::current(), cfg);
 }
 
+/// Speak the new config's language if it differs, and say so: onboarding picks
+/// `general.language`, which the app follows while `app_language` is empty.
+fn follow_language(old: &Config, new: &Config) -> bool {
+    use crate::shared::app_language::{apply, of_config};
+    let changed = of_config(&old.general) != of_config(&new.general);
+    if changed {
+        apply(&new.general);
+    }
+    changed
+}
+
 /// `apply` against the config that was running before (a write has already made
 /// the new one current, so `current()` can no longer tell what changed).
 fn apply_from(old: &Config, cfg: Config) {
@@ -3091,7 +3102,7 @@ fn apply_from(old: &Config, cfg: Config) {
     {
         crate::shared::platform::hotkey::reload(&cfg);
     }
-    let language_changed = old.general.app_language != cfg.general.app_language;
+    let language_changed = follow_language(old, &cfg);
     crate::shared::platform::autostart::apply(&cfg);
     // Keep chat history turned off: what was kept goes now, nothing more is written
     if old.chat.keep_history && !cfg.chat.keep_history {

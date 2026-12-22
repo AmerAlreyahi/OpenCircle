@@ -46,12 +46,20 @@ pub fn language() -> String {
     }
     #[cfg(not(windows))]
     {
-        let languages = env(&["LANGUAGE"]);
-        match languages.split(':').next().unwrap_or_default() {
-            "" => tag(),
-            first => clean(first),
-        }
+        let locale = env(&["LC_ALL", "LC_MESSAGES", "LANG"]);
+        preferred(&env(&["LANGUAGE"]), &locale).unwrap_or_else(tag)
     }
+}
+
+/// `LANGUAGE`'s first entry, unless the locale is C or POSIX (as gettext does:
+/// a session or script that asks for the plain locale means English).
+#[cfg(not(windows))]
+fn preferred(languages: &str, locale: &str) -> Option<String> {
+    if matches!(locale.split('.').next(), Some("C" | "POSIX")) {
+        return None;
+    }
+    let first = languages.split(':').next().unwrap_or_default();
+    (!first.is_empty()).then(|| clean(first))
 }
 
 /// The first of `keys` that is set and not empty.
@@ -63,7 +71,7 @@ fn env(keys: &[&str]) -> String {
 }
 
 /// "en_US.UTF-8" -> "en-US". Anything odd (C, POSIX, markup, too long) -> "en".
-fn clean(raw: &str) -> String {
+pub(crate) fn clean(raw: &str) -> String {
     let base = raw.split(['.', '@']).next().unwrap_or("").replace('_', "-");
     let ok = base.len() <= 16
         && base.starts_with(|c: char| c.is_ascii_alphabetic())
@@ -81,4 +89,18 @@ fn tags_are_sanitised() {
     assert_eq!(clean(""), "en");
     assert_eq!(clean("en\"><script>alert(1)</script>"), "en");
     assert_eq!(clean("-x"), "en");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn l01_language_is_ignored_under_the_c_locale() {
+    for locale in ["C", "POSIX", "C.UTF-8"] {
+        assert_eq!(preferred("de:en", locale), None, "{locale}");
+    }
+    assert_eq!(
+        preferred("de_AT:en", "en_US.UTF-8").as_deref(),
+        Some("de-AT")
+    );
+    assert_eq!(preferred("fr", "").as_deref(), Some("fr"));
+    assert_eq!(preferred("", "de_DE.UTF-8"), None);
 }

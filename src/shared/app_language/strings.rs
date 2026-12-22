@@ -42,7 +42,7 @@ strings! {
         | "Buscar en configuración"
         | "Rechercher dans les paramètres"
         | "Einstellungen durchsuchen"
-        | "Buscar configurações";
+        | "Pesquisar configurações";
     win_search_none: "Nothing found"
         | "لا نتائج"
         | "Sin resultados"
@@ -88,15 +88,15 @@ strings! {
     nav_look: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
-        | "Entourer pour chercher"
+        | "Entourer pour rechercher"
         | "Circle to Search"
         | "Circule para Pesquisar";
     nav_ai: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
-        | "Preguntar a la AI"
-        | "Demander à l’AI"
-        | "AI fragen"
-        | "Perguntar à AI";
+        | "Preguntar a la IA"
+        | "Demander à l’IA"
+        | "KI fragen"
+        | "Perguntar à IA";
     nav_text: "Text reading"
         | "قراءة النص"
         | "Lectura de texto"
@@ -226,9 +226,9 @@ strings! {
     g_lang_desc: "The language of OpenCircle’s windows and menus. Your language is the one you picked in setup"
         | "لغة نوافذ OpenCircle وقوائمه. «لغتك» هي التي اخترتها عند الإعداد"
         | "El idioma de ventanas y menús de OpenCircle. Tu idioma es el elegido en la configuración inicial"
-        | "Langue des fenêtres et menus d’OpenCircle. Votre langue est celle choisie à l’installation"
-        | "Sprache der Fenster und Menüs von OpenCircle. Die eigene Sprache stammt aus der Einrichtung"
-        | "O idioma das janelas e menus do OpenCircle. Seu idioma é o escolhido na configuração";
+        | "Langue des fenêtres et menus d’OpenCircle. Votre langue est celle choisie à la configuration initiale"
+        | "Sprache der Fenster und Menüs von OpenCircle. „Eigene Sprache“ ist die bei der Einrichtung gewählte"
+        | "O idioma das janelas e menus do OpenCircle. Seu idioma é o escolhido na configuração inicial";
     g_widget_size: "Widget size"
         | "حجم الأدوات"
         | "Tamaño de widgets"
@@ -293,10 +293,10 @@ strings! {
         | "Pesquisar";
     g_default_ai: "Ask AI"
         | "الذكاء الاصطناعي"
-        | "Preguntar a la AI"
-        | "Demander à l’AI"
-        | "AI fragen"
-        | "Perguntar à AI";
+        | "Preguntar a la IA"
+        | "Demander à l’IA"
+        | "KI fragen"
+        | "Perguntar à IA";
     g_default_text: "Copy text"
         | "نسخ النص"
         | "Copiar texto"
@@ -350,7 +350,7 @@ strings! {
         | "Descarga versiones nuevas en segundo plano; se instalan al reiniciar OpenCircle. Solo envía la consulta de versión: nada sobre ti ni tu pantalla"
         | "Télécharge les nouvelles versions en arrière-plan ; installation au redémarrage d’OpenCircle. N’envoie que la demande de version : rien sur vous ni votre écran"
         | "Lädt neue Versionen im Hintergrund; Installation beim Neustart. Sendet nur die Versionsanfrage: keine persönlichen oder Bildschirmdaten"
-        | "Baixa novas versões em segundo plano; elas instalam ao reiniciar o OpenCircle. Envia só o pedido de versão: nada sobre você ou sua tela";
+        | "Baixa novas versões em segundo plano; elas são instaladas ao reiniciar o OpenCircle. Envia só o pedido de versão: nada sobre você ou sua tela";
     g_updates_check: "Check now"
         | "التحقق الآن"
         | "Buscar ahora"
@@ -750,7 +750,7 @@ strings! {
     cu_dim: "Dim"
         | "التعتيم"
         | "Atenuación"
-        | "Assombrir"
+        | "Assombrissement"
         | "Abdunklung"
         | "Escurecimento";
     cu_dim_desc: "How much the frozen screen darkens"
@@ -858,13 +858,13 @@ strings! {
     l_hero: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
-        | "Entourer pour chercher"
+        | "Entourer pour rechercher"
         | "Circle to Search"
         | "Circule para Pesquisar";
     l_hero_desc: "Circle anything and search in your browser."
         | "أحِط أي شيء بدائرة وابحث عنه في متصفحك."
         | "Rodea cualquier elemento y búscalo en tu navegador."
-        | "Entourez n’importe quoi et cherchez dans votre navigateur."
+        | "Entourez n’importe quoi et recherchez dans votre navigateur."
         | "Beliebigen Bereich einkreisen und im Browser suchen."
         | "Circule qualquer coisa e pesquise no navegador.";
     l_sel: "Selection"
@@ -935,10 +935,10 @@ strings! {
         | "Navegador";
     ai_provider: "AI provider"
         | "مزوّد ذكاء اصطناعي"
-        | "Proveedor de AI"
-        | "Fournisseur AI"
-        | "AI-Anbieter"
-        | "Provedor de AI";
+        | "Proveedor de IA"
+        | "Fournisseur d’IA"
+        | "KI-Anbieter"
+        | "Provedor de IA";
     ai_prov: "Provider"
         | "المزوّد"
         | "Proveedor"
@@ -1037,20 +1037,20 @@ strings! {
         | "Remover";
     ai_stays: "AI chat stays open"
         | "إبقاء محادثة الذكاء الاصطناعي مفتوحة"
-        | "Mantener abierto el chat de AI"
-        | "Garder le chat AI ouvert"
-        | "AI-Chat bleibt offen"
-        | "Manter chat de AI aberto";
+        | "Mantener abierto el chat de IA"
+        | "Garder le chat IA ouvert"
+        | "KI-Chat bleibt offen"
+        | "Manter chat de IA aberto";
     ai_stays_desc: "Keep the chat above other apps. Its pin unpins and closes it"
         | "تبقى المحادثة فوق التطبيقات الأخرى، ودبّوسها يلغي التثبيت ويغلقها"
-        | "Mantiene el chat sobre otras apps. Su pin lo desfija y cierra"
+        | "Mantiene el chat sobre otras apps. El botón de fijar lo desfija y lo cierra"
         | "Garde le chat au-dessus des apps. Son épingle le détache et le ferme"
         | "Chat über anderen Apps halten. Der Pin löst und schließt ihn"
-        | "Mantém o chat sobre outros apps. Fixar libera e fecha";
+        | "Mantém o chat sobre outros apps. O botão de fixar solta e fecha o chat";
     ai_stays_follow: "After a follow-up"
         | "بعد سؤال متابعة"
-        | "Tras una repregunta"
-        | "Après un suivi"
+        | "Tras otra pregunta"
+        | "Après une question de suivi"
         | "Nach Rückfrage"
         | "Após pergunta seguinte";
     ai_stays_always: "Always"
@@ -1079,10 +1079,10 @@ strings! {
         | "Pesquisa na web";
     ai_web_desc: "The AI can search DuckDuckGo and Wikipedia for recent facts. Only the search words are sent, never your screen"
         | "يمكن للذكاء الاصطناعي البحث في DuckDuckGo وWikipedia عن أحدث المعلومات. تُرسل كلمات البحث فقط، ولا تُرسل شاشتك أبدًا"
-        | "La AI puede buscar datos recientes en DuckDuckGo y Wikipedia. Solo se envían las palabras de búsqueda, nunca tu pantalla"
-        | "L’AI peut chercher sur DuckDuckGo et Wikipedia. Seuls les mots-clés sont envoyés, jamais votre écran"
-        | "Die AI kann DuckDuckGo und Wikipedia nach Aktuellem durchsuchen. Nur Suchbegriffe werden gesendet, nie der Bildschirm"
-        | "A AI pode pesquisar fatos recentes no DuckDuckGo e Wikipedia. Só os termos são enviados, nunca sua tela";
+        | "La IA puede buscar datos recientes en DuckDuckGo y Wikipedia. Solo se envían las palabras de búsqueda, nunca tu pantalla"
+        | "L’IA peut rechercher sur DuckDuckGo et Wikipedia. Seuls les mots-clés sont envoyés, jamais votre écran"
+        | "Die KI kann DuckDuckGo und Wikipedia nach Aktuellem durchsuchen. Nur Suchbegriffe werden gesendet, nie der Bildschirm"
+        | "A IA pode pesquisar fatos recentes no DuckDuckGo e Wikipedia. Só os termos são enviados, nunca sua tela";
     ai_hist: "Chat history"
         | "سجل المحادثات"
         | "Historial de chats"
@@ -1145,16 +1145,16 @@ strings! {
         | "Mecanismo";
     tr_engine_local: "The fastest; no key, nothing leaves your PC; more literal than AI"
         | "الأسرع؛ بلا مفتاح، ولا يغادر جهازك شيء؛ أكثر حرفية من الذكاء الاصطناعي"
-        | "El más rápido; sin clave, nada sale de tu PC; más literal que la AI"
-        | "Le plus rapide ; sans clé, rien ne quitte votre PC ; plus littéral que l’AI"
-        | "Am schnellsten; kein Schlüssel, nichts verlässt den PC; wörtlicher als AI"
-        | "O mais rápido; sem chave, nada sai do PC; mais literal que AI";
+        | "El más rápido; sin clave, nada sale de tu PC; más literal que la IA"
+        | "Le plus rapide ; sans clé, rien ne quitte votre PC ; plus littéral que l’IA"
+        | "Am schnellsten; kein Schlüssel, nichts verlässt den PC; wörtlicher als die KI"
+        | "O mais rápido; sem chave, nada sai do PC; mais literal que IA";
     tr_ai: "AI"
         | "الذكاء الاصطناعي"
-        | "AI"
-        | "AI"
-        | "AI"
-        | "AI";
+        | "IA"
+        | "IA"
+        | "KI"
+        | "IA";
     tr_local: "Local"
         | "محلي"
         | "Local"
@@ -1367,10 +1367,10 @@ strings! {
         | "Copiar ao selecionar";
     s_copy_desc: "The picked area is also copied, ready to paste into an AI chat"
         | "تُنسخ المنطقة المحددة أيضًا، جاهزة للصق في محادثة ذكاء اصطناعي"
-        | "El área elegida también se copia, lista para pegar en un chat de AI"
-        | "La zone choisie est aussi copiée, prête à coller dans un chat AI"
-        | "Gewählter Bereich wird direkt kopiert, bereit für AI-Chats"
-        | "A área escolhida também é copiada, pronta para colar num chat de AI";
+        | "El área elegida también se copia, lista para pegar en un chat de IA"
+        | "La zone choisie est aussi copiée, prête à coller dans un chat IA"
+        | "Gewählter Bereich wird direkt kopiert, bereit für KI-Chats"
+        | "A área escolhida também é copiada, pronta para colar num chat de IA";
     s_size: "Picture size"
         | "حجم الصورة"
         | "Tamaño de imagen"
@@ -1379,10 +1379,10 @@ strings! {
         | "Tamanho da imagem";
     s_size_desc: "Long edge for Copy and Save; AI chats shrink bigger ones anyway"
         | "الضلع الأطول عند النسخ والحفظ؛ محادثات الذكاء الاصطناعي تصغّر الأكبر منه على أي حال"
-        | "Lado largo al Copiar y Guardar; los chats de AI reducen imágenes mayores"
-        | "Côté long pour Copier et Enregistrer ; les chats AI réduisent au-delà"
-        | "Lange Kante für Kopieren & Speichern; AI-Chats verkleinern größere Bilder ohnehin"
-        | "Lado maior ao Copiar e Salvar; chats de AI reduzem imagens maiores";
+        | "Lado largo al Copiar y Guardar; los chats de IA reducen imágenes mayores"
+        | "Côté long pour Copier et Enregistrer ; les chats IA réduisent au-delà"
+        | "Lange Kante für Kopieren & Speichern; KI-Chats verkleinern größere Bilder ohnehin"
+        | "Lado maior ao Copiar e Salvar; chats de IA reduzem imagens maiores";
     s_original: "Original"
         | "الأصلي"
         | "Original"
@@ -1415,7 +1415,7 @@ strings! {
         | "JPEG";
     s_pointer: "Mouse pointer"
         | "مؤشر الماوس"
-        | "Puntero del mouse"
+        | "Puntero del ratón"
         | "Curseur souris"
         | "Mauszeiger"
         | "Ponteiro do mouse";
@@ -1423,7 +1423,7 @@ strings! {
         | "رسم المؤشر في اللقطة"
         | "Incluir el puntero en la captura"
         | "Inclure le curseur dans la capture"
-        | "Mauszeiger mit in die Aufnahme einzeichnen"
+        | "Mauszeiger in das erfasste Bild einzeichnen"
         | "Incluir o ponteiro na captura";
     s_timer: "Timer"
         | "المؤقّت"
@@ -1459,13 +1459,13 @@ strings! {
         | "اللقطة الطويلة"
         | "Captura larga"
         | "Capture longue"
-        | "Lange Aufnahme"
+        | "Lange Erfassung"
         | "Captura longa";
     s_long_desc: "How tall a long capture may grow; taller takes more memory"
         | "أقصى طول للقطة الطويلة بالبكسل؛ الأطول يستهلك ذاكرة أكثر"
         | "Altura máxima de una captura larga; mayor altura usa más memoria"
         | "Hauteur maximale d’une capture longue ; plus haut utilise plus de mémoire"
-        | "Maximale Höhe einer langen Aufnahme; höher braucht mehr Arbeitsspeicher"
+        | "Maximale Höhe einer langen Erfassung; höher braucht mehr Arbeitsspeicher"
         | "Altura máxima da captura longa; maior usa mais memória";
     s_px5: "5,000 px"
         | "5,000"
@@ -1489,7 +1489,7 @@ strings! {
         | "اللقطات الأخيرة"
         | "Capturas recientes"
         | "Captures récentes"
-        | "Letzte Aufnahmen"
+        | "Letzte Erfassungen"
         | "Capturas recentes";
     s_recent_on: "On: the last 20, on this PC only. Kept and cleared in History"
         | "مفعّل: آخر 20، على هذا الجهاز فقط. تُدار وتُمسح من «السجل»"
@@ -1505,10 +1505,10 @@ strings! {
         | "Últimas 20 capturas do Snip, só neste PC. Desativar exclui";
     h_chats_desc: "AI chats, text only, on this PC. Off deletes them"
         | "محادثات الذكاء الاصطناعي، نصًّا فقط، على هذا الجهاز. الإيقاف يحذفها"
-        | "Chats de AI, solo texto, en este PC. Desactivado los elimina"
-        | "Chats AI, texte uniquement, sur ce PC. Désactiver les supprime"
-        | "AI-Chats, nur Text, auf diesem PC. Aus löscht sie"
-        | "Chats de AI, só texto, neste PC. Desativar exclui";
+        | "Chats de IA, solo texto, en este PC. Desactivado los elimina"
+        | "Chats IA, texte uniquement, sur ce PC. Désactiver les supprime"
+        | "KI-Chats, nur Text, auf diesem PC. Aus löscht sie"
+        | "Chats de IA, só texto, neste PC. Desativar exclui";
     h_kept: "{} kept"
         | "المحفوظ: {}"
         | "{} guardados"
@@ -1561,7 +1561,7 @@ strings! {
         | "كل اللقطات والتسجيلات والمحادثات المحفوظة على هذا الجهاز"
         | "Todas las capturas, grabaciones y chats guardados en este PC"
         | "Toutes les captures, enregistrements et chats sur ce PC"
-        | "Alle gespeicherten Aufnahmen und Chats auf diesem PC"
+        | "Alle gespeicherten Bilder, Aufnahmen und Chats auf diesem PC"
         | "Todas as capturas, gravações e chats salvos neste PC";
     h_all_btn: "Clear all…"
         | "مسح الكل…"
@@ -1571,7 +1571,7 @@ strings! {
         | "Limpar tudo…";
     k_note: "Click any box to record keys"
         | "انقر أي مربع لتسجيل المفاتيح"
-        | "Haz clic en un recuadro para grabar teclas"
+        | "Haz clic en un recuadro para registrar teclas"
         | "Cliquez sur un champ pour enregistrer des touches"
         | "Feld anklicken, um Tasten aufzunehmen"
         | "Clique em uma caixa para gravar teclas";
@@ -1602,7 +1602,7 @@ strings! {
         | "Redefinir padrões";
     k_reset_ask: "Reset every shortcut to its default?"
         | "هل تريد إعادة كل اختصار إلى قيمته الافتراضية؟"
-        | "¿Restablecer todos los atajos por defecto?"
+        | "¿Restablecer todos los atajos a sus valores predeterminados?"
         | "Réinitialiser tous les raccourcis par défaut ?"
         | "Alle Tastenkürzel auf den Standard zurücksetzen?"
         | "Redefinir todos os atalhos para o padrão?";
@@ -1639,7 +1639,7 @@ strings! {
     k_open: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
-        | "Entourer pour chercher"
+        | "Entourer pour rechercher"
         | "Circle to Search"
         | "Circule para Pesquisar";
     k_open_desc: "Freezes the screen so you can circle or select"
@@ -1656,10 +1656,10 @@ strings! {
         | "Tela inteira";
     k_explain: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
-        | "Preguntar a la AI"
-        | "Demander à l’AI"
-        | "AI fragen"
-        | "Perguntar à AI";
+        | "Preguntar a la IA"
+        | "Demander à l’IA"
+        | "KI fragen"
+        | "Perguntar à IA";
     k_circle: "The area you circle"
         | "المنطقة التي تحيطها بدائرة"
         | "El área que rodeas"
@@ -1675,13 +1675,13 @@ strings! {
     k_lens: "Search in browser"
         | "بحث في المتصفح"
         | "Buscar en el navegador"
-        | "Chercher dans le navigateur"
+        | "Rechercher dans le navigateur"
         | "Im Browser suchen"
         | "Pesquisar no navegador";
     k_colour: "Pick a colour"
         | "التقاط لون"
         | "Elegir un color"
-        | "Pipette de couleur"
+        | "Prélever une couleur"
         | "Farbe aufnehmen"
         | "Escolher cor";
     k_colour_desc: "Click copies HEX, Shift+click RGB"
@@ -1741,7 +1741,7 @@ strings! {
     p_r1a: "Search in browser"
         | "البحث في المتصفح"
         | "Buscar en el navegador"
-        | "Chercher dans le navigateur"
+        | "Rechercher dans le navigateur"
         | "Im Browser suchen"
         | "Pesquisar no navegador";
     p_r1b: "The selected area, or only the text you selected"
@@ -1758,10 +1758,10 @@ strings! {
         | "Google Lens ou Pesquisa, no navegador padrão";
     p_r2a: "Ask AI, no key"
         | "اسأل الذكاء الاصطناعي، بلا مفتاح"
-        | "Preguntar a la AI, sin clave"
-        | "Demander à l’AI, sans clé"
-        | "AI fragen, ohne Schlüssel"
-        | "Perguntar à AI, sem chave";
+        | "Preguntar a la IA, sin clave"
+        | "Demander à l’IA, sans clé"
+        | "KI fragen, ohne Schlüssel"
+        | "Perguntar à IA, sem chave";
     p_r2c: "Google AI Mode, in your default browser"
         | "Google AI Mode، في متصفحك الافتراضي"
         | "Google AI Mode, en tu navegador predeterminado"
@@ -1770,10 +1770,10 @@ strings! {
         | "Google AI Mode, no navegador padrão";
     p_r3a: "Ask AI, your key"
         | "اسأل الذكاء الاصطناعي، بمفتاحك"
-        | "Preguntar a la AI, con tu clave"
-        | "Demander à l’AI, votre clé"
-        | "AI fragen, eigener Schlüssel"
-        | "Perguntar à AI, sua chave";
+        | "Preguntar a la IA, con tu clave"
+        | "Demander à l’IA, votre clé"
+        | "KI fragen, eigener Schlüssel"
+        | "Perguntar à IA, sua chave";
     p_r3b: "Your question and the selected area"
         | "سؤالك والمنطقة المحددة"
         | "Tu pregunta y el área seleccionada"
@@ -1782,16 +1782,16 @@ strings! {
         | "Sua pergunta e a área selecionada";
     p_r3c: "Your AI provider, or your own server"
         | "مزوّد الذكاء الاصطناعي لديك، أو خادمك الخاص"
-        | "Tu proveedor de AI o tu propio servidor"
-        | "Votre fournisseur AI ou votre propre serveur"
-        | "Der AI-Anbieter oder ein eigener Server"
-        | "Seu provedor de AI ou seu servidor";
+        | "Tu proveedor de IA o tu propio servidor"
+        | "Votre fournisseur d’IA ou votre propre serveur"
+        | "Der KI-Anbieter oder ein eigener Server"
+        | "Seu provedor de IA ou seu servidor";
     p_r4a: "Translate with AI"
         | "الترجمة بالذكاء الاصطناعي"
-        | "Traducir con AI"
-        | "Traduire avec l’AI"
-        | "Mit AI übersetzen"
-        | "Traduzir com AI";
+        | "Traducir con IA"
+        | "Traduire avec l’IA"
+        | "Mit KI übersetzen"
+        | "Traduzir com IA";
     p_r4b: "The text read from the screen"
         | "النص المقروء من الشاشة"
         | "El texto leído de la pantalla"
@@ -1800,10 +1800,10 @@ strings! {
         | "O texto lido da tela";
     p_r4c: "Your AI provider"
         | "مزوّد الذكاء الاصطناعي لديك"
-        | "Tu proveedor de AI"
-        | "Votre fournisseur AI"
-        | "Der AI-Anbieter"
-        | "Seu provedor de AI";
+        | "Tu proveedor de IA"
+        | "Votre fournisseur d’IA"
+        | "Der KI-Anbieter"
+        | "Seu provedor de IA";
     p_r5a: "Text reading (OCR)"
         | "قراءة النص (OCR)"
         | "Lectura de texto (OCR)"
@@ -1856,7 +1856,7 @@ strings! {
     ab_what: "Open-source Circle to Search for Windows and Linux."
         | "«البحث بالدائرة» مفتوح المصدر لـ Windows وLinux."
         | "Rodea para buscar de código abierto para Windows y Linux."
-        | "Entourer pour chercher open source pour Windows et Linux."
+        | "Entourer pour rechercher open source pour Windows et Linux."
         | "Open-Source Circle to Search für Windows und Linux."
         | "Circule para Pesquisar de código aberto para Windows e Linux.";
     ab_github: "GitHub"
@@ -1947,7 +1947,7 @@ strings! {
         | "Todo desactivado por defecto · Oculto al desactivar"
         | "Tout désactivé par défaut · Masqué si désactivé"
         | "Standardmäßig aus · Ausgeblendet, wenn aus"
-        | "Tudo desativado · Oculto quando desativado";
+        | "Tudo desativado por padrão · Oculto quando desativado";
     lb_tag: "Experimental"
         | "تجريبية"
         | "Experimental"
@@ -1959,7 +1959,7 @@ strings! {
         | "Buscar canción"
         | "Recherche de titre"
         | "Songsuche"
-        | "Busca de música";
+        | "Pesquisa de música";
     lb_song_d: "Find the song playing on your PC. Unfinished; may change"
         | "تعرّف على الأغنية التي تُشغَّل على جهازك. غير مكتملة؛ قد تتغير"
         | "Identifica la canción que suena en tu PC. Incompleto; puede cambiar"
@@ -1971,7 +1971,7 @@ strings! {
         | "Fijaciones"
         | "Épingles"
         | "Pins"
-        | "Fixações";
+        | "Itens fixados";
     lb_pins_d: "Keep a part of a window live above your windows. Unfinished; may change"
         | "أبقِ جزءًا من نافذة حيًّا فوق نوافذك. غير مكتملة؛ قد تتغير"
         | "Mantiene parte de una ventana en vivo sobre las demás. Incompleto; puede cambiar"
@@ -2068,7 +2068,7 @@ strings! {
         | "تلميح قصير في أول مرة تكون فيها الميزة مفيدة. لا يظهر أبدًا أثناء الاستعجال."
         | "Una breve pista la primera vez que una función resulta útil. Nunca cuando tienes prisa."
         | "Un court conseil la première fois qu’une fonction sert. Jamais si vous êtes pressé."
-        | "Kurzer Hinweis beim ersten sinnvollen Einsatz einer Funktion. Nie im Stress."
+        | "Kurzer Hinweis beim ersten sinnvollen Einsatz einer Funktion. Nie, wenn es eilig ist."
         | "Uma dica curta na primeira vez que um recurso é útil. Nunca quando você tiver pressa.";
     g_tips_what_d: "Every feature with its key. Also in the tray menu."
         | "كل ميزة مع اختصارها. موجودة أيضًا في قائمة الأيقونة."
@@ -2139,13 +2139,13 @@ strings! {
     wc_circle: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
-        | "Entourer pour chercher"
+        | "Entourer pour rechercher"
         | "Circle to Search"
         | "Circule para Pesquisar";
     wc_circle_d: "Circle, drag or tap anything on screen to search it."
         | "ارسم دائرة أو اسحب أو انقر أي شيء على الشاشة للبحث عنه."
         | "Rodea, arrastra o toca cualquier elemento en pantalla para buscarlo."
-        | "Entourez, glissez ou cliquez sur l’écran pour chercher."
+        | "Entourez, glissez ou cliquez sur l’écran pour rechercher."
         | "Einkreisen, ziehen oder antippen, um direkt zu suchen."
         | "Circule, arraste ou toque em algo na tela para pesquisar.";
     wc_translate: "Translate"
@@ -2162,10 +2162,10 @@ strings! {
         | "Substitua o texto na tela pelo seu idioma.";
     wc_ai: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
-        | "Preguntar a la AI"
-        | "Demander à l’AI"
-        | "AI fragen"
-        | "Perguntar à AI";
+        | "Preguntar a la IA"
+        | "Demander à l’IA"
+        | "KI fragen"
+        | "Perguntar à IA";
     wc_ai_d: "Ask about exactly what you circled."
         | "اسأل عن ما أحطته بدائرة بالضبط."
         | "Pregunta exactamente sobre lo que rodeaste."
@@ -2199,7 +2199,7 @@ strings! {
     wc_record: "Record"
         | "تسجيل"
         | "Grabar"
-        | "Enregistrer"
+        | "Capturer une vidéo"
         | "Aufnehmen"
         | "Gravar";
     wc_record_d: "Video or audio. Audio alone: Alt+Shift+M."
@@ -2270,10 +2270,10 @@ strings! {
         | "Pressione para testar";
     o_s_ai: "Connect AI"
         | "ربط الذكاء الاصطناعي"
-        | "Conectar AI"
-        | "Connecter l’AI"
-        | "AI verbinden"
-        | "Conectar AI";
+        | "Conectar IA"
+        | "Connecter l’IA"
+        | "KI verbinden"
+        | "Conectar IA";
     o_s_look: "Look"
         | "المظهر"
         | "Estilo"
@@ -2325,41 +2325,41 @@ strings! {
         | "Textos em outro idioma são traduzidos para inglês com o modelo local daquele idioma, baixado na primeira tradução. Nada é baixado ou enviado antes.";
     o_model_pair: "{} → {} local translation"
         | "نموذج الترجمة المحلية من {} إلى {}"
-        | "traducción local {} → {}"
-        | "Traduction locale {} → {}"
-        | "{} → {} lokale Übersetzung"
-        | "Tradução local {} → {}";
+        | "el modelo local {} → {}"
+        | "le modèle local {} → {}"
+        | "das lokale Modell {} → {}"
+        | "o modelo local {} → {}";
     o_model_dl: "Your first translation downloads {} (about {} MB). Nothing is downloaded or sent before that."
         | "أول ترجمة تنزّل {} (نحو {} ميغابايت). لا يُنزَّل أو يُرسَل شيء قبل ذلك."
         | "Tu primera traducción descarga {} (unos {} MB). Nada se descarga ni envía antes."
-        | "Votre première traduction télécharge {} (environ {} Mo). Rien n’est téléchargé ni envoyé avant."
+        | "Votre première traduction téléchargera : {} (environ {} Mo). Rien n’est téléchargé ni envoyé avant."
         | "Die erste Übersetzung lädt {} (ca. {} MB). Davor wird nichts geladen oder gesendet."
         | "Sua primeira tradução baixa {} (cerca de {} MB). Nada é baixado ou enviado antes.";
     o_model_here: "{} is already on this PC."
         | "{} موجود على هذا الجهاز."
-        | "{} ya está en este PC."
-        | "{} est déjà sur ce PC."
-        | "{} ist bereits auf diesem PC."
-        | "{} já está neste PC.";
+        | "Ya está en este PC: {}."
+        | "Déjà sur ce PC : {}."
+        | "Bereits auf diesem PC: {}."
+        | "Já está neste PC: {}.";
     o_model_into: "Your first translation into {} downloads its local model. Nothing is downloaded or sent before that."
         | "أول ترجمة إلى {} تنزّل نموذجها المحلي. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
-        | "Tu primera traducción a {} descarga su modelo local. Nada se descarga ni envía antes."
-        | "Votre première traduction vers {} télécharge son modèle local. Rien n’est téléchargé ni envoyé avant."
-        | "Die erste Übersetzung nach {} lädt das lokale Modell. Davor wird nichts geladen oder gesendet."
-        | "Sua primeira tradução para {} baixa o modelo local. Nada é baixado ou enviado antes.";
+        | "La primera traducción a este idioma ({}) descarga su modelo local. Nada se descarga ni envía antes."
+        | "La première traduction vers cette langue ({}) télécharge son modèle local. Rien n’est téléchargé ni envoyé avant."
+        | "Die erste Übersetzung in diese Sprache ({}) lädt das lokale Modell. Davor wird nichts geladen oder gesendet."
+        | "A primeira tradução para este idioma ({}) baixa o modelo local. Nada é baixado ou enviado antes.";
     o_model_none: "No local model translates into {} yet: choose AI in Settings > Translate to translate into it."
         | "لا يوجد بعد نموذج محلي يترجم إلى {}: اختر الذكاء الاصطناعي في الإعدادات، صفحة «الترجمة»، للترجمة إليها."
-        | "Aún no hay modelo local para traducir a {}: elige AI en Configuración > Traducir."
-        | "Aucun modèle local vers {} pour l’instant : choisissez AI dans Paramètres > Traduire."
-        | "Noch kein lokales Modell für {}: Unter Einstellungen > Übersetzen AI wählen."
-        | "Ainda não há modelo local para {}: escolha AI em Configurações > Traduzir.";
+        | "Aún no hay modelo local para este idioma ({}): elige IA en Configuración > Traducir."
+        | "Aucun modèle local vers cette langue ({}) pour l’instant : choisissez l’IA dans Paramètres > Traduire."
+        | "Noch kein lokales Modell für diese Sprache ({}): Unter Einstellungen > Übersetzen KI wählen."
+        | "Ainda não há modelo local para este idioma ({}): escolha a IA em Configurações > Traduzir.";
 
     o_welcome_desc: "Press a shortcut, circle anything on your screen, then choose whether to search in your browser, ask AI, copy text or translate."
         | "اضغط اختصارًا، وأحِط أي شيء على شاشتك بدائرة، ثم اختر: البحث في متصفحك، أو سؤال الذكاء الاصطناعي، أو نسخ النص، أو الترجمة."
-        | "Presiona un atajo, rodea algo en tu pantalla y elige buscar en el navegador, preguntar a la AI, copiar texto o traducir."
-        | "Appuyez sur un raccourci, entourez un élément à l’écran, puis cherchez, demandez à l’AI, copiez le texte ou traduisez."
-        | "Tastenkürzel drücken, etwas einkreisen und wählen: im Browser suchen, AI fragen, Text kopieren oder übersetzen."
-        | "Pressione um atalho, circule algo na tela e escolha pesquisar no navegador, perguntar à AI, copiar texto ou traduzir.";
+        | "Presiona un atajo, rodea algo en tu pantalla y elige buscar en el navegador, preguntar a la IA, copiar texto o traducir."
+        | "Appuyez sur un raccourci, entourez un élément à l’écran, puis recherchez, demandez à l’IA, copiez le texte ou traduisez."
+        | "Tastenkürzel drücken, etwas einkreisen und wählen: im Browser suchen, KI fragen, Text kopieren oder übersetzen."
+        | "Pressione um atalho, circule algo na tela e escolha pesquisar no navegador, perguntar à IA, copiar texto ou traduzir.";
     o_shots: "Allow screenshots"
         | "السماح بلقطات الشاشة"
         | "Permitir capturas"
@@ -2393,7 +2393,7 @@ strings! {
     o_done_desc: "Ready whenever you need to search, read, translate or ask about your screen"
         | "جاهز متى احتجت إلى البحث أو القراءة أو الترجمة أو السؤال عن شاشتك"
         | "Listo cuando necesites buscar, leer, traducir o preguntar sobre tu pantalla"
-        | "Prêt dès que vous devez chercher, lire, traduire ou interroger votre écran"
+        | "Prêt dès que vous devez rechercher, lire, traduire ou interroger votre écran"
         | "Bereit zum Suchen, Lesen, Übersetzen und Fragen auf dem Bildschirm"
         | "Pronto sempre que precisar pesquisar, ler, traduzir ou perguntar sobre a tela";
     // ---------- added with the build (not in the design table: owner's check) ----------
@@ -2418,13 +2418,13 @@ strings! {
     win_discard: "Discard"
         | "تجاهل"
         | "Descartar"
-        | "Ignorer"
+        | "Abandonner"
         | "Verwerfen"
         | "Descartar";
     trim_discard_ask: "Discard the trim?"
         | "تجاهل القص؟"
         | "¿Descartar el recorte?"
-        | "Ignorer le rognage ?"
+        | "Abandonner le rognage ?"
         | "Kürzung verwerfen?"
         | "Descartar o aparo?";
     win_keep_editing: "Keep editing"
@@ -2444,11 +2444,11 @@ strings! {
         | "Buscar canción (Labs)"
         | "Recherche de titre (Labs)"
         | "Songsuche (Labs)"
-        | "Busca de música (Labs)";
+        | "Pesquisa de música (Labs)";
     p_song_b: "A ~10-second clip, only when you press the music button"
         | "مقطع مدته 10 ثوانٍ تقريبًا، فقط عندما تضغط زر الموسيقى"
         | "Un clip de ~10 segundos, solo cuando presionas el botón de música"
-        | "Extrait d’~10 s, uniquement quand vous cliquez sur musique"
+        | "Extrait d’environ 10 s, uniquement quand vous cliquez sur le bouton musique"
         | "Ein ~10-Sekunden-Clip, nur bei Klick auf die Musik-Schaltfläche"
         | "Um trecho de ~10 s, só quando você aperta o botão de música";
     p_song_c: "AudD (with your token)"
@@ -2459,16 +2459,16 @@ strings! {
         | "AudD (com seu token)";
     p_web_a: "Ask AI web search"
         | "بحث الويب في «اسأل الذكاء الاصطناعي»"
-        | "Búsqueda web de Preguntar a la AI"
-        | "Recherche web Demander à l’AI"
-        | "AI fragen – Websuche"
-        | "Pesquisa web em Perguntar à AI";
+        | "Búsqueda web de Preguntar a la IA"
+        | "Recherche web Demander à l’IA"
+        | "KI fragen – Websuche"
+        | "Pesquisa web em Perguntar à IA";
     p_web_b: "Only the search words the AI picks (never your screen), and the pages it opens"
         | "كلمات البحث التي يختارها الذكاء الاصطناعي فقط (لا شاشتك أبدًا)، والصفحات التي يفتحها"
-        | "Solo las palabras que elige la AI (nunca tu pantalla) y las páginas que abre"
-        | "Uniquement les mots-clés choisis par l’AI (jamais votre écran) et les pages ouvertes"
-        | "Nur von der AI gewählte Suchbegriffe (nie der Bildschirm) und geöffnete Seiten"
-        | "Apenas os termos que a AI escolhe (nunca sua tela) e as páginas abertas";
+        | "Solo las palabras que elige la IA (nunca tu pantalla) y las páginas que abre"
+        | "Uniquement les mots-clés choisis par l’IA (jamais votre écran) et les pages ouvertes"
+        | "Nur von der KI gewählte Suchbegriffe (nie der Bildschirm) und geöffnete Seiten"
+        | "Apenas os termos que a IA escolhe (nunca sua tela) e as páginas abertas";
     p_web_c: "DuckDuckGo, then Wikipedia; the result pages' own sites"
         | "DuckDuckGo ثم Wikipedia؛ ومواقع صفحات النتائج نفسها"
         | "DuckDuckGo, luego Wikipedia; los sitios de las páginas de resultados"
@@ -2695,7 +2695,7 @@ strings! {
         | "ارجع إلى OpenCircle وحاول مرة أخرى. يمكنك إغلاق هذا التبويب."
         | "Vuelve a OpenCircle e inténtalo de nuevo. Puedes cerrar esta pestaña."
         | "Revenez dans OpenCircle et réessayez. Vous pouvez fermer cet onglet."
-        | "Zurück zu OpenCircle und erneut versuchen. Tab kann zu."
+        | "Zurück zu OpenCircle und erneut versuchen. Dieser Tab kann geschlossen werden."
         | "Volte ao OpenCircle e tente novamente. Pode fechar esta aba.";
     signin_mismatch: "The sign-in answer didn't match. Try again."
         | "لم يتطابق رد تسجيل الدخول. حاول مرة أخرى."
@@ -2873,22 +2873,22 @@ strings! {
         | "Automático escolhe o melhor para o idioma na tela. Rápido: nativo do Windows; Preciso: PaddleOCR";
     t_note_lang: "Windows has no text recognition for {}. Using the downloaded reader."
         | "لا يتوفر في Windows تعرّف على نصوص {}. يُستخدم القارئ الذي نُزّل."
-        | "Windows no tiene reconocimiento de texto para {}. Se usa el lector descargado."
-        | "Windows n’a pas de reconnaissance de texte pour {}. Lecteur téléchargé utilisé."
-        | "Windows hat keine Texterkennung für {}. Geladene Engine wird genutzt."
-        | "O Windows não reconhece texto em {}. Usando o leitor baixado.";
+        | "Windows no tiene reconocimiento de texto para: {}. Se usa el lector descargado."
+        | "Pas de reconnaissance de texte Windows pour : {}. Lecteur téléchargé utilisé."
+        | "Keine Windows-Texterkennung für: {}. Geladene Engine wird genutzt."
+        | "O Windows não reconhece texto para: {}. Usando o leitor baixado.";
     tr_engine_ai: "Your AI provider; can be much slower than Local, free models especially; Local when it isn't set up"
         | "مزوّد الذكاء الاصطناعي لديك؛ قد يكون أبطأ بكثير من المحلي، خاصةً النماذج المجانية؛ وتُستخدم الترجمة المحلية إن لم يكن معدًّا"
-        | "Tu proveedor de AI; puede ser mucho más lento que Local, sobre todo modelos gratis; usa Local si no está configurado"
-        | "Votre fournisseur AI ; parfois bien plus lent que Local (surtout gratuit) ; Local si non configuré"
-        | "Eigener AI-Anbieter; teils deutlich langsamer als Lokal (besonders kostenlose Modelle); Lokal als Rückfall"
-        | "Seu provedor de AI; pode ser bem mais lento que Local, sobretudo modelos grátis; usa Local se não configurado";
+        | "Tu proveedor de IA; puede ser mucho más lento que Local, sobre todo modelos gratis; usa Local si no está configurado"
+        | "Votre fournisseur d’IA ; parfois bien plus lent que Local (surtout gratuit) ; Local si non configuré"
+        | "Eigener KI-Anbieter; teils deutlich langsamer als Lokal (besonders kostenlose Modelle); sonst Lokal, wenn nicht eingerichtet"
+        | "Seu provedor de IA; pode ser bem mais lento que Local, sobretudo modelos grátis; usa Local se não configurado";
     tr_no_model: "No local model for this pair yet (coming in a future update): choose AI to translate it"
         | "لا يوجد نموذج محلي لهذا الزوج بعد (يأتي في تحديث قادم): اختر الذكاء الاصطناعي لترجمته"
-        | "Aún no hay modelo local para este par (próxima actualización): elige AI para traducirlo"
-        | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez AI"
-        | "Noch kein lokales Modell für dieses Paar (folgt später): AI zum Übersetzen wählen"
-        | "Sem modelo local para este par ainda (virá em atualização): escolha AI para traduzir";
+        | "Aún no hay modelo local para este par (próxima actualización): elige IA para traducirlo"
+        | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez IA"
+        | "Noch kein lokales Modell für dieses Paar (folgt später): zum Übersetzen KI wählen"
+        | "Sem modelo local para este par ainda (virá em atualização): escolha IA para traduzir";
     tr_live_tip: "Live translate refresh interval"
         | "فاصل تحديث الترجمة الحية"
         | "Intervalo de actualización de Traducción en vivo"
@@ -2941,12 +2941,12 @@ strings! {
         | "هل تحذف كل اللقطات والمحادثات المحفوظة؟ لا يمكن التراجع عن ذلك"
         | "¿Eliminar todas las capturas y chats guardados? No se puede deshacer"
         | "Supprimer toutes les captures et chats conservés ? Action irréversible"
-        | "Alle gespeicherten Aufnahmen und Chats löschen? Nicht rückgängig machbar"
+        | "Alle gespeicherten Bilder und Chats löschen? Das kann nicht rückgängig gemacht werden."
         | "Excluir todas as capturas e chats salvos? Isso não pode ser desfeito";
     k_open_tip: "Circle to Search shortcut"
         | "اختصار البحث بالدائرة"
         | "Atajo de Rodea para buscar"
-        | "Raccourci Entourer pour chercher"
+        | "Raccourci Entourer pour rechercher"
         | "Tastenkürzel für Circle to Search"
         | "Atalho de Circule para Pesquisar";
     k_esc: "Esc cancels"
@@ -2965,7 +2965,7 @@ strings! {
         | "ألوان المظهر"
         | "Colores del estilo"
         | "Couleurs du style"
-        | "Randfarben"
+        | "Farben des Looks"
         | "Cores do visual";
     cu_first: "First colour"
         | "اللون الأول"
@@ -3078,7 +3078,7 @@ strings! {
     song_privacy: "When you press the music button, a ~10-second clip of the audio you choose is sent to AudD. Nothing is recorded at any other time."
         | "عندما تضغط زر الموسيقى، يُرسَل مقطع مدته 10 ثوانٍ تقريبًا من الصوت الذي تختاره إلى AudD. لا يُسجَّل شيء في أي وقت آخر."
         | "Al presionar el botón de música, se envía a AudD un clip de ~10 segundos del audio elegido. No se graba nada en ningún otro momento."
-        | "Lorsque vous cliquez sur musique, un extrait d’~10 s de l’audio choisi est envoyé à AudD. Rien n’est enregistré sinon."
+        | "Lorsque vous cliquez sur le bouton musique, un extrait d’environ 10 s de l’audio choisi est envoyé à AudD. Rien n’est enregistré sinon."
         | "Bei Klick auf die Musik-Schaltfläche wird ein ~10-Sekunden-Clip der gewählten Quelle an AudD gesendet. Sonst wird nichts aufgenommen."
         | "Ao apertar o botão de música, um trecho de ~10 s do áudio escolhido vai para o AudD. Nada é gravado fora disso.";
     song_service: "Service"
@@ -3092,7 +3092,7 @@ strings! {
         | "Las búsquedas gratuitas no identifican clips cortos, así que necesita tu propia clave"
         | "Les empreintes gratuites ne reconnaissent pas un court extrait ; votre propre clé est requise"
         | "Kostenlose Fingerabdruck-Suchen erkennen kurze Clips nicht, daher ist ein eigener Schlüssel nötig"
-        | "Buscas gratuitas não identificam trechos curtos, então é preciso sua chave";
+        | "Pesquisas gratuitas não identificam trechos curtos, então é preciso sua chave";
     song_sign_up: "Sign up at dashboard.audd.io and paste your token. Kept in your system keyring"
         | "سجّل في dashboard.audd.io والصق رمزك. يُحفظ في مخزن مفاتيح النظام"
         | "Regístrate en dashboard.audd.io y pega tu token. Se guarda en el llavero del sistema"
@@ -3103,7 +3103,7 @@ strings! {
         | "الاستماع إلى"
         | "Escuchar"
         | "Écouter"
-        | "Zuhören bei"
+        | "Tonquelle"
         | "Ouvir";
     song_pc_desc: "What this PC plays: a video, a game, a stream"
         | "ما يشغّله هذا الجهاز: فيديو أو لعبة أو بث"
@@ -3169,7 +3169,7 @@ strings! {
         | "أداة التقاط الشاشة في Windows تستخدم هذا المفتاح"
         | "La captura de pantalla de Windows usa esta tecla"
         | "La capture de Windows utilise cette touche"
-        | "Windows-Bildschirmaufnahme nutzt diese Taste"
+        | "Windows-Bildschirmerfassung nutzt diese Taste"
         | "A captura de tela do Windows usa esta tecla";
     k_in_use: "In use: {}. {}"
         | "مستخدم: {}. {}"
@@ -3199,7 +3199,7 @@ strings! {
         | "لا توجد هنا خدمة اختصارات: اربط «{}» في إعدادات لوحة المفاتيح في سطح المكتب"
         | "Sin servicio de atajos aquí: asigna \"{}\" en la configuración de teclado de tu escritorio"
         | "Aucun service de raccourcis ici : associez \"{}\" dans les paramètres clavier du bureau"
-        | "Kein Tastenkürzel-Dienst: \"{}\" in den Desktop-Tastatureinstellungen zuweisen"
+        | "Kein Tastenkürzel-Dienst: „{}“ in den Desktop-Tastatureinstellungen zuweisen"
         | "Sem serviço de atalhos aqui: associe \"{}\" nas configurações de teclado do sistema";
     win_invalid: "Some saved settings were invalid ({})"
         | "بعض الإعدادات المحفوظة كانت غير صالحة ({})"
@@ -3281,10 +3281,10 @@ strings! {
         | "Seu sistema pergunta só com uma janela do OpenCircle em foco. Clique em Permitir, depois Compartilhar (ou Permitir) e pressione o atalho novamente.";
     s_prtsc_desc: "Windows opens its own screen capture with it. To snip with Print Screen, turn off \"Use the Print screen key to open screen capture\" in Windows"
         | "يفتح Windows أداة التقاط الشاشة الخاصة به بهذا المفتاح. لالتقاط الشاشة بمفتاح Print Screen، أوقف في Windows الخيار «Use the Print screen key to open screen capture»"
-        | "Windows abre su propia captura con ella. Para usar Print Screen con Snip, desactiva \"Use the Print screen key to open screen capture\" en Windows"
-        | "Windows ouvre sa propre capture avec cette touche. Pour utiliser Print Screen dans Snip, désactivez \"Utiliser la touche Impr. écran pour ouvrir la capture d’écran\" dans Windows"
-        | "Windows öffnet damit die eigene Aufnahme. Für Snip per Print Screen in Windows \"Use the Print screen key to open screen capture\" deaktivieren"
-        | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative \"Usar a tecla Print Screen para abrir a captura de tela\" no Windows";
+        | "Windows abre su propia captura con ella. Para usar Print Screen con Snip, desactiva en Windows la opción que abre la captura de pantalla con esa tecla"
+        | "Windows ouvre sa propre capture avec cette touche. Pour utiliser Print Screen dans Snip, désactivez dans Windows l’option qui ouvre la capture d’écran avec cette touche"
+        | "Windows öffnet damit die eigene Aufnahme. Für Snip per Print Screen in Windows die Option ausschalten, die mit dieser Taste die Bildschirmerfassung öffnet"
+        | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative no Windows a opção que abre a captura de tela com essa tecla";
     song_token: "API token"
         | "رمز API"
         | "Token de API"
@@ -3296,7 +3296,7 @@ strings! {
         | "Fijación en vivo"
         | "Épingle en direct"
         | "Live-Pin"
-        | "Fixação ao vivo";
+        | "Item fixado ao vivo";
     k_record_video: "Record video"
         | "تسجيل فيديو"
         | "Grabar video"
@@ -3315,7 +3315,7 @@ strings! {
     tray_circle: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
-        | "Entourer pour chercher"
+        | "Entourer pour rechercher"
         | "Circle to Search"
         | "Circule para Pesquisar";
     tray_translate: "Translate screen"
@@ -3329,7 +3329,7 @@ strings! {
         | "Hacer clicables las fijaciones"
         | "Rendre les épingles cliquables"
         | "Pins anklickbar machen"
-        | "Tornar fixações clicáveis";
+        | "Tornar itens fixados clicáveis";
     tray_settings: "Settings…"
         | "الإعدادات…"
         | "Configuración…"
@@ -3411,7 +3411,7 @@ strings! {
     up_line_getit: "Update it with your package manager or the release page"
         | "حدّثه عبر مدير الحزم أو صفحة الإصدار"
         | "Actualízalo con tu gestor de paquetes o desde la página de versiones"
-        | "Mettez à jour via votre gestionnaire de paquets ou la page de sortie"
+        | "Mettez à jour via votre gestionnaire de paquets ou la page des versions"
         | "Über Paketmanager oder Release-Seite aktualisieren"
         | "Atualize pelo gerenciador de pacotes ou página de versões";
     // added for stores: a package manager owns this copy (opencircle.managed)
@@ -3471,7 +3471,7 @@ strings! {
         | "Novidades no OpenCircle {}";
     wn_installed: "Updated just now"
         | "تم التحديث للتو"
-        | "Actualizado recién"
+        | "Recién actualizado"
         | "Mis à jour à l’instant"
         | "Gerade aktualisiert"
         | "Atualizado agora";
@@ -3486,7 +3486,7 @@ strings! {
         | "{} más en las notas de la versión"
         | "{} autres dans les notes de version"
         | "{} weitere in den Versionshinweisen"
-        | "mais {} nas notas completas da versão";
+        | "Mais {} nas notas completas da versão";
     wn_fixes: "Fixes"
         | "الإصلاحات"
         | "Correcciones"
@@ -3564,13 +3564,13 @@ strings! {
         | "No se puede seguir esta ventana: la fijación queda fija"
         | "Impossible de suivre cette fenêtre : l’épingle reste fixe"
         | "Fenster kann nicht verfolgt werden: Pin bleibt statisch"
-        | "Não é possível acompanhar esta janela: a fixação fica parada";
+        | "Não é possível acompanhar esta janela: o item fixado fica parado";
     pill_pins_max: "Up to 4 live pins: close one first"
         | "حتى 4 تثبيتات حيّة: أغلق أحدها أولًا"
         | "Hasta 4 fijaciones en vivo: cierra una primero"
         | "Max. 4 épingles en direct : fermez-en une d’abord"
         | "Maximal 4 Live-Pins: zuerst einen schließen"
-        | "Até 4 fixações ao vivo: feche uma primeiro";
+        | "Até 4 itens fixados ao vivo: feche um primeiro";
     pill_pins_pick: "Pick a part of one window to pin it live"
         | "اختر جزءًا من نافذة واحدة لتثبيته حيًّا"
         | "Elige parte de una ventana para fijarla en vivo"
@@ -3729,10 +3729,10 @@ strings! {
         | "Agora não";
     md_provider: "Use an AI provider instead"
         | "استخدام مزوّد ذكاء اصطناعي بدلًا من ذلك"
-        | "Usar un proveedor de AI"
-        | "Utiliser un fournisseur AI à la place"
-        | "Stattdessen AI-Anbieter nutzen"
-        | "Usar um provedor de AI";
+        | "Usar un proveedor de IA"
+        | "Utiliser un fournisseur d’IA à la place"
+        | "Stattdessen KI-Anbieter nutzen"
+        | "Usar um provedor de IA";
     md_retrying: "Retrying…"
         | "جارٍ إعادة المحاولة…"
         | "Reintentando…"
@@ -3789,10 +3789,10 @@ strings! {
         | "Não foi possível concluir o download. Tente novamente.";
     md_read_names: "Read {} text"
         | "قراءة نص {}"
-        | "Leer texto en {}"
-        | "Lire le texte {}"
-        | "{} Text lesen"
-        | "Ler texto em {}";
+        | "Leer texto: {}"
+        | "Lire le texte : {}"
+        | "Text lesen: {}"
+        | "Ler texto: {}";
     tp_online_local: "Online translation didn't answer; translated on this PC"
         | "لم تستجب الترجمة عبر الإنترنت؛ تُرجم النص على هذا الجهاز"
         | "La traducción en línea no respondió; traducido en este PC"
@@ -3807,10 +3807,10 @@ strings! {
         | "{} partes não traduzidas";
     tp_found: "{} text found"
         | "عُثر على نص بلغة {}"
-        | "Texto en {} detectado"
-        | "Texte {} détecté"
-        | "{} Text gefunden"
-        | "Texto em {} encontrado";
+        | "Idioma detectado: {}"
+        | "Langue détectée : {}"
+        | "Erkannte Sprache: {}"
+        | "Idioma detectado: {}";
     tp_get: "Get {} → {}"
         | "تنزيل {} ← {}"
         | "Obtener {} → {}"
@@ -3849,10 +3849,10 @@ strings! {
         | "Reparar modelo";
     tp_set_up_ai: "Set up AI"
         | "إعداد الذكاء الاصطناعي"
-        | "Configurar AI"
-        | "Configurer l’AI"
-        | "AI einrichten"
-        | "Configurar AI";
+        | "Configurar IA"
+        | "Configurer l’IA"
+        | "KI einrichten"
+        | "Configurar IA";
     tp_thinking: "Thinking…"
         | "جارٍ التفكير…"
         | "Pensando…"
@@ -3909,10 +3909,10 @@ strings! {
         | "Nenhum idioma encontrado";
     pk_needs_ai: "Needs AI · no local model yet"
         | "يحتاج الذكاء الاصطناعي · لا نموذج دون اتصال بعد"
-        | "Requiere AI · aún sin modelo local"
-        | "Requiert l’AI · pas de modèle local"
-        | "Braucht AI · noch kein lokales Modell"
-        | "Requer AI · ainda sem modelo local";
+        | "Requiere IA · aún sin modelo local"
+        | "Requiert l’IA · pas de modèle local"
+        | "Braucht KI · noch kein lokales Modell"
+        | "Requer IA · ainda sem modelo local";
     // update status line (Settings > General) and the answers to Check now
     us_updates: "Updates"
         | "التحديثات"
@@ -3995,7 +3995,7 @@ strings! {
     ua_out: "OpenCircle {} is out: get it from the release page"
         | "صدر OpenCircle {}: احصل عليه من صفحة الإصدار"
         | "OpenCircle {} está disponible: descárgalo en la página de versiones"
-        | "OpenCircle {} est sorti : obtenez-le sur la page de sortie"
+        | "OpenCircle {} est sorti : obtenez-le sur la page des versions"
         | "OpenCircle {} ist verfügbar: über die Release-Seite laden"
         | "OpenCircle {} saiu: baixe na página de versões";
     ua_ready: "OpenCircle {} is ready: restart OpenCircle to install it"
@@ -4109,7 +4109,7 @@ strings! {
     ml_load: "Load models from {}"
         | "تحميل النماذج من {}"
         | "Cargar modelos desde {}"
-        | "Charger les modèles de {}"
+        | "Charger les modèles depuis {}"
         | "Modelle von {} laden"
         | "Carregar modelos de {}";
     ml_loading: "Loading models…"
@@ -4128,20 +4128,20 @@ strings! {
         | "استخدام «{}»"
         | "Usar “{}”"
         | "Utiliser “{}”"
-        | "“{}” verwenden"
+        | "„{}“ verwenden"
         | "Usar “{}”";
     ml_count: "{} models from {}"
         | "{} نموذجًا من {}"
         | "{} modelos de {}"
-        | "{} modèles de {}"
+        | "{} modèles · {}"
         | "{} Modelle von {}"
         | "{} modelos de {}";
-    ml_the_provider: "the provider"
-        | "المزوّد"
-        | "el proveedor"
-        | "le fournisseur"
-        | "dem Anbieter"
-        | "o provedor";
+    ml_count_custom: "{} models from the provider"
+        | "{} نموذجًا من المزوّد"
+        | "{} modelos del proveedor"
+        | "{} modèles du fournisseur"
+        | "{} Modelle vom Anbieter"
+        | "{} modelos do provedor";
     ml_err_set_up: "Set up this provider first (key, model or server)."
         | "أعدّ هذا المزوّد أولًا (المفتاح أو النموذج أو الخادم)."
         | "Configura primero este proveedor (clave, modelo o servidor)."
@@ -4194,7 +4194,7 @@ strings! {
         | "مفتاح غير معروف «{}»"
         | "Tecla desconocida “{}”"
         | "Touche inconnue “{}”"
-        | "Unbekannte Taste “{}”"
+        | "Unbekannte Taste „{}“"
         | "Tecla desconhecida “{}”";
     sc_shape: "Use modifiers, then one key, like Ctrl+Shift+Space"
         | "استخدم مفاتيح التعديل ثم مفتاحًا واحدًا، مثل Ctrl+Shift+Space"
@@ -4211,7 +4211,7 @@ strings! {
     wn_empty: "See the release page for what changed."
         | "راجع صفحة الإصدار لمعرفة ما تغيّر."
         | "Consulta la página de versiones para ver los cambios."
-        | "Voir la page de sortie pour les changements."
+        | "Voir la page des versions pour les changements."
         | "Änderungen auf der Release-Seite ansehen."
         | "Veja a página de versões para saber o que mudou.";
 
@@ -4236,15 +4236,15 @@ strings! {
         | "O OpenCircle está pronto";
     su_intro: "Circle anything on your screen to search, read text, translate in place, or ask AI."
         | "أحِط أي شيء على شاشتك بدائرة لتبحث عنه أو تقرأ نصه أو تترجمه في مكانه أو تسأل عنه الذكاء الاصطناعي."
-        | "Rodea cualquier elemento en pantalla para buscar, leer texto, traducir en el lugar o preguntar a la AI."
-        | "Entourez un élément à l’écran pour chercher, lire le texte, traduire sur place ou demander à l’AI."
-        | "Alles auf dem Bildschirm einkreisen zum Suchen, Textlesen, Übersetzen oder AI fragen."
-        | "Circule algo na tela para pesquisar, ler texto, traduzir no lugar ou perguntar à AI.";
+        | "Rodea cualquier elemento en pantalla para buscar, leer texto, traducir en el lugar o preguntar a la IA."
+        | "Entourez un élément à l’écran pour rechercher, lire le texte, traduire sur place ou demander à l’IA."
+        | "Alles auf dem Bildschirm einkreisen zum Suchen, Textlesen, Übersetzen oder KI fragen."
+        | "Circule algo na tela para pesquisar, ler texto, traduzir no lugar ou perguntar à IA.";
     su_installed: "Installed cleanly. Press {} anytime to circle your screen."
         | "اكتمل التثبيت. اضغط {} في أي وقت لتحيط شاشتك بدائرة."
         | "Instalado correctamente. Presiona {} cuando quieras para rodear tu pantalla."
-        | "Installé proprement. Appuyez sur {} à tout moment pour entourer votre écran."
-        | "Sauber installiert. Jederzeit {} drücken, um den Bildschirm einzukreisen."
+        | "Installation réussie. Appuyez sur {} à tout moment pour entourer votre écran."
+        | "Erfolgreich installiert. Jederzeit {} drücken, um den Bildschirm einzukreisen."
         | "Instalado. Pressione {} quando quiser para circular sua tela.";
     su_install: "Install OpenCircle"
         | "تثبيت OpenCircle"
@@ -4465,15 +4465,15 @@ strings! {
     su_err_denied: "Windows did not allow the install. Try again and choose Yes when Windows asks."
         | "لم يسمح Windows بالتثبيت. حاول مرة أخرى واختر «نعم» عندما يسأل Windows."
         | "Windows no permitió la instalación. Reintenta y elige Sí cuando Windows pregunte."
-        | "Windows a refusé l’installation. Réessayez et choisissez Oui."
+        | "Windows a refusé l’installation. Réessayez et choisissez Oui quand Windows le demande."
         | "Windows hat die Installation verweigert. Erneut versuchen und bei Abfrage Ja wählen."
-        | "O Windows não permitiu instalar. Tente de novo e escolha Sim.";
+        | "O Windows não permitiu instalar. Tente de novo e escolha Sim quando o Windows perguntar.";
     su_err_other_version: "Another version of OpenCircle is installed. Remove it in Settings > Apps first."
         | "إصدار آخر من OpenCircle مثبّت. أزله أولًا من الإعدادات > التطبيقات."
         | "Hay otra versión de OpenCircle instalada. Quítala primero en Configuración > Aplicaciones."
         | "Une autre version d’OpenCircle est installée. Supprimez-la d’abord dans Paramètres > Applications."
         | "Andere OpenCircle-Version installiert. Zuerst unter Einstellungen > Apps entfernen."
-        | "Outra versão do OpenCircle está instalada. Remova em Configurações > Aplicativos.";
+        | "Outra versão do OpenCircle está instalada. Remova-a primeiro em Configurações > Aplicativos.";
     su_err_code: "Setup could not finish (Windows Installer error {})."
         | "تعذّر إكمال الإعداد (خطأ Windows Installer رقم {})."
         | "No se pudo completar la instalación (error de Windows Installer {})."
@@ -4514,7 +4514,7 @@ strings! {
     act_search: "Search in browser"
         | "بحث في المتصفح"
         | "Buscar en el navegador"
-        | "Chercher dans le navigateur"
+        | "Rechercher dans le navigateur"
         | "Im Browser suchen"
         | "Pesquisar no navegador";
     act_copy_text: "Copy text"
@@ -4566,11 +4566,11 @@ strings! {
         | "Non disponible pour cet outil"
         | "Nicht für dieses Werkzeug"
         | "Não para esta ferramenta";
-    sn_why_capturing:"Finish the long capture first"
+    sn_why_capturing: "Finish the long capture first"
         | "أنهِ الالتقاط الطويل أولًا"
         | "Termina primero la captura larga"
         | "Terminez d’abord la capture longue"
-        | "Zuerst die lange Aufnahme beenden"
+        | "Zuerst die lange Erfassung beenden"
         | "Termine a captura longa primeiro";
     sn_why_no_long: "Not available on this desktop"
         | "غير متاح على سطح المكتب هذا"
@@ -4622,10 +4622,10 @@ strings! {
         | "Perguntar à OpenCircle AI sobre a tela…";
     bar_ask_2: "Ask AI about your screen…"
         | "اسأل الذكاء الاصطناعي عن شاشتك…"
-        | "Pregunta a la AI sobre tu pantalla…"
-        | "Demander à l’AI sur votre écran…"
-        | "AI zum Bildschirm fragen…"
-        | "Perguntar à AI sobre sua tela…";
+        | "Pregunta a la IA sobre tu pantalla…"
+        | "Interroger l’IA sur votre écran…"
+        | "Die KI zum Bildschirm fragen…"
+        | "Perguntar à IA sobre sua tela…";
     bar_ask_3: "Ask OpenCircle AI…"
         | "اسأل ذكاء OpenCircle…"
         | "Pregunta a OpenCircle AI…"
@@ -4634,10 +4634,10 @@ strings! {
         | "Perguntar à OpenCircle AI…";
     bar_ask_4: "Ask AI…"
         | "اسأل الذكاء الاصطناعي…"
-        | "Preguntar a la AI…"
-        | "Demander à l’AI…"
-        | "AI fragen…"
-        | "Perguntar à AI…";
+        | "Preguntar a la IA…"
+        | "Demander à l’IA…"
+        | "KI fragen…"
+        | "Perguntar à IA…";
     bar_screen_in: "Screen included"
         | "الشاشة مضمّنة"
         | "Pantalla incluida"
@@ -4667,7 +4667,7 @@ strings! {
         | "Buscar canción"
         | "Recherche de titre"
         | "Songsuche"
-        | "Busca de música";
+        | "Pesquisa de música";
     bar_snip_image: "Snip image"
         | "لقطة للصورة"
         | "Snip de imagen"
@@ -4846,7 +4846,7 @@ strings! {
     chat_lens: "Search the image with Lens"
         | "البحث عن الصورة عبر Lens"
         | "Buscar la imagen con Lens"
-        | "Chercher l’image avec Lens"
+        | "Rechercher l’image avec Lens"
         | "Bild mit Lens suchen"
         | "Pesquisar imagem no Lens";
     chat_stopped: "Stopped."
@@ -4871,7 +4871,7 @@ strings! {
         | "لم تُحفظ لقطة الشاشة"
         | "Captura no guardada"
         | "Capture non conservée"
-        | "Screenshot nicht gespeichert"
+        | "Bildschirmfoto nicht gespeichert"
         | "Captura não mantida";
     chat_attached: "Screen selection attached"
         | "تم إرفاق تحديد الشاشة"
@@ -4899,10 +4899,10 @@ strings! {
         | "Ir para a última";
     chat_web_ask: "Let the AI search the web for recent facts? Only the search words go to DuckDuckGo and Wikipedia, never your screen."
         | "هل تسمح للذكاء الاصطناعي بالبحث في الويب عن أحدث المعلومات؟ تُرسل كلمات البحث فقط إلى DuckDuckGo وWikipedia، ولا تُرسل شاشتك أبدًا."
-        | "¿Permitir que la AI busque datos recientes en la web? Solo se envían las palabras de búsqueda a DuckDuckGo y Wikipedia, nunca tu pantalla."
-        | "Autoriser l’AI à chercher sur le web ? Seuls les mots-clés vont à DuckDuckGo et Wikipedia, jamais votre écran."
-        | "Darf die AI im Web nach aktuellen Fakten suchen? Nur Suchbegriffe gehen an DuckDuckGo und Wikipedia, nie der Bildschirm."
-        | "Permitir que a AI pesquise fatos recentes na web? Só os termos de busca vão ao DuckDuckGo e à Wikipedia, nunca sua tela.";
+        | "¿Permitir que la IA busque datos recientes en la web? Solo se envían las palabras de búsqueda a DuckDuckGo y Wikipedia, nunca tu pantalla."
+        | "Autoriser l’IA à rechercher sur le web ? Seuls les mots-clés vont à DuckDuckGo et Wikipedia, jamais votre écran."
+        | "Darf die KI im Web nach aktuellen Fakten suchen? Nur Suchbegriffe gehen an DuckDuckGo und Wikipedia, nie der Bildschirm."
+        | "Permitir que a IA pesquise fatos recentes na web? Só os termos de pesquisa vão ao DuckDuckGo e à Wikipedia, nunca sua tela.";
     chat_web_on: "Search the web"
         | "ابحث في الويب"
         | "Buscar en la web"
@@ -4920,7 +4920,7 @@ strings! {
         | "La búsqueda web está desactivada en Configuración. ¿Activarla para buscar esto?"
         | "La recherche web est désactivée dans Paramètres. L’activer pour cette recherche ?"
         | "Websuche ist in den Einstellungen aus. Zum Suchen einschalten?"
-        | "A busca na web está desativada em Configurações. Ativar para pesquisar isso?";
+        | "A pesquisa na web está desativada em Configurações. Ativar para pesquisar isso?";
     chat_web_turn_on: "Turn on"
         | "تشغيل"
         | "Activar"
@@ -4932,7 +4932,7 @@ strings! {
         | "La búsqueda web no está disponible ahora, así que esta respuesta no la usa."
         | "La recherche web est indisponible pour l’instant ; cette réponse ne l’utilise pas."
         | "Websuche ist gerade nicht verfügbar und wird für diese Antwort nicht genutzt."
-        | "A busca na web está indisponível agora, então esta resposta não a utiliza.";
+        | "A pesquisa na web está indisponível agora, então esta resposta não a utiliza.";
     chat_sources: "Sources:"
         | "المصادر:"
         | "Fuentes:"
@@ -4966,15 +4966,15 @@ strings! {
     chat_search: "Search chats…"
         | "ابحث في المحادثات…"
         | "Buscar chats…"
-        | "Chercher des chats…"
+        | "Rechercher des chats…"
         | "Chats durchsuchen…"
         | "Pesquisar chats…";
     chat_hist_off: "Chat history is off (Settings, Ask AI). Nothing is saved."
         | "سجل المحادثات متوقف (الإعدادات، صفحة «اسأل الذكاء الاصطناعي»). لا يُحفظ شيء."
-        | "Historial de chat inactivo (Configuración, Preguntar a la AI). No guarda."
-        | "Historique désactivé (Paramètres, Demander à l’AI). Rien n’est enregistré."
-        | "Chat-Verlauf ist aus (Einstellungen, AI fragen). Nichts wird gespeichert."
-        | "Histórico de chats desativado (Configurações, Perguntar à AI). Nada é salvo.";
+        | "Historial de chat inactivo (Configuración, Preguntar a la IA). No se guarda nada."
+        | "Historique désactivé (Paramètres, Demander à l’IA). Rien n’est enregistré."
+        | "Chat-Verlauf ist aus (Einstellungen, KI fragen). Nichts wird gespeichert."
+        | "Histórico de chats desativado (Configurações, Perguntar à IA). Nada é salvo.";
     chat_none: "No saved chats yet."
         | "لا توجد محادثات محفوظة بعد."
         | "Sin chats guardados aún."
@@ -5007,10 +5007,10 @@ strings! {
         | "Isso parece um classificador de segurança: ele avalia mensagens em vez de responder. Escolha um modelo de chat.";
     chat_open_ai: "Open AI & model settings →"
         | "فتح إعدادات الذكاء الاصطناعي والنموذج ←"
-        | "Abrir configuración de AI y modelo →"
-        | "Paramètres AI et modèles →"
-        | "AI- & Modelleinstellungen öffnen →"
-        | "Abrir configurações de AI e modelo →";
+        | "Abrir configuración de IA y modelo →"
+        | "Paramètres IA et modèles →"
+        | "KI- & Modelleinstellungen öffnen →"
+        | "Abrir configurações de IA e modelo →";
     chat_ph_first: "Message OpenCircle AI…"
         | "اكتب رسالة إلى ذكاء OpenCircle…"
         | "Escribe a OpenCircle AI…"
@@ -5080,10 +5080,10 @@ strings! {
     // the error cards (headline, fix) - the provider's own message stays as received
     err_unset: "AI isn't set up yet"
         | "لم يُعدّ الذكاء الاصطناعي بعد"
-        | "AI sin configurar aún"
-        | "AI non configurée"
-        | "AI nicht eingerichtet"
-        | "AI ainda não configurada";
+        | "IA sin configurar aún"
+        | "IA non configurée"
+        | "KI nicht eingerichtet"
+        | "IA ainda não configurada";
     err_auth: "The API key was rejected"
         | "رُفض مفتاح API"
         | "Se rechazó la clave de API"
@@ -5104,10 +5104,10 @@ strings! {
         | "{} está ocupado agora";
     err_the_provider: "The AI provider"
         | "مزوّد الذكاء الاصطناعي"
-        | "El proveedor de AI"
-        | "Le fournisseur AI"
-        | "Der AI-Anbieter"
-        | "O provedor de AI";
+        | "El proveedor de IA"
+        | "Le fournisseur d’IA"
+        | "Der KI-Anbieter"
+        | "O provedor de IA";
     err_no_model: "This model isn't available"
         | "هذا النموذج غير متاح"
         | "Este modelo no está disponible"
@@ -5168,6 +5168,30 @@ strings! {
         | "Déjà en {}"
         | "Bereits auf {}"
         | "Já está em {}";
+    tp_same: "The text is already in {}. Pick another language to translate into."
+        | "النص بـ{} بالفعل. اختر لغة أخرى للترجمة إليها."
+        | "El texto ya está en {}. Elige otro idioma de destino."
+        | "Le texte est déjà en {}. Choisissez une autre langue cible."
+        | "Der Text ist bereits auf {}. Eine andere Zielsprache wählen."
+        | "O texto já está em {}. Escolha outro idioma de destino.";
+    tp_no_model: "There is no local model into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
+        | "لا يوجد بعد نموذج محلي للترجمة إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
+        | "Aún no hay modelo local para traducir a {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
+        | "Pas encore de modèle local vers cette langue : {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
+        | "Noch kein lokales Modell für diese Zielsprache: {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
+        | "Ainda não há modelo local para traduzir para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
+    tp_no_model_from: "There is no local model from {} into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
+        | "لا يوجد بعد نموذج محلي للترجمة من {} إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
+        | "Aún no hay modelo local de {} a {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
+        | "Pas encore de modèle local pour la paire {} → {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
+        | "Noch kein lokales Modell für das Sprachpaar {} → {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
+        | "Ainda não há modelo local de {} para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
+    tp_not_downloaded: "{} → {} local translation isn't downloaded yet. Translate once with Alt+Shift+T to download it, or set up AI in Settings > Ask AI."
+        | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة بالضغط على Alt+Shift+T لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
+        | "El modelo local {} → {} aún no se ha descargado. Traduce una vez con Alt+Shift+T para descargarlo o configura la IA en Configuración > Preguntar a la IA."
+        | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois avec Alt+Shift+T pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
+        | "Das lokale Modell {} → {} ist noch nicht geladen. Zum Laden einmal mit Alt+Shift+T übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
+        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez com Alt+Shift+T para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
     err_browser: "Couldn't open your browser"
         | "تعذّر فتح المتصفح"
         | "No se pudo abrir tu navegador"
@@ -5394,7 +5418,7 @@ strings! {
     rec_discarded: "Recording discarded"
         | "تم تجاهل التسجيل"
         | "Grabación descartada"
-        | "Enregistrement ignoré"
+        | "Enregistrement supprimé"
         | "Aufnahme verworfen"
         | "Gravação descartada";
     rec_cleared: "Recordings removed: {}"
@@ -5647,7 +5671,7 @@ strings! {
         | "لقطة طويلة"
         | "Captura larga"
         | "Capture longue"
-        | "Lange Aufnahme"
+        | "Lange Erfassung"
         | "Captura longa";
     sn_add_to_steps: "Add to steps"
         | "أضف إلى الخطوات"
@@ -5815,7 +5839,7 @@ strings! {
         | "ملاءمة"
         | "Ajustar"
         | "Ajuster"
-        | "Anpassen"
+        | "Einpassen"
         | "Ajustar";
     st_ask_hint: "Your drawings are not saved yet."
         | "رسوماتك لم تُحفظ بعد."
@@ -5875,7 +5899,7 @@ strings! {
         | "لا توجد خطوات بعد. في لقطة الشاشة، «المزيد» > «أضف إلى الخطوات» يضع اللقطة هنا."
         | "Aún no hay pasos. En Snip, Más > Añadir a Pasos coloca una captura aquí."
         | "Aucune étape. Dans Snip, Plus > Ajouter aux étapes ajoute une capture ici."
-        | "Noch keine Schritte. In Snip fügt Mehr > Zu Schritten hinzufügen eine Aufnahme hinzu."
+        | "Noch keine Schritte. In Snip fügt Mehr > Zu Schritten hinzufügen eine Erfassung hinzu."
         | "Nenhuma etapa ainda. No Snip, Mais > Adicionar às etapas coloca uma captura aqui.";
     st_step_tip: "Open on the canvas · drag to reorder"
         | "افتحها على اللوحة · اسحب لتغيير الترتيب"
@@ -6116,7 +6140,7 @@ strings! {
         | "Fijación en vivo"
         | "Épingle en direct"
         | "Live-Pin"
-        | "Fixação ao vivo";
+        | "Item fixado ao vivo";
     sn_pin_hint: "Keeps this picture on top of your windows"
         | "يُبقي هذه الصورة فوق نوافذك"
         | "Mantiene esta imagen sobre tus ventanas"
@@ -6259,7 +6283,7 @@ strings! {
         | "لقطة حديثة"
         | "Una captura reciente"
         | "Une capture récente"
-        | "Letzte Aufnahme"
+        | "Letzte Erfassung"
         | "Captura recente";
     sn_recent: "Recent"
         | "الأخيرة"
@@ -6271,7 +6295,7 @@ strings! {
         | "مسح اللقطات الأخيرة"
         | "Borrar capturas recientes"
         | "Effacer les captures récentes"
-        | "Letzte Aufnahmen leeren"
+        | "Letzte Erfassungen leeren"
         | "Limpar capturas recentes";
     sn_capturing: "Capturing…"
         | "جارٍ الالتقاط…"
@@ -6283,7 +6307,7 @@ strings! {
         | "الالتقاط خلال {} ث · افتح قائمة الآن"
         | "Capturando en {} s · abre un menú ahora"
         | "Capture dans {} s · ouvrez un menu"
-        | "Aufnahme in {} s · Menü jetzt öffnen"
+        | "Erfassung in {} s · Menü jetzt öffnen"
         | "Capturando em {} s · abra um menu agora";
     sn_snapped: "Snapped"
         | "ملتقطة"
@@ -6332,7 +6356,7 @@ strings! {
         | "Tu escritorio rechazó el permiso. Inténtalo de nuevo; si sigue fallando, permítelo en la configuración de pantalla compartida."
         | "Votre bureau a refusé. Réessayez ou autorisez-le dans les paramètres de partage d’écran."
         | "Desktop hat abgelehnt. Erneut versuchen oder Bildschirmfreigabe in den Desktop-Einstellungen erlauben."
-        | "Seu desktop recusou. Tente novamente; se persistir, permita nas configurações de compartilhamento de tela.";
+        | "Seu sistema recusou. Tente novamente; se persistir, permita nas configurações de compartilhamento de tela.";
     sn_steps_cleared: "Steps cleared"
         | "مُسحت الخطوات"
         | "Pasos borrados"
@@ -6542,14 +6566,14 @@ strings! {
         | "إذن التقاط الشاشة"
         | "Permiso de captura"
         | "Accès à la capture d’écran"
-        | "Screenshot-Berechtigung"
+        | "Bildschirmfoto-Berechtigung"
         | "Permissão de captura";
     win_t_pin: "OpenCircle pin"
         | "تثبيت OpenCircle"
         | "Fijación de OpenCircle"
         | "Épingle OpenCircle"
         | "OpenCircle-Pin"
-        | "Fixação do OpenCircle";
+        | "Item fixado do OpenCircle";
     win_t_steps: "OpenCircle steps"
         | "خطوات OpenCircle"
         | "Pasos de OpenCircle"
@@ -6558,7 +6582,7 @@ strings! {
         | "Etapas do OpenCircle";
     win_t_update: "OpenCircle update"
         | "تحديث OpenCircle"
-        | "Actualizar OpenCircle"
+        | "Actualización de OpenCircle"
         | "Mise à jour OpenCircle"
         | "OpenCircle-Update"
         | "Atualização do OpenCircle";
@@ -6583,13 +6607,13 @@ strings! {
     pill_blank: "Nothing was sent: this area is one plain colour. Select an area with a picture or text in it."
         | "لم يُرسَل شيء: هذه المنطقة بلون واحد. حدّد منطقة فيها صورة أو نص."
         | "No se envió nada: esta área es de un solo color. Selecciona un área con una imagen o texto."
-        | "Rien envoyé : zone de couleur unie. Sélectionnez une zone avec image ou texte."
+        | "Rien n’a été envoyé : zone de couleur unie. Sélectionnez une zone avec image ou texte."
         | "Nichts gesendet: Bereich ist einfarbig. Bereich mit Bild oder Text auswählen."
         | "Nada foi enviado: esta área tem uma única cor sólida. Selecione uma área com imagem ou texto.";
     pill_need_reader: "Get the text reader first: press Copy text in the overlay."
         | "نزّل قارئ النص أولًا: اضغط «نسخ النص» على الشاشة المجمّدة."
-        | "Descarga primero el lector de texto: pulsa Copiar texto en la superposición."
-        | "Téléchargez d’abord le lecteur : cliquez sur Copier le texte dans l’overlay."
+        | "Descarga primero el lector de texto: presiona Copiar texto en la superposición."
+        | "Téléchargez d’abord le lecteur : cliquez sur Copier le texte dans la superposition."
         | "Zuerst Texterkennung laden: Text kopieren im Overlay wählen."
         | "Obtenha o leitor de texto primeiro: pressione Copiar texto na sobreposição.";
     pill_no_text: "No text found in the selection."
@@ -6656,13 +6680,13 @@ strings! {
         | "الترجمة الحية في OpenCircle"
         | "Traducción en vivo de OpenCircle"
         | "Traduction en direct OpenCircle"
-        | "OpenCircle Live-Übersetzung"
+        | "OpenCircle-Live-Übersetzung"
         | "Tradução ao vivo do OpenCircle";
     win_t_live_ctl: "OpenCircle live translate controls"
         | "عناصر تحكم الترجمة الحية في OpenCircle"
         | "Controles de Traducción en vivo de OpenCircle"
         | "Contrôles Traduction en direct OpenCircle"
-        | "OpenCircle Live-Übersetzung Steuerung"
+        | "Steuerung der OpenCircle-Live-Übersetzung"
         | "Controles da Tradução ao vivo do OpenCircle";
     win_t_chat: "OpenCircle AI"
         | "ذكاء OpenCircle"
@@ -6723,7 +6747,7 @@ strings! {
         | "تعمل الترجمة المحلية بنماذج OptimaMT المخزّنة على جهازك. الشكر في «حول»."
         | "La traducción local usa modelos OptimaMT en este PC. Créditos en Acerca de."
         | "La traduction locale utilise les modèles OptimaMT sur ce PC. Crédits dans À propos."
-        | "Lokale Übersetzung nutzt OptimaMT-Modelle auf diesem PC. Hinweise unter Über."
+        | "Lokale Übersetzung nutzt OptimaMT-Modelle auf diesem PC. Mitwirkende unter Über."
         | "A tradução local usa modelos OptimaMT salvos neste PC. Créditos em Sobre.";
     tr_optima_link: "OptimaMT on Hugging Face"
         | "OptimaMT على Hugging Face"
@@ -6850,7 +6874,7 @@ strings! {
         | "حذف القاموس «{}»؟"
         | "¿Eliminar el glosario “{}”?"
         | "Supprimer le glossaire “{}” ?"
-        | "Glossar “{}” löschen?"
+        | "Glossar „{}“ löschen?"
         | "Excluir o glossário “{}”?";
     gl_name: "Glossary name"
         | "اسم القاموس"
@@ -6988,7 +7012,7 @@ strings! {
         | "حُفظ «{}» · {}"
         | "“{}” guardado · {}"
         | "“{}” enregistré · {}"
-        | "“{}” gespeichert · {}"
+        | "„{}“ gespeichert · {}"
         | "“{}” salvo · {}";
     gl_names: "Names seen often"
         | "أسماء تتكرر"
@@ -7043,7 +7067,7 @@ strings! {
         | "لقطة OpenCircle"
         | "Captura de OpenCircle"
         | "Capture OpenCircle"
-        | "OpenCircle-Aufnahme"
+        | "OpenCircle-Erfassung"
         | "Captura do OpenCircle";
     lc_what_ocr: "the {} text-recognition model"
         | "نموذج التعرّف على النص ({})"
@@ -7062,37 +7086,37 @@ strings! {
         | "latino"
         | "latin"
         | "Lateinisch"
-        | "Latino";
+        | "latino";
     sc_arabic: "Arabic"
         | "العربية"
         | "árabe"
         | "arabe"
         | "Arabisch"
-        | "Árabe";
+        | "árabe";
     sc_cyrillic: "Cyrillic"
         | "السيريلية"
         | "cirílico"
         | "cyrillique"
         | "Kyrillisch"
-        | "Cirílico";
+        | "cirílico";
     sc_cjk: "Chinese and Japanese"
         | "الصينية واليابانية"
         | "chino y japonés"
         | "chinois et japonais"
         | "Chinesisch und Japanisch"
-        | "Chinês e japonês";
+        | "chinês e japonês";
     ai_bad_provider: "Your AI provider setting \"{}\" isn't recognised. Fix it in Settings > Ask AI."
         | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف. أصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
-        | "No se reconoce tu proveedor de AI \"{}\". Corrígelo en Configuración > Preguntar a la AI."
-        | "Fournisseur AI \"{}\" non reconnu. Corrigez-le dans Paramètres > Demander à l’AI."
-        | "AI-Anbieter \"{}\" nicht erkannt. In Einstellungen > AI fragen korrigieren."
-        | "O provedor de AI \"{}\" não é reconhecido. Corrija em Configurações > Perguntar à AI.";
+        | "No se reconoce tu proveedor de IA \"{}\". Corrígelo en Configuración > Preguntar a la IA."
+        | "Fournisseur d’IA \"{}\" non reconnu. Corrigez-le dans Paramètres > Demander à l’IA."
+        | "KI-Anbieter „{}“ nicht erkannt. In Einstellungen > KI fragen korrigieren."
+        | "O provedor de IA \"{}\" não é reconhecido. Corrija em Configurações > Perguntar à IA.";
     ai_unreadable: "Your settings file couldn't be read; AI is off until you fix it in Settings > Ask AI."
         | "تعذّرت قراءة ملف الإعدادات؛ الذكاء الاصطناعي متوقف حتى تصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
-        | "No se leyó tu archivo de configuración; la AI queda inactiva hasta corregirlo en Configuración > Preguntar a la AI."
-        | "Fichier de paramètres illisible ; l’AI est désactivée jusqu’à correction dans Paramètres > Demander à l’AI."
-        | "Einstellungsdatei unlesbar; AI bleibt aus bis zur Korrektur in Einstellungen > AI fragen."
-        | "Não foi possível ler suas configurações; a AI fica desativada até corrigir em Configurações > Perguntar à AI.";
+        | "No se leyó tu archivo de configuración; la IA queda inactiva hasta corregirlo en Configuración > Preguntar a la IA."
+        | "Fichier de paramètres illisible ; l’IA est désactivée jusqu’à correction dans Paramètres > Demander à l’IA."
+        | "Einstellungsdatei unlesbar; KI bleibt aus bis zur Korrektur in Einstellungen > KI fragen."
+        | "Não foi possível ler suas configurações; a IA fica desativada até corrigir em Configurações > Perguntar à IA.";
     ai_nothing_sent: "Nothing was sent anywhere."
         | "لم يُرسَل شيء إلى أي مكان."
         | "No se envió nada a ningún sitio."
@@ -7101,16 +7125,16 @@ strings! {
         | "Nada foi enviado.";
     ai_needs_key: "This needs an AI provider with an API key: Google AI Mode in your browser cannot send text back.\n\nIn Settings > Ask AI choose AI provider, pick yours and add your key."
         | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API: لا يستطيع وضع Google AI في متصفحك إرسال النص عائدًا.\n\nفي الإعدادات > اسأل الذكاء الاصطناعي اختر مزوّد الذكاء الاصطناعي ثم أضف مفتاحك."
-        | "Esto necesita un proveedor de AI con clave de API: Google AI Mode en tu navegador no puede devolver texto.\n\nEn Configuración > Preguntar a la AI elige Proveedor de AI, selecciona el tuyo y añade tu clave."
-        | "Requiert un fournisseur AI avec clé API : Google AI Mode dans votre navigateur ne renvoie pas de texte.\n\nDans Paramètres > Demander à l’AI, choisissez un fournisseur et ajoutez votre clé."
-        | "Erfordert einen AI-Anbieter mit API-Schlüssel: Google AI Mode im Browser kann keinen Text zurücksenden.\n\nUnter Einstellungen > AI fragen einen AI-Anbieter wählen und Schlüssel hinzufügen."
-        | "Isso exige um provedor de AI com chave de API: o Google AI Mode no navegador não pode retornar texto.\n\nEm Configurações > Perguntar à AI, escolha o provedor de AI e adicione sua chave.";
+        | "Esto necesita un proveedor de IA con clave de API: Google AI Mode en tu navegador no puede devolver texto.\n\nEn Configuración > Preguntar a la IA elige Proveedor de IA, selecciona el tuyo y añade tu clave."
+        | "Requiert un fournisseur d’IA avec clé API : Google AI Mode dans votre navigateur ne renvoie pas de texte.\n\nDans Paramètres > Demander à l’IA, choisissez un fournisseur et ajoutez votre clé."
+        | "Erfordert einen KI-Anbieter mit API-Schlüssel: Google AI Mode im Browser kann keinen Text zurücksenden.\n\nUnter Einstellungen > KI fragen einen KI-Anbieter wählen und Schlüssel hinzufügen."
+        | "Isso exige um provedor de IA com chave de API: o Google AI Mode no navegador não pode retornar texto.\n\nEm Configurações > Perguntar à IA, escolha o provedor de IA e adicione sua chave.";
     ai_not_set_up: "AI is not set up yet: {}."
         | "لم يُعدّ الذكاء الاصطناعي بعد: {}."
-        | "La AI aún no está configurada: {}."
-        | "AI non configurée : {}."
-        | "AI ist noch nicht eingerichtet: {}."
-        | "AI não configurada: {}.";
+        | "La IA aún no está configurada: {}."
+        | "IA non configurée : {}."
+        | "KI ist noch nicht eingerichtet: {}."
+        | "IA não configurada: {}.";
     ai_no_key: "no API key is saved"
         | "لا يوجد مفتاح API محفوظ"
         | "sin clave de API guardada"
@@ -7131,13 +7155,13 @@ strings! {
         | "nenhum modelo definido";
     ai_steps: "1. In {} add:\n{}\n\n2. Save the API key in the system keyring, never in that file.\n{}\n\nThen restart OpenCircle and press A again.\n\nEasier: tray icon > Settings > Ask AI does all of this and needs no restart."
         | "1. في {} أضف:\n{}\n\n2. احفظ مفتاح API في سلسلة مفاتيح النظام، وليس في ذلك الملف.\n{}\n\nثم أعد تشغيل OpenCircle واضغط A مجددًا.\n\nالأسهل: أيقونة الشريط > الإعدادات > اسأل الذكاء الاصطناعي تفعل كل هذا دون إعادة تشغيل."
-        | "1. En {} añade:\n{}\n\n2. Guarda la clave de API en el llavero del sistema, nunca en ese archivo.\n{}\n\nLuego reinicia OpenCircle y pulsa A otra vez.\n\nMás fácil: bandeja del sistema > Configuración > Preguntar a la AI hace todo sin reiniciar."
-        | "1. Dans {}, ajoutez :\n{}\n\n2. Enregistrez la clé API dans le trousseau système, jamais dans ce fichier.\n{}\n\nPuis redémarrez OpenCircle et appuyez sur A.\n\nPlus simple : zone de notification > Paramètres > Demander à l’AI le fait sans redémarrer."
-        | "1. In {} hinzufügen:\n{}\n\n2. API-Schlüssel im System-Schlüsselbund speichern, nie in dieser Datei.\n{}\n\nDann OpenCircle neu starten und erneut A drücken.\n\nEinfacher: Infobereich-Symbol > Einstellungen > AI fragen erledigt alles ohne Neustart."
-        | "1. Em {} adicione:\n{}\n\n2. Salve a chave de API no chaveiro do sistema, nunca nesse arquivo.\n{}\n\nDepois reinicie o OpenCircle e pressione A novamente.\n\nMais fácil: bandeja do sistema > Configurações > Perguntar à AI faz tudo sem reiniciar.";
+        | "1. En {} añade:\n{}\n\n2. Guarda la clave de API en el llavero del sistema, nunca en ese archivo.\n{}\n\nLuego reinicia OpenCircle y presiona A otra vez.\n\nMás fácil: bandeja del sistema > Configuración > Preguntar a la IA hace todo sin reiniciar."
+        | "1. Dans {}, ajoutez :\n{}\n\n2. Enregistrez la clé API dans le trousseau système, jamais dans ce fichier.\n{}\n\nPuis redémarrez OpenCircle et appuyez sur A.\n\nPlus simple : zone de notification > Paramètres > Demander à l’IA le fait sans redémarrer."
+        | "1. In {} hinzufügen:\n{}\n\n2. API-Schlüssel im System-Schlüsselbund speichern, nie in dieser Datei.\n{}\n\nDann OpenCircle neu starten und erneut A drücken.\n\nEinfacher: Infobereich-Symbol > Einstellungen > KI fragen erledigt alles ohne Neustart."
+        | "1. Em {} adicione:\n{}\n\n2. Salve a chave de API no chaveiro do sistema, nunca nesse arquivo.\n{}\n\nDepois reinicie o OpenCircle e pressione A novamente.\n\nMais fácil: bandeja do sistema > Configurações > Perguntar à IA faz tudo sem reiniciar.";
     ai_config_file: "the OpenCircle config file"
         | "ملف إعدادات OpenCircle"
-        | "el archivo config de OpenCircle"
+        | "el archivo de configuración de OpenCircle"
         | "le fichier de config OpenCircle"
         | "der OpenCircle-Konfigurationsdatei"
         | "arquivo de configuração do OpenCircle";
@@ -7150,33 +7174,33 @@ strings! {
     ai_keyring_windows: "Credential Manager > Windows Credentials > Add a generic credential:\naddress {}.opencircle, user name {}, password = the key."
         | "مدير بيانات الاعتماد > بيانات اعتماد Windows > إضافة بيانات اعتماد عامة:\nالعنوان {}.opencircle، اسم المستخدم {}، كلمة المرور = المفتاح."
         | "Administrador de credenciales > Credenciales de Windows > Agregar una credencial genérica:\ndirección {}.opencircle, usuario {}, contraseña = la clave."
-        | "Gestionnaire d’identification > Informations d’identification Windows > Ajouter :\nadresse {}.opencircle, utilisateur {}, mot de passe = la clé."
+        | "Gestionnaire d’identification > Informations d’identification Windows > Ajouter des informations d’identification génériques :\nadresse {}.opencircle, utilisateur {}, mot de passe = la clé."
         | "Anmeldeinformationsverwaltung > Windows-Anmeldeinformationen > Generische Anmeldeinformationen hinzufügen:\nAdresse {}.opencircle, Benutzername {}, Kennwort = Schlüssel."
         | "Gerenciador de Credenciais > Credenciais do Windows > Adicionar credencial genérica:\nendereço {}.opencircle, usuário {}, senha = a chave.";
     ai_keyring_other: "Service \"opencircle\", account \"{}\"."
         | "الخدمة «opencircle»، الحساب «{}»."
         | "Servicio \"opencircle\", cuenta \"{}\"."
         | "Service \"opencircle\", compte \"{}\"."
-        | "Dienst \"opencircle\", Konto \"{}\"."
+        | "Dienst „opencircle“, Konto „{}“."
         | "Serviço \"opencircle\", conta \"{}\".";
     k_managed_gnome: "Your desktop manages this shortcut: change it in Settings → Apps → OpenCircle → Global Shortcuts"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من الإعدادات ← التطبيقات ← OpenCircle ← الاختصارات العامة"
         | "Tu escritorio gestiona este atajo: cámbialo en Configuración → Aplicaciones → OpenCircle → Atajos globales"
         | "Raccourci géré par votre bureau : modifiez-le dans Paramètres → Applications → OpenCircle → Raccourcis globaux"
         | "Desktop verwaltet dieses Tastenkürzel: ändern unter Einstellungen → Apps → OpenCircle → Globale Tastenkürzel"
-        | "Seu desktop gerencia este atalho: altere em Configurações → Aplicativos → OpenCircle → Atalhos globais";
+        | "Seu sistema gerencia este atalho: altere em Configurações → Aplicativos → OpenCircle → Atalhos globais";
     k_managed_kde: "Your desktop manages this shortcut: change it in System Settings → Shortcuts → OpenCircle"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات النظام ← الاختصارات ← OpenCircle"
         | "Tu escritorio gestiona este atajo: cámbialo en Preferencias del sistema → Atajos → OpenCircle"
         | "Raccourci géré par votre bureau : modifiez-le dans Configuration du système → Raccourcis → OpenCircle"
         | "Desktop verwaltet dieses Tastenkürzel: ändern unter Systemeinstellungen → Kurzbefehle → OpenCircle"
-        | "Seu desktop gerencia este atalho: altere em Configurações do sistema → Atalhos → OpenCircle";
+        | "Seu sistema gerencia este atalho: altere em Configurações do sistema → Atalhos → OpenCircle";
     k_managed_other: "Your desktop manages this shortcut: change it in its keyboard shortcut settings"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات اختصارات لوحة المفاتيح فيه"
         | "Tu escritorio gestiona este atajo: cámbialo en su configuración de atajos de teclado"
         | "Raccourci géré par votre bureau : modifiez-le dans ses paramètres de raccourcis clavier"
         | "Desktop verwaltet dieses Tastenkürzel: in den Tastenkürzel-Einstellungen ändern"
-        | "Seu desktop gerencia este atalho: altere nas configurações de atalhos de teclado";
+        | "Seu sistema gerencia este atalho: altere nas configurações de atalhos de teclado";
     reading_count: "Reading text · {} of {} lines"
         | "جارٍ قراءة النص · {} من {} سطرًا"
         | "Leyendo texto · {} de {} líneas"
@@ -7230,7 +7254,7 @@ strings! {
         | "Nuevo Snip"
         | "Nouveau Snip"
         | "Neuer Snip"
-        | "Novo snip";
+        | "Novo Snip";
     st_save_as: "Save as…"
         | "حفظ باسم…"
         | "Guardar como…"
@@ -7582,12 +7606,12 @@ strings! {
     pf_sub_shortcuts: "Click a key to change it; Esc stops."
         | "انقر مفتاحاً لتغييره؛ Esc للإيقاف."
         | "Haz clic en una tecla para cambiarla; Esc detiene."
-        | "Cliquez une touche pour la modifier ; Esc arrête."
+        | "Cliquez sur une touche pour la modifier ; Esc arrête."
         | "Taste zum Ändern anklicken; Esc bricht ab."
         | "Clique em uma tecla para alterar; Esc cancela.";
     pf_key_press: "Press the new keys…"
         | "اضغط المفاتيح الجديدة…"
-        | "Pulsa las nuevas teclas…"
+        | "Presiona las nuevas teclas…"
         | "Appuyez sur les touches…"
         | "Neue Tasten drücken…"
         | "Pressione as novas teclas…";
@@ -7644,7 +7668,7 @@ strings! {
         | "Nuevo Snip, cerrar, configuración"
         | "Nouveau Snip, fermer, paramètres"
         | "Neuer Snip, schließen, Einstellungen"
-        | "Novo snip, fechar, configurações";
+        | "Novo Snip, fechar, configurações";
     st_restore_title: "Restore your unsaved work?"
         | "استعادة عملك غير المحفوظ؟"
         | "¿Restaurar tu trabajo sin guardar?"
@@ -7666,7 +7690,7 @@ strings! {
     st_discard: "Discard"
         | "تجاهل"
         | "Descartar"
-        | "Ignorer"
+        | "Abandonner"
         | "Verwerfen"
         | "Descartar";
     st_actual: "Actual size"
@@ -7704,7 +7728,7 @@ strings! {
         | "Dónde se abre una imagen tras un Snip"
         | "Où ouvrir l’image après un Snip"
         | "Wo ein Bild nach einem Snip geöffnet wird"
-        | "Onde uma imagem abre após um snip";
+        | "Onde uma imagem abre após um Snip";
     ss_reopen: "Reopen the last picture on start"
         | "إعادة فتح آخر صورة عند البدء"
         | "Reabrir la última imagen al iniciar"
@@ -7738,7 +7762,7 @@ strings! {
     ss_keep_d: "A private copy stays on this PC while a picture is unsaved. Restore or discard it at the next start"
         | "تبقى نسخة خاصة على هذا الجهاز ما دامت الصورة غير محفوظة. يمكنك استعادتها أو حذفها عند البدء التالي"
         | "Se guarda una copia privada en este PC mientras la imagen no se guarde. Restáurala o descártala al iniciar"
-        | "Une copie privée reste sur ce PC tant que l’image n’est pas enregistrée. Restaurez ou ignorez au démarrage suivant"
+        | "Une copie privée reste sur ce PC tant que l’image n’est pas enregistrée. Restaurez ou abandonnez au démarrage suivant"
         | "Eine lokale Kopie bleibt auf diesem PC, bis gespeichert wird. Beim nächsten Start wiederherstellen oder verwerfen"
         | "Uma cópia privada fica neste PC enquanto não for salva. Restaure ou descarte ao abrir";
     ss_recent: "Recent files shown"
@@ -7763,13 +7787,13 @@ strings! {
         | "يُضبط مرة واحدة في الالتقاط، ضمن الحفظ"
         | "Se configura una vez en Captura, en Guardado"
         | "Défini une fois dans Capture, sous Enregistrement"
-        | "Einmalig in Aufnahme unter Speichern festgelegt"
+        | "Einmalig in Erfassung unter Speichern festgelegt"
         | "Definido em Captura, em Salvamento";
     ss_folder_open: "Open Capture"
         | "افتح الالتقاط"
         | "Abrir Captura"
         | "Ouvrir Capture"
-        | "Aufnahme öffnen"
+        | "Erfassung öffnen"
         | "Abrir Captura";
     ss_name: "File name"
         | "اسم الملف"
@@ -8183,7 +8207,7 @@ strings! {
         | "ملاءمة"
         | "Ajustar"
         | "Ajuster"
-        | "Anpassen"
+        | "Einpassen"
         | "Ajustar";
     ss_zoom_100: "100 %"
         | "100 %"
@@ -8319,7 +8343,7 @@ strings! {
         | "Editar atalhos…";
     st_sc_pan: "Pan the picture: hold, then drag"
         | "تحريك الصورة: اضغط مطولًا ثم اسحب"
-        | "Mover la imagen: mantén pulsado y arrastra"
+        | "Mover la imagen: mantén presionado y arrastra"
         | "Déplacer l’image : maintenir puis glisser"
         | "Bild schwenken: halten, dann ziehen"
         | "Mover a imagem: segure e arraste";
@@ -8373,10 +8397,10 @@ strings! {
         | "A imagem ficaria grande demais";
     nav_ai_search: "AI and Search"
         | "الذكاء الاصطناعي والبحث"
-        | "AI y Búsqueda"
-        | "AI et recherche"
-        | "AI und Suche"
-        | "AI e Pesquisa";
+        | "IA y búsqueda"
+        | "IA et recherche"
+        | "KI und Suche"
+        | "IA e Pesquisa";
     nav_extensions: "Extensions"
         | "الإضافات"
         | "Extensiones"
@@ -8397,10 +8421,10 @@ strings! {
         | "Temas e o brilho nas bordas da tela com o OpenCircle aberto.";
     pg_ai: "Search your screen in your browser, or ask an AI about what you circled."
         | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة."
-        | "Busca tu pantalla en el navegador o pregunta a una AI sobre lo que rodeaste."
-        | "Cherchez votre écran dans votre navigateur ou interrogez une AI sur ce que vous entourez."
-        | "Bildschirm im Browser durchsuchen oder AI zum Eingekreisten fragen."
-        | "Pesquise sua tela no navegador ou pergunte à AI sobre o que circulou.";
+        | "Busca tu pantalla en el navegador o pregunta a una IA sobre lo que rodeaste."
+        | "Recherchez votre écran dans votre navigateur ou interrogez une IA sur ce que vous entourez."
+        | "Bildschirm im Browser durchsuchen oder die KI zum Eingekreisten fragen."
+        | "Pesquise sua tela no navegador ou pergunte à IA sobre o que circulou.";
     pg_extensions: "Optional tools you add only when you want them. Not added means nothing on disk and nothing running."
         | "أدوات اختيارية تضيفها عندما تريد. غير المُضافة لا تشغل مساحة ولا تعمل."
         | "Herramientas opcionales que añades solo si quieres. Sin añadir no ocupan disco ni se ejecutan."
@@ -8428,7 +8452,7 @@ strings! {
     win_search_type: "Type to search every setting"
         | "اكتب للبحث في كل إعداد"
         | "Escribe para buscar cada opción"
-        | "Saisissez pour chercher un paramètre"
+        | "Saisissez pour rechercher un paramètre"
         | "Tippen, um alle Einstellungen zu suchen"
         | "Digite para pesquisar configurações";
     win_search_count: "{} results"
@@ -8506,7 +8530,7 @@ strings! {
     g_default_ai_d: "Asks about what you selected"
         | "يسأل عمّا حدّدته"
         | "Pregunta sobre lo seleccionado"
-        | "Interroge l’AI sur votre sélection"
+        | "Interroge l’IA sur votre sélection"
         | "Fragt nach dem Ausgewählten"
         | "Pergunta sobre o que você selecionou";
     g_default_text_d: "Copies the text you selected"
@@ -8796,7 +8820,7 @@ strings! {
         | "الالتقاط"
         | "Captura"
         | "Capture"
-        | "Aufnahme"
+        | "Erfassung"
         | "Captura";
     sn_picture: "Picture"
         | "الصورة"
@@ -8908,10 +8932,10 @@ strings! {
         | "O mais rápido. Sem chave e nada sai do seu PC.";
     tr_c_ai_d: "Your AI provider. Reads more naturally, can be slower."
         | "مزوّد الذكاء الاصطناعي لديك. أسلوبه أطبع وقد يكون أبطأ."
-        | "Tu proveedor de AI. Más natural, puede ser más lento."
-        | "Votre fournisseur AI. Plus naturel, parfois plus lent."
-        | "Eigener AI-Anbieter. Klingt natürlicher, kann langsamer sein."
-        | "Seu provedor de AI. Mais natural, porém pode ser mais lento.";
+        | "Tu proveedor de IA. Más natural, puede ser más lento."
+        | "Votre fournisseur d’IA. Plus naturel, parfois plus lent."
+        | "Eigener KI-Anbieter. Klingt natürlicher, kann langsamer sein."
+        | "Seu provedor de IA. Mais natural, porém pode ser mais lento.";
     tr_c_online_d: "Free web translator. Needs internet; only the text is sent."
         | "مترجم ويب مجاني. يحتاج إنترنت ويُرسل النص فقط."
         | "Traductor web gratis. Requiere internet; solo se envía el texto."
@@ -9035,7 +9059,7 @@ strings! {
     rec_discard: "Discard recording"
         | "تجاهل التسجيل"
         | "Descartar grabación"
-        | "Ignorer l’enregistrement"
+        | "Supprimer l’enregistrement"
         | "Aufnahme verwerfen"
         | "Descartar gravação";
     rec_mic: "Microphone"
@@ -9107,7 +9131,7 @@ strings! {
     rec_record: "Record"
         | "تسجيل"
         | "Grabar"
-        | "Enregistrer"
+        | "Démarrer"
         | "Aufnehmen"
         | "Gravar";
     rec_cancel: "Cancel"
@@ -9178,7 +9202,7 @@ strings! {
         | "Salvar o que foi gravado";
     rec_save_failed: "The recording could not be saved. It is kept: press Save to try again."
         | "تعذّر حفظ التسجيل. هو محفوظ: اضغط حفظ للمحاولة مرة أخرى."
-        | "No se pudo guardar la grabación. Se conserva: pulsa Guardar para reintentar."
+        | "No se pudo guardar la grabación. Se conserva: presiona Guardar para reintentar."
         | "Échec de l’enregistrement. Le fichier est conservé : cliquez sur Enregistrer pour réessayer."
         | "Aufnahme konnte nicht gespeichert werden. Sie bleibt erhalten: Speichern erneut drücken."
         | "Não foi possível salvar a gravação. Ela foi mantida: clique em Salvar para tentar de novo.";
@@ -9232,10 +9256,10 @@ strings! {
         | "A área cruza duas telas: apenas a tela com a maior parte será gravada.";
     rec_err_refused: "Your desktop said no"
         | "رفض سطح المكتب الطلب"
-        | "Tu escritorio dijo no"
+        | "Tu escritorio rechazó la solicitud"
         | "Votre bureau a refusé"
         | "Desktop hat abgelehnt"
-        | "Seu desktop recusou";
+        | "Seu sistema recusou";
     rec_err_refused_d: "Nothing was recorded. Try again and allow screen sharing when the desktop asks."
         | "لم يُسجَّل شيء. حاول مرة أخرى واسمح بمشاركة الشاشة عندما يسأل سطح المكتب."
         | "No se grabó nada. Inténtalo de nuevo y permite compartir pantalla cuando lo pida."
@@ -9247,7 +9271,7 @@ strings! {
         | "El escritorio no respondió al compartir pantalla"
         | "Le bureau n’a pas répondu au partage d’écran"
         | "Desktop hat auf die Bildschirmfreigabe nicht geantwortet"
-        | "O desktop não respondeu ao compartilhamento de tela";
+        | "O sistema não respondeu ao compartilhamento de tela";
     rec_err_noanswer_d: "Nothing was recorded. Try again and answer the desktop's sharing dialog sooner."
         | "لم يُسجَّل شيء. حاول مرة أخرى وأجب عن نافذة المشاركة في سطح المكتب أسرع."
         | "No se grabó nada. Inténtalo de nuevo y responde antes al diálogo del escritorio."

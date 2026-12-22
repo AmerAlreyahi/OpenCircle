@@ -195,7 +195,7 @@ impl Session {
                 S::tp_updating,
                 &[
                     &format!("{:.0}%", share * 100.0),
-                    &format!("{} MB", model_download::mb(bytes)),
+                    &crate::shared::app_language::megabytes(model_download::mb(bytes)),
                 ],
             )),
             None => self.update_paused.then(|| t!(tp_update_paused).to_string()),

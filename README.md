@@ -78,7 +78,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 - Turn steps into a guide: images, Markdown, HTML, or a GIF / MP4 / WebM walkthrough.
 
 **Everywhere**
-- English and Arabic (right to left); 12 themes, Sapphire Glow, widget sizes S to XL.
+- English, Arabic (right to left), Spanish, French, German and Portuguese (Brazil); 12 themes, Sapphire Glow, widget sizes S to XL.
 - Every action can have its own key; `F1` shows what OpenCircle can do; search Settings with `Ctrl+K`.
 - Signed automatic updates (opt-in); the Microsoft Store copy updates through the Store.
 - Labs (off by default): song search and live pins.

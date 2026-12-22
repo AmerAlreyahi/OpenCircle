@@ -277,6 +277,41 @@ pub fn fold(s: &str) -> String {
     out
 }
 
+/// "57 MB" ("57 Mo" in French); `n` is already written.
+pub fn megabytes(n: impl std::fmt::Display) -> String {
+    let unit = if current() == Lang::Fr { "Mo" } else { "MB" };
+    format!("{n} {unit}")
+}
+
+/// One decimal, with the decimal mark French, German and Portuguese use.
+pub fn decimal(value: f64) -> String {
+    let n = format!("{value:.1}");
+    match current() {
+        Lang::Fr | Lang::De | Lang::Pt => n.replace('.', ","),
+        _ => n,
+    }
+}
+
+/// A file's size: "2.1 MB", under 1 MiB "640 KB".
+pub fn file_size(bytes: u64) -> String {
+    if bytes >= 1_048_576 {
+        return megabytes(decimal(bytes as f64 / 1_048_576.0));
+    }
+    let unit = if current() == Lang::Fr { "Ko" } else { "KB" };
+    format!("{} {unit}", bytes.div_ceil(1024))
+}
+
+/// `language_name` for the middle of a sentence: Spanish, French and Portuguese
+/// write language names in lower case there.
+pub fn name_in_sentence(code: &str) -> String {
+    let name = language_name(code);
+    let mut rest = name.chars();
+    match (current(), rest.next()) {
+        (Lang::Es | Lang::Fr | Lang::Pt, Some(first)) => first.to_lowercase().chain(rest).collect(),
+        _ => name.into(),
+    }
+}
+
 /// A translate language's name in the app's language ("ar" -> "Arabic" /
 /// "العربية"); one the table lacks keeps `translate::lang`'s English name.
 pub fn language_name(code: &str) -> &'static str {

@@ -136,7 +136,7 @@ pub struct Offer {
 
 impl Offer {
     fn new((pair, lines): (&'static Pair, Vec<String>), source: &str, target: &str) -> Offer {
-        use crate::shared::app_language::language_name as name;
+        use crate::shared::app_language::name_in_sentence as name;
         Offer {
             pair,
             lines,
@@ -1092,12 +1092,15 @@ impl Session {
 }
 
 /// What the user reads for a failed translation: an AI provider's error as its short plain
-/// headline (the error card's wording), the offline engine's own words otherwise. Every
+/// headline (the error card's wording), the offline engine's sentences otherwise. Every
 /// translate (the page, the selected words) says it the same way.
 pub fn failure_text(e: &crate::features::ask_ai::AiError) -> String {
     use crate::features::ask_ai::AiError;
     match e {
-        AiError::Offline(_) | AiError::LocalFailed { .. } | AiError::AlreadyIn(_) => e.to_string(),
+        AiError::Offline(why) => format!("{}: {why}", t!(err_local)),
+        // (the card's plain first sentence, then the engine's own words behind Show details)
+        AiError::LocalFailed { why, .. } => format!("{}. {why}", t!(tp_model_broke)),
+        AiError::NoModel { .. } | AiError::NotDownloaded { .. } => e.detail(),
         ai => ai.headline(&crate::features::ask_ai::screens::ai_chat::provider_name(
             &crate::shared::config::current().ai,
         )),
@@ -1255,13 +1258,16 @@ pub(super) fn problem_with(e: &Error, damaged: impl Fn(&'static Pair) -> bool) -
     // Offline can't do it (no model, not downloaded): AI is the other way.
     let setup = matches!(
         e,
-        Error::Ai(AiError::NotConfigured(_) | AiError::Auth(..) | AiError::Offline(_))
+        Error::Ai(
+            AiError::NotConfigured(_)
+                | AiError::Auth(..)
+                | AiError::Offline(_)
+                | AiError::NoModel { .. }
+                | AiError::NotDownloaded { .. }
+        )
     );
     // an AI provider's error: the error card's short headline (owner, 2026-11-10)
     let message = match e {
-        // (the card's plain first sentence, then the engine's own words behind Show details)
-        Error::Ai(AiError::LocalFailed { why, .. }) => format!("{}. {why}", t!(tp_model_broke)),
-        Error::Ai(AiError::Offline(_) | AiError::AlreadyIn(_)) => e.to_string(),
         Error::Ai(ai) => failure_text(ai),
         _ => e.to_string(),
     };

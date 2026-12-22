@@ -213,12 +213,62 @@ fn the_part_2a_surfaces_write_no_words_of_their_own() {
         "src/features/text_reading/screens/model_download.rs",
         "src/features/ask_ai/screens/model_list.rs",
         "src/features/translate/screens/pill/view.rs",
+        "src/features/translate/screens/pill/mod.rs",
         "src/features/translate/screens/language_picker.rs",
     ]
     .iter()
     .map(std::path::PathBuf::from)
     .collect();
     let found = words_outside_the_table(&files);
+    assert!(found.is_empty(), "words outside the table: {found:#?}");
+}
+
+/// The translate errors' two other files also hold the engine's, the logs' and
+/// the model prompt's English (by how each starts); nothing else.
+#[test]
+fn l01_the_translate_error_files_write_no_new_words_of_their_own() {
+    const ENGLISH_BY_DESIGN: &[&str] = &[
+        // model folders, the engine's own failures and `Pair::label`
+        "OptimaMT-",
+        "{t} is not in the vocabulary",
+        "the encoder gave",
+        "the decoder gave",
+        "no present.",
+        "{} → {} local translation",
+        // `unavailable` and `AiError`'s `Display`: logs (the card uses the table)
+        "the text is already in",
+        "there is no local model",
+        "AI is not set up yet",
+        "The AI provider",
+        "The AI model",
+        "The connection to the AI",
+        "Could not reach the AI",
+        "Local translation",
+        "Already in {}",
+        "HTTP",
+        // setup reasons, the prompt and reply checks
+        "Message",
+        "this needs an AI provider",
+        "the AI provider setting",
+        "the settings file",
+        " written in",
+        "You translate on-screen",
+        "the translation was not",
+        "expected {expected}",
+        "the endpoint",
+    ];
+    let files = [
+        "src/features/translate/mt/mod.rs",
+        "src/features/ask_ai/mod.rs",
+    ]
+    .map(std::path::PathBuf::from);
+    let found: Vec<String> = words_outside_the_table(&files)
+        .into_iter()
+        .filter(|f| {
+            let words = f.split_once(": \"").map_or("", |(_, w)| w);
+            !ENGLISH_BY_DESIGN.iter().any(|e| words.starts_with(e))
+        })
+        .collect();
     assert!(found.is_empty(), "words outside the table: {found:#?}");
 }
 
@@ -686,3 +736,133 @@ fn language_name_in(code: &str, lang: Lang) -> &'static str {
 const UNCOVERED: &[&str] = &[
     "he", "hi", "ja", "ko", "ru", "th", "uk", "vi", "zh", "zh-Hant",
 ];
+
+/// L-01: a config written by 1.0.0 (no App language) follows the language picked
+/// at setup after the upgrade; an explicit App language stays.
+#[test]
+fn l01_an_upgraded_config_follows_its_language() {
+    let picked = |code: &str| format!("[general]\nlanguage = \"{code}\"\n");
+    let kept = "[general]\nlanguage = \"fr\"\napp_language = \"en\"\n";
+    for (text, want) in [
+        (picked("fr"), Lang::Fr),
+        (picked("de"), Lang::De),
+        (picked("pt"), Lang::Pt),
+        (picked("es"), Lang::Es),
+        (picked("ar"), Lang::Ar),
+        (String::new(), Lang::En), // none picked: the OS's, English in tests
+        (kept.into(), Lang::En),
+    ] {
+        let (config, _) = crate::shared::config::Config::parse(&text);
+        assert_eq!(of_config(&config.general), want, "{text:?}");
+    }
+}
+
+/// L-01: the OS's locale tag gives the app's language.
+#[test]
+fn l01_the_os_tag_gives_the_app_language() {
+    for (raw, want) in [
+        ("es_419.UTF-8", Lang::Es),
+        ("de_AT.UTF-8", Lang::De),
+        ("fr_CA", Lang::Fr),
+        ("pt_PT.UTF-8", Lang::Pt),
+        ("C", Lang::En),
+        ("POSIX", Lang::En),
+    ] {
+        let tag = crate::shared::platform::sys::locale::clean(raw);
+        let code = crate::features::translate::lang::yours(&tag);
+        assert_eq!(Lang::of(code), Some(want), "{raw}");
+    }
+}
+
+/// L-01: a translation keeps English's key names, named values (in order) and
+/// line breaks.
+#[test]
+fn l01_key_names_and_line_breaks_match_english() {
+    let shape = |s: &str| {
+        // (Arabic glues "and" onto a Latin key name: its letters split words too)
+        let arabic = |c| ('\u{600}'..='\u{6FF}').contains(&c);
+        let words: Vec<&str> = s.split(|c: char| !c.is_alphabetic() || arabic(c)).collect();
+        let keys = ["Ctrl", "Shift", "Alt", "Esc", "PaddleOCR"]
+            .map(|k| words.iter().filter(|w| **w == k).count());
+        let named: Vec<&str> = (s.match_indices('{'))
+            .filter_map(|(i, _)| {
+                ["{date}", "{time}"]
+                    .into_iter()
+                    .find(|n| s[i..].starts_with(n))
+            })
+            .collect();
+        (
+            keys,
+            named,
+            s.matches('\n').count(),
+            s.matches("Print Screen").count(),
+        )
+    };
+    let mut bad = Vec::new();
+    for (key, row) in KEYS.iter().zip(TABLE) {
+        for lang in Lang::ALL {
+            let (en, s) = (row[Lang::En as usize], row[lang as usize]);
+            if shape(en) != shape(s) {
+                bad.push(format!("{key} {}: {s:?}", lang.code()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// L-01: the translate card's and "Already in" sentences are in every language,
+/// with the language names written as that language writes them.
+#[test]
+fn l01_translate_errors_speak_the_app_language() {
+    use crate::features::ask_ai::AiError;
+    use crate::features::translate::screens::pill::failure_text;
+    let errors = [
+        AiError::AlreadyIn("en"),
+        AiError::NoModel {
+            source: "auto",
+            target: "tr",
+        },
+        AiError::NoModel {
+            source: "fr",
+            target: "ja",
+        },
+        AiError::NotDownloaded {
+            source: "en",
+            target: "fr",
+        },
+    ];
+    set(Lang::En);
+    let english = errors.each_ref().map(failure_text);
+    assert_eq!(english[0], "Already in English");
+    assert!(english[1].starts_with("There is no local model into Turkish yet ("));
+    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
+        set(lang);
+        for (e, en) in errors.iter().zip(&english) {
+            let s = failure_text(e);
+            assert_ne!(&s, en, "{lang:?}");
+            assert!(!s.contains("local model") && !s.contains("English"), "{s}");
+        }
+    }
+    set(Lang::Es);
+    assert!(failure_text(&errors[0]).ends_with("inglés"));
+    set(Lang::De);
+    assert!(failure_text(&errors[0]).ends_with("Englisch"));
+    set(Lang::En);
+}
+
+/// L-01: sizes use the language's unit and decimal mark.
+#[test]
+fn l01_sizes_are_written_as_the_language_writes_them() {
+    for (lang, big, small) in [
+        (Lang::En, "2.5 MB", "2 KB"),
+        (Lang::Es, "2.5 MB", "2 KB"),
+        (Lang::Fr, "2,5 Mo", "2 Ko"),
+        (Lang::De, "2,5 MB", "2 KB"),
+        (Lang::Pt, "2,5 MB", "2 KB"),
+    ] {
+        set(lang);
+        assert_eq!(file_size(2_621_440), big, "{lang:?}");
+        assert_eq!(file_size(1_500), small, "{lang:?}");
+    }
+    set(Lang::En);
+}

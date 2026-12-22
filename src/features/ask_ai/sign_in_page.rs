@@ -2,7 +2,7 @@
 //! `serve_once::receive`): a calm centred card in OpenCircle's look (the tokens of the Sapphire
 //! theme on a dark OS, Daylight on a light one), our logo, a title and a line, in the app's
 //! language (right to left in Arabic). Everything is inline: no font, script or image from anywhere.
-use crate::shared::app_language::{S, rtl, tr};
+use crate::shared::app_language::{S, current, rtl, tr};
 
 /// The new design's logo (the same inline SVG the Lens hand-off page shows).
 const LOGO: &str = include_str!("../../../assets/lens/logo.svg");
@@ -65,7 +65,7 @@ pub fn page(outcome: Outcome) -> String {
         ),
         Outcome::Failed => ("failed", "!", S::or_err_title, S::signin_fail_line),
     };
-    let (lang, direction) = if rtl() { ("ar", "rtl") } else { ("en", "ltr") };
+    let (lang, direction) = (current().code(), if rtl() { "rtl" } else { "ltr" });
     TEMPLATE
         .replace("{{LANG}}", lang)
         .replace("{{DIR}}", direction)
@@ -118,5 +118,19 @@ mod tests {
         assert!(ar.iter().all(|h| h.contains(r#"lang="ar" dir="rtl""#)));
         assert!(ar[0].contains("يمكنك إغلاق هذا التبويب") && ar[2].contains("تعذّر تسجيل الدخول"));
         assert_eq!(en.iter().collect::<std::collections::HashSet<_>>().len(), 3);
+    }
+
+    /// L-01: the page says which language it is written in.
+    #[test]
+    fn l01_the_page_names_its_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let code = current().code();
+            let html = page(Outcome::Connected);
+            match html.contains(&format!("lang=\"{code}\"")) {
+                true => vec![],
+                false => vec!["wrong lang attribute".into()],
+            }
+        });
+        assert!(bad.is_empty(), "{bad:?}");
     }
 }

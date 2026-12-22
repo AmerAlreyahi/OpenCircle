@@ -2797,3 +2797,17 @@ mod p2_pins {
         );
     }
 }
+
+#[test]
+fn l01_a_language_picked_in_onboarding_is_followed() {
+    use crate::shared::app_language::{Lang, current, restore, snapshot};
+    let before = snapshot();
+    restore((Lang::En, Lang::En));
+    let old = Config::default();
+    let mut new = old.clone();
+    assert!(!follow_language(&old, &new));
+    new.general.language = "fr".into();
+    assert!(follow_language(&old, &new), "the tray is rebuilt");
+    assert_eq!(current(), Lang::Fr);
+    restore(before);
+}

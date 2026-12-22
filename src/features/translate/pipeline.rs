@@ -395,11 +395,10 @@ impl Real {
         let mut pairs = routes.iter().flat_map(|(r, _)| r);
         if let Some(pair) = pairs.find(|p| p.missing_bytes() > 0) {
             *self.missing.lock().unwrap_or_else(|e| e.into_inner()) = Some(pair);
-            return Err(AiError::Offline(format!(
-                "{} isn't downloaded yet. Translate once with Alt+Shift+T to \
-                 download it, or set up AI in Settings > Ask AI",
-                pair.label()
-            )));
+            return Err(AiError::NotDownloaded {
+                source: pair.source,
+                target: pair.target,
+            });
         }
         text_reading::keep_warm();
         {
@@ -1773,8 +1772,12 @@ pub(crate) fn local_error(pair: &'static mt::Pair, e: OcrError) -> AiError {
 /// No offline route from `source` into `target`: "already in" when they are
 /// the same language (a quiet note), else why not (offers AI).
 fn no_route(source: &str, target: &str) -> AiError {
-    match lang::find(source).zip(lang::find(target)) {
-        Some((s, t)) if s.code == t.code => AiError::AlreadyIn(t.name),
+    match (lang::find(source), lang::find(target)) {
+        (Some(s), Some(t)) if s.code == t.code => AiError::AlreadyIn(t.code),
+        (s, Some(t)) => AiError::NoModel {
+            source: s.map_or(lang::AUTO, |s| s.code),
+            target: t.code,
+        },
         _ => AiError::Offline(mt::unavailable(source, target)),
     }
 }

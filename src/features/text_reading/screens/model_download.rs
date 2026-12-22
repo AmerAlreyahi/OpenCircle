@@ -8,7 +8,7 @@ use iced::widget::{Space, column, container, pin, row, text};
 use iced::{Center, Element, Fill, Padding, Rectangle, Size};
 
 use crate::dir_row;
-use crate::shared::app_language::{S, fmt, tr};
+use crate::shared::app_language::{S, decimal, fmt, megabytes, tr};
 use crate::shared::kit::button::{Kind, button, regular};
 use crate::shared::kit::chip::emblem;
 use crate::shared::kit::dir;
@@ -346,7 +346,7 @@ fn heading<'a, M: 'a>(model: &Model, bytes: u64, stage: Stage<'_>) -> Element<'a
     };
     let meta = fmt(
         S::md_meta,
-        &[&tr(model.name), &format!("{} MB", mb(bytes)), &model.source],
+        &[&tr(model.name), &megabytes(mb(bytes)), &model.source],
     );
     let words = column![
         crate::shared::kit::text::text(Role::CARD_HEADING, title).line_height(TITLE_LINE),
@@ -416,7 +416,10 @@ fn body<'a, M: Clone + 'a>(
             let line = dir_row![
                 container(sub(
                     Role::META,
-                    fmt(S::md_progress, &[&format!("{done:.1} / {} MB", mb(bytes))])
+                    fmt(
+                        S::md_progress,
+                        &[&format!("{} / {}", decimal(done), megabytes(mb(bytes)))]
+                    )
                 ))
                 .width(Fill)
                 .align_x(dir::start()),

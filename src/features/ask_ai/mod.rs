@@ -135,7 +135,17 @@ pub enum AiError {
         why: String,
         pair: (&'static str, &'static str),
     },
-    /// Nothing to translate: the text is in the target already (its name).
+    /// No offline model translates `source` ("auto" = detected) into `target`.
+    NoModel {
+        source: &'static str,
+        target: &'static str,
+    },
+    /// The offline pair that would do it is not downloaded.
+    NotDownloaded {
+        source: &'static str,
+        target: &'static str,
+    },
+    /// Nothing to translate: the text is in the target already (its code).
     /// Not a failure: shown as a quiet note, never an error card.
     AlreadyIn(&'static str),
     /// The browser provider could not open the browser (its reason).
@@ -189,8 +199,14 @@ impl AiError {
             AiError::Network(_) => t!(err_no_conn).into(),
             AiError::Dropped(_) => t!(err_dropped).into(),
             AiError::BadResponse(_) => busy(S::err_unreadable),
-            AiError::Offline(_) | AiError::LocalFailed { .. } => t!(err_local).into(),
-            AiError::AlreadyIn(name) => fmt(S::err_already, &[name]),
+            AiError::Offline(_)
+            | AiError::LocalFailed { .. }
+            | AiError::NoModel { .. }
+            | AiError::NotDownloaded { .. } => t!(err_local).into(),
+            AiError::AlreadyIn(code) => {
+                let name = crate::shared::app_language::name_in_sentence(code);
+                fmt(S::err_already, &[&name])
+            }
             AiError::Browser(_) => t!(err_browser).into(),
         }
     }
@@ -212,6 +228,13 @@ impl AiError {
             | AiError::Offline(why)
             | AiError::LocalFailed { why, .. }
             | AiError::Browser(why) => why.clone(),
+            AiError::NoModel { source, target } => {
+                crate::features::translate::mt::unavailable_words(source, target)
+            }
+            AiError::NotDownloaded { source, target } => {
+                use crate::shared::app_language::{S, fmt, name_in_sentence as name};
+                fmt(S::tp_not_downloaded, &[&name(source), &name(target)])
+            }
             AiError::AlreadyIn(_) => String::new(),
         }
     }
@@ -270,7 +293,23 @@ impl fmt::Display for AiError {
             AiError::Offline(why) => write!(f, "Local translation failed: {why}"),
             // (logs: the card's own words are built by the view)
             AiError::LocalFailed { why, .. } => write!(f, "Local translation model failed: {why}"),
-            AiError::AlreadyIn(name) => write!(f, "Already in {name}"),
+            AiError::NoModel { source, target } => write!(
+                f,
+                "Local translation failed: {}",
+                crate::features::translate::mt::unavailable(source, target)
+            ),
+            AiError::NotDownloaded { source, target } => write!(
+                f,
+                "Local translation failed: {} → {} local translation isn't downloaded yet. \
+                 Translate once with Alt+Shift+T to download it, or set up AI in Settings > Ask AI",
+                crate::features::translate::lang::name(source),
+                crate::features::translate::lang::name(target)
+            ),
+            AiError::AlreadyIn(code) => write!(
+                f,
+                "Already in {}",
+                crate::features::translate::lang::name(code)
+            ),
             AiError::Browser(why) => f.write_str(why),
         }
     }
@@ -941,12 +980,7 @@ mod tests {
                 "no browser",
                 Some(Fix::Retry),
             ),
-            (
-                AiError::AlreadyIn("English"),
-                "Already in English",
-                "",
-                None,
-            ),
+            (AiError::AlreadyIn("en"), "Already in English", "", None),
         ];
         for (e, headline, detail, fix) in cases {
             assert_eq!(e.headline("Groq"), headline, "{e:?}");

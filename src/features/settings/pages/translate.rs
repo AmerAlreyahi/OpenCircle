@@ -163,7 +163,7 @@ impl Models {
     }
 
     fn words(&mut self) {
-        let size = format!("{} MB", mb(self.bytes));
+        let size = crate::shared::app_language::megabytes(mb(self.bytes));
         self.desc = match &self.now {
             Now::Idle => fmt(S::tr_models_old, &[&self.old, &self.all]),
             Now::Updating(share) => fmt(

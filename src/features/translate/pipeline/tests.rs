@@ -522,7 +522,7 @@ fn offline_pairs_and_the_not_available_path() {
         .unwrap_err();
     assert_eq!(
         same,
-        AiError::AlreadyIn("English"),
+        AiError::AlreadyIn("en"),
         "a quiet note, not an error card"
     );
     assert_eq!(
@@ -599,7 +599,7 @@ fn a_foreign_subtitle_in_an_english_page_is_translated() {
     let same = page.routes(&texts(&en), "en").unwrap_err();
     assert_eq!(
         same,
-        AiError::AlreadyIn("English"),
+        AiError::AlreadyIn("en"),
         "a quiet note, not an error card"
     );
 }

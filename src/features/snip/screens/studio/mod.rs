@@ -2874,10 +2874,7 @@ pub fn recent_line(path: &std::path::Path) -> String {
     let Ok(meta) = std::fs::metadata(path) else {
         return String::new();
     };
-    let size = match meta.len() {
-        n if n >= 1_048_576 => format!("{:.1} MB", n as f64 / 1_048_576.0),
-        n => format!("{} KB", n.div_ceil(1024)),
-    };
+    let size = crate::shared::app_language::file_size(meta.len());
     let secs = meta
         .modified()
         .ok()

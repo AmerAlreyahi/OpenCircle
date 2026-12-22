@@ -670,6 +670,20 @@ pub fn unavailable(source: &str, target: &str) -> String {
     )
 }
 
+/// `unavailable` as the user reads it, in the app's language (`unavailable`
+/// itself stays English, for the logs).
+pub fn unavailable_words(source: &str, target: &str) -> String {
+    use crate::shared::app_language::{S, fmt, name_in_sentence as name};
+    let same = lang::find(source)
+        .zip(lang::find(target))
+        .is_some_and(|(s, t)| s.code == t.code);
+    match source {
+        _ if same => fmt(S::tp_same, &[&name(target)]),
+        lang::AUTO => fmt(S::tp_no_model, &[&name(target)]),
+        s => fmt(S::tp_no_model_from, &[&name(s), &name(target)]),
+    }
+}
+
 /// Moves every pair's old-named folder (`opus-mt-<pair>`) to its OptimaMT
 /// name, once per start, before any helper runs (the app's start path): the
 /// models are the same files, nothing is downloaded. One directory listing

@@ -923,10 +923,7 @@ fn walk_estimate(s: &Studio, w: Walk, steps: &[Arc<Step>], n: usize) -> String {
     let bytes = bytes + bytes / n.max(1) * w.how.mix_frames(n);
     let secs = n as f32 * f32::from(w.tenths) / 10.0
         + (w.how.mix_frames(n) as f32) * transition::TICK as f32 / 1000.0;
-    let size = match bytes >= 1_048_576 {
-        true => format!("{:.1} MB", bytes as f32 / 1_048_576.0),
-        false => format!("{} KB", bytes.div_ceil(1024)),
-    };
+    let size = crate::shared::app_language::file_size(bytes as u64);
     [
         format!("{} {n}", t!(st_walk_frames)),
         format!("{secs:.0} {}", t!(st_walk_s)),

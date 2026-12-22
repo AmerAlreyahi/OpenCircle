@@ -7,7 +7,7 @@ use crate::features::text_reading::models;
 use crate::features::translate::lang;
 use crate::features::translate::mt;
 use crate::features::translate::pipeline::{Real, Via};
-use crate::shared::app_language::{S, fmt, language_name, tr};
+use crate::shared::app_language::{S, fmt, name_in_sentence, tr};
 use crate::shared::config::{self, AiConfig, Engine, Provider};
 use crate::shared::secrets::Secret;
 
@@ -61,7 +61,10 @@ pub fn missing(source: &str, target: &str) -> Option<(u64, String, Option<&'stat
         if bytes > 0 {
             let what = fmt(
                 S::lc_what_pair,
-                &[&language_name(pair.source), &language_name(pair.target)],
+                &[
+                    &name_in_sentence(pair.source),
+                    &name_in_sentence(pair.target),
+                ],
             );
             return Some((bytes, what, Some(pair)));
         }
@@ -143,12 +146,7 @@ fn choose(
     if engine == Engine::Offline {
         return match offline {
             true => Ok(Via::Offline),
-            false => {
-                let why = mt::unavailable(source, target);
-                let mut chars = why.chars();
-                let first = chars.next().map(|c| c.to_ascii_uppercase());
-                Err(format!("{}{}.", first.unwrap_or_default(), chars.as_str()))
-            }
+            false => Err(mt::unavailable_words(source, target)),
         };
     }
     match credentials() {

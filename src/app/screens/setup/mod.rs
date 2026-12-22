@@ -347,7 +347,10 @@ impl State {
             bad: setup_core::check_folder(&folder).err(),
             folder,
             installed,
-            size: size.map(|b| format!("· {} MB", (b + (1 << 19)) >> 20)),
+            size: size.map(|b| {
+                let mb = (b + (1 << 19)) >> 20;
+                format!("· {}", crate::shared::app_language::megabytes(mb))
+            }),
             autostart: config.autostart,
             shortcut: crate::features::settings::key_labels(&config.shortcut).join(" + "),
             file_name,

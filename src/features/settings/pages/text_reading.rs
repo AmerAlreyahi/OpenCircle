@@ -122,9 +122,9 @@ impl State {
         if missing.is_empty() || self.draft.selection.text_reader == TextReader::PpOcr {
             return None;
         }
-        let names: Vec<&str> = missing
+        let names: Vec<String> = missing
             .iter()
-            .map(|c| crate::shared::app_language::language_name(c))
+            .map(|c| crate::shared::app_language::name_in_sentence(c))
             .collect();
         Some(crate::shared::app_language::fmt(
             crate::shared::app_language::S::t_note_lang,
