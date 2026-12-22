@@ -81,13 +81,11 @@ impl Card {
                     S::wc_snip_d,
                     Entry::Snip.shortcut(cfg),
                 ),
-                // recording has no quick action in the config yet: its keys are the design's
-                // (a quick action named "record" shows the user's own, when one is added)
                 tile(
                     Mark2::Glyph(Icon::Video),
                     S::wc_record,
                     S::wc_record_d,
-                    quick("record").or_else(|| Some("Alt+Shift+R".into())),
+                    quick("record-video"),
                 ),
             ],
         }
@@ -168,6 +166,34 @@ mod tests {
         let texts = shot::texts(view(&mine));
         assert!(texts.iter().any(|t| t == "Q"), "{texts:?}");
         assert!(!texts.iter().any(|t| t == "X"), "{texts:?}");
+    }
+
+    /// S01-6: every tile's key is looked up under an action that exists: rebinding every
+    /// shortcut changes every tile, unbinding them all leaves every tile but the capture's bare.
+    #[test]
+    fn s01_6_every_tile_follows_the_users_own_key() {
+        let tiles = [
+            S::wc_translate,
+            S::wc_ai,
+            S::wc_text,
+            S::wc_snip,
+            S::wc_record,
+        ];
+        let mut cfg = Config::default();
+        for q in &mut cfg.quick_actions {
+            q.shortcut = "Ctrl+Alt+F9".into();
+        }
+        let mine = Card::new(&cfg);
+        for t in tiles {
+            assert_eq!(mine.keys(t), ["Ctrl", "Alt", "F9"], "{t:?}");
+        }
+        for q in &mut cfg.quick_actions {
+            q.shortcut.clear();
+        }
+        let none = Card::new(&cfg);
+        for t in tiles {
+            assert!(none.keys(t).is_empty(), "{t:?}: {:?}", none.keys(t));
+        }
     }
 
     /// The card's six words and its footer, in both languages.
