@@ -1261,6 +1261,12 @@ production systems.
   no app-wide GPU renderer for it. Motion is short and quiet: 0.1 to 0.2 s, no bounce, nothing moves without a cause, a new
   action interrupts it, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant.
 
+- Touch button (owner, 2026-12-22, public #168, for 1.0.1): a small round logo button on Windows 10/11 and Linux X11: tap opens
+  Circle to Search on the button's screen, drag puts it on the nearest side, its place is remembered; off by default; hidden
+  over full-screen apps; never in our captures. Wayland has no button for now: a "Circle to Search" launcher entry to pin,
+  on every platform, is the one-tap way there. Later: Wayland (KDE first) and showing it by itself in tablet mode. A tap on
+  the Windows tray icon keeps opening Settings.
+
 ## Domain quirks
 
 - Wayland can't hide windows (set_visible(false) is a no-op): close them and

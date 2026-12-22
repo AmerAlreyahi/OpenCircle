@@ -7727,6 +7727,7 @@ fn s01_4_a_cancelled_grab_drops_the_waiting_presses() {
 }
 
 /// A pinned chat in its own window, the overlay closed.
+#[cfg(not(windows))]
 fn pinned_closed() -> App {
     let (mut app, id) = chat_asked();
     pin_kept_open(&mut app, id);
@@ -7742,12 +7743,14 @@ fn grab_answers(app: &mut App) -> u32 {
     n
 }
 
+#[cfg(not(windows))]
 fn chat_out(app: &App) -> bool {
     app.chat_win.as_ref().is_some_and(|w| w.hidden && w.out)
 }
 
 /// S01-3, X11: with two quick presses the pinned chat stays out of BOTH pictures: it comes
 /// back only when no grab runs or waits.
+#[cfg(not(windows))] // (Windows leaves the chat's window out of every grab by itself)
 #[test]
 fn s01_3_the_pinned_chat_stays_out_of_every_queued_grab() {
     let files = saved_by("s01-chat-x11", 2, || {
@@ -7767,6 +7770,7 @@ fn s01_3_the_pinned_chat_stays_out_of_every_queued_grab() {
 
 /// S01-3, Wayland: the pinned chat's window, closed for the grab, comes back after the
 /// save: no overlay follows to hand it over.
+#[cfg(not(windows))] // (Windows leaves the chat's window out of every grab by itself)
 #[test]
 fn s01_3_the_wayland_pinned_chat_comes_back_after_a_save() {
     saved_by("s01-chat-wayland", 2, || {

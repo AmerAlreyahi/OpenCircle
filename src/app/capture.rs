@@ -35,7 +35,6 @@ use crate::{
 
 use super::{App, UIA_WINDOWS, capture_timeout};
 use crate::shared::picture::{self, Crop};
-use crate::shared::platform::monitor::can_hide_windows;
 
 /// How long the grab waits for the screen to redraw without our floating
 /// windows (`App::leave_frame`): GNOME animates a closing window for ~150 ms
@@ -235,7 +234,7 @@ impl App {
                 (w.out, w.hidden) = (true, true);
                 Some(window::set_mode(w.id, Mode::Hidden))
             }
-            Some(_) if !own && !can_hide_windows() => {
+            Some(_) if !own && !self.can_hide => {
                 self.chat_left = true;
                 Some(self.unfloat_chat())
             }

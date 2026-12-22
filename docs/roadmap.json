@@ -611,8 +611,8 @@
         },
         {
           "id": "A-01",
-          "title": "Floating button that opens Circle to Search by touch, for tablets and convertibles without a keyboard (public #168, promised for this patch by the owner 2026-12-18); optional, platform table first: GNOME Wayland may not let an app keep a button on top. No outside code found; built from our own floating widgets",
-          "status": "todo"
+          "title": "Touch button that opens Circle to Search, for tablets and convertibles without a keyboard (public #168). Owner 2026-12-22: Windows 10/11 and Linux X11 get the floating button, off by default; every platform gets a \"Circle to Search\" launcher entry to pin (the answer on Wayland). Later: the button on Wayland (KDE first), showing it by itself in tablet mode",
+          "status": "in-progress"
         },
         {
           "id": "S-01",
