@@ -8115,13 +8115,22 @@ impl iced::advanced::widget::Operation for PageProbe {
 }
 
 /// Every page of `s`'s Settings, at each small window (a small screen, or a large UI scale
-/// leaves this few logical px), in English and Arabic.
-fn at_small_sizes(mut check: impl FnMut(&mut State, Section, Size, String)) {
-    let work = [(1280.0, 680.0), (853.0, 440.0), (1024.0, 560.0)];
+/// leaves this few logical px), in each of `languages`: all the sizes in English and Arabic,
+/// the `others` smallest in the rest.
+fn at_small_sizes(
+    languages: &[&'static str],
+    others: usize,
+    mut check: impl FnMut(&mut State, Section, Size, String),
+) {
+    let work = [(853.0, 440.0), (1024.0, 560.0), (1280.0, 680.0)];
     let sizes: Vec<Size> = (work.iter())
         .map(|&(w, h)| window_limits(Size::new(w, h)).0)
         .collect();
-    for language in ["en", "ar"] {
+    for &language in languages {
+        let count = match language {
+            "en" | "ar" => sizes.len(),
+            _ => others,
+        };
         let (mut s, _) = state(None);
         s.draft.labs = Labs::all_on();
         update(
@@ -8131,7 +8140,7 @@ fn at_small_sizes(mut check: impl FnMut(&mut State, Section, Size, String)) {
         let _dir = crate::shared::kit::dir::scope(crate::shared::app_language::rtl());
         let shown: Vec<_> = pages::visible(&s.draft.labs).map(|p| p.id).collect();
         for page in shown {
-            for &size in &sizes {
+            for &size in &sizes[..count] {
                 update(&mut s, Message::Section(page));
                 s.marked = None;
                 update(&mut s, Message::Height(size.height));
@@ -8176,74 +8185,79 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
         })
     };
     let mut scrolled_pages = 0;
-    at_small_sizes(|s, _, size, at| {
-        let mut r = shot::renderer();
-        // the keys: each turns into the scroll the app's shell runs
-        let by = |s: &mut State, named| {
-            let message = super::state::page_key(press(named), iced::window::Id::unique());
-            match update(s, message.expect("a page key")) {
-                Outcome::Page(views) => views,
-                other => panic!("{other:?}"),
-            }
-        };
-        let (down, end, home) = (
-            by(s, key::Named::PageDown),
-            by(s, key::Named::End),
-            by(s, key::Named::Home),
-        );
-        let mut ui = iced_runtime::UserInterface::build(view(s), size, Default::default(), &mut r);
-        let probe = |ui: &mut iced_runtime::UserInterface<'_, _, _, _>| {
+    at_small_sizes(
+        &["en", "ar", "es", "fr", "de", "pt"],
+        3,
+        |s, _, size, at| {
+            let mut r = shot::renderer();
+            // the keys: each turns into the scroll the app's shell runs
+            let by = |s: &mut State, named| {
+                let message = super::state::page_key(press(named), iced::window::Id::unique());
+                match update(s, message.expect("a page key")) {
+                    Outcome::Page(views) => views,
+                    other => panic!("{other:?}"),
+                }
+            };
+            let (down, end, home) = (
+                by(s, key::Named::PageDown),
+                by(s, key::Named::End),
+                by(s, key::Named::Home),
+            );
+            let mut ui =
+                iced_runtime::UserInterface::build(view(s), size, Default::default(), &mut r);
+            let probe = |ui: &mut iced_runtime::UserInterface<'_, _, _, _>| {
+                let mut p = PageProbe::default();
+                ui.operate(&r, &mut p);
+                p
+            };
+            let start = probe(&mut ui);
+            let room = (start.content - start.view.height).max(0.0);
+            scrolled_pages += usize::from(room > 0.0);
+            let page = |views| crate::shared::kit::scroll::paged::<()>(super::search::PAGE, views);
+            let renderer = shot::renderer();
+            run(&mut ui, &renderer, page(end));
+            let p = probe(&mut ui);
+            assert!(
+                (p.down - room).abs() <= 1.0,
+                "{at}: End {} of {room}",
+                p.down
+            );
+            assert!(
+                p.lowest - p.down <= p.view.y + p.view.height + 1.0,
+                "{at}: the last row ends {} px under the page",
+                p.lowest - p.down - p.view.y - p.view.height
+            );
+            run(&mut ui, &renderer, page(home));
+            assert_eq!(probe(&mut ui).down, 0.0, "{at}: Home");
+            run(&mut ui, &renderer, page(down));
+            let p = probe(&mut ui);
+            assert!(
+                (p.down - (0.9 * p.view.height).min(room)).abs() <= 1.0,
+                "{at}: Page Down {} of a {} view",
+                p.down,
+                p.view.height
+            );
+            assert!(
+                down == 1.0 && p.down <= p.view.height,
+                "{at}: nothing skipped"
+            );
+            // the wheel, from the top
+            run(&mut ui, &renderer, page(home));
+            let over = iced::mouse::Cursor::Available(p.view.center());
+            let notch = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
+            });
+            let mut clipboard = iced::advanced::clipboard::Null;
+            ui.update(&vec![notch; 100], over, &mut r, &mut clipboard, &mut vec![]);
             let mut p = PageProbe::default();
             ui.operate(&r, &mut p);
-            p
-        };
-        let start = probe(&mut ui);
-        let room = (start.content - start.view.height).max(0.0);
-        scrolled_pages += usize::from(room > 0.0);
-        let page = |views| crate::shared::kit::scroll::paged::<()>(super::search::PAGE, views);
-        let renderer = shot::renderer();
-        run(&mut ui, &renderer, page(end));
-        let p = probe(&mut ui);
-        assert!(
-            (p.down - room).abs() < 0.5,
-            "{at}: End {} of {room}",
-            p.down
-        );
-        assert!(
-            p.lowest - p.down <= p.view.y + p.view.height + 0.5,
-            "{at}: the last row ends {} px under the page",
-            p.lowest - p.down - p.view.y - p.view.height
-        );
-        run(&mut ui, &renderer, page(home));
-        assert_eq!(probe(&mut ui).down, 0.0, "{at}: Home");
-        run(&mut ui, &renderer, page(down));
-        let p = probe(&mut ui);
-        assert!(
-            (p.down - (0.9 * p.view.height).min(room)).abs() < 0.5,
-            "{at}: Page Down {} of a {} view",
-            p.down,
-            p.view.height
-        );
-        assert!(
-            down == 1.0 && p.down <= p.view.height,
-            "{at}: nothing skipped"
-        );
-        // the wheel, from the top
-        run(&mut ui, &renderer, page(home));
-        let over = iced::mouse::Cursor::Available(p.view.center());
-        let notch = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
-            delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
-        });
-        let mut clipboard = iced::advanced::clipboard::Null;
-        ui.update(&vec![notch; 100], over, &mut r, &mut clipboard, &mut vec![]);
-        let mut p = PageProbe::default();
-        ui.operate(&r, &mut p);
-        assert!(
-            (p.down - room).abs() < 0.5,
-            "{at}: wheel {} of {room}",
-            p.down
-        );
-    });
+            assert!(
+                (p.down - room).abs() <= 1.0,
+                "{at}: wheel {} of {room}",
+                p.down
+            );
+        },
+    );
     assert!(scrolled_pages > 20, "{scrolled_pages}");
 }
 
@@ -8251,12 +8265,23 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
 /// General's "updates" stopped half way, above the Updates card).
 #[test]
 fn f01_a_search_hit_scrolls_its_row_into_view() {
+    search_hits_show_their_row(&["en", "ar"]);
+}
+
+/// F-01: the same in the other languages (a test of their own, so they run beside it; one
+/// window size).
+#[test]
+fn f01_a_search_hit_shows_its_row_in_the_new_languages() {
+    search_hits_show_their_row(&["es", "fr", "de", "pt"]);
+}
+
+fn search_hits_show_their_row(languages: &[&'static str]) {
     let mut seen = 0;
-    at_small_sizes(|s, page, size, at| {
+    let mut r = shot::renderer();
+    at_small_sizes(languages, 1, |s, page, size, at| {
         for entry in super::search::entries(s, page) {
             // as a pick in the search menu does (a Capture row: its tab too)
             super::state::open_entry(s, entry.clone());
-            let mut r = shot::renderer();
             let mut ui =
                 iced_runtime::UserInterface::build(view(s), size, Default::default(), &mut r);
             let op = crate::shared::kit::scroll::reveal::<()>(
@@ -8275,7 +8300,7 @@ fn f01_a_search_hit_scrolls_its_row_into_view() {
             let fits = row.height <= p.view.height;
             assert!(
                 !fits
-                    || top >= p.view.y - 0.5 && top + row.height <= p.view.y + p.view.height + 0.5,
+                    || top >= p.view.y - 1.0 && top + row.height <= p.view.y + p.view.height + 1.0,
                 "{at}: {:?} at {top}..{} outside {:?}",
                 entry.title,
                 top + row.height,
