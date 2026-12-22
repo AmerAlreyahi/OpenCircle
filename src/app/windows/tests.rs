@@ -2851,7 +2851,7 @@ fn b12_a_new_message_replaces_the_old_one_and_keeps_an_action() {
     let _ = w.toast("Saved", true, at, 1800);
     let _ = w.toast("Copied", true, at, 1800);
     assert_eq!(said(&w), ["Copied"]);
-    let _ = w.toast_with("Snip closed", false, at, 5000, Some("Undo"));
+    let _ = w.toast_with("Snip closed", true, at, 5000, Some("Undo"));
     assert_eq!(said(&w), ["Snip closed"], "a new one with an action too");
     let _ = w.toast("Saved", true, at, 1800);
     let _ = w.toast("Copied", true, at, 1800);
@@ -2866,7 +2866,7 @@ fn b12_a_new_message_replaces_the_old_one_and_keeps_an_action() {
 #[test]
 fn b12_no_message_is_on_screen_while_a_picture_is_taken() {
     let mut w = Windows::default();
-    let _ = w.toast_with("Snip closed", false, None, 60_000, Some("Undo"));
+    let _ = w.toast_with("Snip closed", true, None, 60_000, Some("Undo"));
     let _ = w.toast("Pinned", true, None, 1800);
     let _ = w.hush_as(true);
     assert!(said(&w).is_empty(), "{:?}", said(&w));
@@ -2892,6 +2892,43 @@ fn b12_no_message_is_on_screen_while_a_picture_is_taken() {
     let _ = w.close_action_toasts();
     let _ = w.hush_as(false);
     assert!(!said(&w).contains(&"Snip closed".into()), "{:?}", said(&w));
+}
+
+/// B-12: an error is never lost: one on screen comes back after the picture, a waiting one
+/// is not replaced by what follows (the recording's end), and only a newer error takes its
+/// place.
+#[test]
+fn b12_an_error_is_never_lost() {
+    let mut w = Windows::default();
+    let _ = w.toast("Mic lost", false, None, 60_000);
+    let _ = w.hush_as(true);
+    assert!(said(&w).is_empty());
+    let _ = w.toast("Saved", true, None, 1800);
+    let _ = w.hush_as(false);
+    assert_eq!(said(&w), ["Mic lost", "Saved"], "both, the error first");
+    let _ = w.toast("Copied", true, None, 1800);
+    assert_eq!(said(&w), ["Mic lost", "Copied"], "a later one keeps it too");
+    let _ = w.hush_as(true);
+    let _ = w.toast("Could not save", false, None, 6000);
+    let _ = w.toast("Saved", true, None, 1800);
+    let _ = w.hush_as(false);
+    assert_eq!(said(&w), ["Could not save", "Saved"], "the newest error");
+    let _ = w.toast("Export failed", false, None, 6000);
+    assert_eq!(said(&w), ["Export failed"]);
+}
+
+/// B-12: an action's time runs from when it was said: once its Undo has run out it is not
+/// shown. A plain message never seen keeps its whole time.
+#[test]
+fn b12_a_run_out_undo_is_not_shown() {
+    let mut w = Windows::default();
+    let _ = w.toast_with("Discarded", true, None, 20, Some("Undo"));
+    let _ = w.hush_as(true);
+    let _ = w.toast_with("Snip closed", true, None, 20, Some("Undo"));
+    let _ = w.toast("Saved", true, None, 20);
+    std::thread::sleep(std::time::Duration::from_millis(40));
+    let _ = w.hush_as(false);
+    assert_eq!(said(&w), ["Saved"]);
 }
 
 /// B-12: the grab of a capture takes a message off the screen (and waits for it); with no

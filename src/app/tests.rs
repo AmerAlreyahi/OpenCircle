@@ -7471,10 +7471,10 @@ fn w_h_a_recordings_pick_hands_the_keys_back_to_the_users_app() {
 }
 
 /// B-12: a message never gets into a capture through the real trigger: the one up leaves,
-/// one said while the screens are read waits for the grab to end, and is then shown.
+/// one said during the grab waits, and no window opens over the overlay that follows.
 #[cfg(not(windows))]
 #[test]
-fn b12_a_message_waits_for_the_grab() {
+fn b12_a_message_waits_for_the_overlay_to_close() {
     let mut app = App::idle(window::Id::unique());
     let _ = app.windows.toast("Saved", true, None, 60_000);
     let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
@@ -7485,28 +7485,100 @@ fn b12_a_message_waits_for_the_grab() {
     let _ = app.windows.toast("Copied", true, None, 60_000);
     assert!(app.windows.toasts().is_empty(), "said while grabbing");
     let _ = app.update(Message::Grabbed(n));
-    assert_eq!(app.windows.toasts(), [("Copied".to_string(), true)]);
+    assert!(app.o.frame.is_some());
+    assert!(app.windows.toasts().is_empty(), "the overlay is up");
+    let _ = app.windows.toast("Pinned", true, None, 60_000);
+    assert!(app.windows.toasts().is_empty(), "said over the overlay");
+    let _ = app.update(Message::ThenClose(None));
+    assert_eq!(app.windows.toasts(), [("Pinned".to_string(), true)]);
 }
 
-/// B-12: the record-video key while a pill is said over the frozen screen: the overlay
-/// (and its pill) goes before the grab.
+/// B-12: the record-video key while a pill is drawn over the frozen screen ("Copied", or
+/// Wayland's "Saved"): neither is photographed, and the overlay goes before the grab.
 #[test]
 fn b12_a_pill_over_the_frozen_screen_is_not_captured_again() {
-    let mut app = App::idle(window::Id::unique());
-    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
-    let n = app.capturing.unwrap();
-    let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
-    let _ = app.update(Message::Grabbed(n));
-    assert!(app.o.frame.is_some());
-    // the capture key again is ignored while the overlay is up
-    let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
-    assert!(app.capturing.is_none());
     use crate::shared::app_language::{S, Said};
-    let _ = app.toast_then_close(Said(S::pill_copied));
-    let _ = app.record_key(false, Instant::now());
-    assert!(app.capturing.is_some(), "the pick's grab runs");
-    assert!(
-        app.o.frame.is_none() && app.o.toast.is_none(),
-        "the overlay and its pill went first"
+    for toast in [true, false] {
+        let mut app = App::idle(window::Id::unique());
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        let n = app.capturing.unwrap();
+        let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+        let _ = app.update(Message::Grabbed(n));
+        assert!(app.o.frame.is_some());
+        // the capture key again is ignored while the overlay is up
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        assert!(app.capturing.is_none());
+        if toast {
+            let _ = app.toast_then_close(Said(S::pill_copied));
+        } else {
+            app.o.result = Some(("Saved".into(), true, Point::ORIGIN));
+        }
+        let _ = app.record_key(false, Instant::now());
+        assert!(app.capturing.is_some(), "the pick's grab runs");
+        assert!(
+            app.o.frame.is_none(),
+            "the overlay went first (toast: {toast})"
+        );
+        assert!(app.o.toast.is_none() && app.o.result.is_none());
+    }
+}
+
+/// B-12: a Wayland pinned chat drawn on the overlay: the overlay stays (it hands the chat
+/// over), its pill does not.
+#[test]
+fn b12_a_pill_beside_a_wayland_pinned_chat_is_not_captured() {
+    let mut app = open_app(800, 600, 1.0);
+    app.can_hide = false;
+    drag(
+        &mut app,
+        Point::new(50.0, 50.0),
+        Point::new(150.0, 120.0),
+        false,
     );
+    let crop = app.crop().unwrap();
+    drop(app.open_chat(crop, None));
+    let id = app.o.ai_chat.as_ref().unwrap().0;
+    api_ready(&mut app, id, b"first");
+    chat_turn(&mut app, id, "What is this?", "A chart.");
+    pin_kept_open(&mut app, id);
+    chat_turn(&mut app, id, "And the trend?", "Up.");
+    assert!(app.chat.is_some() && app.chat_win.is_none() && app.o.is_some());
+    app.o.result = Some(("Saved".into(), true, Point::ORIGIN));
+    let _ = app.record_key(false, Instant::now());
+    assert!(app.capturing.is_some());
+    assert!(app.o.result.is_none());
+}
+
+/// B-12, B-12's wiring: Wayland's long capture has no overlay, and messages wait for it too.
+#[cfg(not(windows))]
+#[test]
+fn b12_wayland_long_capture_holds_messages() {
+    let mut app = casting(Rectangle::new(
+        Point::new(100.0, 100.0),
+        Size::new(300.0, 300.0),
+    ));
+    assert!(app.cast.is_some() && app.o.is_none());
+    let _ = app.windows.toast("Saved", true, None, 60_000);
+    let _ = app.update(Message::Escape);
+    let _ = app.windows.toast("Copied", true, None, 60_000);
+    assert!(
+        app.windows.toasts().is_empty(),
+        "{:?}",
+        app.windows.toasts()
+    );
+}
+
+/// B-12: long capture started with a message still up takes it down (and its first grab
+/// waits for it: `first_grab_wait`).
+#[cfg(not(windows))]
+#[test]
+fn b12_long_capture_takes_messages_down_first() {
+    let area = Rectangle::new(Point::new(858.0, 100.0), Size::new(400.0, 500.0));
+    let mut app = snipping_on(1716, 1271, area);
+    app.select(area);
+    let _ = app.open_snip_toolbar();
+    let _ = app.windows.toast("Saved", true, None, 60_000);
+    let _ = app.start_scroll(area);
+    assert!(app.scroll().is_some());
+    assert!(app.windows.toasts().is_empty());
 }

@@ -1,6 +1,8 @@
 //! Our short messages are never in a picture. Where the system keeps a window out of
 //! captures (Windows) they stay; where it can't (Linux, or Windows refusing) they leave
-//! the screen while a picture is taken and come back after.
+//! the screen while a picture is taken and come back after. One of each waits: a plain
+//! message, one with an action word (its time runs from when it was said), an error
+//! (never lost: only a newer error takes its place) and the "Exported" card.
 
 use std::time::{Duration, Instant};
 
@@ -25,24 +27,34 @@ enum Said {
 /// A message waiting until the picture is taken.
 pub(super) struct Held {
     said: Said,
-    /// When it goes (it was on screen); `None`: never shown, its whole `ms` to come.
+    /// An action word's deadline; the others' time stands still while they wait.
     until: Option<Instant>,
     ms: u64,
 }
 
-/// One waits of each: a plain message, one with an action word, the card.
+const PLAIN: u8 = 0;
+const ACTION: u8 = 1;
+const ERROR: u8 = 2;
+const CARD: u8 = 3;
+
+/// One waits of each.
 fn slot(said: &Said) -> u8 {
     match said {
-        Said::Pill { action: None, .. } => 0,
-        Said::Pill { .. } => 1,
-        Said::Card(_) => 2,
+        Said::Card(_) => CARD,
+        Said::Pill {
+            tone: Tone::Error, ..
+        } => ERROR,
+        Said::Pill { action: None, .. } => PLAIN,
+        Said::Pill { .. } => ACTION,
     }
 }
 
 impl Windows {
-    /// Called after every message with whether a picture of the screen is being taken.
-    pub fn hush(&mut self, picture: bool) -> Task<super::Msg> {
-        self.hush_as(picture && !platform::windows::keeps_out())
+    /// Called after every message with whether a picture of the screen is being taken,
+    /// and whether the overlay is open: once hushed, nothing opens over it.
+    pub fn hush(&mut self, picture: bool, overlay: bool) -> Task<super::Msg> {
+        let on = picture || (self.quiet && overlay);
+        self.hush_as(on && !platform::windows::keeps_out())
     }
 
     pub(super) fn hush_as(&mut self, on: bool) -> Task<super::Msg> {
@@ -53,9 +65,9 @@ impl Windows {
             return Task::batch(self.take_toasts().into_iter().map(super::gone_now));
         }
         let now = Instant::now();
-        // the card first: a card replaces the plain message, never the other way
+        // the card first (it replaces a plain message), then an error, the rest off them
         let mut held = std::mem::take(&mut self.held);
-        held.sort_by_key(|h| slot(&h.said) != 2);
+        held.sort_by_key(|h| std::cmp::Reverse(slot(&h.said)));
         let back: Vec<_> = (held.into_iter())
             .filter_map(|h| {
                 let left = |t: Instant| t.saturating_duration_since(now).as_millis() as u64;
@@ -75,8 +87,18 @@ impl Windows {
         Task::batch(back)
     }
 
-    /// Takes every message off the screen (the caller closes the windows). One with an
-    /// action word and the "Exported" card come back; a plain one on screen was read.
+    /// Takes our messages off the screen before a grab that our windows would be in
+    /// (`None`: none was up, or the system keeps them out: nothing to wait for).
+    pub fn clear_for_picture(&mut self) -> Option<Task<super::Msg>> {
+        if platform::windows::keeps_out() {
+            return None;
+        }
+        let ids = self.take_toasts();
+        (!ids.is_empty()).then(|| Task::batch(ids.into_iter().map(super::gone_now)))
+    }
+
+    /// Takes every message off the screen (the caller closes the windows). An error, one
+    /// with an action word and the "Exported" card come back; a plain one was read.
     pub(super) fn take_toasts(&mut self) -> Vec<window::Id> {
         let now = Instant::now();
         let places = std::mem::take(&mut self.toast_at);
@@ -84,7 +106,9 @@ impl Windows {
         let card = self.exported.take();
         (std::mem::take(&mut self.toasts).into_iter())
             .map(|(id, text, tone, action)| {
-                let back = action.is_some() || card.as_ref().is_some_and(|(c, _)| *c == id);
+                let back = action.is_some()
+                    || tone == Tone::Error
+                    || card.as_ref().is_some_and(|(c, _)| *c == id);
                 if let Some((_, count)) = clock.iter().find(|(t, _)| *t == id)
                     && back
                 {
@@ -98,15 +122,17 @@ impl Windows {
                             action,
                         },
                     };
-                    self.keep(said, Some(now + Duration::from_millis(ms)), ms);
+                    self.keep(said, ms);
                 }
                 id
             })
             .collect()
     }
 
-    fn keep(&mut self, said: Said, until: Option<Instant>, ms: u64) {
-        self.held.retain(|h| slot(&h.said) != slot(&said));
+    fn keep(&mut self, said: Said, ms: u64) {
+        let slot_of = slot(&said);
+        let until = (slot_of == ACTION).then(|| Instant::now() + Duration::from_millis(ms));
+        self.held.retain(|h| slot(&h.said) != slot_of);
         self.held.push(Held { said, until, ms });
     }
 
@@ -126,15 +152,23 @@ impl Windows {
             at,
             action,
         };
-        self.keep(said, None, ms);
+        self.keep(said, ms);
     }
 
     pub(super) fn hold_card(&mut self, path: std::path::PathBuf, ms: u64) {
-        self.keep(Said::Card(path), None, ms);
+        self.keep(Said::Card(path), ms);
     }
 
     /// A waiting message with an action word goes (`close_action_toasts`).
     pub(super) fn drop_held_actions(&mut self) {
-        self.held.retain(|h| slot(&h.said) != 1);
+        self.held.retain(|h| {
+            !matches!(
+                h.said,
+                Said::Pill {
+                    action: Some(_),
+                    ..
+                }
+            )
+        });
     }
 }

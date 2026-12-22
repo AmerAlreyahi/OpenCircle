@@ -39,7 +39,7 @@ use crate::shared::platform::monitor::can_hide_windows;
 /// How long the grab waits for the screen to redraw without our floating
 /// windows (`App::leave_frame`): GNOME animates a closing window for ~150 ms
 /// (at 80 ms the Ubuntu VM's portal shot still held a fading Steps strip).
-const LEAVE_FRAME: Duration = Duration::from_millis(250);
+pub(crate) const LEAVE_FRAME: Duration = Duration::from_millis(250);
 
 impl App {
     /// Captures on a thread: a Wayland portal may wait minutes for the user's OK.
@@ -153,9 +153,17 @@ impl App {
         // is over, before its overlay shows (`Message::Captured`); the unpicked
         // (the strip) are out of its picture too
         // a message said over the frozen screen (the record-video key, pressed before it
-        // closes) takes the overlay with it first: it is in no picture (B-12)
-        let said = self.o.is_some() && self.o.toast.is_some();
-        let closed = if said { self.close() } else { Task::none() };
+        // closes: "Copied", or Wayland's "Saved") goes first, and the overlay with it: it is
+        // in no picture (B-12)
+        let said =
+            self.o.is_some() && (self.o.toast.take().is_some() | self.o.result.take().is_some());
+        // (not a Wayland pinned chat's overlay: closing it hands the chat over, which the
+        // grab takes straight back; without its pill it may stay)
+        let hands_over = self.chat.is_some() && self.chat_win.is_none() && !self.own_window();
+        let closed = match said && !hands_over {
+            true => self.close(),
+            false => Task::none(),
+        };
         let out = self.leave_frame(n, snip.is_some());
         let wait = grab_wait(out.is_some() || said, self.overlay_gone, Instant::now());
         let shot = match wait.is_zero() {

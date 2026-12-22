@@ -679,8 +679,14 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         let mut long = long_capture::Long::new(area, stop.clone(), scale);
         (long.bar_was, long.window) = (bar_was, Some(on.window));
-        // (let the window be cut first)
-        let work = stitch(region, preview, (0, 0), Duration::from_millis(150), stop);
+        // (let the window be cut first; a message of ours that had to leave, as a grab)
+        let said = self.windows.clear_for_picture();
+        let wait = first_grab_wait(said.is_some());
+        let work = stitch(region, preview, (0, 0), wait, stop);
+        let work = match said {
+            Some(gone) => Task::batch([gone.map(Message::Windows), work]),
+            None => work,
+        };
         snip.scroll = Some(long);
         if let Some(edit) = &mut o.edit {
             edit.annotator.capturing = true;
@@ -856,6 +862,15 @@ impl App {
                 popup.end(&said);
             }
         })
+    }
+}
+
+/// Long capture's first grab: once the window is cut, or once a message that had to
+/// leave is surely gone (B-12).
+fn first_grab_wait(message_left: bool) -> Duration {
+    match message_left {
+        true => crate::app::capture::LEAVE_FRAME,
+        false => Duration::from_millis(150),
     }
 }
 
@@ -1059,5 +1074,16 @@ impl App {
             .open_studio(Some(Picture::Editor(annotator)))
             .map(Message::Windows);
         Task::batch([pill, open])
+    }
+}
+
+#[cfg(test)]
+mod b12_tests {
+    use super::*;
+
+    #[test]
+    fn b12_the_first_grab_waits_only_for_a_message_that_left() {
+        assert_eq!(first_grab_wait(true), crate::app::capture::LEAVE_FRAME);
+        assert_eq!(first_grab_wait(false), Duration::from_millis(150));
     }
 }

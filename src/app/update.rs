@@ -54,7 +54,7 @@ impl App {
         }
         let hush = self
             .windows
-            .hush(self.taking_picture())
+            .hush(self.taking_picture(), self.o.is_some())
             .map(Message::Windows);
         Task::batch([task, hush, self.sync_chat_window(), self.tips_tick()])
     }
@@ -145,6 +145,7 @@ impl App {
             }
             Message::Windows(windows::Msg::ToastAction) => self.snip_undo_restore(),
             Message::RecDiscardGone(n) => self.record_discard_gone(n),
+            Message::RecStart => self.record_start_cleared(),
             Message::RecWave(file, wave) => self.record_wave(file, wave),
             // never alongside another undo: the Studio, Settings or the chat may mean it
             Message::SnipUndoKey if self.undo_key_is_taken() => Task::none(),
@@ -1096,6 +1097,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::SnipUndoKey
             | Message::SnipUndoGone(_)
             | Message::RecDiscardGone(_)
+            | Message::RecStart
             | Message::RecWave(..)
             | Message::StudioTranslate(..)
             | Message::ChatHome(_)

@@ -1580,11 +1580,16 @@ impl Windows {
             self.hold_toast(text, tone, at, ms, action);
             return (window::Id::unique(), Task::none());
         }
-        // a new message replaces the old one at once; one with an action word (Undo) and
-        // the "Exported" card stay, and the new one keeps off them
+        // a new message replaces the old one at once; one with an action word (Undo), an
+        // error (only a newer error takes its place) and the "Exported" card stay, and the
+        // new one keeps off them
         let card = self.exported.as_ref().map(|(id, _)| *id);
         let old: Vec<window::Id> = (self.toasts.iter())
-            .filter(|(id, .., action)| action.is_none() && Some(*id) != card)
+            .filter(|(id, _, shown, action)| {
+                action.is_none()
+                    && Some(*id) != card
+                    && (*shown != Tone::Error || tone == Tone::Error)
+            })
             .map(|(id, ..)| *id)
             .collect();
         self.toasts.retain(|(id, ..)| !old.contains(id));
@@ -1917,11 +1922,7 @@ impl Windows {
     pub fn leave_frame(&mut self, capture: u32, snip: bool) -> Option<Task<Msg>> {
         if cfg!(windows) {
             // only our messages may be in it: the system refused to keep one out
-            if platform::windows::keeps_out() {
-                return None;
-            }
-            let ids = self.take_toasts();
-            return (!ids.is_empty()).then(|| Task::batch(ids.into_iter().map(gone_now)));
+            return self.clear_for_picture();
         }
         self.leave_frame_as(capture, platform::monitor::can_hide_windows(), snip)
     }
@@ -1981,12 +1982,7 @@ impl Windows {
         let hide = hide
             .into_iter()
             .map(|id| window::set_mode(id, window::Mode::Hidden));
-        let tasks: Vec<_> = (gone.into_iter().map(|id| {
-            forget(id);
-            window::close(id)
-        }))
-        .chain(hide)
-        .collect();
+        let tasks: Vec<_> = gone.into_iter().map(gone_now).chain(hide).collect();
         crate::log!(
             "[opencircle] {} floating windows out of the grab",
             tasks.len()

@@ -127,6 +127,8 @@ pub(crate) enum Message {
     SnipUndoGone(u32),
     /// The "Recording discarded" pill `.0` is over: the file goes.
     RecDiscardGone(u32),
+    /// Countdown off: the message that had to leave has gone, the recording starts.
+    RecStart,
     /// The waveform of the audio result's file, decoded off the UI thread.
     RecWave(std::path::PathBuf, Vec<f32>),
     /// The selection with this area was scanned (a stale area is ignored).

@@ -617,10 +617,28 @@ impl App {
         };
         self.rec.count_at = at;
         let count = self.rec.bar.countdown > 0;
+        // countdown off: a message of ours leaves first, the recording starts once it has
+        // surely gone (B-12)
+        if ready
+            && !count
+            && let Some(gone) = self.windows.clear_for_picture()
+        {
+            let started = crate::app::background::background(|tx| {
+                std::thread::sleep(crate::app::capture::LEAVE_FRAME);
+                let _ = tx.unbounded_send(());
+            })
+            .map(|()| Message::RecStart);
+            return Task::batch([picked, gone.map(Message::Windows), started]);
+        }
         match self.rec.real.is_some() && ready && count {
             true => picked,
             false => Task::batch([picked, self.record_event(Event::Skip, at)]),
         }
+    }
+
+    /// Countdown off, our message gone: the recording starts (`record_go`).
+    pub(crate) fn record_start_cleared(&mut self) -> Task<Message> {
+        self.record_skip(Instant::now())
     }
 
     /// The bar's Hide an area / Hide an app (before Record, or paused): Snip's pick opens over the
@@ -3066,6 +3084,43 @@ mod tests {
 
     fn app() -> App {
         App::idle(iced::window::Id::unique())
+    }
+
+    /// B-12: countdown off, a message up: it leaves first and the recording starts after.
+    #[cfg(not(windows))]
+    #[test]
+    fn b12_with_no_countdown_a_message_leaves_before_the_recording() {
+        for said in [true, false] {
+            let mut app = app();
+            let _ = app.record_event(Event::StartVideo, Instant::now());
+            app.rec.bar.countdown = 0;
+            if said {
+                let _ = app.windows.toast("Saved", true, None, 60_000);
+            }
+            let _ = app.on_record_bar(B::Record);
+            assert!(app.windows.toasts().is_empty());
+            if said {
+                assert!(app.rec.state.is_counting(), "{:?}", app.rec.state);
+                let _ = app.update(Message::RecStart);
+            }
+            assert_eq!(app.rec.state, State::Recording { audio_only: false });
+        }
+    }
+
+    /// B-12, through the app's own messages: no message opens while a video records, and it
+    /// is shown once it stops.
+    #[cfg(not(windows))]
+    #[test]
+    fn b12_messages_wait_while_a_video_records() {
+        use crate::app::windows::Msg as W;
+        let mut app = app();
+        let _ = app.record_event(Event::StartVideo, Instant::now());
+        let _ = app.update(Message::Windows(W::Record(B::Record)));
+        assert_eq!(app.rec.state, State::Recording { audio_only: false });
+        let _ = app.windows.toast("Copied", true, None, 60_000);
+        assert!(app.windows.toasts().is_empty(), "recording");
+        let _ = app.update(Message::Windows(W::Record(B::Stop)));
+        assert!(app.windows.toasts().iter().any(|(t, _)| t == "Copied"));
     }
 
     fn bar_phase(app: &App) -> Option<Phase> {
