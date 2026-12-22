@@ -542,7 +542,7 @@ mod win {
                     let (pitch, row) = (mapped.RowPitch as usize, w as usize * 8);
                     let len = (h as usize - 1) * pitch + row;
                     let src = std::slice::from_raw_parts(mapped.pData as *const u8, len);
-                    let converted = hdr::to_sdr(src, pitch, 8, (w, h), white);
+                    let converted = hdr::to_sdr(src, pitch, (w, h), white);
                     self.context.Unmap(&staging, 0);
                     let rgba = converted.ok_or("a short frame")?;
                     return Ok(Some(Crop {

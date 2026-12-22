@@ -52,12 +52,10 @@ impl Frames {
         #[cfg(windows)]
         let (dup, why) = {
             let screen = super::win_hdr::screen(region);
-            let (dup, why) = match open_screen(region, screen) {
-                Ok(dup) => (Some(dup), None),
-                Err(e) => (None, Some(e)),
-            };
-            let now = std::time::Instant::now();
-            (super::kept::Kept::new(now, screen, dup), why)
+            let mut why = None;
+            let first = open_screen(region, screen).map_err(|e| note(&mut why, e));
+            let (now, screens) = (std::time::Instant::now(), super::win_hdr::list());
+            (super::kept::Kept::new(now, screen, screens, first), why)
         };
         #[cfg(target_os = "linux")]
         let (cast, shm, why) = match super::wayland_session() {
@@ -207,13 +205,12 @@ impl Frames {
                 }
             }
         }
-        match grab_area(self.region) {
-            // (an HDR screen's interruption the ordinary grab can't see through, such as the
-            // secure desktop: the last frame stands until the duplication is back)
-            #[cfg(windows)]
-            Err(_) if !first && !self.dup.sdr() => Ok(None),
-            grabbed => grabbed.map(Some),
-        }
+        let grabbed = grab_area(self.region);
+        // (what the ordinary grab can't see, such as the secure desktop: the last frame stands)
+        #[cfg(windows)]
+        return super::kept::or_hold(grabbed, first, wait);
+        #[cfg(not(windows))]
+        grabbed.map(Some)
     }
 
     /// The duplication to read now, opened again when it was lost or the screen changed.
@@ -223,17 +220,14 @@ impl Frames {
         let now = std::time::Instant::now();
         self.dup.source(
             now,
-            || super::win_hdr::screen(region),
+            || (super::win_hdr::screen(region), super::win_hdr::list()),
             |screen| match open_screen(region, screen) {
                 Ok(dup) => {
                     crate::log!("[opencircle] screen frames again");
                     *why = None;
-                    Some(dup)
+                    Ok(dup)
                 }
-                Err(e) => {
-                    *why = Some(e);
-                    None
-                }
+                Err(e) => Err(note(why, e)),
             },
         )
     }
@@ -357,12 +351,23 @@ impl Frames {
     }
 }
 
+/// Keeps why a source would not open (the log line), and whether to try again.
+#[cfg(windows)]
+fn note(why: &mut Option<String>, e: super::hdr::Why) -> super::kept::Again {
+    use super::kept::Again;
+    *why = Some(e.to_string());
+    match e.lasting() {
+        true => Again::NewScreens,
+        false => Again::Later,
+    }
+}
+
 /// The duplication of `region`'s screen, or (HDR, busy or turned) its screen capture.
 #[cfg(windows)]
 fn open_screen(
     region: (i32, i32, u32, u32),
     screen: super::hdr::Screen,
-) -> Result<super::win::Duplication, String> {
+) -> Result<super::win::Duplication, super::hdr::Why> {
     use super::win::Duplication;
     let source = super::hdr::open(
         screen,

@@ -4,8 +4,7 @@
 //! into the sRGB the user sees: everything up to SDR white keeps its exact colours; a
 //! highlight above it has no brighter value to go to in SDR, so it keeps its hue at full
 //! brightness and rolls off softly towards white. `hdr.hlsl` is the same formula on the
-//! GPU (screen frames: long capture, live layer, recording); here it runs on the CPU
-//! (stills, live pin). The OS side is `win_hdr.rs`.
+//! GPU (stills, long capture, live layer, recording); here it runs on the CPU (live pin). The OS side is `win_hdr.rs`.
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::sync::{Mutex, OnceLock};
@@ -59,6 +58,8 @@ pub enum Why {
     Busy,
     /// Turned screens are only duplicated for stills.
     Rotated,
+    /// The area is not on one screen.
+    Outside,
     Failed(String),
 }
 
@@ -71,6 +72,11 @@ impl Why {
             _ => Why::Failed(message),
         }
     }
+
+    /// Trying again can't help until the screen list changes.
+    pub fn lasting(&self) -> bool {
+        matches!(self, Why::Rotated | Why::Outside)
+    }
 }
 
 impl std::fmt::Display for Why {
@@ -78,6 +84,7 @@ impl std::fmt::Display for Why {
         match self {
             Why::Busy => f.write_str("this screen is already duplicated"),
             Why::Rotated => f.write_str("a rotated monitor"),
+            Why::Outside => f.write_str("the area is not on one monitor"),
             Why::Failed(why) => f.write_str(why),
         }
     }
@@ -89,33 +96,34 @@ pub fn open<S>(
     screen: Screen,
     duplicate: impl FnOnce(Option<f32>) -> Result<S, Why>,
     capture: impl FnOnce(f32) -> Result<S, String>,
-) -> Result<S, String> {
+) -> Result<S, Why> {
     match screen {
-        Screen::Sdr => duplicate(None).map_err(|why| why.to_string()),
+        Screen::Sdr => duplicate(None),
         Screen::Unknown => {
             failed("white level", "Windows did not give the SDR white level");
-            Err("SDR white level unknown".into())
+            Err(Why::Failed("SDR white level unknown".into()))
         }
         Screen::Hdr(white) => duplicate(Some(white)).or_else(|why| match why {
-            Why::Busy | Why::Rotated => capture(white).inspect_err(|e| {
-                failed("screen capture", e);
+            Why::Busy | Why::Rotated => capture(white).map_err(|e| {
+                failed("screen capture", &e);
+                Why::Failed(e)
             }),
-            Why::Failed(e) => {
-                failed("duplication", &e);
-                Err(e)
+            why => {
+                failed("duplication", &why.to_string());
+                Err(why)
             }
         }),
     }
 }
 
 /// One still of a screen: not HDR is the ordinary grab (`gdi`), untouched; an HDR screen is
-/// `take`n from its source (`open`), with the ordinary grab when that fails (logged, never an
-/// error of its own).
+/// `take`n from its source (`open`); a duplication with no frame in time is followed by
+/// Graphics Capture; then the ordinary grab (logged, never an error of its own).
 pub fn still<S, T>(
     screen: Screen,
     duplicate: impl FnOnce(f32) -> Result<S, Why>,
-    capture: impl FnOnce(f32) -> Result<S, String>,
-    take: impl FnOnce(S, f32) -> Result<T, String>,
+    capture: impl Fn(f32) -> Result<S, String>,
+    take: impl Fn(S, f32) -> Result<T, String>,
     gdi: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
     let white = match screen {
@@ -126,24 +134,42 @@ pub fn still<S, T>(
             return gdi();
         }
     };
-    open(screen, |_| duplicate(white), capture)
+    let mut duplicated = false;
+    let source = open(
+        screen,
+        |_| duplicate(white).inspect(|_| duplicated = true),
+        &capture,
+    );
+    (source.map_err(|why| why.to_string()))
         .and_then(|source| take(source, white))
+        .or_else(|why| match duplicated {
+            true => capture(white).and_then(|source| take(source, white)),
+            false => Err(why),
+        })
         .or_else(|why| {
             failed("still", &why);
             gdi()
         })
 }
 
-/// An HDR capture that did not work, said once per run for each kind; `true` when said.
-pub fn failed(kind: &'static str, why: &str) -> bool {
-    static SAID: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+/// `true` the first time in this run for `what`.
+pub fn once(what: &str) -> bool {
+    static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
     let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
-    if said.contains(&kind) {
-        return false;
+    let new = !said.iter().any(|s| s == what);
+    if new {
+        said.push(what.into());
     }
-    said.push(kind);
-    crate::log!("[opencircle] HDR {kind} failed ({why}); the ordinary grab");
-    true
+    new
+}
+
+/// An HDR capture that did not work, said once per run for each kind; `true` when said.
+pub fn failed(kind: &str, why: &str) -> bool {
+    let new = once(kind);
+    if new {
+        crate::log!("[opencircle] HDR {kind} failed ({why}); the ordinary grab");
+    }
+    new
 }
 
 /// What an arriving frame is, by its `DXGI_FORMAT`.
@@ -241,18 +267,12 @@ pub fn pixel(rgb: [f32; 3], scale: f32) -> [u8; 3] {
     c.map(|v| encode(v.min(1.0)))
 }
 
-/// Half-float scRGB rows (`pitch` bytes apart, `bpp` bytes a pixel: 8 = RGBA, 6 = RGB) as an
-/// opaque RGBA picture; `None` when `src` does not hold `h` such rows.
-pub fn to_sdr(
-    src: &[u8],
-    pitch: usize,
-    bpp: usize,
-    (w, h): (u32, u32),
-    white: f32,
-) -> Option<Vec<u8>> {
+/// Half-float scRGB RGBA rows (`pitch` bytes apart) as an opaque RGBA picture; `None` when
+/// `src` does not hold `h` such rows.
+pub fn to_sdr(src: &[u8], pitch: usize, (w, h): (u32, u32), white: f32) -> Option<Vec<u8>> {
     let (w, h) = (w as usize, h as usize);
-    let row = w.checked_mul(bpp)?;
-    if bpp < 6 || row == 0 || h == 0 || pitch < row || src.len() < (h - 1) * pitch + row {
+    let row = w.checked_mul(8)?;
+    if row == 0 || h == 0 || pitch < row || src.len() < (h - 1) * pitch + row {
         return None;
     }
     let scale = 80.0 / white.max(80.0);
@@ -270,7 +290,12 @@ pub fn to_sdr(
     let mut out = vec![0u8; w * h * 4];
     super::in_parts(src, pitch, &mut out, w * 4, |from, to| {
         for (from, to) in from.chunks(pitch).zip(to.chunks_exact_mut(w * 4)) {
-            for (p, q) in from[..row].chunks_exact(bpp).zip(to.as_chunks_mut::<4>().0) {
+            for (p, q) in from[..row]
+                .as_chunks::<8>()
+                .0
+                .iter()
+                .zip(to.as_chunks_mut::<4>().0)
+            {
                 let at = |i: usize| u16::from_le_bytes([p[i], p[i + 1]]);
                 let s = [at(0), at(2), at(4)];
                 let t = s.map(|bits| table[usize::from(bits)]);
@@ -318,7 +343,7 @@ mod tests {
     }
 
     fn one(px: [f32; 3], white: f32) -> [u8; 4] {
-        let out = to_sdr(&rgba16(&[px]), 8, 8, (1, 1), white).unwrap();
+        let out = to_sdr(&rgba16(&[px]), 8, (1, 1), white).unwrap();
         out.try_into().unwrap()
     }
 
@@ -384,7 +409,7 @@ mod tests {
     }
 
     /// H-01-AC3: row padding is skipped, the order is R, G, B, A with alpha opaque whatever
-    /// came in, the 6-byte form (xcap's stills) converts the same, and short input is refused.
+    /// came in, and short input is refused.
     /// (B, G, R, A is the shader's order: H-01-AC6, `win_hdr.rs`.)
     #[test]
     fn h_01_ac3_padding_channel_order_and_alpha() {
@@ -395,20 +420,18 @@ mod tests {
             padded.extend_from_slice(row);
             padded.extend_from_slice(&[0xab; 24]);
         }
-        let rgba = to_sdr(&padded, 40, 8, (2, 2), 200.0).unwrap();
+        let rgba = to_sdr(&padded, 40, (2, 2), 200.0).unwrap();
         assert_eq!(
             rgba,
             [
                 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255
             ]
         );
-        let rgb: Vec<u8> = tight.chunks(8).flat_map(|p| p[..6].to_vec()).collect();
-        assert_eq!(to_sdr(&rgb, 12, 6, (2, 2), 200.0).unwrap(), rgba);
         // the last row needs no padding after it
-        assert!(to_sdr(&padded[..56], 40, 8, (2, 2), 200.0).is_some());
-        assert!(to_sdr(&padded[..55], 40, 8, (2, 2), 200.0).is_none());
-        assert!(to_sdr(&tight, 8, 8, (2, 2), 200.0).is_none());
-        assert!(to_sdr(&tight, 0, 8, (0, 0), 200.0).is_none());
+        assert!(to_sdr(&padded[..56], 40, (2, 2), 200.0).is_some());
+        assert!(to_sdr(&padded[..55], 40, (2, 2), 200.0).is_none());
+        assert!(to_sdr(&tight, 8, (2, 2), 200.0).is_none());
+        assert!(to_sdr(&tight, 0, (0, 0), 200.0).is_none());
     }
 
     /// H-01-AC3: a screen-sized picture (converted on several threads) is, pixel for pixel,
@@ -420,7 +443,7 @@ mod tests {
         let px: Vec<[f32; 3]> = (0..(w * h) as usize)
             .map(|i| [samples[i % 10], samples[i / 7 % 10], samples[i / 1031 % 10]])
             .collect();
-        let out = to_sdr(&rgba16(&px), w as usize * 8, 8, (w, h), 200.0).unwrap();
+        let out = to_sdr(&rgba16(&px), w as usize * 8, (w, h), 200.0).unwrap();
         for (p, q) in px.iter().zip(out.as_chunks::<4>().0) {
             let want = pixel(p.map(|v| half(bits(v))), 0.4);
             assert_eq!(q[..3], want, "{p:?}");
@@ -461,6 +484,7 @@ mod tests {
             |white| duplication.map_or(Ok(From::Duplication(white)), Err),
             |white| Ok(From::Capture(white)),
         )
+        .map_err(|why| why.to_string())
     }
 
     /// H-01-AC5: which source a stream takes: HDR or not, busy, turned, failed, unknown.
@@ -478,6 +502,8 @@ mod tests {
             assert!(opened(Sdr, Some(why)).is_err());
         }
         assert!(opened(Hdr(200.0), Some(Why::Failed("gone".into()))).is_err());
+        assert!(opened(Hdr(200.0), Some(Why::Outside)).is_err());
+        assert!(Why::Rotated.lasting() && Why::Outside.lasting() && !Why::Busy.lasting());
         assert!(opened(Unknown, None).is_err());
         assert_eq!(Why::of(0x8007_0057_u32 as i32, "x".into()), Why::Busy);
         assert_eq!(Why::of(0x887A_0022_u32 as i32, "x".into()), Why::Busy);
@@ -522,6 +548,18 @@ mod tests {
         assert_eq!(run(Screen::Hdr(200.0), None, Ok(())), [10]);
         assert_eq!(run(Screen::Hdr(200.0), Some(Why::Busy), Ok(())), [20]);
         assert_eq!(run(Screen::Hdr(200.0), None, Err(())), old);
+        // no frame from the duplication in time: Graphics Capture before the ordinary grab
+        let second = still(
+            Screen::Hdr(200.0),
+            |w| Ok(From::Duplication(Some(w))),
+            |w| Ok(From::Capture(w)),
+            |from, _| match from {
+                From::Duplication(_) => Err("no frame in time".to_string()),
+                From::Capture(_) => Ok(vec![20]),
+            },
+            || Ok(old.clone()),
+        );
+        assert_eq!(second, Ok(vec![20]));
         let failed = Some(Why::Failed("no".into()));
         assert_eq!(run(Screen::Hdr(200.0), failed, Ok(())), old);
     }
@@ -572,7 +610,7 @@ mod tests {
             assert!(win.contains(call), "win.rs: {call}");
         }
         let frames = include_str!("frames.rs");
-        for call in ["hdr::open(", "dup.source(", "dup.hold("] {
+        for call in ["hdr::open(", "dup.source(", "dup.hold(", "kept::or_hold("] {
             assert!(frames.contains(call), "frames.rs: {call}");
         }
         // both readers (next, next_into) drop a failed duplication so it is made again
@@ -592,7 +630,7 @@ mod tests {
             let t = std::time::Instant::now();
             for _ in 0..10 {
                 let src = std::hint::black_box(&src);
-                std::hint::black_box(to_sdr(src, w as usize * 8, 8, (w, h), 200.0));
+                std::hint::black_box(to_sdr(src, w as usize * 8, (w, h), 200.0));
             }
             eprintln!("PERF HDR to SDR 3840x2160, {name}: {:?}", t.elapsed() / 10);
         }

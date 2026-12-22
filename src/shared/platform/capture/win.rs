@@ -27,13 +27,13 @@ pub fn monitors() -> Result<Vec<super::Monitor>, String> {
 }
 
 pub fn grab(m: &super::Monitor) -> Result<Frame, String> {
+    let started = std::time::Instant::now();
     let (x, y, width, height) = m.rect;
     let rgba = super::hdr::still(
         super::win_hdr::screen(m.rect),
         |white| Duplication::start(m.rect, Some(white), true),
         |white| Duplication::capture(m.rect, white),
         |mut source, white| {
-            let started = std::time::Instant::now();
             let frame = source.next(FIRST_FRAME.as_millis() as u32)?;
             let rgba = frame.ok_or("no frame in time")?;
             crate::log!(
@@ -358,7 +358,7 @@ impl Duplication {
                 }
             }
         }
-        Err(Why::Failed("the area is not on one monitor".into()))
+        Err(Why::Outside)
     }
 
     /// `start` for an HDR screen whose duplication is busy or turned: Windows Graphics
@@ -529,6 +529,12 @@ impl Duplication {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         // SAFETY: out pointer to a local.
         unsafe { frame.GetDesc(&mut desc) };
+        if self.frames == 0 && self.hdr.is_some() {
+            let (way, format) = (self.way(), desc.Format.0);
+            if super::hdr::once(&format!("first frame {way} {format}")) {
+                crate::log!("[opencircle] HDR {way}: first frame in DXGI format {format}");
+            }
+        }
         let from = match (super::hdr::frame_kind(desc.Format.0), &self.hdr) {
             // (a copy between unlike formats does nothing: each goes its own way)
             (Some(Kind::Sdr), _) => {

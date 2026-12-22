@@ -3,6 +3,7 @@
 //! The screen list kept until DXGI says it changed, and the white level query, are adapted
 //! from Piik's `capture/sdr.rs` (MIT, Copyright (c) 2026 TNTcraft and Piik contributors;
 //! docs/NOTICE.md). The conversion is OpenCircle's own.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
@@ -70,12 +71,19 @@ fn screens() -> windows::core::Result<Screens> {
 }
 
 static SCREENS: Mutex<Option<Screens>> = Mutex::new(None);
+static LISTS: AtomicU64 = AtomicU64::new(0);
+
+/// Which screen list is current: it changes when the screens do (see `screen`).
+pub fn list() -> u64 {
+    LISTS.load(Ordering::Relaxed)
+}
 
 /// The screen list, made again only when DXGI says it is no longer current.
 fn current() -> std::sync::MutexGuard<'static, Option<Screens>> {
     let mut kept = SCREENS.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: a plain query on our factory.
     if !(kept.as_ref()).is_some_and(|s| unsafe { s.factory.IsCurrent().as_bool() }) {
+        LISTS.fetch_add(1, Ordering::Relaxed);
         *kept = screens()
             .map_err(|e| hdr::failed("screen list", &e.message()))
             .ok();
