@@ -1255,6 +1255,12 @@ production systems.
   focus and off keep ONE shape and differ only in fill and outline. One shared kit tile draws it for every control; a test
   measures the room. A square button in a round-ended group is never right.
 
+- Glass and motion (owner, 2026-12-22; SUPERSEDES the glass library, "glass last" and "motion returns with the GPU renderer"
+  entries): the next release after 1.0.1 is 1.1.0 "Glass and motion"; later versions move back by one. Frozen-screen widgets
+  blur their own patch, widgets over other apps and Settings use the system's blur, the solid look stays where neither works;
+  no app-wide GPU renderer for it. Motion is short and quiet: 0.1 to 0.2 s, no bounce, nothing moves without a cause, a new
+  action interrupts it, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant.
+
 ## Domain quirks
 
 - Wayland can't hide windows (set_visible(false) is a no-op): close them and

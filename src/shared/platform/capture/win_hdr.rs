@@ -34,6 +34,22 @@ struct Screens {
 unsafe impl Send for Screens {}
 
 fn screens() -> windows::core::Result<Screens> {
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
+    };
+    // (DXGI gives the screens' places in the asking thread's px. Asked before the app was DPI
+    // aware, a 200 % HDR laptop panel was listed at half its size: the middle of a recording
+    // was not on it, and its linear frames were taken as an SDR screen's.)
+    // SAFETY: sets this thread's DPI awareness for the listing and puts it back.
+    unsafe {
+        let before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let listed = list_screens();
+        SetThreadDpiAwarenessContext(before);
+        listed
+    }
+}
+
+fn list_screens() -> windows::core::Result<Screens> {
     // SAFETY: COM enumeration on interfaces made here; `GetDesc1` returns by value.
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
@@ -87,6 +103,10 @@ fn current() -> std::sync::MutexGuard<'static, Option<Screens>> {
         *kept = screens()
             .map_err(|e| hdr::failed("screen list", &e.message()))
             .ok();
+        for d in kept.iter().flat_map(|s| &s.displays) {
+            let ((x, y, w, h), space) = (d.rect, d.color_space);
+            crate::log!("[opencircle] screen {w}x{h} at ({x}, {y}): colour space {space}");
+        }
     }
     kept
 }

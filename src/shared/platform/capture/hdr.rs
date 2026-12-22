@@ -619,6 +619,15 @@ mod tests {
         let live = include_str!("../../../features/snip/capture/live.rs");
         assert!(live.contains("hdr::frame_kind("));
         assert!(include_str!("../../../main.rs").contains("win_hdr::warm()"));
+        // the screens are listed in real px whoever asks, and the thread is left as it was
+        let list = include_str!("win_hdr.rs")
+            .split("fn screens()")
+            .nth(1)
+            .unwrap();
+        let at = |what: &str| list.find(what).unwrap();
+        let listed = at("let listed = list_screens();");
+        assert!(at("SetThreadDpiAwarenessContext(DPI_AWARENESS") < listed);
+        assert!(listed < at("SetThreadDpiAwarenessContext(before);"));
     }
 
     #[test]

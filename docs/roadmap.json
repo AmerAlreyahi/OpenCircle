@@ -606,7 +606,7 @@
         },
         {
           "id": "H-01",
-          "title": "HDR screens (Windows; public #166): snips, long capture, recordings, live layer and pins look like what the user sees. On main 2026-12-22 (reviewed twice, gate green, conversion and shader tests pass on the Windows 10 VM): our own HDR duplication for stills and streams, one GPU / CPU conversion, screen capture when the duplication is busy or the screen is turned; streams come back after UAC, Win+L and HDR switches. xcap stays as it was. Bright neutral highlights are plain white (owner to judge). NOT yet seen on an HDR screen: owner's list in reports-101/hdr-101.md",
+          "title": "HDR screens (Windows; public #166): snips, long capture, recordings, live layer and pins look like what the user sees. On main 2026-12-22 (reviewed twice, gate green, conversion and shader tests pass on the Windows 10 VM): our own HDR duplication for stills and streams, one GPU / CPU conversion, screen capture when the duplication is busy or the screen is turned; streams come back after UAC, Win+L and HDR switches. xcap stays as it was. Bright neutral highlights are plain white (owner to judge). OWNER APPROVED 2026-12-22 (build hdr5, laptop at 200 %, recording and snips match the screen). Cause of the wrong recordings: the screen list was made before the app was DPI aware, so a 200 % panel was listed at half its size and read as SDR (reproduced and proven on the Windows VM at 2880x1800, 200 %). On main 2026-12-22. The guesses made on the way (advanced colour, FP16 as the only format, switching capture for good) were taken out again after review; he records once more with the combined build, a full-screen SDR game or video included",
           "status": "in-progress"
         },
         {
@@ -625,11 +625,6 @@
           "status": "in-progress"
         },
         {
-          "id": "G-02",
-          "status": "todo",
-          "title": "Glass for the floating widgets, study first (owner 2026-12-17; REPLACES the old glass plan: glass library #114/#121/#122, L-14): understand how Nyra (../Apps/Nyra, lucidra-kit glass, ADR 0008, specs/float-glass.md) builds its glass and whether it can work on OpenCircle's widgets that float DIRECTLY over other apps (bar, Snip toolbar, record bar, pills, Steps strip), not only on its own windows. Nyra glass frosts a snapshot of its own window on wgpu; over another app the widget has no backdrop, so the study compares: OS material (Windows 11 Acrylic/Mica, KDE blur), a capture of what lies behind (cost, privacy, Wayland limits), and a flat fill; per platform yes/asks/no, GPU and CPU cost when still. Nyra is GPL-3.0: port from liquid-rust (MIT OR Apache-2.0) unless the owner relicenses his own code. Report + recommendation for the owner; build only after his OK."
-        },
-        {
           "id": "F-04",
           "title": "One selected / hover look for every widget: ALL ROUND (owner picked A, 2026-12-22). In a floating bar, icon buttons are circles and word buttons are pills, groups have round ends (the options row too), 3 px of room on every side; hover, selected, pressed, focus and off keep one shape and differ only in fill and outline. Root fix: one shared kit tile used by every control, with a test that measures the room in every group. Cause today: radius 7.5 with 2 px room in a radius 12 group; squares in round-ended groups",
           "status": "in-progress"
@@ -638,11 +633,55 @@
           "id": "B-13",
           "title": "Arabic: the record bar's \"no microphone\" card is squeezed (older than the languages work)",
           "status": "todo"
+        },
+        {
+          "id": "F-05",
+          "title": "Settings sidebar: About is the last item, after Labs (owner 2026-12-22)",
+          "status": "in-progress"
+        },
+        {
+          "id": "B-14",
+          "title": "Translate: a line with an odd measured height stopped the translation (owner's crash report 2026-11-29). Fixed with a test, on main 2026-12-22",
+          "status": "done"
         }
       ]
     },
     {
       "version": "1.1.0",
+      "name": "Glass and motion",
+      "status": "planned",
+      "why": "Owner 2026-12-22: glass on every widget and Settings plus smooth, clean motion, as the next release after 1.0.1; the later versions move back by one.",
+      "outcome": "Widgets and Settings are glass where the system can do it, today's solid look elsewhere; short, quiet motion; idle memory and processor use stay at today's level by default.",
+      "items": [
+        {
+          "id": "G-02",
+          "status": "todo",
+          "title": "Glass for every widget and Settings (owner 2026-12-22, links rustyfiles + Zed). Study done (docs/internal/glass-plan.md): frozen-screen widgets get their own blurred, bent patch, computed once, every OS; over other apps the system blurs (Windows, newer KDE / GNOME / niri), with real liquid glass as a Windows option after rustyfiles' rf-glass (MIT, credit it and tomacco/amazing-glass). No GPU renderer needed. Next: trial with measurements after F-04, sheet for the owner; which release: owner"
+        },
+        {
+          "id": "G-03",
+          "title": "Glass on the frozen screen: main bar, Snip toolbar, options row, translate pill, chat on the overlay: own blurred, softly bent patch, computed once per place, Windows and Linux alike",
+          "status": "todo"
+        },
+        {
+          "id": "G-04",
+          "title": "Glass over other apps and in Settings: the system's blur by default (Windows 10 / 11, KDE 6.7+, GNOME 51+, niri); solid look where it can't, on battery saver, reduced transparency and full-screen games; a switch in Settings > Appearance",
+          "status": "todo"
+        },
+        {
+          "id": "G-05",
+          "title": "\"Liquid\" option on Windows after rustyfiles' rf-glass (MIT; credit it and tomacco/amazing-glass): only if the G-02 trial shows it is light enough and never disturbs recording",
+          "status": "todo"
+        },
+        {
+          "id": "M-01",
+          "title": "Smooth, clean motion (docs/internal/glass-plan.md): selection glides, hover fades, menus rise, options row crosses over, messages, Steps strip, Settings pages, record bar; 0.1 to 0.2 s, no bounce, a new click interrupts, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant",
+          "status": "todo"
+        }
+      ]
+    },
+    {
+      "version": "1.2.0",
       "name": "Normaliser: what users expect",
       "status": "planned",
       "why": "Owner 2026-12-13: after 0.6.3, study every feature against what is normal for users before changing UX; stability stays first.",
@@ -664,7 +703,7 @@
       ]
     },
     {
-      "version": "1.2.0",
+      "version": "1.3.0",
       "name": "Right-click menus + tips",
       "status": "planned",
       "why": "Owner 2026-12-17: before the Extensions phase.",
@@ -683,7 +722,7 @@
       ]
     },
     {
-      "version": "1.3.0",
+      "version": "1.4.0",
       "name": "Extensions + Launcher",
       "status": "planned",
       "why": "Owner 2026-12-17: the Extensions phase starts with the launcher and images in the AI chat; every other extension is its own version.",
@@ -691,17 +730,17 @@
       "items": [
         {
           "id": "L-10",
-          "title": "Extensions page: optional tools, OFF by default, installed only when the user adds one (Core / Extensions / Labs) (#228). Reuse (2026-12-22): our own signed-download, checksum and helper-process code; nothing external needed",
+          "title": "Extensions page: optional tools, OFF by default, installed only when the user adds one (Core / Extensions / Labs) (#228). Reuse (2026-12-22): our own signed-download, checksum and helper-process code; nothing external needed. Also (owner 2026-12-22): follow rustyfiles' add-on list (MIT, crates/rf-app/src/addons.rs, no UI in it): one JSON list with version, address, size and SHA-256 per processor, versions side by side, separate programs; our copy adds a signed list",
           "status": "todo"
         },
         {
           "id": "L-11",
-          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, design round first. Reuse (2026-12-22): no fork (RustCast is macOS-only and retired; Gauntlet needs Deno and its own iced fork); our own window plus frizbee (MIT, fuzzy search) and fend-core (MIT, calculator + units); Linux apps and icons through GTK/GIO, which we already ship; Windows apps through the system's own app list. GPL/AGPL launchers (Asyar, Vicinae, Floe): approach only",
+          "title": "Launcher extension (Raycast-style, OpenCircle look): apps, files, calculator/units, OpenCircle actions (Circle to Search, Translate, Snip, record, Ask AI, Studio), web search; own small exe, design round first. Reuse (2026-12-22): no fork (RustCast is macOS-only and retired; Gauntlet needs Deno and its own iced fork); our own window plus frizbee (MIT, fuzzy search) and fend-core (MIT, calculator + units); Linux apps and icons through GTK/GIO, which we already ship; Windows apps through the system's own app list. GPL/AGPL launchers (Asyar, Vicinae, Floe): approach only. Owner 2026-12-22: a macOS-like search bar in the way of rustyfiles' HyperSearch (Alt+Space) INSTEAD of a Raycast copy; reuse its logic (MIT, credit): what the user picked before comes first, app list, web address and search rows, calculator; its GPUI window is not reusable, ours is drawn with our kit",
           "status": "todo"
         },
         {
           "id": "L-12",
-          "title": "Fast file and folder search inside the Raycast-style launcher: own optimised index (much faster than Windows search), Windows + Linux, research + lab first. Reuse (2026-12-22): ignore (MIT or Unlicense, folder walk) + notify (CC0, live changes), no admin rights; whole-drive NTFS index later with usn-journal-rs (MIT) in an admin helper",
+          "title": "Fast file and folder search in the search bar, Windows + Linux, ONE index on both: rustyfiles' name index (MIT, credit). Lab done 2026-12-22 (docs/internal/search-lab/RESULTS.md): owner's C: 330,000 entries, first index 3.7 s, 8 MB, ready 19 ms after a start, a search 1 to 3 ms, no admin rights; Linux 1.5 million entries, 9.9 s, 30 MB, a search 9 to 24 ms. To build: following changes on Linux (folder times at start, notify while running), choice of folders and drives, app data left out",
           "status": "todo",
           "depends": [
             "L-11"
@@ -721,7 +760,7 @@
       ]
     },
     {
-      "version": "1.4.0",
+      "version": "1.5.0",
       "name": "Meeting captions",
       "status": "planned",
       "why": "Owner 2026-12-17: each further extension is a version of its own.",
@@ -743,7 +782,7 @@
       ]
     },
     {
-      "version": "1.5.0",
+      "version": "1.6.0",
       "name": "Reader lab",
       "status": "planned",
       "why": "Owner 2026-12-17: a version of its own.",
@@ -818,6 +857,12 @@
       "date": "2026-12-22",
       "decision": "Reuse solid open-source parts before writing our own; every part used is credited in docs/NOTICE.md and About when it lands",
       "why": "Owner: speed up the work; permissive licences only (GPL/AGPL for the approach, never the code)"
+    },
+    {
+      "id": "D-10",
+      "date": "2026-12-22",
+      "decision": "Next release after 1.0.1 = 1.1.0 Glass and motion; Normaliser and every later version move back by one; no app-wide GPU renderer for it",
+      "why": "Owner, on the lead's recommendation: 1.0.1's fixes don't wait for glass; an earlier GPU build idled near 110 MB against the 40 MB target"
     }
   ],
   "risks": [
