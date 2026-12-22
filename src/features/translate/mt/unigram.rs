@@ -79,8 +79,18 @@ impl Unigram {
         out
     }
 
-    /// The best-scoring split of `s` into pieces.
-    fn viterbi(&self, s: &str, out: &mut Vec<u32>) {
+    /// `word`'s best split: its score (higher = more likely a real word) and
+    /// its pieces (the first with its `▁`). A cheap word list
+    /// (`translate::accents`).
+    pub fn split(&self, word: &str) -> (f32, Vec<&str>) {
+        let mut ids = Vec::new();
+        let score = self.viterbi(&format!("▁{word}"), &mut ids);
+        let piece = |i: u32| self.pieces[i as usize].as_str();
+        (score, ids.into_iter().map(piece).collect())
+    }
+
+    /// The best-scoring split of `s` into pieces, and its score.
+    fn viterbi(&self, s: &str, out: &mut Vec<u32>) -> f32 {
         let ends: Vec<usize> = (s.char_indices().map(|(i, _)| i).skip(1))
             .chain([s.len()])
             .collect();
@@ -118,6 +128,7 @@ impl Unigram {
             end = from;
         }
         out.extend(ids.into_iter().rev());
+        best[s.len()].map_or(0.0, |b| b.0)
     }
 
     /// Text of `ids`, special tokens left out; `▁` is a space.

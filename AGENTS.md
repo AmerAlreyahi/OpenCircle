@@ -1278,6 +1278,13 @@ production systems.
   xdg-desktop-portal (Screenshot, GlobalShortcuts). The GlobalShortcuts portal
   is missing on some desktops → fallback: user binds `opencircle capture` in
   their desktop's shortcut settings.
+- Windows OCR in another language drops accents (B-08, Win10 VM, en-US on 12-16 px pages: "Såbado",
+  "mahana", "müsica"; German mostly right). Translate (source "auto", page clearly es/fr/pt/de and not
+  Windows' language) keeps Windows' lines and respells words from the downloaded pair's tokenizer as a
+  word list (`translate::accents`): milliseconds, about half of the lost words back. A second read by
+  PP-OCR was tried and dropped: on the 4-core VM its helper timed out (3.57 s a page instead of 2.52 s).
+  A lost "installé" and a right "installe" are the same input: such pairs stay as read. No downloaded
+  pair = as read. Game screens, main mode's selection, Snip's copy and live translate are untouched.
 - `Windows.Media.Ocr` works unpackaged (no MSIX needed; benchmarked 2026-10-26: 90-335 ms
   per screen). It reads main mode's whole screen from the capture on (#62,
   `ocr/system.rs`, in the app's process; `ocr::route`); PP-OCRv5 stays for selections,

@@ -9,6 +9,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
+use super::accents;
 pub use super::lang::is_rtl;
 use super::lang::{self, Script};
 #[cfg(test)]
@@ -1168,6 +1169,28 @@ impl Real {
         let _ = send(&[], pair);
     }
 
+    /// Windows OCR's `lines` of a page in another language with their lost
+    /// accents back (`accents`; the downloaded pair's tokenizer is the word
+    /// list, no pair = as read).
+    fn accented(&self, lines: Vec<TextBlock>) -> Vec<TextBlock> {
+        let auto = self.source == lang::AUTO;
+        let tag = text_reading::system::language();
+        accents::restore(lines, auto, tag, |page| {
+            let target = self
+                .target
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            let target = target.as_deref().unwrap_or("en");
+            let route = mt::route(page, target).or_else(|| mt::route(page, "en"))?;
+            let words = route[0].tokenizer()?;
+            Some(Box::new(move |w: &str| {
+                let (score, pieces) = words.split(w);
+                (score, pieces.into_iter().map(String::from).collect())
+            }))
+        })
+    }
+
     /// `recognize` without the check for noise.
     fn read_page(&self, rgba: &[u8], width: u32, height: u32) -> Result<Vec<TextBlock>, OcrError> {
         if self.system() {
@@ -1204,7 +1227,7 @@ impl Real {
                         },
                     );
                 }
-                Ok(lines) => return Ok(lines),
+                Ok(lines) => return Ok(self.accented(lines)),
                 Err(e) => {
                     crate::log!("[opencircle] Windows OCR failed ({e}); PP-OCR reads")
                 }

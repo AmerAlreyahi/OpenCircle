@@ -273,6 +273,9 @@ its table test `main_mode_text_is_routed_to_the_right_reader`. An engine returns
 selectable, whoever read them; Windows' words become lines in `ocr::system::blocks`.
 Selections and one-shot translate call PP-OCR directly (`recognize_in_child`); live mode follows
 `ocr::route` too when Windows OCR reads its source language (`features/live_translate/screens/live_layer.rs` `Reader`, #56).
+On a page in another language than Windows OCR's (source "auto" only; es/fr/pt/de),
+`translate::accents` gives words their lost accents back from the downloaded pair's tokenizer (a word
+list; no second read). Without a downloaded pair nothing changes.
 Settings > Look & behaviour > Text reader (Windows only) sets the setting; its note about a missing
 Windows recognizer comes from `ocr::system::missing` (installed list x display language + translate
 source) and its button opens ms-settings:regionlanguage (nothing is installed by us).

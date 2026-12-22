@@ -7,6 +7,7 @@
 //! `pipeline::translate_frame` runs it once; live translate (`crate::live_core`,
 //! its engines in `live_translate::live`) per region whose text changed.
 
+mod accents;
 pub(crate) mod action;
 mod draw;
 pub use draw::Fonts;

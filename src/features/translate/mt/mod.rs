@@ -8,7 +8,7 @@
 //!
 //! Spike S7 (20 game lines, en->ar, this machine's CPU): about as good as
 //! Firefox's Bergamot model and opus-mt-tc-big, more literal than an AI model.
-mod unigram;
+pub(super) mod unigram;
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -769,6 +769,17 @@ impl Pair {
             "{OLD_DIR_PREFIX}{}",
             self.dir.strip_prefix(DIR_PREFIX).unwrap_or(self.dir)
         )
+    }
+
+    /// Its source language's tokenizer, if the pair is downloaded.
+    pub(super) fn tokenizer(&'static self) -> Option<unigram::Unigram> {
+        if self.missing_bytes() > 0 {
+            return None;
+        }
+        let dir = self.dir();
+        let spm = std::fs::read(dir.join(self.spm.name)).ok()?;
+        let vocab = std::fs::read(dir.join(self.vocab.name)).ok()?;
+        unigram::Unigram::load(&spm, &vocab).ok()
     }
 
     /// How many of its files are here at the pinned size (the decoder: v2 or
