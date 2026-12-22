@@ -30,11 +30,13 @@ audio and OpenCircle Studio (arrows, Enter and Esc work too); press and hold it
 goes to the nearer side and keeps its place. It is hidden during captures and over
 full-screen apps and games.
 
-Everywhere, Wayland included, the Start menu or app list also has a **Circle to
-Search** entry: pin it to the taskbar or dock and one tap opens the overlay (the
-same as `opencircle capture`). On Wayland there is no floating button, because
-apps can't place windows there; use the pinned entry. Run as an AppImage or a
-bare binary on Wayland, OpenCircle writes the entry itself.
+The Start menu or app list also has a **Circle to Search** entry (Windows Setup
+and Microsoft Store, `.deb`, `.rpm`, the one-command Linux install): pin it to
+the taskbar or dock and one tap opens the overlay (the same as
+`opencircle capture`). On Wayland there is no floating button, because apps
+can't place windows there; use the pinned entry. Run as an AppImage or a bare
+binary on Wayland, OpenCircle writes the entry itself. The Windows portable exe
+adds no entry.
 
 In any OpenCircle window: `F1` opens the **What can I do?** card (the core
 features with your own keys; `Esc` closes it). The tray menu has it too.

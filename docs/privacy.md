@@ -68,7 +68,8 @@ only to the server of the provider it belongs to. A remote server must use `http
   the chat's History drawer. Nothing in it is sent anywhere except as the
   context described above.
 - **Captures** are kept in memory. A screenshot is written to disk only when
-  you press Save and choose a place. **Steps** and a long capture's pieces are
+  you save it: **Save** (you choose the place) or **Save full screen**
+  (`Alt+Shift+S`, into your save folder). **Steps** and a long capture's pieces are
   memory only too. Copying puts the picture on the clipboard, where other apps
   (and Windows' clipboard history) can see it. **Settings > Privacy & data >
   Recent captures** (off by default) keeps the last 20 on this PC; turning it

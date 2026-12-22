@@ -163,6 +163,14 @@ to keep the screen usable:
 
 Games must be borderless or windowed (see below).
 
+## Accents in small text (Windows)
+
+Windows' own text reader can drop accents in small Spanish, French, Portuguese
+or German text. With **Source** on *Detect automatically*, when the page is in
+one of these and it is not Windows' display language, OpenCircle puts many of
+them back before translating, using the downloaded translation model's word
+list. It does not get them all, and a name may gain the accent it usually has.
+
 ## Glossary for a game
 
 A glossary is a short list of terms for one game: a name to keep as written, or

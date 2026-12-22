@@ -355,5 +355,14 @@ records, what was recorded so far is kept.
 **Save** (`Ctrl+S`) writes a PNG or JPEG where you choose, starting in the folder
 from **Settings > Capture > Saving**. Nothing is written to disk until you save.
 
+**Save full screen** (`Alt+Shift+S`) saves the screen under the mouse to that
+folder at once, with nothing to pick: see [Shortcuts](shortcuts.md#defaults).
+
 **Recent** (Settings > Privacy & data, off by default) keeps your last captures
 on this PC only; turning it off deletes them.
+
+## HDR screens (Windows)
+
+On a screen in HDR, snips, long captures, recordings and live pins keep the
+colours you see. The files are ordinary PNG, JPEG and MP4, so white and grey
+highlights brighter than your screen's normal white become plain white.

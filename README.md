@@ -67,6 +67,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 - Pick a window, an area or the full screen (several screens too); copy at the original size or drag it into another app.
 - Mark up: shapes, arrows, pen, text, callouts, numbered steps, spotlight, magnifier, Hide (frost or pixelate) and Redact.
 - Long capture, Steps strip, pins, colour picker, screen ruler, Share (Windows).
+- Save the full screen with one key (`Alt+Shift+S`); HDR screens keep their colours (Windows).
 - From the picked area: Copy text, Ask AI, Translate, Open in Studio.
 
 **Record** (`Alt+Shift+R` video, `Alt+Shift+M` sound)
@@ -87,7 +88,6 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 ## Coming soon
 
 **Next**
-- The whole app in Spanish, French, German and Portuguese.
 - Glass for the floating widgets.
 - Every feature compared with the tools people know, then polished to match what you expect.
 - Richer right-click menus and a tip for each feature.
