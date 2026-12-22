@@ -82,6 +82,16 @@ fn handle(from: Color, to: Color, light: bool) -> Handle {
     })
 }
 
+/// Frees the cached texture (Settings closed: nothing draws it until it opens again).
+pub fn forget() {
+    CACHE.take();
+}
+
+#[cfg(test)]
+pub(crate) fn cached() -> bool {
+    CACHE.with_borrow(Option::is_some)
+}
+
 /// The glow of the look `(from, to)`, centred across its box and `CENTRE_Y` down from the box's top.
 pub fn glow<'a, Message: 'a>(from: Color, to: Color) -> Element<'a, Message> {
     let picture = image(handle(from, to, themes::current().light))

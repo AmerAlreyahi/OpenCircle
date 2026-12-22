@@ -127,6 +127,19 @@ fn closing_settings_stops_a_playing_preview() {
     assert!(windows.settings.is_none());
 }
 
+/// F-03: About's glow texture does not outlive the Settings window.
+#[test]
+fn f03_closing_settings_frees_the_glow_picture() {
+    use crate::shared::kit::glow;
+    let mut windows = Windows::default();
+    let id = window::Id::unique();
+    windows.settings = Some((id, settings_state()));
+    let _ = glow::glow::<()>(iced::Color::WHITE, iced::Color::BLACK);
+    assert!(glow::cached());
+    let _ = windows.update(Msg::Closed(id));
+    assert!(!glow::cached());
+}
+
 #[test]
 fn one_settings_window_at_a_time() {
     let mut windows = Windows::default();

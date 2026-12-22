@@ -2497,6 +2497,7 @@ impl Windows {
                     self.id(Kind::Settings) == Some(id) || self.id(Kind::Onboarding) == Some(id);
 
                 if self.id(Kind::Settings) == Some(id) {
+                    crate::shared::kit::glow::forget(); // About's texture
                     // a Studio-row change still waiting behind a write in flight lands anyway
                     if let Some((_, mut state)) = self.settings.take()
                         && let Some(job) = state.studio_flush()
