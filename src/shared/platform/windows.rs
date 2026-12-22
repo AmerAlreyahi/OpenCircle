@@ -3,7 +3,7 @@
 //! The OS side of windows only: opacity, fades, the cut shape, capture exclusion.
 //! Which windows exist and what they show is `app::windows`.
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use iced::Size;
 use iced::Task;
@@ -159,6 +159,15 @@ pub struct Motion {
     pub rise: f32,
 }
 
+/// A window whose content moves by itself (the touch button's slices bloom out of it): no
+/// fade of the whole window over that.
+pub const INSTANT: Motion = Motion {
+    pace: motion::Pace {
+        open: (Duration::ZERO, motion::Curve::Out),
+        close: (Duration::ZERO, motion::Curve::In),
+    },
+    rise: 0.0,
+};
 /// Popups (pin, update card, live controller): the design's widget open/close.
 pub const POPUP: Motion = Motion {
     pace: motion::WIDGET,
@@ -767,12 +776,49 @@ pub fn hole<T: Send + 'static>(
 /// must never re-cut it to a whole rounded rectangle, a solid box over the area. It stays out of
 /// captures (`SEEN` is kept) and closes at once.
 pub fn pieces<T: Send + 'static>(id: window::Id, pieces: Vec<(i32, i32, u32, u32)>) -> Task<T> {
+    // nothing to cut where the window has its own alpha, and it must stay floating: `theme`
+    // clears the background of floating windows only, and an opaque one is presented the GDI
+    // way, which a DirectComposition window never shows (A-01: the slices were invisible)
+    if has_alpha(
+        cfg!(windows),
+        composing(),
+        PLAIN.lock().unwrap().contains(&id),
+    ) {
+        return Task::none();
+    }
     unfloat(id);
     window::run(id, move |w| {
         if let Ok(handle) = w.window_handle()
             && let Err(e) = super::shape::pieces(handle.as_raw(), &pieces)
         {
             crate::log!("[opencircle] window shape: {e}");
+        }
+    })
+    .discard()
+}
+
+/// Whether a floating window draws with per-pixel alpha through DirectComposition: on
+/// Windows, while the window shell gives new windows no redirection bitmap (`dcomp::prepare`),
+/// unless the window asked for a plain cut one.
+fn has_alpha(windows: bool, composing: bool, plain: bool) -> bool {
+    windows && composing && !plain
+}
+
+fn composing() -> bool {
+    #[cfg(windows)]
+    return iced_winit::NO_REDIRECTION.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(windows))]
+    false
+}
+
+/// The window `id` shows the still picture `rgba` (`size` physical px, premultiplied) as
+/// its face (`alpha_window::picture`; Windows only).
+pub fn picture<T: Send + 'static>(id: window::Id, size: (u32, u32), rgba: Vec<u8>) -> Task<T> {
+    window::run(id, move |w| {
+        if let Ok(handle) = w.window_handle()
+            && let Err(e) = super::alpha_window::picture(handle.as_raw(), size, &rgba)
+        {
+            crate::log!("[opencircle] window picture: {e}");
         }
     })
     .discard()
@@ -896,6 +942,19 @@ mod tests {
         assert!(!is_floating(id));
         assert_eq!(reshape::<()>(id).units(), 0, "the ring is not re-cut");
         assert!(!in_captures(id), "and stays out of captures");
+    }
+
+    /// A-01: cutting a DirectComposition window made it forget it was floating, so its
+    /// background turned opaque and nothing of it was shown.
+    #[test]
+    fn a01_a_window_with_its_own_alpha_is_never_cut() {
+        assert!(has_alpha(true, true, false), "the slices on Windows");
+        assert!(
+            !has_alpha(true, true, true),
+            "a plain window is cut (area border)"
+        );
+        assert!(!has_alpha(true, false, false), "no DirectComposition: cut");
+        assert!(!has_alpha(false, true, false), "X11 is cut");
     }
 
     #[test]

@@ -28,6 +28,8 @@ pub struct Menu {
     /// The touch button's (`touch`): drawn as slices around it.
     fan: Option<Fan>,
     bloom: Bloom,
+    /// The frames of this run of the slices, for the log.
+    pub frames: std::cell::RefCell<Vec<std::time::Instant>>,
     /// What runs once the slices are back in the button.
     leaving: Option<Entry>,
     /// Its window has had the keyboard: losing it now closes it.
@@ -71,6 +73,7 @@ impl Menu {
             update: None,
             fan: None,
             bloom: Bloom::default(),
+            frames: Default::default(),
             leaving: None,
             focused: false,
         }
@@ -92,9 +95,16 @@ impl Menu {
             update: None,
             fan: Some(fan),
             bloom: Bloom::default(),
+            frames: Default::default(),
             leaving: None,
             focused: false,
         }
+    }
+
+    /// How the menu's window comes and goes: the slices bloom by themselves.
+    pub fn motion(&self) -> crate::shared::platform::windows::Motion {
+        use crate::shared::platform::windows::{INSTANT, POPUP};
+        if self.is_touch() { INSTANT } else { POPUP }
     }
 
     pub fn is_touch(&self) -> bool {
@@ -122,6 +132,7 @@ impl Menu {
     /// A frame: `Some` once the slices are back, with what runs then.
     pub fn tick(&mut self, now: std::time::Instant) -> Option<Option<Entry>> {
         self.bloom.tick(now);
+        self.frames.borrow_mut().push(now);
         (self.bloom.closing() && !self.bloom.moving()).then_some(self.leaving)
     }
 
@@ -222,7 +233,7 @@ fn face(entry: Entry) -> (char, &'static str) {
         Entry::Snip => ('\u{e044}', t!(nav_snip)),
         Entry::RecordVideo => ('\u{e1a4}', t!(sn_mode_video)),
         Entry::RecordAudio => ('\u{e11b}', t!(sn_mode_audio)),
-        _ => ('\u{e0f9}', t!(cap_studio)),
+        _ => ('\u{e0f9}', t!(l_slice_studio)),
     }
 }
 
@@ -437,19 +448,28 @@ mod tests {
     fn a01_the_touch_menu_matches_its_golden_images() {
         use crate::shared::app_language::{self, Lang};
         golden::each_theme(|theme, failed| {
-            for lang in [Lang::En, Lang::De, Lang::Ar] {
+            use slices::Span::{Half, Up};
+            for (lang, span) in [
+                (Lang::En, Half),
+                (Lang::De, Half),
+                (Lang::Ar, Half),
+                (Lang::En, Up),
+                (Lang::De, Up),
+                (Lang::Ar, Up),
+            ] {
                 let _ar = (lang == Lang::Ar).then(crate::shared::kit::testing::arabic);
                 if lang != Lang::Ar {
                     app_language::set(lang);
                 }
                 let mut m = Menu::touch(Fan {
                     left: lang == Lang::Ar,
-                    span: slices::Span::Half,
+                    span,
                 });
                 let t0 = std::time::Instant::now();
                 m.tick(t0);
                 m.tick(t0 + slices::OPEN);
-                let file = format!("touch-menu-{}-{}", lang.code(), theme.id);
+                let corner = if span == Up { "corner-" } else { "" };
+                let file = format!("touch-menu-{corner}{}-{}", lang.code(), theme.id);
                 failed.extend(golden::check("screens", &file, m.size(), &[1.0], || {
                     view(&m)
                 }));

@@ -8702,6 +8702,13 @@ strings! {
         | "Studio"
         | "Studio"
         | "Studio";
+    // the touch button's slice (Arabic says it in one word there)
+    l_slice_studio: "Studio"
+        | "الاستوديو"
+        | "Studio"
+        | "Studio"
+        | "Studio"
+        | "Studio";
     cap_studio_d: "The full editor"
         | "المحرر الكامل"
         | "El editor completo"

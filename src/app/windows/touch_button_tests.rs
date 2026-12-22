@@ -1,5 +1,6 @@
 //! A-01: the touch button's gestures, place and life. The screens are the test's own.
 use iced::touch::{Event as Touch, Finger};
+use iced::widget::button::Status;
 use iced::{Event, Point, mouse, window};
 
 use super::super::Msg as Windows_;
@@ -156,6 +157,42 @@ fn a01_tap_hold_and_drag_are_told_apart() {
         lost(w, 6);
         hold(w);
         assert_eq!((menu(w), w.take_tap()), (None, None), "cancelled");
+    });
+}
+
+/// A-01: the button's picture (Windows' smooth face) is painted as it opens and again only
+/// when what it shows changes.
+#[test]
+fn a01_the_button_picture_follows_its_state() {
+    with(None, &[MAIN], |w| {
+        let state = |w: &Windows| w.touch.painted.map(|(s, px, _)| (s, px));
+        assert_eq!(state(w), Some((Status::Active, 52)));
+        assert!(
+            w.touch_face().is_none(),
+            "nothing changed: not painted again"
+        );
+        down(w, 1, 20.0, 20.0);
+        let (_, px, face) = w.touch_face().expect("pressed: painted again");
+        assert_eq!(state(w), Some((Status::Pressed, 52)));
+        // a smooth edge: the corner is clear, the rim partly so
+        assert_eq!((face.len() as u32, face[3]), (px * px * 4, 0));
+        assert!(
+            face.as_chunks::<4>()
+                .0
+                .iter()
+                .any(|p| p[3] > 0 && p[3] < 255)
+        );
+    });
+}
+
+/// A-01: the bloom is the only motion: the slices' window itself doesn't fade over it.
+#[test]
+fn a01_the_slices_window_does_not_fade_over_the_bloom() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        menu(w).expect("the slices");
+        let how = w.tray_menu.as_ref().map(|(_, m)| m.motion()).expect("up");
+        assert_eq!(how.pace.open.0, std::time::Duration::ZERO);
     });
 }
 

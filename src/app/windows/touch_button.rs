@@ -152,9 +152,14 @@ pub struct Button {
     dim: bool,
     /// Counts the presses: an older hold timer is dropped.
     holds: u32,
+    /// What the window's picture shows (Windows: its face is a picture, `picture`).
+    painted: Option<Look>,
     /// When the menu last lost the focus: the tap that took it away reopens nothing.
     menu_lost: Option<Instant>,
 }
+
+/// All that changes the button's picture: its state, its px and the theme.
+type Look = (Status, u32, &'static str);
 
 /// The screen the button is on: the one at `wanted`, else the primary one.
 fn screen_of(places: &[Place], wanted: Option<(i32, i32)>) -> Option<Place> {
@@ -290,7 +295,45 @@ impl Windows {
             None if wanted => self.open_touch(),
             _ => Task::none(),
         };
-        Task::batch([menu, task])
+        let painted = self.paint_touch();
+        Task::batch([menu, task, painted])
+    }
+
+    fn touch_status(&self) -> Status {
+        match (self.touch.press.is_some(), self.touch.over) {
+            (true, _) => Status::Pressed,
+            (false, true) => Status::Hovered,
+            _ => Status::Active,
+        }
+    }
+
+    /// Windows: the button's face is a picture with its own alpha, so its edge is smooth at no
+    /// cost in memory; drawn again only when what it shows changed. (X11 with a compositor
+    /// blends the window itself; without one it stays cut.)
+    fn paint_touch(&mut self) -> Task<Windows_> {
+        match self.touch_face() {
+            Some((id, px, face)) => os::picture(id, (px, px), face),
+            None => Task::none(),
+        }
+    }
+
+    /// The picture to show, if it isn't the one painted last.
+    fn touch_face(&mut self) -> Option<(window::Id, u32, Vec<u8>)> {
+        let Some(s) = self.touch.shown.filter(|_| cfg!(windows) || cfg!(test)) else {
+            self.touch.painted = None;
+            return None;
+        };
+        let px = (s.d * s.scale).round() as u32;
+        let look = (
+            self.touch_status(),
+            px,
+            crate::shared::kit::themes::current().id,
+        );
+        if self.touch.painted.replace(look) == Some(look) {
+            return None;
+        }
+        let face = touch_disc::<()>(s.d, look.0);
+        Some((s.id, px, crate::app::offscreen::alone(face, px, s.scale)))
     }
 
     /// The screens and the window in front, looked at.
@@ -348,6 +391,14 @@ impl Windows {
             at: place,
         });
         (self.touch.press, self.touch.over, self.touch.dim) = (None, false, false);
+        // its face is painted before it shows (a paint asked before the window exists is lost)
+        self.touch.painted = None;
+        let open = match self.touch_face() {
+            Some((_, px, face)) => {
+                open.then(move |id| os::picture(id, (px, px), face.clone()).chain(Task::done(id)))
+            }
+            None => open,
+        };
         Task::batch([
             // (showing it rewrites the window's style: never-activated is asked again after)
             spawn::placed(id, open, Some(place), POPUP)
@@ -402,12 +453,7 @@ impl Windows {
 
     pub(super) fn touch_view(&self, window: window::Id) -> Option<Element<'_, Windows_>> {
         let s = self.touch.shown.filter(|s| s.id == window)?;
-        let status = match (self.touch.press.is_some(), self.touch.over) {
-            (true, _) => Status::Pressed,
-            (false, true) => Status::Hovered,
-            _ => Status::Active,
-        };
-        Some(touch_disc(s.d, status))
+        Some(touch_disc(s.d, self.touch_status()))
     }
 
     /// Touched: whole again, and the idle time starts over.

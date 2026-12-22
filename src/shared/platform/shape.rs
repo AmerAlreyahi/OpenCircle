@@ -527,6 +527,9 @@ pub fn no_backdrop(handle: RawWindowHandle, transparent: bool) {
 }
 
 #[cfg(windows)]
+pub(super) use win::keep_layered;
+
+#[cfg(windows)]
 mod win {
     use super::corner;
     use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -880,22 +883,35 @@ mod win {
     /// A layered window (style set once) at `alpha`; GDI still paints into it
     /// as before (the system keeps its picture) and its region still cuts it.
     /// A colour key already set (the live controller) stays.
+    /// From now on `hwnd` stays layered whatever styles winit writes (`wndproc`).
+    pub(crate) fn keep_layered(hwnd: isize) -> Result<(), String> {
+        // SAFETY: a property of ours on a live window of this process.
+        unsafe {
+            SetPropW(
+                HWND(hwnd as *mut _),
+                LAYERED,
+                Some(HANDLE(std::ptr::dangling_mut())),
+            )
+        }
+        .map_err(|e| e.to_string())
+    }
+
     pub fn opacity(hwnd: isize, alpha: f32) -> Result<(), String> {
         use windows::Win32::Foundation::COLORREF;
         use windows::Win32::UI::WindowsAndMessaging::{
             GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY,
             SetLayeredWindowAttributes,
         };
-        let hwnd = HWND(hwnd as *mut _);
         let alpha = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
+        if crate::shared::platform::alpha_window::is_picture(hwnd) {
+            return crate::shared::platform::alpha_window::picture_alpha(hwnd, alpha);
+        }
+        let hwnd = HWND(hwnd as *mut _);
         // SAFETY: `hwnd` is a live window of this process (the UI's raw handle);
         // these calls only read and change its extended style, its alpha and
         // a property of ours.
         unsafe {
-            if GetPropW(hwnd, LAYERED).is_invalid() {
-                SetPropW(hwnd, LAYERED, Some(HANDLE(std::ptr::dangling_mut())))
-                    .map_err(|e| e.to_string())?;
-            }
+            keep_layered(hwnd.0 as isize)?;
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let (mut key, mut flags) = (COLORREF(0), LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
             if ex & WS_EX_LAYERED.0 as isize == 0 {
@@ -1035,6 +1051,10 @@ mod win {
     }
 
     fn cut(hwnd: HWND, max_radius: f32) -> Result<(), String> {
+        // its picture has the alpha (`alpha_window::picture`): a cut would jag its edge
+        if crate::shared::platform::alpha_window::is_picture(hwnd.0 as isize) {
+            return Ok(());
+        }
         // per-pixel alpha (DirectComposition, `super::super::dcomp`): the renderer draws the
         // rounded corners and nothing is cut, except a panel's edge
         if crate::shared::platform::dcomp::is_dcomp(hwnd.0 as isize)

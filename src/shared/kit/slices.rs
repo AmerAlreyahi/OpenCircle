@@ -62,7 +62,7 @@ impl Fan {
         match self.span {
             Span::Half => (len(82.0), len(190.0)),
             // (narrower slices: further out, so icons and names still fit)
-            Span::Up | Span::Down => (len(190.0), len(284.0)),
+            Span::Up | Span::Down => (len(230.0), len(324.0)),
         }
     }
 

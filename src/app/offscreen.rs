@@ -40,6 +40,14 @@ pub fn paint<Message>(
         .collect()
 }
 
+/// `view` alone on a clear ground, `px` physical px square over `scale`: RGBA, premultiplied
+/// (a floating widget's still face).
+pub fn alone<Message>(view: Element<'_, Message>, px: u32, scale: f32) -> Vec<u8> {
+    kit::text::load();
+    let mut renderer = iced::Renderer::new(kit::text::ui_font(), iced::Pixels(16.0));
+    paint(view, &mut renderer, (px, px), scale, Color::TRANSPARENT)
+}
+
 /// `frame` with `layers` (laid out at its logical size) drawn over it.
 /// `None` if it isn't an RGBA picture.
 pub fn over<Message>(

@@ -1885,6 +1885,7 @@ impl Windows {
             Some((id, _)) => window::close(id),
             None => Task::none(),
         };
+        let how = menu.motion();
         let (id, open) = host::open(
             WidgetKind::TrayMenu,
             window::Settings {
@@ -1894,7 +1895,7 @@ impl Windows {
                 ..window::Settings::default()
             },
             tray_menu::RADIUS,
-            POPUP,
+            how,
         );
         self.tray_menu = Some((id, menu));
         // the exact place in physical px, whatever scale iced moved the window at
@@ -2420,7 +2421,19 @@ impl Windows {
             }
             // A click outside it (or Alt+Tab): the menu goes, like the OS's.
             Msg::MenuTick(now) => {
-                if let Some(entry) = self.tray_menu.as_mut().and_then(|(_, m)| m.tick(now)) {
+                let Some((_, menu)) = self.tray_menu.as_mut() else {
+                    return Task::none();
+                };
+                let done = menu.tick(now);
+                // the run's frame gaps, for the log (the VM's frame budget)
+                if !menu.moving() {
+                    let what = match menu.closing() {
+                        true => "slices-closing",
+                        false => "slices-opening",
+                    };
+                    crate::app::log_gaps(what, &menu.frames);
+                }
+                if let Some(entry) = done {
                     return self.leave_tray_menu(entry);
                 }
             }
