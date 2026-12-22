@@ -163,7 +163,9 @@ impl Windows {
         let base = spot.unwrap_or_else(|| default_at(closed));
         bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
         let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
-        let held = spot::inside(held, size, work);
+        // (kept inside by the whole px the window takes: at 150 % an odd width is half a px more)
+        let taken = |side: f32| (side * scale).ceil() / scale;
+        let held = spot::inside(held, Size::new(taken(size.width), taken(size.height)), work);
         match &mut self.record_bar {
             Some((id, shown)) => {
                 let resized = self.record_bar_size != size;

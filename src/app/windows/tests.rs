@@ -2643,12 +2643,16 @@ mod k3_drag_and_memory {
     /// K3-4: a bar left past every screen's edge comes back onto SOME screen, not the recording's.
     #[test]
     fn k3_4_a_spot_past_every_edge_is_kept_on_some_screen() {
-        let (mut w, screen) = recording(A);
-        w.record_spot = Some((9000, 9000));
-        let _ = w.show_record_bar(Bar::new(false), screen, None);
-        let p = last(w.record_bar_window().unwrap());
-        assert!(p.origin.0 + (p.px.0 as i32) <= 1920 + 2880, "{p:?}");
-        assert!(p.origin.1 + (p.px.1 as i32) <= 1620, "{p:?}");
+        // (the bar is as wide as its words: at some of these scales it ends on a part of a px)
+        for scale in [1.1, 1.25, 1.3, 1.35, 1.5, 1.7, 1.75] {
+            let (mut w, screen) = recording(A);
+            test_screens(vec![A, Place { scale, ..B }], None);
+            w.record_spot = Some((9000, 9000));
+            let _ = w.show_record_bar(Bar::new(false), screen, None);
+            let p = last(w.record_bar_window().unwrap());
+            assert!(p.origin.0 + (p.px.0 as i32) <= 1920 + 2880, "{p:?}");
+            assert!(p.origin.1 + (p.px.1 as i32) <= 1620, "{p:?}");
+        }
     }
 }
 
