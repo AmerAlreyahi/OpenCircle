@@ -310,38 +310,25 @@ mod win {
     use std::sync::mpsc::Sender;
 
     use windows::Foundation::TypedEventHandler;
-    use windows::Graphics::Capture::{
-        Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
-    };
-    use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
     use windows::Graphics::DirectX::DirectXPixelFormat;
-    use windows::Graphics::SizeInt32;
-    use windows::Win32::Foundation::{HMODULE, HWND, POINT, RECT};
-    use windows::Win32::Graphics::Direct3D::{
-        D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
-    };
+    use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Direct3D11::{
-        D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
-        D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-        D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+        D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+        D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext,
+        ID3D11Texture2D,
     };
     use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
     use windows::Win32::Graphics::Dxgi::Common::{
         DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
     };
-    use windows::Win32::Graphics::Dxgi::IDXGIDevice;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
-    use windows::Win32::System::WinRT::Direct3D11::{
-        CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
-    };
-    use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
     use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsWindow};
-    use windows::core::{IInspectable, Interface, factory};
+    use windows::core::IInspectable;
 
     use super::{Geom, Pick, Wake};
     use crate::shared::picture::Crop;
-    use crate::shared::platform::capture::{hdr, win_hdr};
+    use crate::shared::platform::capture::{hdr, win_hdr, win_wgc};
 
     /// 8-bit frames; on an HDR screen (H-01) scRGB half floats, made 8-bit by `hdr`.
     fn format(white: Option<f32>) -> DirectXPixelFormat {
@@ -353,11 +340,11 @@ mod win {
 
     /// The SDR white level of the screen the window is on, if that screen is in HDR.
     fn white(window: isize) -> Option<f32> {
-        let (x, y, w, h) = geom(window).ok()?.frame;
-        win_hdr::sdr_white(x + (w / 2) as i32, y + (h / 2) as i32)
+        match win_hdr::screen(geom(window).ok()?.frame) {
+            hdr::Screen::Hdr(white) => Some(white),
+            hdr::Screen::Sdr | hdr::Screen::Unknown => None,
+        }
     }
-    /// Two buffers: one being read, one the next change lands in.
-    const BUFFERS: i32 = 2;
 
     fn log_white(white: Option<f32>) {
         if let Some(white) = white {
@@ -406,38 +393,15 @@ mod win {
         }
     }
 
-    fn device(kind: D3D_DRIVER_TYPE) -> windows::core::Result<(ID3D11Device, ID3D11DeviceContext)> {
-        let (mut device, mut context) = (None, None);
-        // SAFETY: out pointers to locals; no adapter (the driver type picks).
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                kind,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )?;
-        }
-        Ok((device.unwrap(), context.unwrap()))
-    }
-
-    /// One window's capture: its frame pool and session, and the texture the
-    /// picked part is copied to for reading.
+    /// One window's capture: the session, and the texture the picked part is copied to
+    /// for reading.
     pub struct Capture {
         device: ID3D11Device,
         context: ID3D11DeviceContext,
-        d3d: IDirect3DDevice,
-        pool: Direct3D11CaptureFramePool,
-        session: GraphicsCaptureSession,
-        size: SizeInt32,
+        wgc: win_wgc::Wgc,
         staging: Option<(ID3D11Texture2D, u32, u32)>,
         /// What the pool's frames are made for (`white`).
         white: Option<f32>,
-        _item: GraphicsCaptureItem,
     }
 
     impl Capture {
@@ -445,53 +409,31 @@ mod win {
         /// its closing too (`Wake::Closed`).
         pub fn start(window: isize, wake: Sender<Wake>) -> Result<Capture, String> {
             let err = |e: windows::core::Error| e.message();
-            // A GPU-less PC (the test VM) has only WARP.
-            let (device, context) = device(D3D_DRIVER_TYPE_HARDWARE)
-                .or_else(|_| device(D3D_DRIVER_TYPE_WARP))
-                .map_err(err)?;
-            let dxgi: IDXGIDevice = device.cast().map_err(err)?;
-            // SAFETY: a live DXGI device of ours.
-            let inspectable: IInspectable =
-                unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }.map_err(err)?;
-            let d3d: IDirect3DDevice = inspectable.cast().map_err(err)?;
-            let interop =
-                factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().map_err(err)?;
-            // SAFETY: a window handle; a dead one fails.
-            let item: GraphicsCaptureItem =
-                unsafe { interop.CreateForWindow(HWND(window as *mut c_void)) }.map_err(err)?;
-            let size = item.Size().map_err(err)?;
+            let (device, context) = win_wgc::device().map_err(err)?;
+            let item = win_wgc::window_item(window).map_err(err)?;
             let white = white(window);
             log_white(white);
-            let pool =
-                Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, format(white), BUFFERS, size)
-                    .map_err(err)?;
-            let session = pool.CreateCaptureSession(&item).map_err(err)?;
-            // Windows 10 2004+ / 11: no pointer in the pin, no yellow border
-            // (a Windows 10 that can't drop the border keeps it).
-            let _ = session.SetIsCursorCaptureEnabled(false);
-            let _ = session.SetIsBorderRequired(false);
+            let wgc = win_wgc::Wgc::new(&device, item, format(white)).map_err(err)?;
             let frames = wake.clone();
-            pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
-                let _ = frames.send(Wake::Frame);
-                Ok(())
-            }))
-            .map_err(err)?;
-            item.Closed(&TypedEventHandler::new(move |_, _| {
-                let _ = wake.send(Wake::Closed);
-                Ok(())
-            }))
-            .map_err(err)?;
-            session.StartCapture().map_err(err)?;
+            (wgc.pool)
+                .FrameArrived(&TypedEventHandler::new(move |_, _| {
+                    let _ = frames.send(Wake::Frame);
+                    Ok(())
+                }))
+                .map_err(err)?;
+            (wgc.item)
+                .Closed(&TypedEventHandler::<_, IInspectable>::new(move |_, _| {
+                    let _ = wake.send(Wake::Closed);
+                    Ok(())
+                }))
+                .map_err(err)?;
+            wgc.start().map_err(err)?;
             Ok(Capture {
                 device,
                 context,
-                d3d,
-                pool,
-                session,
-                size,
+                wgc,
                 staging: None,
                 white,
-                _item: item,
             })
         }
 
@@ -501,34 +443,23 @@ mod win {
             // moved to another screen, or HDR switched: frames of the other kind from now
             let now = white(window);
             if now != self.white {
-                self.pool
-                    .Recreate(&self.d3d, format(now), BUFFERS, self.size)
-                    .map_err(err)?;
+                self.wgc.recreate(format(now), self.wgc.size).map_err(err)?;
                 (self.white, self.staging) = (now, None);
                 log_white(now);
                 return Ok(None);
             }
-            let mut newest = None;
-            while let Ok(frame) = self.pool.TryGetNextFrame() {
-                if let Some(old) = newest.replace(frame) {
-                    let _ = old.Close();
-                }
-            }
-            let Some(frame) = newest else {
+            let Some(frame) = self.wgc.newest() else {
                 return Ok(None);
             };
             let read = self.read_frame(&frame, window, pick);
             let _ = frame.Close();
             // a resized window: the pool follows (the next frame has the new size)
             if let Ok(size) = frame.ContentSize()
-                && (size.Width, size.Height) != (self.size.Width, self.size.Height)
+                && size != self.wgc.size
                 && size.Width > 0
                 && size.Height > 0
             {
-                self.pool
-                    .Recreate(&self.d3d, format(self.white), BUFFERS, size)
-                    .map_err(err)?;
-                self.size = size;
+                self.wgc.recreate(format(self.white), size).map_err(err)?;
             }
             read
         }
@@ -540,13 +471,18 @@ mod win {
             pick: &Pick,
         ) -> Result<Option<Crop>, String> {
             let err = |e: windows::core::Error| e.message();
-            let access: IDirect3DDxgiInterfaceAccess =
-                frame.Surface().map_err(err)?.cast().map_err(err)?;
-            // SAFETY: the frame's surface is a D3D11 texture of our device.
-            let texture: ID3D11Texture2D = unsafe { access.GetInterface() }.map_err(err)?;
+            let texture = win_wgc::texture(frame).map_err(err)?;
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             // SAFETY: out pointer to a local.
             unsafe { texture.GetDesc(&mut desc) };
+            // (a frame of before a switch: never copied into the other format)
+            let want = match self.white {
+                Some(_) => hdr::Kind::Hdr,
+                None => hdr::Kind::Sdr,
+            };
+            if hdr::frame_kind(desc.Format.0) != Some(want) {
+                return Ok(None);
+            }
             let content = frame.ContentSize().map_err(err)?;
             let content = (
                 (content.Width.max(0) as u32).min(desc.Width),
@@ -633,13 +569,6 @@ mod win {
                     rgba,
                 }))
             }
-        }
-    }
-
-    impl Drop for Capture {
-        fn drop(&mut self) {
-            let _ = self.session.Close();
-            let _ = self.pool.Close();
         }
     }
 }

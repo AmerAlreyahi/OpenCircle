@@ -1,8 +1,8 @@
 //! The Windows side of HDR capture (`hdr.rs`): which screens are in HDR and their SDR white
-//! level (followed while the app runs), the still grab through xcap's HDR duplication, and
-//! the GPU conversion of duplicated frames (`hdr.hlsl`).
-//! The screen lookup and the white level query follow Piik's `capture/sdr.rs`
-//! (MIT, Copyright (c) 2026 TNTcraft and Piik contributors; docs/NOTICE.md).
+//! level (followed while the app runs), and the GPU conversion of FP16 frames (`hdr.hlsl`).
+//! The screen list kept until DXGI says it changed, and the white level query, are adapted
+//! from Piik's `capture/sdr.rs` (MIT, Copyright (c) 2026 TNTcraft and Piik contributors;
+//! docs/NOTICE.md). The conversion is OpenCircle's own.
 use std::sync::{Mutex, OnceLock};
 
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
@@ -18,7 +18,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
 use windows::core::{Interface, s};
 
-use super::hdr::{self, Display};
+use super::hdr::{self, Display, Screen};
 
 /// The screens as DXGI had them when `factory` was made; it stops being current when a
 /// display is added, removed or changes its mode (HDR on or off too).
@@ -69,23 +69,49 @@ fn screens() -> windows::core::Result<Screens> {
     }
 }
 
-/// The SDR white level in nits of the screen at that desktop point, if it is in HDR. Cheap on
-/// every other screen: the list is kept until DXGI says it changed. The level is asked each
-/// time (the user's slider changes it without any other sign).
-pub fn sdr_white(x: i32, y: i32) -> Option<f32> {
-    static SCREENS: Mutex<Option<Screens>> = Mutex::new(None);
+static SCREENS: Mutex<Option<Screens>> = Mutex::new(None);
+
+/// The screen list, made again only when DXGI says it is no longer current.
+fn current() -> std::sync::MutexGuard<'static, Option<Screens>> {
     let mut kept = SCREENS.lock().unwrap_or_else(|e| e.into_inner());
     // SAFETY: a plain query on our factory.
     if !(kept.as_ref()).is_some_and(|s| unsafe { s.factory.IsCurrent().as_bool() }) {
-        *kept = screens().map_err(|e| hdr::failed(&e.message())).ok();
+        *kept = screens()
+            .map_err(|e| hdr::failed("screen list", &e.message()))
+            .ok();
     }
-    let s = kept.as_ref()?;
-    let at = hdr::hdr_at(&s.displays, x, y)?;
-    Some(white_level(&s.names[at]))
+    kept
 }
 
-/// The user's "SDR content brightness" on the screen named `device`, in nits (80 if unknown).
-fn white_level(device: &[u16; 32]) -> f32 {
+/// Lists the screens before anything is captured, and again soon after a display change, so
+/// no capture waits for it.
+// ponytail: a look every 3 s (`IsCurrent` is a flag read); a WM_DISPLAYCHANGE window if it
+// ever shows up in a profile.
+pub fn warm() {
+    std::thread::spawn(|| {
+        loop {
+            drop(current());
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
+}
+
+/// What the screen holding most of the middle of `area` (physical desktop px) is. Cheap on
+/// an SDR screen; on an HDR one the white level is asked each time (the user's slider changes
+/// it without any other sign).
+pub fn screen((x, y, w, h): (i32, i32, u32, u32)) -> Screen {
+    let kept = current();
+    let Some(s) = kept.as_ref() else {
+        return Screen::Sdr;
+    };
+    match hdr::hdr_at(&s.displays, x + (w / 2) as i32, y + (h / 2) as i32) {
+        None => Screen::Sdr,
+        Some(at) => white_level(&s.names[at]).map_or(Screen::Unknown, Screen::Hdr),
+    }
+}
+
+/// The user's "SDR content brightness" on the screen named `device`, in nits.
+fn white_level(device: &[u16; 32]) -> Option<f32> {
     use windows::Win32::Devices::Display::{
         DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
         DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
@@ -93,31 +119,37 @@ fn white_level(device: &[u16; 32]) -> f32 {
         DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS,
         QueryDisplayConfig,
     };
-    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
     let level = || -> Option<u32> {
         // SAFETY: each call gets buffers of the sizes asked just before, and request
         // structures whose header says their own type and size.
         unsafe {
-            let (mut paths, mut modes) = (0, 0);
-            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes)
-                != ERROR_SUCCESS
-            {
-                return None;
+            // (the display list can change between the two calls: asked again)
+            let mut path = Vec::new();
+            for _ in 0..5 {
+                let (mut paths, mut modes) = (0, 0);
+                if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut paths, &mut modes)
+                    != ERROR_SUCCESS
+                {
+                    return None;
+                }
+                path = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
+                let mut mode = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
+                let status = QueryDisplayConfig(
+                    QDC_ONLY_ACTIVE_PATHS,
+                    &mut paths,
+                    path.as_mut_ptr(),
+                    &mut modes,
+                    mode.as_mut_ptr(),
+                    None,
+                );
+                path.truncate(paths as usize);
+                match status {
+                    ERROR_SUCCESS => break,
+                    ERROR_INSUFFICIENT_BUFFER => path.clear(),
+                    _ => return None,
+                }
             }
-            let mut path = vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize];
-            let mut mode = vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize];
-            if QueryDisplayConfig(
-                QDC_ONLY_ACTIVE_PATHS,
-                &mut paths,
-                path.as_mut_ptr(),
-                &mut modes,
-                mode.as_mut_ptr(),
-                None,
-            ) != ERROR_SUCCESS
-            {
-                return None;
-            }
-            path.truncate(paths as usize);
             for path in &path {
                 let mut name = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
                 name.header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
@@ -146,26 +178,6 @@ fn white_level(device: &[u16; 32]) -> f32 {
         }
     };
     hdr::white_nits(level().unwrap_or(0))
-}
-
-/// One HDR screen (`rect`, physical desktop px) as RGBA, through xcap's HDR duplication and
-/// our conversion (xcap's own clips highlights). Fails while this process already duplicates
-/// that screen (a recording).
-pub fn grab((x, y, w, h): (i32, i32, u32, u32)) -> Result<Vec<u8>, String> {
-    let started = std::time::Instant::now();
-    let err = |e: xcap::XCapError| e.to_string();
-    let monitor = xcap::Monitor::from_point(x + (w / 2) as i32, y + (h / 2) as i32).map_err(err)?;
-    let frame = monitor.capture_image_hdr().map_err(err)?;
-    if (frame.width(), frame.height()) != (w, h) {
-        return Err(format!("a {}x{} frame", frame.width(), frame.height()));
-    }
-    let (row, white) = (w as usize * 6, frame.sdr_white_nits());
-    let rgba = hdr::to_sdr(frame.as_bytes(), row, 6, (w, h), white).ok_or("a short frame")?;
-    crate::log!(
-        "[opencircle] grab: HDR screen {w}x{h}, SDR white {white:.0} nits, {} ms",
-        started.elapsed().as_millis()
-    );
-    Ok(rgba)
 }
 
 /// The shader, compiled once per run (Windows' own d3dcompiler_47.dll).

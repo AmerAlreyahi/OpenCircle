@@ -302,6 +302,9 @@ fn main() -> ExitCode {
     });
     crate::shared::config::set_current(config);
     let _tray = crate::shared::platform::tray::start(tx.clone());
+    // the screen list an HDR check reads, made before the first capture needs it
+    #[cfg(windows)]
+    crate::shared::platform::capture::win_hdr::warm();
     crate::shared::platform::package::register_restart();
     crate::shared::update::start(tx.clone());
 

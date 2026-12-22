@@ -7,6 +7,7 @@
 pub mod cursor;
 pub mod frames;
 pub mod hdr;
+mod kept;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(target_os = "linux")]
@@ -28,6 +29,8 @@ use x11 as platform;
 pub(crate) mod win;
 #[cfg(windows)]
 pub(crate) mod win_hdr;
+#[cfg(windows)]
+pub(crate) mod win_wgc;
 #[cfg(windows)]
 use win as platform;
 /// What the portal's response 1 says (the user closed its dialog): `CaptureError::is_cancel`.

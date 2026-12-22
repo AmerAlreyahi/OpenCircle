@@ -22,8 +22,9 @@ use std::time::Duration;
 /// Where the frames of one area come from.
 pub struct Frames {
     region: (i32, i32, u32, u32),
+    /// The duplication, made again when it is lost (`kept.rs`).
     #[cfg(windows)]
-    dup: Option<super::win::Duplication>,
+    dup: super::kept::Kept<super::win::Duplication>,
     #[cfg(target_os = "linux")]
     cast: Option<super::screencast::Cast>,
     #[cfg(target_os = "linux")]
@@ -49,9 +50,14 @@ impl Frames {
     pub fn open_recording(region: (i32, i32, u32, u32), pointer: bool) -> Frames {
         let _ = pointer;
         #[cfg(windows)]
-        let (dup, why) = match super::win::Duplication::start(region) {
-            Ok(dup) => (Some(dup), None),
-            Err(e) => (None, Some(e)),
+        let (dup, why) = {
+            let screen = super::win_hdr::screen(region);
+            let (dup, why) = match open_screen(region, screen) {
+                Ok(dup) => (Some(dup), None),
+                Err(e) => (None, Some(e)),
+            };
+            let now = std::time::Instant::now();
+            (super::kept::Kept::new(now, screen, dup), why)
         };
         #[cfg(target_os = "linux")]
         let (cast, shm, why) = match super::wayland_session() {
@@ -139,7 +145,7 @@ impl Frames {
     /// input check, no period needed).
     pub fn fast(&self) -> bool {
         #[cfg(windows)]
-        return self.dup.is_some();
+        return self.dup.get().is_some();
         #[cfg(target_os = "linux")]
         return self.cast.is_some();
         #[cfg(not(any(windows, target_os = "linux")))]
@@ -151,23 +157,25 @@ impl Frames {
     /// grab (duplication only says what changes).
     pub fn next(&mut self, wait: Duration) -> io::Result<Option<Vec<u8>>> {
         let first = std::mem::take(&mut self.first);
-        // (an HDR screen starts from the duplication too: a grab of it is washed out. Its
-        // first frame may take longer; without one the grab follows)
+        // (an HDR screen starts from the duplication too: a grab of it is washed out)
         #[cfg(windows)]
-        if let Some(dup) = &mut self.dup
-            && (!first || dup.hdr())
         {
-            let wait = match first {
-                true => wait.max(Duration::from_millis(500)),
-                false => wait,
-            };
-            match dup.next(wait.as_millis().min(u32::MAX as u128) as u32) {
-                Ok(None) if first => {}
-                Ok(frame) => return Ok(frame),
-                Err(e) => {
-                    crate::log!("[opencircle] screen frames stopped ({e}); grabs");
-                    (self.why, self.dup) = (Some(e), None);
+            if let Some(dup) = self.duplication()
+                && (!first || dup.hdr())
+            {
+                let wait = match first {
+                    true => wait.max(super::win::FIRST_FRAME),
+                    false => wait,
+                };
+                match dup.next(wait.as_millis().min(u32::MAX as u128) as u32) {
+                    Ok(None) if first => {}
+                    Ok(frame) => return Ok(frame),
+                    Err(e) => self.lost(e),
                 }
+            }
+            if self.dup.hold(std::time::Instant::now()) {
+                std::thread::sleep(wait.min(Duration::from_millis(50)));
+                return Ok(None);
             }
         }
         let _ = (first, wait);
@@ -199,7 +207,42 @@ impl Frames {
                 }
             }
         }
-        grab_area(self.region).map(Some)
+        match grab_area(self.region) {
+            // (an HDR screen's interruption the ordinary grab can't see through, such as the
+            // secure desktop: the last frame stands until the duplication is back)
+            #[cfg(windows)]
+            Err(_) if !first && !self.dup.sdr() => Ok(None),
+            grabbed => grabbed.map(Some),
+        }
+    }
+
+    /// The duplication to read now, opened again when it was lost or the screen changed.
+    #[cfg(windows)]
+    fn duplication(&mut self) -> Option<&mut super::win::Duplication> {
+        let (region, why) = (self.region, &mut self.why);
+        let now = std::time::Instant::now();
+        self.dup.source(
+            now,
+            || super::win_hdr::screen(region),
+            |screen| match open_screen(region, screen) {
+                Ok(dup) => {
+                    crate::log!("[opencircle] screen frames again");
+                    *why = None;
+                    Some(dup)
+                }
+                Err(e) => {
+                    *why = Some(e);
+                    None
+                }
+            },
+        )
+    }
+
+    #[cfg(windows)]
+    fn lost(&mut self, why: String) {
+        crate::log!("[opencircle] screen frames stopped ({why}); trying again");
+        self.why = Some(why);
+        self.dup.lost(std::time::Instant::now());
     }
 
     /// `next` for a recording, into `into` (a buffer to reuse). `Some(true)`: `into` holds a frame
@@ -217,7 +260,7 @@ impl Frames {
         let _ = read; // only the Windows duplication can wait without reading
         #[cfg(windows)]
         if !self.first
-            && let Some(dup) = &mut self.dup
+            && let Some(dup) = self.duplication()
         {
             if !read {
                 std::thread::sleep(wait);
@@ -226,10 +269,7 @@ impl Frames {
             let ms = wait.as_millis().min(u32::MAX as u128) as u32;
             match dup.next_bgra(ms, into) {
                 Ok(got) => return Ok(got.then_some(true)),
-                Err(e) => {
-                    crate::log!("[opencircle] screen frames stopped ({e}); grabs");
-                    (self.why, self.dup) = (Some(e), None);
-                }
+                Err(e) => self.lost(e),
             }
         }
         // the screen's own order (B, G, R, x): the swap is the encoder's converter's, not ours
@@ -275,7 +315,7 @@ impl Frames {
     /// grab itself is the frame's time).
     pub fn age(&self) -> Duration {
         #[cfg(windows)]
-        if let Some(dup) = &self.dup {
+        if let Some(dup) = self.dup.get() {
             return dup.age;
         }
         Duration::ZERO
@@ -284,7 +324,7 @@ impl Frames {
     /// For the log line.
     pub fn describe(&self) -> String {
         #[cfg(windows)]
-        if let Some(dup) = &self.dup {
+        if let Some(dup) = self.dup.get() {
             return format!("screen frames ({} read)", dup.frames);
         }
         #[cfg(target_os = "linux")]
@@ -310,11 +350,30 @@ impl Frames {
     /// caller's time includes waiting for them).
     pub fn ms_each(&self, total: Duration, n: u32) -> f64 {
         #[cfg(windows)]
-        if let Some(dup) = &self.dup {
+        if let Some(dup) = self.dup.get() {
             return dup.copy.as_secs_f64() * 1000.0 / f64::from(dup.frames.max(1));
         }
         total.as_secs_f64() * 1000.0 / f64::from(n.max(1))
     }
+}
+
+/// The duplication of `region`'s screen, or (HDR, busy or turned) its screen capture.
+#[cfg(windows)]
+fn open_screen(
+    region: (i32, i32, u32, u32),
+    screen: super::hdr::Screen,
+) -> Result<super::win::Duplication, String> {
+    use super::win::Duplication;
+    let source = super::hdr::open(
+        screen,
+        |white| Duplication::start(region, white, false),
+        |white| Duplication::capture(region, white),
+    )?;
+    if let super::hdr::Screen::Hdr(white) = screen {
+        let way = source.way();
+        crate::log!("[opencircle] screen frames: HDR screen, SDR white {white:.0} nits ({way})");
+    }
+    Ok(source)
 }
 
 /// The area alone, from the screen as shown (GDI; windows that keep out of

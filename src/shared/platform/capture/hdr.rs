@@ -8,8 +8,7 @@
 //! (stills, live pin). The OS side is `win_hdr.rs`.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Up to this (times SDR white) a sample is ordinary content: a half-float white can sit
 /// 0.05 % above 1.0, and those pixels are not highlights.
@@ -18,12 +17,20 @@ const LIMIT: f32 = 1.001;
 /// DXGI's colour spaces of an output that is composed in HDR: scRGB and HDR10 (PQ, BT.2020).
 const HDR_SPACES: [i32; 2] = [1, 12];
 
-/// `DISPLAYCONFIG_SDR_WHITE_LEVEL` (1000 = 80 nits) in nits; 80 when unknown.
-pub fn white_nits(level: u32) -> f32 {
-    match level {
-        0 => 80.0,
-        n => n as f32 * 80.0 / 1000.0,
-    }
+/// `DISPLAYCONFIG_SDR_WHITE_LEVEL` (1000 = 80 nits) in nits; none when Windows did not say.
+pub fn white_nits(level: u32) -> Option<f32> {
+    (level > 0).then(|| level as f32 * 80.0 / 1000.0)
+}
+
+/// What a screen is for a capture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Screen {
+    Sdr,
+    /// In HDR, with its SDR white level in nits.
+    Hdr(f32),
+    /// In HDR, but the white level could not be asked: converting would guess, so it is
+    /// read the ordinary way.
+    Unknown,
 }
 
 /// A screen as the OS describes it: where it is (physical desktop px) and its colour space
@@ -44,28 +51,148 @@ pub fn hdr_at(displays: &[Display], x: i32, y: i32) -> Option<usize> {
     HDR_SPACES.contains(&displays[at].color_space).then_some(at)
 }
 
-/// The grab of one screen: not HDR (`white` none) is today's `sdr` grab, untouched; on an HDR
-/// screen `hdr`, falling back to `sdr` when it fails (logged once, never an error of its own).
-pub fn picture<T>(
-    white: Option<f32>,
-    hdr: impl FnOnce(f32) -> Result<T, String>,
-    sdr: impl FnOnce() -> Result<T, String>,
-) -> Result<T, String> {
-    let Some(white) = white else {
-        return sdr();
-    };
-    hdr(white).or_else(|why| {
-        failed(&why);
-        sdr()
-    })
+/// Why a screen could not be duplicated.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Why {
+    /// This process already duplicates that screen (a recording, a long capture, live
+    /// translate): Windows allows one.
+    Busy,
+    /// Turned screens are only duplicated for stills.
+    Rotated,
+    Failed(String),
 }
 
-/// An HDR capture that did not work, said once per run.
-pub fn failed(why: &str) {
-    static SAID: AtomicBool = AtomicBool::new(false);
-    if !SAID.swap(true, Ordering::Relaxed) {
-        crate::log!("[opencircle] HDR capture failed ({why}); the ordinary grab");
+impl Why {
+    /// What `DuplicateOutput` answered: `E_INVALIDARG` is its documented "already
+    /// duplicating this output", `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` "too many".
+    pub fn of(hresult: i32, message: String) -> Why {
+        match hresult as u32 {
+            0x8007_0057 | 0x887A_0022 => Why::Busy,
+            _ => Why::Failed(message),
+        }
     }
+}
+
+impl std::fmt::Display for Why {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Why::Busy => f.write_str("this screen is already duplicated"),
+            Why::Rotated => f.write_str("a rotated monitor"),
+            Why::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
+/// The source of a screen's frames: the duplication (`duplicate`, with the white level on an
+/// HDR screen), or, where an HDR one is busy or turned, Windows' screen capture (`capture`).
+pub fn open<S>(
+    screen: Screen,
+    duplicate: impl FnOnce(Option<f32>) -> Result<S, Why>,
+    capture: impl FnOnce(f32) -> Result<S, String>,
+) -> Result<S, String> {
+    match screen {
+        Screen::Sdr => duplicate(None).map_err(|why| why.to_string()),
+        Screen::Unknown => {
+            failed("white level", "Windows did not give the SDR white level");
+            Err("SDR white level unknown".into())
+        }
+        Screen::Hdr(white) => duplicate(Some(white)).or_else(|why| match why {
+            Why::Busy | Why::Rotated => capture(white).inspect_err(|e| {
+                failed("screen capture", e);
+            }),
+            Why::Failed(e) => {
+                failed("duplication", &e);
+                Err(e)
+            }
+        }),
+    }
+}
+
+/// One still of a screen: not HDR is the ordinary grab (`gdi`), untouched; an HDR screen is
+/// `take`n from its source (`open`), with the ordinary grab when that fails (logged, never an
+/// error of its own).
+pub fn still<S, T>(
+    screen: Screen,
+    duplicate: impl FnOnce(f32) -> Result<S, Why>,
+    capture: impl FnOnce(f32) -> Result<S, String>,
+    take: impl FnOnce(S, f32) -> Result<T, String>,
+    gdi: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let white = match screen {
+        Screen::Sdr => return gdi(),
+        Screen::Hdr(white) => white,
+        Screen::Unknown => {
+            failed("white level", "Windows did not give the SDR white level");
+            return gdi();
+        }
+    };
+    open(screen, |_| duplicate(white), capture)
+        .and_then(|source| take(source, white))
+        .or_else(|why| {
+            failed("still", &why);
+            gdi()
+        })
+}
+
+/// An HDR capture that did not work, said once per run for each kind; `true` when said.
+pub fn failed(kind: &'static str, why: &str) -> bool {
+    static SAID: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.contains(&kind) {
+        return false;
+    }
+    said.push(kind);
+    crate::log!("[opencircle] HDR {kind} failed ({why}); the ordinary grab");
+    true
+}
+
+/// What an arriving frame is, by its `DXGI_FORMAT`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// B8G8R8A8: already what the user sees (a full-screen SDR app, even on an HDR screen).
+    Sdr,
+    /// FP16 scRGB: to be converted.
+    Hdr,
+}
+
+pub fn frame_kind(format: i32) -> Option<Kind> {
+    match format {
+        87 => Some(Kind::Sdr),
+        10 => Some(Kind::Hdr),
+        _ => None,
+    }
+}
+
+/// Whether a duplicated frame holds the desktop, by the documented signs: a present time,
+/// accumulated frames, or dirty / move rectangles. A first frame without any (only the
+/// pointer moved) can be an empty, black surface.
+pub fn has_picture(present: i64, accumulated: u32, metadata: u32) -> bool {
+    present != 0 || accumulated != 0 || metadata != 0
+}
+
+/// A duplicated surface of a turned screen (`rotation`: `DXGI_MODE_ROTATION`, 2 = 90, 3 =
+/// 180, 4 = 270 degrees; `w` x `h` as the surface is, 4 bytes a pixel) as the screen shows
+/// it (90 and 270: `h` x `w`).
+pub fn turn(px: &[u8], (w, h): (u32, u32), rotation: i32) -> Vec<u8> {
+    let (w, h) = (w as usize, h as usize);
+    let (tw, th) = match rotation {
+        2 | 4 => (h, w),
+        _ => (w, h),
+    };
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..th {
+        for x in 0..tw {
+            let (sx, sy) = match rotation {
+                2 => (y, h - 1 - x),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            let at = (sy * w + sx) * 4;
+            out.extend_from_slice(&px[at..at + 4]);
+        }
+    }
+    out
 }
 
 /// An IEEE half float (scRGB's samples).
@@ -222,25 +349,28 @@ mod tests {
     }
 
     /// H-01-AC2: highlights above SDR white keep their hue at full brightness and roll off
-    /// towards white, continuously and monotonically; no sample wraps or darkens.
+    /// towards white. The other channels of a red over white dip by at most 4 levels (124 to
+    /// 120, near 1.08 x white) before they rise to white; nothing jumps.
     #[test]
     fn h_01_ac2_highlights_roll_off_softly() {
-        let mut last = 0;
-        for m in [1.0f32, 1.01, 1.25, 2.0, 4.0, 12.5, 1000.0] {
-            let [r, g, b, _] = one([2.5 * m, 0.5, 0.5], 200.0);
-            assert_eq!(r, 255, "{m}");
-            assert_eq!(g, b);
-            assert!(
-                g >= last || m <= 1.25 && last - g <= 20,
-                "{m}: {g} after {last}"
-            );
-            last = g;
+        let at = |m: f32| one([2.5 * m, 0.5, 0.5], 200.0);
+        let flat = at(1.0);
+        assert_eq!(flat[..3], [255, 124, 124]);
+        let (mut last, mut low) = (flat[1], flat[1]);
+        for i in 1..=3000 {
+            let [r, g, b, _] = at(1.0 + i as f32 / 1000.0);
+            assert_eq!((r, g), (255, b), "{i}");
+            assert!(g.abs_diff(last) <= 1, "a jump at {i}: {last} {g}");
+            // only down before the dip, only up after it
+            assert!(i <= 100 || g >= last, "{i}: {g} after {last}");
+            (last, low) = (g, low.min(g));
         }
-        assert!(last >= 254, "a very bright red is near white: {last}");
-        // at the knee nothing jumps
-        let (under, over) = (one([2.5, 0.5, 0.5], 200.0), one([2.51, 0.5, 0.5], 200.0));
-        assert!(under[1].abs_diff(over[1]) <= 1, "{under:?} {over:?}");
+        assert_eq!(low, 120);
+        assert_eq!([at(2.0)[1], at(4.0)[1], at(12.5)[1]], [154, 201, 237]);
+        assert!(at(1000.0)[1] >= 254, "a very bright red is near white");
         assert_eq!(one([f32::INFINITY, 0.0, 0.0], 80.0)[0], 255);
+        // a neutral highlight is flat white
+        assert_eq!(one([9.0; 3], 200.0), [255; 4]);
     }
 
     /// H-01-AC1: wide-gamut colours (negative scRGB) and NaN clip to 0, never wrap.
@@ -313,26 +443,144 @@ mod tests {
         assert_eq!(hdr_at(&displays, 3840, 0), Some(2));
         assert_eq!(hdr_at(&displays, 0, 2160), None);
         assert_eq!(hdr_at(&[], 0, 0), None);
-        assert_eq!(white_nits(1000), 80.0);
-        assert_eq!(white_nits(6000), 480.0);
-        assert_eq!(white_nits(0), 80.0);
+        assert_eq!(white_nits(1000), Some(80.0));
+        assert_eq!(white_nits(6000), Some(480.0));
+        assert_eq!(white_nits(0), None);
     }
 
-    /// H-01-AC5: not HDR = the old grab, byte for byte, and the HDR capture is never tried; a
-    /// failed HDR capture gives the old grab, not an error.
+    /// A fake source: how it was opened.
+    #[derive(Debug, PartialEq)]
+    enum From {
+        Duplication(Option<f32>),
+        Capture(f32),
+    }
+
+    fn opened(screen: Screen, duplication: Option<Why>) -> Result<From, String> {
+        open(
+            screen,
+            |white| duplication.map_or(Ok(From::Duplication(white)), Err),
+            |white| Ok(From::Capture(white)),
+        )
+    }
+
+    /// H-01-AC5: which source a stream takes: HDR or not, busy, turned, failed, unknown.
     #[test]
-    fn h_01_ac5_sdr_screens_keep_the_old_path_and_a_failed_hdr_one_falls_back() {
-        let old = || Ok(vec![1u8, 2, 3, 4]);
-        let never = |_| -> Result<Vec<u8>, String> { panic!("HDR on an SDR screen") };
-        assert_eq!(picture(None, never, old), Ok(vec![1, 2, 3, 4]));
-        assert_eq!(
-            picture(Some(200.0), |w| Ok(vec![w as u8]), old),
-            Ok(vec![200])
-        );
-        for _ in 0..2 {
-            let got = picture(Some(200.0), |_| Err("no".to_string()), old);
-            assert_eq!(got, Ok(vec![1, 2, 3, 4]));
+    fn h_01_ac5_the_path_of_a_stream() {
+        use Screen::{Hdr, Sdr, Unknown};
+        assert_eq!(opened(Sdr, None), Ok(From::Duplication(None)));
+        assert_eq!(opened(Hdr(200.0), None), Ok(From::Duplication(Some(200.0))));
+        for why in [Why::Busy, Why::Rotated] {
+            assert_eq!(
+                opened(Hdr(200.0), Some(why.clone())),
+                Ok(From::Capture(200.0))
+            );
+            // an SDR screen keeps the ordinary grab, as before
+            assert!(opened(Sdr, Some(why)).is_err());
         }
+        assert!(opened(Hdr(200.0), Some(Why::Failed("gone".into()))).is_err());
+        assert!(opened(Unknown, None).is_err());
+        assert_eq!(Why::of(0x8007_0057_u32 as i32, "x".into()), Why::Busy);
+        assert_eq!(Why::of(0x887A_0022_u32 as i32, "x".into()), Why::Busy);
+        assert_eq!(
+            Why::of(0x8007_0005_u32 as i32, "x".into()),
+            Why::Failed("x".into())
+        );
+    }
+
+    /// H-01-AC5: a still: an SDR or unknown-white screen keeps the old grab, byte for byte,
+    /// and no source is opened; a failed HDR one falls back to it; a busy one is captured.
+    #[test]
+    fn h_01_ac5_the_path_of_a_still() {
+        let old = vec![1u8, 2, 3, 4];
+        let run = |screen, duplication: Option<Why>, take: Result<(), ()>| {
+            still(
+                screen,
+                |w| duplication.map_or(Ok(From::Duplication(Some(w))), Err),
+                |w| Ok(From::Capture(w)),
+                |from, _| match take {
+                    Ok(()) => Ok(match from {
+                        From::Duplication(_) => vec![10],
+                        From::Capture(_) => vec![20],
+                    }),
+                    Err(()) => Err("no frame".to_string()),
+                },
+                || Ok(old.clone()),
+            )
+            .unwrap()
+        };
+        for screen in [Screen::Sdr, Screen::Unknown] {
+            let never = |_| -> Result<From, Why> { panic!("HDR on {screen:?}") };
+            let got = still(
+                screen,
+                never,
+                |_| unreachable!(),
+                |_, _| unreachable!(),
+                || Ok(old.clone()),
+            );
+            assert_eq!(got, Ok(old.clone()), "{screen:?}");
+        }
+        assert_eq!(run(Screen::Hdr(200.0), None, Ok(())), [10]);
+        assert_eq!(run(Screen::Hdr(200.0), Some(Why::Busy), Ok(())), [20]);
+        assert_eq!(run(Screen::Hdr(200.0), None, Err(())), old);
+        let failed = Some(Why::Failed("no".into()));
+        assert_eq!(run(Screen::Hdr(200.0), failed, Ok(())), old);
+    }
+
+    /// H-01-AC5: the first failure of each kind is said, not only the run's first.
+    #[test]
+    fn h_01_ac5_each_kind_of_failure_is_logged_once() {
+        assert!(failed("test kind a", "x"));
+        assert!(!failed("test kind a", "y"));
+        assert!(failed("test kind b", "x"));
+    }
+
+    /// H-01-AC3: a frame is handled by its own format, and only the two asked for; a first
+    /// frame without any documented sign of a picture is not one.
+    #[test]
+    fn h_01_ac3_frames_by_their_format_and_their_signs() {
+        assert_eq!(frame_kind(87), Some(Kind::Sdr)); // DXGI_FORMAT_B8G8R8A8_UNORM
+        assert_eq!(frame_kind(10), Some(Kind::Hdr)); // DXGI_FORMAT_R16G16B16A16_FLOAT
+        assert_eq!(frame_kind(24), None); // R10G10B10A2 was not asked for
+        assert!(!has_picture(0, 0, 0));
+        assert!(has_picture(5, 0, 0) && has_picture(0, 1, 0) && has_picture(0, 0, 16));
+    }
+
+    /// H-01-AC3: a turned screen's surface is turned back.
+    #[test]
+    fn h_01_ac3_rotated_surfaces() {
+        // a 3 x 2 surface, its pixels numbered:  0 1 2 / 3 4 5
+        let px: Vec<u8> = (0..6u8).flat_map(|i| [i; 4]).collect();
+        let got = |r| -> Vec<u8> { turn(&px, (3, 2), r).chunks(4).map(|p| p[0]).collect() };
+        assert_eq!(got(1), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(got(2), [3, 0, 4, 1, 5, 2]); // 2 wide, 3 tall
+        assert_eq!(got(3), [5, 4, 3, 2, 1, 0]);
+        assert_eq!(got(4), [2, 5, 1, 4, 0, 3]);
+    }
+
+    /// The Windows calls can't run here: this holds them to the logic tested above.
+    #[test]
+    fn h_01_the_windows_code_is_wired_to_the_logic() {
+        let win = include_str!("win.rs");
+        let body = |from: &str| win.split(from).nth(1).unwrap().split("\n}").next().unwrap();
+        assert!(body("pub fn grab(m: &super::Monitor)").contains("super::hdr::still("));
+        for call in [
+            "hdr::frame_kind(",
+            "hdr::has_picture(",
+            "hdr::turn(",
+            "Why::of(",
+        ] {
+            assert!(win.contains(call), "win.rs: {call}");
+        }
+        let frames = include_str!("frames.rs");
+        for call in ["hdr::open(", "dup.source(", "dup.hold("] {
+            assert!(frames.contains(call), "frames.rs: {call}");
+        }
+        // both readers (next, next_into) drop a failed duplication so it is made again
+        assert_eq!(frames.matches("Err(e) => self.lost(e),").count(), 2);
+        assert!(frames.contains("self.dup.lost("));
+        let live = include_str!("../../../features/snip/capture/live.rs");
+        assert!(live.contains("hdr::frame_kind("));
+        assert!(include_str!("../../../main.rs").contains("win_hdr::warm()"));
     }
 
     #[test]

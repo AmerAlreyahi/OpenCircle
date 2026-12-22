@@ -22,7 +22,6 @@ Downloaded on first use, under their own licences. Settings > About > Credits op
 | Inter font | Rasmus Andersson | OFL-1.1 |
 | Noto Sans Arabic | Google | OFL-1.1 |
 | JetBrains Mono | JetBrains | OFL-1.1 |
-| Screen capture (Windows) | xcap, nashaofu | Apache-2.0 |
 | HDR screen capture code | Piik, TNTcraft and Piik contributors | MIT |
 
 ## Offline translation
@@ -174,11 +173,8 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE
 OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
 ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Screen capture on Windows (the list of screens; stills of HDR screens): xcap (Apache-2.0),
-https://github.com/nashaofu/xcap, built into the app.
-
-HDR screens on Windows: finding a screen in HDR and its "SDR content brightness", and
-converting its frames on the graphics card, follow Piik
+HDR screens on Windows: the query of a screen's "SDR content brightness", and keeping the
+screen list until Windows says it changed, are adapted from Piik
 (https://github.com/TNTcraftHIM/Piik, `crates/native/src/capture/sdr.rs`), built into the app.
 MIT License. Copyright (c) 2026 TNTcraft and Piik contributors. Permission is hereby
 granted, free of charge, to any person obtaining a copy of this software and associated

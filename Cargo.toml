@@ -109,8 +109,7 @@ iced_winit = { version = "0.14", default-features = false }
 # Song search's audio (src/features/song): WASAPI loopback / microphone, only while listening.
 cpal = { version = "0.18", default-features = false }
 widestring = "1"
-# (0.10: `capture_image_hdr`, the still grab of an HDR screen; H-01)
-xcap = "0.10.2"
+xcap = "0.9"
 # Media_Ocr + Graphics_Imaging + Storage_Streams + Globalization: Windows OCR (src/features/text_reading/system.rs).
 # ApplicationModel_DataTransfer + Storage (+ windows-collections, already in the tree via windows):
 # the share sheet (src/features/circle/actions/share.rs).
