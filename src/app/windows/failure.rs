@@ -137,6 +137,7 @@ impl Windows {
         let Some((id, failure, _)) = self.failure.take() else {
             return Task::none();
         };
+        self.card_closing = true; // (`App::leave_frame`)
         let run = failure
             .fix
             .map(|(_, trigger)| Task::done(Msg::Run(trigger)));

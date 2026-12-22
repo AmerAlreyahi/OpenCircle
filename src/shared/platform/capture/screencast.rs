@@ -505,7 +505,7 @@ impl Session {
         .map_err(err)?;
         // The dialog (first time only) waits for the user.
         let asking = std::time::Instant::now();
-        let started = request(conn, IFACE, "Start", Duration::from_secs(120), |handle| {
+        let started = request(conn, IFACE, "Start", super::DIALOG_WAIT, |handle| {
             let options = VariantDict::new(None);
             options.insert("handle_token", handle);
             (object(), "", options).to_variant()

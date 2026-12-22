@@ -33,7 +33,7 @@ use crate::{
     features::{circle::screens::overlay, snip::screens::pick},
 };
 
-use super::{App, CAPTURE_TIMEOUT, UIA_WINDOWS};
+use super::{App, UIA_WINDOWS, capture_timeout};
 use crate::shared::picture::{self, Crop};
 use crate::shared::platform::monitor::can_hide_windows;
 
@@ -61,8 +61,14 @@ impl App {
         self.captures = self.captures.wrapping_add(1);
         let n = self.captures;
         (self.capturing, self.grabbing) = (Some(n), true);
-        let timeout = background(|tx| {
-            std::thread::sleep(CAPTURE_TIMEOUT);
+        (self.grab_snips, self.retry) = (snip.is_some(), self.asked.take());
+        #[cfg(target_os = "linux")]
+        let wayland = crate::shared::platform::sys::session::wayland_session();
+        #[cfg(not(target_os = "linux"))]
+        let wayland = false;
+        let give_up = capture_timeout(wayland);
+        let timeout = background(move |tx| {
+            std::thread::sleep(give_up);
             let _ = tx.unbounded_send(());
         })
         .map(move |()| Message::CaptureTimedOut(n));
@@ -192,6 +198,7 @@ impl App {
         }
         self.saves_waiting -= 1;
         self.next = again;
+        self.asked = self.retry.clone();
         Task::batch([saved, self.capture(Instant::now(), None)])
     }
 
@@ -218,6 +225,9 @@ impl App {
     /// `None`: none was there.
     pub(crate) fn leave_frame(&mut self, n: u32, snip: bool) -> Option<Task<Message>> {
         let out = (self.windows.leave_frame(n, snip)).map(|out| out.map(Message::Windows));
+        // a failure card's "Try again" closed it just now: it leaves the screen first too
+        let card = std::mem::take(&mut self.windows.card_closing);
+        let out = out.or_else(|| card.then(Task::none));
         let own = self.own_window();
         let gone = match self.chat_win.as_mut() {
             _ if cfg!(windows) || snip => None, // (Snip's grab may pick the chat)
@@ -314,7 +324,10 @@ impl App {
                 }
                 if !e.is_refused() {
                     // F12: the one error card says so (a silent failure looked like nothing happened)
-                    let card = crate::app::windows::capture_failed(e.to_string());
+                    let mut card = crate::app::windows::capture_failed(e.to_string());
+                    if let (Some((_, again)), Some(asked)) = (&mut card.fix, self.retry.take()) {
+                        *again = asked;
+                    }
                     return self.windows.failure(card).map(Message::Windows);
                 }
                 // Wayland: the desktop asks for permission only while we are in front.
@@ -771,9 +784,14 @@ fn save_frame(place: PillPlace, image: image::Handle) -> Task<Message> {
             .and_then(|crop| save::screen(crop, &config)),
         );
     });
-    Task::future(rx).then(move |result| match result {
-        Ok(result) => Task::done(Message::Saved(place, result)),
-        Err(_) => Task::none(),
+    saved_answer(place, rx)
+}
+
+/// The save job's answer. A job that died (a panic) said nothing: not saved.
+fn saved_answer(place: PillPlace, rx: oneshot::Receiver<Result<String, String>>) -> Task<Message> {
+    Task::future(rx).then(move |result| {
+        let result = result.unwrap_or_else(|_| Err(Said(S::pill_not_saved).to_string()));
+        Task::done(Message::Saved(place, result))
     })
 }
 
@@ -829,5 +847,28 @@ mod overlay_tests {
         let shown = overlay_window(Some(Size::new(956.0, 835.0)));
         assert!(shown.fullscreen);
         assert_eq!(shown.resizable, cfg!(not(windows)));
+    }
+}
+
+#[cfg(test)]
+mod saved_answer_tests {
+    use super::*;
+
+    /// S01-5: a save job that dies says so.
+    #[test]
+    fn s01_5_a_save_job_that_dies_says_not_saved() {
+        use iced::futures::StreamExt;
+        let (tx, rx) = oneshot::channel();
+        drop(tx);
+        let place = (Point::ORIGIN, Size::new(4.0, 4.0), 1.0, None);
+        let task = saved_answer(place, rx);
+        let said: Vec<_> = iced::futures::executor::block_on(
+            iced_runtime::task::into_stream(task).unwrap().collect(),
+        );
+        let not_saved = Said(S::pill_not_saved).to_string();
+        assert!(matches!(
+            &said[..],
+            [iced_runtime::Action::Output(Message::Saved(_, Err(e)))] if *e == not_saved
+        ));
     }
 }

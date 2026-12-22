@@ -41,6 +41,9 @@ pub const NO_ANSWER: &str = "no answer from the desktop (timed out)";
 /// session reads them to end quietly).
 pub const CAST_CANCELLED: &str = "Wayland screen cast: cancelled in the dialog";
 
+/// How long a Wayland desktop's own permission dialog may stay open (portal requests).
+pub const DIALOG_WAIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Why a capture failed. `Refused` is the one the UI acts on: the desktop said no
 /// (Wayland wants permission, and GNOME asks only while one of our windows has the
 /// focus), so the permission prompt opens.

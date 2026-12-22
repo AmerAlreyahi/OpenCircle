@@ -7859,3 +7859,70 @@ fn s01_quitting_waits_for_the_save() {
     });
     assert_eq!(files.len(), 1);
 }
+
+/// S01-5, Wayland: the grab is not given up while the desktop's permission dialog may still
+/// be open, so a late approval's picture is used and no card says the desktop said no.
+#[test]
+fn s01_5_a_wayland_permission_dialog_is_waited_out() {
+    let dialog = crate::shared::platform::capture::DIALOG_WAIT;
+    assert!(crate::app::capture_timeout(true) > dialog);
+    assert_eq!(
+        crate::app::capture_timeout(false),
+        crate::app::CAPTURE_TIMEOUT
+    );
+}
+
+/// S01-5: the failure card's "Try again" repeats what was asked: a save saves, and so does
+/// the save of a press that waited.
+#[test]
+fn s01_5_try_again_after_a_failed_save_saves() {
+    use crate::shared::platform::capture::CaptureError;
+    let asks_a_save = |app: &App| {
+        let card = app.windows.failure_open().expect("the card").0;
+        let fix = &card.fix.as_ref().expect("Try again").1;
+        matches!(fix, Trigger::Quick(_, q) if q.action == "save")
+    };
+    let fails = |app: &mut App| {
+        let n = app.capturing.expect("a grab runs");
+        let failed = Err(CaptureError::Failed("no".into()));
+        let _ = app.update(Message::Captured(n, Instant::now(), failed));
+    };
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(save_key()));
+    fails(&mut app);
+    assert!(asks_a_save(&app));
+    saved_by("s01-retry", 1, || {
+        let mut app = App::idle(window::Id::unique());
+        let _ = app.update(Message::Trigger(save_key()));
+        let _ = app.update(Message::Trigger(save_key()));
+        // (ignored while grabbing: not what "Try again" repeats)
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        let _ = grab_answers(&mut app);
+        fails(&mut app);
+        assert!(asks_a_save(&app), "the waiting press's grab");
+        // the card it closes is out of the picture "Try again" takes
+        let _ = app.update(Message::Windows(windows::Msg::FailureFix));
+        assert!(
+            app.leave_frame(1, false).is_some(),
+            "waits for the card to go"
+        );
+        assert!(app.leave_frame(2, false).is_none(), "once");
+    });
+}
+
+/// S01-4: a press while Snip is grabbing is not saved from its frame (it holds our pins,
+/// chat and maybe the pointer on purpose).
+#[test]
+fn s01_4_a_press_during_snips_grab_is_not_taken_from_it() {
+    let mut app = App::idle(window::Id::unique());
+    let snip = crate::shared::config::QuickAction {
+        action: "snip".into(),
+        ..(crate::shared::config::Config::default()
+            .quick_actions
+            .remove(0))
+    };
+    let _ = app.update(Message::Trigger(Trigger::Quick(Instant::now(), snip)));
+    assert!(app.capturing.is_some(), "Snip grabs");
+    let _ = app.update(Message::Trigger(save_key()));
+    assert_eq!(app.saves_waiting, 0);
+}

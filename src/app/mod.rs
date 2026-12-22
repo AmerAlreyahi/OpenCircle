@@ -91,9 +91,18 @@ pub(crate) const LIVE: char = '\u{e145}';
 
 pub(crate) const ASK_MARGIN: f32 = 24.0;
 
-/// A capture still unanswered after this is given up (a Wayland portal may wait
-/// on a dialog; its late answer is dropped).
+/// A capture still unanswered after this is given up (its late answer is dropped).
 pub(crate) const CAPTURE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// When `App::capture` gives up. Wayland: not while the desktop's permission dialog may
+/// be open (someone may take their time; their picture is used). The portal answers or
+/// gives up itself after `DIALOG_WAIT`; this is only for a grab that never answers.
+pub(crate) fn capture_timeout(wayland: bool) -> Duration {
+    match wayland {
+        true => crate::shared::platform::capture::DIALOG_WAIT + Duration::from_secs(60),
+        false => CAPTURE_TIMEOUT,
+    }
+}
 
 /// Linux: a capture still unanswered after this waits on the desktop's own dialog
 /// (the portal asks for permission): the shell's overview, if it shows, is left so
@@ -194,6 +203,12 @@ pub(crate) struct App {
     /// "Save full screen" presses that came while one was being grabbed: each gets its
     /// own grab and file after it (`App::save_screen`).
     pub(crate) saves_waiting: u32,
+    /// The running grab is Snip's: its frame holds our own windows on purpose.
+    pub(crate) grab_snips: bool,
+    /// The trigger just received, and the one the running grab came from: what a failed
+    /// grab's "Try again" repeats.
+    pub(crate) asked: Option<crate::Trigger>,
+    pub(crate) retry: Option<crate::Trigger>,
     /// Wayland: the pinned chat's window was closed for a grab; it comes back after it
     /// (`grab_over`: no overlay may follow to hand it over).
     pub(crate) chat_left: bool,
@@ -339,6 +354,9 @@ impl App {
             captures: 0,
             grabbing: false,
             saves_waiting: 0,
+            grab_snips: false,
+            asked: None,
+            retry: None,
             chat_left: false,
             taps: 0,
             frame_times: RefCell::default(),

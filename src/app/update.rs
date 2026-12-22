@@ -83,6 +83,10 @@ impl App {
         if self.o.is_none() && !works_closed(&message) {
             return Task::none();
         }
+        // what a failed grab's "Try again" repeats (`App::capture` keeps it)
+        if let Message::Trigger(t @ (Trigger::Capture(_) | Trigger::Quick(..))) = &message {
+            self.asked = Some(t.clone());
+        }
         match message {
             // unsaved Studio drawings ask first (Save / Don't save / Cancel); the
             // answer sends Quit again
@@ -276,6 +280,7 @@ impl App {
             Message::Trigger(Trigger::Quick(_, qa))
                 if self.capturing.is_some()
                     && self.o.frame.is_none()
+                    && !self.grab_snips
                     && quick::is_screen_save(&qa.action, qa.target) =>
             {
                 self.saves_waiting += 1;

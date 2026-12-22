@@ -112,7 +112,7 @@ fn screenshot() -> Result<PathBuf, CaptureError> {
         &conn,
         "org.freedesktop.portal.Screenshot",
         "Screenshot",
-        Duration::from_secs(120),
+        super::DIALOG_WAIT,
         |token| {
             let options = VariantDict::new(None);
             options.insert("handle_token", token);

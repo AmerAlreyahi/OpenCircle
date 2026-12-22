@@ -226,6 +226,8 @@ pub struct Windows {
     toasts: Vec<(window::Id, String, Tone, Option<&'static str>)>,
     /// The failure card window (`failure`), and whether its details are open.
     failure: Option<(window::Id, failure::Failure, bool)>,
+    /// Its fix just closed it: the next grab waits for it to leave the screen.
+    pub(crate) card_closing: bool,
     /// Every toast's count (it goes when it runs out, on the app's beat); an action toast
     /// also draws it as a timer line (F5).
     toast_clock: Vec<(window::Id, Countdown)>,
