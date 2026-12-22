@@ -258,6 +258,10 @@ impl Bar {
                     + option_list::floating_menu_height(items, lines)
                     + len(HEADING) * (lines + 1) as f32
             }
+            // (Arabic's "no microphone" card wraps taller, B-13)
+            (Menu::None, Phase::Error(Fault::Mic)) if crate::shared::kit::dir::rtl() => {
+                len(GAP) + len(170.0)
+            }
             (Menu::None, Phase::Error(_)) => len(GAP) + len(150.0),
             _ if self.shows_silent_card() => len(GAP) + len(128.0),
             _ => 0.0,
@@ -1292,13 +1296,7 @@ mod tests {
                 cases.push(b);
             }
             (cases.iter())
-                .enumerate()
-                // ponytail: Arabic's "no microphone" card is taller than the window's
-                // fixed 150 px (older than L-01, seen in record-bar-error-mic-ar)
-                .filter(|(_, b)| {
-                    !(crate::shared::kit::dir::rtl() && b.phase == Phase::Error(Fault::Mic))
-                })
-                .flat_map(|(_, b)| {
+                .flat_map(|b| {
                     crate::shared::kit::testing::shot::unreadable(|| b.view(RADIUS), b.size())
                 })
                 .collect()
