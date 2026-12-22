@@ -12,7 +12,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, IUnknown, Interface, Result as Hr, implement};
 
-use super::{Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
+use super::{HeldPicture, Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
 
 /// Media Foundation's time unit: 100 ns.
 const HNS: i64 = 10_000_000;
@@ -32,6 +32,8 @@ pub(super) struct Imp {
     force_gop_fallback: bool,
     /// Count of video frames written.
     video_frames: u64,
+    /// The newest picture, not yet written: its length is known when the next one comes.
+    held: HeldPicture<IMFSample>,
     /// Early audio buffered while a hardware video writer has not yet confirmed its first video
     /// sample, so a first-sample restart onto software never loses audio written before video.
     pending_audio: Vec<(Vec<f32>, Duration)>,
@@ -49,6 +51,7 @@ impl Drop for Imp {
             crate::log!("[opencircle] recording: the writer was dropped before it was finished");
         }
         // COM objects first (they need Media Foundation alive to release), then the shutdown
+        self.held = HeldPicture::default();
         drop(self.codec.take());
         drop(self.writer.take());
         // (none from now on: a sample the encoder lets go of late is dropped, not kept, and
@@ -507,6 +510,7 @@ fn open(path: &Path, video: Option<VideoFmt>, audio: bool) -> Hr<Imp> {
         use_hardware,
         force_gop_fallback: !opened.gop_confirmed,
         video_frames: 0,
+        held: HeldPicture::default(),
         pending_audio: Vec::new(),
         finished: false,
         spare: spare.clone(),
@@ -568,14 +572,14 @@ fn shelve<T>(spare: &Mutex<Option<Vec<T>>>, item: T) {
     }
 }
 
-/// A sample of `n` bytes at `at` lasting `len`, filled by `fill` (the frame's picture, swapped
+/// A sample of `n` bytes at `at` (its length is set when it is written), filled by `fill` (the frame's picture, swapped
 /// on its way in if need be): a sample the encoder let go of, else a new one, so a 20 MB frame is
 /// not allocated and zeroed for every frame of a recording.
 fn video_sample(
     spare: &Spare,
     back: &IMFAsyncCallback,
     n: usize,
-    (at, len): (i64, i64),
+    at: i64,
     fill: impl FnOnce(&mut [u8]),
 ) -> Hr<IMFSample> {
     // SAFETY: plain Media Foundation use; the buffer's memory is locked while it is written, `n`
@@ -601,7 +605,6 @@ fn video_sample(
         buffer.Unlock()?;
         buffer.SetCurrentLength(n as u32)?;
         sample.SetSampleTime(at)?;
-        sample.SetSampleDuration(len)?;
         // (the allocator is called once: set it again for every write)
         sample
             .cast::<IMFTrackedSample>()?
@@ -651,11 +654,34 @@ impl Imp {
         pts: Duration,
         fill: impl FnOnce(&mut [u8]),
     ) -> Result<(), String> {
+        if self.video.is_none() {
+            return Ok(());
+        }
+        let at = (pts.as_nanos() / 100) as i64;
+        let s = video_sample(&self.spare, &self.back, n, at, fill).map_err(why)?;
+        match self.held.push(s, at) {
+            Some((before, len)) => self.write_picture(before, len),
+            None => Ok(()),
+        }
+    }
+
+    /// The picture still held, one frame long: at the end of the pictures.
+    fn write_held(&mut self) -> Result<(), String> {
+        let Some((_, v)) = self.video else {
+            return Ok(());
+        };
+        match self.held.last(v.fps) {
+            Some((s, len)) => self.write_picture(s, len),
+            None => Ok(()),
+        }
+    }
+
+    fn write_picture(&mut self, s: IMFSample, len: i64) -> Result<(), String> {
         let Some((index, v)) = self.video else {
             return Ok(());
         };
-        let at = (pts.as_nanos() / 100) as i64;
-        let len = HNS / i64::from(v.fps);
+        // SAFETY: a live sample of ours.
+        unsafe { s.SetSampleDuration(len) }.map_err(why)?;
         if self.force_gop_fallback {
             let gop = u64::from(keyframe_interval(v.fps));
             if self.video_frames > 0
@@ -668,7 +694,6 @@ impl Imp {
                 let _ = unsafe { api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &force) };
             }
         }
-        let s = video_sample(&self.spare, &self.back, n, (at, len), fill).map_err(why)?;
         // SAFETY: a live writer and sample.
         let write_res = unsafe {
             self.writer
@@ -764,6 +789,9 @@ impl Imp {
     /// A stream that ended long before the other: tell the writer (`SendStreamTick`), else it
     /// waits for that stream's next sample and throttles the other (a 57 min recording sat at 0 %).
     pub(super) fn lane_ended(&mut self, audio: bool, at: Duration) {
+        if !audio && let Err(e) = self.write_held() {
+            crate::log!("[opencircle] recording: the last picture could not be written: {e}");
+        }
         let index = match audio {
             true => self.audio,
             false => self.video.map(|(i, _)| i),
@@ -780,7 +808,7 @@ impl Imp {
     }
 
     pub(super) fn finish(mut self) -> Result<(), String> {
-        let flush = self.flush_pending_audio();
+        let flush = self.write_held().and_then(|()| self.flush_pending_audio());
         // SAFETY: a live writer; the shutdown is `Drop`'s (once, whatever way this ends).
         let done = match (flush, self.writer.as_ref()) {
             (Err(e), _) => Err(e),

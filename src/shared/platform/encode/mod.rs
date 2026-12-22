@@ -468,6 +468,34 @@ pub(crate) fn moved_time(t: u64, shift: u64) -> u64 {
     }
 }
 
+/// One picture held back until the next one's time says how long it lasted (times and lengths
+/// in 100 ns). Windows' writer lays out a fragmented MP4 by the lengths, not the times, so a
+/// recording that falls behind `fps` played too fast with every length 1 / `fps`.
+#[cfg(any(windows, test))]
+pub(crate) struct HeldPicture<T>(Option<(T, i64)>);
+
+#[cfg(any(windows, test))]
+impl<T> Default for HeldPicture<T> {
+    fn default() -> Self {
+        HeldPicture(None)
+    }
+}
+
+#[cfg(any(windows, test))]
+impl<T> HeldPicture<T> {
+    /// Holds `picture`, shown from `at`; gives back the one before it with its length.
+    pub(crate) fn push(&mut self, picture: T, at: i64) -> Option<(T, i64)> {
+        let (before, since) = self.0.replace((picture, at))?;
+        Some((before, (at - since).max(1)))
+    }
+
+    /// The last picture, one frame at `fps` long.
+    pub(crate) fn last(&mut self, fps: u32) -> Option<(T, i64)> {
+        let (picture, _) = self.0.take()?;
+        Some((picture, 10_000_000 / i64::from(fps.max(1))))
+    }
+}
+
 /// A file being written. `video` is none for audio only, `audio` none for a silent recording.
 pub struct FileSink(imp::Imp);
 
@@ -974,6 +1002,44 @@ mod tests {
     /// R-16, run by hand: `OC_R16_OUT=<file> OC_R16_SECONDS=<n> cargo test r16_vm_make -- --ignored
     /// --nocapture` records a 1080p 30 fps clip with sound (a moving pattern, a tone) with this
     /// OS's own recorder encoder, as fast as it takes frames: a long recording-like file to cut.
+    /// B-10: every picture lasts until the next one's time (a slow capture, a pause the times
+    /// already leave out), the last one a frame; none or one picture is fine.
+    #[test]
+    fn b10_a_picture_lasts_until_the_next_one() {
+        const FRAME: i64 = 10_000_000 / 30;
+        let mut held = HeldPicture::default();
+        assert_eq!(held.last(30), None::<(u8, i64)>, "nothing recorded");
+        assert_eq!(held.push(1, 0), None);
+        assert_eq!(held.last(30), Some((1, FRAME)), "one picture");
+        assert_eq!(held.last(30), None, "written once");
+        assert_eq!(held.push(1, 0), None);
+        assert_eq!(held.push(2, FRAME), Some((1, FRAME)));
+        assert_eq!(held.push(3, 4 * FRAME), Some((2, 3 * FRAME)), "fell behind");
+        assert_eq!(held.push(4, 4 * FRAME), Some((3, 1)), "never zero");
+        assert_eq!(held.last(30), Some((4, FRAME)));
+    }
+
+    /// B-10: the file is as long as the pictures' times say, not their number / `fps` (a
+    /// capture that only manages 10 a second in a 30 fps recording). Windows: run on the VM.
+    #[test]
+    fn b10_a_recording_that_falls_behind_keeps_its_length() {
+        let dir = crate::shared::paths::test_dir("b10-slow");
+        let Ok(ext) = plan(true).map(|p| p.ext) else {
+            crate::log!("no video encoder: skipped");
+            return;
+        };
+        let path = dir.join(format!("slow.{ext}"));
+        let mut sink = FileSink::open(&path, Some(VideoFmt::of(64, 64, 30)), false).unwrap();
+        let frame = vec![128u8; 64 * 64 * 4];
+        for n in 0..30 {
+            sink.video(&frame, Duration::from_millis(n * 100)).unwrap();
+        }
+        sink.finish().unwrap();
+        let secs = length_of(&path).expect("a length").as_secs_f64();
+        assert!((2.85..3.15).contains(&secs), "{secs} s for 3 s of pictures");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore = "a manual helper that writes a long file (see the doc)"]
     fn r16_vm_make_a_long_clip() {
