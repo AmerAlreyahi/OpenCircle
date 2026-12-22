@@ -2206,3 +2206,12 @@ fn rtl_original_room_keeps_its_reach_unless_a_selected_word() {
     );
     assert!(word[2] > plain[2], "{word:?} vs {plain:?}");
 }
+
+/// B-14: labels whose heights match nothing (a crash report: the middle of an empty list).
+#[test]
+fn b14_the_middle_of_nothing_is_nothing() {
+    assert_eq!(super::middle(vec![]), None);
+    assert_eq!(super::middle(vec![3.0]), Some(3.0));
+    assert_eq!(super::middle(vec![9.0, 3.0]), Some(3.0));
+    assert_eq!(super::middle(vec![9.0, 3.0, 4.0]), Some(4.0));
+}

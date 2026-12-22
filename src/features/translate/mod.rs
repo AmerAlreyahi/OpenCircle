@@ -262,6 +262,13 @@ pub struct Drawn {
 /// photo's fine detail 39 (test: `busy_background_threshold`).
 const BUSY: f32 = 30.0;
 
+/// The lower median: one big outlier moves nobody, and a pair stays as read. None of none (a
+/// line whose measured height is not a real one isn't even its own sibling).
+fn middle(mut v: Vec<f32>) -> Option<f32> {
+    v.sort_by(f32::total_cmp);
+    v.get(v.len().checked_sub(1)? / 2).copied()
+}
+
 #[cfg(test)]
 /// Replaces each block's text in `rgba` (width x height, 4 bytes per pixel)
 /// with `translations[i]` (may contain [`MARKUP`] spans). Blocks without a
@@ -421,15 +428,15 @@ pub fn render_in(
     let shared: Vec<Option<f32>> = placed
         .iter()
         .map(|(_, _, a, _)| {
-            (a.texts.len() == 1).then(|| {
-                let mut v: Vec<f32> = (placed.iter().filter(|(_, _, b, _)| sibling(a, b)))
-                    .map(|(_, _, b, _)| draw::original_em(b))
-                    .collect();
-                v.sort_by(f32::total_cmp);
-                // (the lower median: one big outlier moves nobody, and a
-                // pair stays as read)
-                v[(v.len() - 1) / 2]
-            })
+            (a.texts.len() == 1)
+                .then(|| {
+                    middle(
+                        (placed.iter().filter(|(_, _, b, _)| sibling(a, b)))
+                            .map(|(_, _, b, _)| draw::original_em(b))
+                            .collect(),
+                    )
+                })
+                .flatten()
         })
         .collect();
     for ((i, t, mut p, undo), shared_em) in placed.into_iter().zip(shared) {
