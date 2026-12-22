@@ -1249,6 +1249,12 @@ production systems.
   digits inside Arabic lines, spaces in bold Arabic, mirrored brackets) is the NEXT release. The owner allows installing Windows'
   Arabic OCR language (Language.OCR ar-SA) on the Windows TEST VM with one elevated step (2026-11-25).
 
+- Selected and hover look (owner, 2026-12-22, option A "All round"; SUPERSEDES the square 10 px tool buttons of style E and the
+  options row's rounded-box groups): the selected shape always follows the shape around it. In floating bars an icon button is a
+  circle, a word button a pill, a group has round ends; the same room (3 px) on every side. Normal, hover, selected, pressed,
+  focus and off keep ONE shape and differ only in fill and outline. One shared kit tile draws it for every control; a test
+  measures the room. A square button in a round-ended group is never right.
+
 ## Domain quirks
 
 - Wayland can't hide windows (set_visible(false) is a no-op): close them and

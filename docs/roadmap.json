@@ -596,7 +596,7 @@
         },
         {
           "id": "B-10",
-          "title": "Recording (Windows, v1.0.0): the video plays about 2x too fast; all frames are there. Likely cause: the fragmented MP4 writer takes each sample's duration (fixed 1/fps in mf.rs video_with) instead of the gap to the next timestamp, so when capture falls behind the nominal fps the timeline is squeezed. Fix: duration = next pts - this pts; prove on the VM with a stopwatch clip. Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM",
+          "title": "Recording speed (owner report 2026-12-16: felt about 2x too fast). Measured 2026-12-22: the owner's clip plays at real speed (5.70 s session, 5.73 s file) and v1.0.0 on the VM keeps the right length at 4K while dropping a third of its frames, so there is no speed fault in that file; the missing pointer (B-09) is the likely reason. Kept as a safeguard: each picture lasts until the next one. To do: record the same clip with the new build (length and pointer), then the owner tries it. Not to be listed as a fixed speed bug in the notes",
           "status": "in-progress"
         },
         {
@@ -628,6 +628,11 @@
           "id": "G-02",
           "status": "todo",
           "title": "Glass for the floating widgets, study first (owner 2026-12-17; REPLACES the old glass plan: glass library #114/#121/#122, L-14): understand how Nyra (../Apps/Nyra, lucidra-kit glass, ADR 0008, specs/float-glass.md) builds its glass and whether it can work on OpenCircle's widgets that float DIRECTLY over other apps (bar, Snip toolbar, record bar, pills, Steps strip), not only on its own windows. Nyra glass frosts a snapshot of its own window on wgpu; over another app the widget has no backdrop, so the study compares: OS material (Windows 11 Acrylic/Mica, KDE blur), a capture of what lies behind (cost, privacy, Wayland limits), and a flat fill; per platform yes/asks/no, GPU and CPU cost when still. Nyra is GPL-3.0: port from liquid-rust (MIT OR Apache-2.0) unless the owner relicenses his own code. Report + recommendation for the owner; build only after his OK."
+        },
+        {
+          "id": "F-04",
+          "title": "One selected / hover look for every widget: ALL ROUND (owner picked A, 2026-12-22). In a floating bar, icon buttons are circles and word buttons are pills, groups have round ends (the options row too), 3 px of room on every side; hover, selected, pressed, focus and off keep one shape and differ only in fill and outline. Root fix: one shared kit tile used by every control, with a test that measures the room in every group. Cause today: radius 7.5 with 2 px room in a radius 12 group; squares in round-ended groups",
+          "status": "todo"
         }
       ]
     },
