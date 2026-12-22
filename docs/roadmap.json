@@ -586,7 +586,7 @@
         },
         {
           "id": "B-08",
-          "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16",
+          "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16. On main 2026-12-23: the downloaded translation pair's word list puts lost accents back (es 65 %, fr 58 %, pt 59 %, de 75 % of the lost words in the lab; right words changed under 1 in 1000; no second read, no download). A second read was dropped: 1 s slower on the 4-core VM. Translations gain modestly (8 of 20 changed lines better, 3 slightly worse). To do: VM check",
           "status": "in-progress"
         },
         {

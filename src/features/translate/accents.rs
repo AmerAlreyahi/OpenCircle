@@ -144,7 +144,8 @@ fn spelling(word: &str, language: &Language, split: &Split) -> Option<String> {
     if (code == "fr" || code == "pt") && matches!(word, "å" | "ä") {
         return Some("à".into());
     }
-    if word.chars().count() < 3 || !word.chars().all(char::is_alphabetic) {
+    // (longer than any word: letters read in one run, not worth thousands of spellings)
+    if !(3..=32).contains(&word.chars().count()) || !word.chars().all(char::is_alphabetic) {
         return None;
     }
     let lower = word.to_lowercase();
@@ -484,5 +485,17 @@ mod tests {
         // no downloaded pair: as read
         let none = restore(es.1.clone(), true, Some("en-US"), |_| None);
         assert_eq!(none, es.1);
+    }
+
+    /// A run of letters longer than any word is left alone: no spelling of it is even scored.
+    #[test]
+    fn b08_a_very_long_run_of_letters_costs_nothing() {
+        let scored = std::cell::Cell::new(0);
+        let split = |_: &str| {
+            scored.set(scored.get() + 1);
+            (0.0, Vec::new())
+        };
+        assert_eq!(spelling(&"a".repeat(5000), &LANGUAGES[0], &split), None);
+        assert_eq!(scored.get(), 0);
     }
 }
