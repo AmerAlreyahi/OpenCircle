@@ -469,8 +469,9 @@ pub(crate) fn moved_time(t: u64, shift: u64) -> u64 {
 }
 
 /// One picture held back until the next one's time says how long it lasted (times and lengths
-/// in 100 ns). Windows' writer lays out a fragmented MP4 by the lengths, not the times, so a
-/// recording that falls behind `fps` played too fast with every length 1 / `fps`.
+/// in 100 ns). Windows' writer lays out a fragmented MP4 by the lengths, not the times. Its H.264
+/// encoder fills gaps with repeated pictures (a recording that falls behind `fps` keeps its
+/// length); this keeps it so with an encoder that does not.
 #[cfg(any(windows, test))]
 pub(crate) struct HeldPicture<T>(Option<(T, i64)>);
 
@@ -504,10 +505,12 @@ impl<T> HeldPicture<T> {
 
 /// The pictures of a cut from `start`, timed from there. The one on screen at the in-point (the
 /// last at or before it) opens the cut at 0: a recording's picture may have begun well before,
-/// and without it everything after would run ahead of the sound.
+/// and without it everything after would run ahead of the sound. One that no other follows is on
+/// screen only until its own length is over.
 pub(crate) struct FromInPoint<T> {
     start: Duration,
-    before: Option<T>,
+    /// The last picture before the in-point and when its own length ends.
+    before: Option<(T, Duration)>,
 }
 
 impl<T> FromInPoint<T> {
@@ -518,23 +521,33 @@ impl<T> FromInPoint<T> {
         }
     }
 
-    /// Takes the source's next picture, shown from `at`; gives those now due, in order, each
-    /// with its time in the cut.
-    pub(crate) fn push(&mut self, picture: T, at: Duration) -> [Option<(T, Duration)>; 2] {
+    /// Takes the source's next picture, shown from `at` for `len` (none or zero: one frame at
+    /// `fps`); gives those now due, in order, each with its time in the cut.
+    pub(crate) fn push(
+        &mut self,
+        picture: T,
+        at: Duration,
+        len: Option<Duration>,
+        fps: u32,
+    ) -> [Option<(T, Duration)>; 2] {
         if at < self.start {
-            self.before = Some(picture);
+            let len = len.filter(|l| !l.is_zero());
+            let len = len.unwrap_or(Duration::from_secs(1) / fps.max(1));
+            self.before = Some((picture, at + len));
             return [None, None];
         }
         let opening = self.before.take().filter(|_| at > self.start);
         [
-            opening.map(|p| (p, Duration::ZERO)),
+            opening.map(|(p, _)| (p, Duration::ZERO)),
             Some((picture, at - self.start)),
         ]
     }
 
-    /// No more pictures in the range: the one on screen at the in-point, if none came after it.
+    /// No more pictures in the range: the one before the in-point, if none came after it and it
+    /// is still on screen there (none for a range past the end of the clip).
     pub(crate) fn end(&mut self) -> Option<(T, Duration)> {
-        self.before.take().map(|p| (p, Duration::ZERO))
+        let (picture, until) = self.before.take()?;
+        (until > self.start).then_some((picture, Duration::ZERO))
     }
 }
 
@@ -1066,24 +1079,40 @@ mod tests {
     #[test]
     fn b10_a_cut_opens_on_the_picture_on_screen_at_the_in_point() {
         let ms = Duration::from_millis;
+        let long = |n| Some(ms(n));
         let mut cut = FromInPoint::new(ms(500));
-        assert_eq!(cut.push(1, ms(0)), [None, None]);
-        assert_eq!(cut.push(2, ms(100)), [None, None]);
-        assert_eq!(cut.push(3, ms(900)), [Some((2, ms(0))), Some((3, ms(400)))]);
-        assert_eq!(cut.push(4, ms(933)), [None, Some((4, ms(433)))]);
+        assert_eq!(cut.push(1, ms(0), long(100), 30), [None, None]);
+        assert_eq!(cut.push(2, ms(100), long(33), 30), [None, None]);
+        assert_eq!(
+            cut.push(3, ms(900), long(33), 30),
+            [Some((2, ms(0))), Some((3, ms(400)))],
+            "another follows: on screen until it, whatever its length says"
+        );
+        assert_eq!(cut.push(4, ms(933), None, 30), [None, Some((4, ms(433)))]);
         assert_eq!(cut.end(), None);
         // one begun exactly at the in-point replaces the one before it
         let mut cut = FromInPoint::new(ms(500));
-        cut.push(1, ms(0));
-        assert_eq!(cut.push(2, ms(500)), [None, Some((2, ms(0)))]);
-        // one picture covers the whole range
+        cut.push(1, ms(0), long(500), 30);
+        assert_eq!(cut.push(2, ms(500), None, 30), [None, Some((2, ms(0)))]);
+        // the last picture, still showing at the in-point: the whole cut
         let mut cut = FromInPoint::new(ms(500));
-        cut.push(1, ms(0));
+        cut.push(1, ms(0), long(501), 30);
         assert_eq!(cut.end(), Some((1, ms(0))));
         assert_eq!(cut.end(), None);
+        // the clip ended before the in-point: nothing
+        for len in [long(500), long(0), None] {
+            let mut cut = FromInPoint::new(ms(500));
+            cut.push(1, ms(0), len, 30);
+            assert_eq!(cut.end(), None, "{len:?}");
+        }
+        // no length: one frame
+        let mut cut = FromInPoint::new(ms(500));
+        cut.push(1, ms(490), None, 30);
+        assert_eq!(cut.end(), Some((1, ms(0))));
     }
 
-    /// B-10: the pictures a GIF is made of start at 0 when the in-point falls inside a long one.
+    /// B-10: the pictures a GIF is made of start at the in-point with the one on screen there, also
+    /// when it began before. (Times only rise: Windows' encoder fills gaps with repeats.)
     #[test]
     fn b10_the_pictures_of_a_cut_start_at_its_in_point() {
         let dir = crate::shared::paths::test_dir("b10-cut");
@@ -1093,24 +1122,29 @@ mod tests {
         };
         let path = dir.join(format!("sparse.{ext}"));
         let mut sink = FileSink::open(&path, Some(VideoFmt::of(64, 64, 30)), false).unwrap();
-        let frame = vec![128u8; 64 * 64 * 4];
-        for n in 0..5 {
-            sink.video(&frame, Duration::from_secs(n)).unwrap();
+        // one grey a second: 20, 70, 120, ...
+        for n in 0..5u8 {
+            let frame = vec![20 + 50 * n; 64 * 64 * 4];
+            sink.video(&frame, Duration::from_secs(n.into())).unwrap();
         }
         sink.finish().unwrap();
-        let mut times = Vec::new();
+        let mut shown = Vec::new();
         imp::frames(
             &path,
             Duration::from_millis(1500),
             Duration::from_millis(3500),
             &std::sync::atomic::AtomicBool::new(false),
-            &mut |_, _, _, at| {
-                times.push(at.as_millis());
+            &mut |rgba, _, _, at| {
+                shown.push((at, rgba[0]));
                 Ok(())
             },
         )
         .unwrap();
-        assert_eq!(times, [0, 500, 1500]);
+        let (first, grey) = shown[0];
+        assert_eq!(first, Duration::ZERO);
+        assert!(grey.abs_diff(70) < 20, "the second picture, not {grey}");
+        assert!(shown.windows(2).all(|w| w[0].0 < w[1].0), "{shown:?}");
+        assert!(shown.iter().all(|p| p.0 < Duration::from_secs(2)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

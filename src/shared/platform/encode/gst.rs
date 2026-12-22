@@ -377,7 +377,8 @@ pub(super) fn trim_file(
             continue;
         }
         if take_video {
-            for (sample, at) in cut.push(sample, t).into_iter().flatten() {
+            let (len, fps) = (sample.duration(), sample.video_caps().2);
+            for (sample, at) in cut.push(sample, t, len, fps).into_iter().flatten() {
                 write(&mut sink, sample, at)?;
                 progress((at.as_secs_f64() / span).clamp(0.0, 0.99) as f32);
             }
@@ -473,7 +474,8 @@ pub(super) fn frames(
         if t >= end {
             break;
         }
-        for (sample, at) in cut.push(sample, t).into_iter().flatten() {
+        let (len, fps) = (sample.duration(), sample.video_caps().2);
+        for (sample, at) in cut.push(sample, t, len, fps).into_iter().flatten() {
             give(sample, at)?;
         }
     }

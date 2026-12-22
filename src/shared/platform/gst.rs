@@ -342,6 +342,19 @@ impl Sample {
         }
     }
 
+    /// How long the buffer is shown; none when it carries no length.
+    pub(crate) fn duration(&self) -> Option<Duration> {
+        // SAFETY: a live sample; its buffer is borrowed, the duration is read at the public offset.
+        unsafe {
+            let buf = (self.gst.sample_get_buffer)(self.raw);
+            if buf.is_null() {
+                return None;
+            }
+            let len = buf.cast::<u8>().add(BUFFER_PTS + 16).cast::<u64>().read();
+            (len != u64::MAX).then(|| Duration::from_nanos(len))
+        }
+    }
+
     /// When the buffer must be decoded, in the file's own time; none when it carries none.
     pub(crate) fn dts(&self) -> Option<Duration> {
         // SAFETY: a live sample; its buffer is borrowed, the dts is read at the public offset.

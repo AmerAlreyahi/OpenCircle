@@ -821,6 +821,13 @@ impl Imp {
     }
 }
 
+/// How long `samp` is shown, when it says.
+fn sample_len(samp: &IMFSample) -> Option<Duration> {
+    // SAFETY: a plain query on a live sample.
+    let hns = unsafe { samp.GetSampleDuration() }.ok()?;
+    Some(Duration::from_nanos((hns.max(0) as u64) * 100))
+}
+
 /// A reader lent to the decoding thread of a trim. Media Foundation's source reader is free-threaded
 /// (it may be called from any thread of the multithreaded apartment); the other thread never touches
 /// it while it is lent, so one thread uses it at a time.
@@ -979,7 +986,7 @@ pub(super) fn frames(
         .ok()
         .and_then(|t| unsafe { t.GetUINT64(&MF_MT_FRAME_SIZE) }.ok())
         .map(|p| super::gif_clip::size((p >> 32) as u32, (p & 0xFFFF_FFFF) as u32));
-    let (_, (pw, ph, stride)) = rgb_picture_at(&reader, own)?;
+    let (fmt, (pw, ph, stride)) = rgb_picture_at(&reader, own)?;
     let _ = unsafe { reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false) };
     let _ = unsafe { reader.SetStreamSelection(video_idx, true) };
     let (start_hns, end_hns) = (
@@ -1025,7 +1032,8 @@ pub(super) fn frames(
             continue;
         };
         let shown = Duration::from_nanos((ts.max(0) as u64) * 100);
-        for (samp, at) in cut.push(samp, shown).into_iter().flatten() {
+        let len = sample_len(&samp);
+        for (samp, at) in cut.push(samp, shown, len, fmt.fps).into_iter().flatten() {
             give(samp, at)?;
         }
     }
@@ -1307,7 +1315,8 @@ pub(super) fn trim_file(
                             continue;
                         };
                         let shown = Duration::from_nanos((ts.max(0) as u64) * 100);
-                        for (samp, at) in cut.push(samp, shown).into_iter().flatten() {
+                        let len = sample_len(&samp);
+                        for (samp, at) in cut.push(samp, shown, len, vf.fps).into_iter().flatten() {
                             if !send(samp, at)? {
                                 return Ok(());
                             }
