@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Circle to Search
+Comment=Circle anything on screen to search, read or translate it
+Exec=opencircle capture
+Icon=com.opencircle.app
+Terminal=false
+Categories=Utility;
+StartupNotify=false

@@ -191,7 +191,7 @@ depends = [
 # it gets our entry as the template, and release.yml renames the .deb's files to
 # com.opencircle.app.desktop / com.opencircle.app.png.
 desktop-template = "packaging/com.opencircle.app.desktop"
-files = { "packaging/com.opencircle.app.metainfo.xml" = "usr/share/metainfo/com.opencircle.app.metainfo.xml", "packaging/com.opencircle.app.studio.desktop" = "usr/share/applications/com.opencircle.app.studio.desktop" }
+files = { "packaging/com.opencircle.app.metainfo.xml" = "usr/share/metainfo/com.opencircle.app.metainfo.xml", "packaging/com.opencircle.app.studio.desktop" = "usr/share/applications/com.opencircle.app.studio.desktop", "packaging/com.opencircle.app.circle.desktop" = "usr/share/applications/com.opencircle.app.circle.desktop" }
 
 # The AppImage's entry (same template) names Icon=com.opencircle.app: ship that icon.
 # libwayland-client is on the AppImage excludelist (the system's must be used, a bundled one
@@ -232,6 +232,7 @@ assets = [
     { source = "target/release/opencircle", dest = "/usr/bin/opencircle", mode = "755" },
     { source = "packaging/com.opencircle.app.desktop", dest = "/usr/share/applications/com.opencircle.app.desktop", mode = "644" },
     { source = "packaging/com.opencircle.app.studio.desktop", dest = "/usr/share/applications/com.opencircle.app.studio.desktop", mode = "644" },
+    { source = "packaging/com.opencircle.app.circle.desktop", dest = "/usr/share/applications/com.opencircle.app.circle.desktop", mode = "644" },
     { source = "assets/icons/256x256.png", dest = "/usr/share/icons/hicolor/256x256/apps/com.opencircle.app.png", mode = "644" },
     { source = "packaging/com.opencircle.app.metainfo.xml", dest = "/usr/share/metainfo/com.opencircle.app.metainfo.xml", mode = "644" },
     { source = "LICENSE.md", dest = "/usr/share/licenses/opencircle/LICENSE", mode = "644", doc = true },

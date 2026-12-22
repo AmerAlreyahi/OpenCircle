@@ -241,6 +241,17 @@
                     WorkingDirectory="INSTALLDIR">
                     <ShortcutProperty Key="System.AppUserModel.ID" Value="{{identifier}}"/>
                 </Shortcut>
+                <!-- Circle to Search to pin to the taskbar or Start: the same exe, started as `capture`. -->
+                <Shortcut Id="CircleStartMenuShortcut"
+                    Name="Circle to Search"
+                    Description="Circle anything on screen to search, read or translate it"
+                    Target="[!Path]"
+                    Arguments="capture"
+                    {{#if icon_path}}
+                    Icon="ProductIcon"
+                    {{/if}}
+                    WorkingDirectory="INSTALLDIR">
+                </Shortcut>
                 <!-- Findable by typing its name in Start; the same exe, started as `studio`.
                      The name must equal the app's English st_title (a test checks it). -->
                 <Shortcut Id="StudioStartMenuShortcut"

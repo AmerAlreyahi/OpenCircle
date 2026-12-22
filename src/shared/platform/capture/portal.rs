@@ -303,6 +303,11 @@ fn write_desktop_file(
         &apps.join(format!("{STUDIO_ID}.desktop")),
         &studio_entry(exe),
     )?;
+    // ... and Circle to Search's, to pin: one tap opens the overlay (A-01).
+    write_generated(
+        &apps.join(format!("{CIRCLE_ID}.desktop")),
+        &circle_entry(exe),
+    )?;
     let path = apps.join(&name);
     if !write_generated(&path, &desktop_entry(exe))? {
         return Ok(None);
@@ -349,6 +354,27 @@ fn desktop_entry(exe: &Path) -> String {
          Terminal=false\n\
          Categories=Utility;\n\
          {GENERATED}\n",
+        crate::shared::platform::desktop_entry::exec_quote(&exe.to_string_lossy())
+    )
+}
+
+const CIRCLE_ID: &str = "com.opencircle.app.circle";
+
+/// The "Circle to Search" entry: same program, `capture` (the frozen CLI). The name is the
+/// string table's English `l_hero` (packaging/ has a test that agrees).
+fn circle_entry(exe: &Path) -> String {
+    format!(
+        "[Desktop Entry]\n\
+         # Written by OpenCircle; delete it to remove it.\n\
+         Type=Application\n\
+         Name={}\n\
+         Exec={} capture\n\
+         Icon={APP_ID}\n\
+         Terminal=false\n\
+         Categories=Utility;\n\
+         StartupNotify=false\n\
+         {GENERATED}\n",
+        crate::shared::app_language::english(crate::shared::app_language::S::l_hero),
         crate::shared::platform::desktop_entry::exec_quote(&exe.to_string_lossy())
     )
 }
@@ -773,6 +799,19 @@ mod tests {
             home.join("applications/com.opencircle.app.studio.desktop")
                 .exists()
         );
+    }
+
+    /// A-01: the app's own entry for "Circle to Search" runs `capture`.
+    #[test]
+    fn a01_the_circle_entry_is_written_beside_the_apps() {
+        let dir = crate::shared::paths::test_dir("portal-circle");
+        let home = dir.join("home");
+        write_desktop_file(&home, &[], Path::new("/opt/oc/opencircle")).unwrap();
+        let entry = home.join("applications/com.opencircle.app.circle.desktop");
+        let entry = std::fs::read_to_string(entry).unwrap();
+        assert!(entry.contains("Name=Circle to Search\n"), "{entry}");
+        assert!(entry.contains("Exec=/opt/oc/opencircle capture\n"));
+        assert!(entry.contains("StartupNotify=false\n"));
     }
 
     #[test]
