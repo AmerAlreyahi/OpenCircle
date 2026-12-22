@@ -1,8 +1,11 @@
 //! The one scroll area and the one scrollbar: a 5 px round scroller in `rim`
 //! on no rail (the design's `::-webkit-scrollbar`), down or across. Every
 //! scroll area (pages, panels, code blocks, a dropdown's menu) is one of these.
-use iced::widget::scrollable::{self, Direction, Rail, Scrollbar, Scroller};
-use iced::{Border, Element};
+use iced::advanced::widget::{Id, Operation, operation};
+use iced::widget::scrollable::{
+    self, AbsoluteOffset, Direction, Rail, RelativeOffset, Scrollbar, Scroller,
+};
+use iced::{Border, Element, Rectangle, Vector};
 
 use super::themes::c;
 use super::tokens::radius;
@@ -32,6 +35,74 @@ pub fn inset_bottom<'a, Message: 'a>(
         .padding(iced::Padding::ZERO.bottom(CARD_INSET))
         .width(iced::Length::Fill)
         .height(iced::Length::Fill)
+}
+
+/// Scrolls the area `area` so the container `row` in it is in the middle (the ends
+/// clamp it); with no such container, to `otherwise` of the way down. `row`'s place
+/// is read from the layout: a row's number in a list says nothing about it.
+pub fn reveal<T: Send + 'static>(
+    area: &'static str,
+    row: &'static str,
+    otherwise: f32,
+) -> impl Operation<T> {
+    Reveal {
+        area: area.into(),
+        row: row.into(),
+        otherwise,
+        view: None,
+        found: None,
+    }
+}
+
+struct Reveal {
+    area: Id,
+    row: Id,
+    otherwise: f32,
+    view: Option<Rectangle>,
+    found: Option<Rectangle>,
+}
+
+impl<T: Send + 'static> Operation<T> for Reveal {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        _: Rectangle,
+        _: Vector,
+        _: &mut dyn operation::Scrollable,
+    ) {
+        if id == Some(&self.area) {
+            self.view = Some(bounds);
+        }
+    }
+    fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+        if id == Some(&self.row) {
+            self.found = Some(bounds);
+        }
+    }
+    fn finish(&self) -> operation::Outcome<T> {
+        let area = self.area.clone();
+        operation::Outcome::Chain(match self.view.zip(self.found) {
+            // (the row's bounds are the page's, unscrolled)
+            Some((view, row)) => Box::new(operation::scrollable::scroll_to(
+                area,
+                AbsoluteOffset {
+                    x: None,
+                    y: Some((row.center_y() - view.center_y()).max(0.0)),
+                },
+            )),
+            None => Box::new(operation::scrollable::snap_to(
+                area,
+                RelativeOffset {
+                    x: None,
+                    y: Some(self.otherwise),
+                },
+            )),
+        })
+    }
 }
 
 /// Scrolls down. Right to left its bar is on the left (`Scroll`).

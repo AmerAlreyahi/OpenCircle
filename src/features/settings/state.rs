@@ -988,6 +988,8 @@ pub enum Message {
     Scale(f32),
     /// The window's height in logical px.
     Height(f32),
+    /// Page Down (1) / Page Up (-1), End (+inf) / Home (-inf), in views.
+    PageScroll(f32),
     /// ... and its width (a wide window shows a page's clip in a column).
     Width(f32),
     /// The footer's question when the window is closed with unsaved changes (#136).
@@ -1091,6 +1093,8 @@ pub enum Outcome {
     Focus(&'static str),
     /// Scroll the page to this share of its length (a search hit).
     ScrollTo(f32),
+    /// Scroll the page this far down (logical px; past an end stops there).
+    ScrollBy(f32),
     /// Ask the provider for its models on a worker thread (`ModelsJob::run`)
     /// and answer `Message::ModelsLoaded`.
     LoadModels(super::model_list::ModelsJob),
@@ -2516,6 +2520,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::Scale(scale) => state.scale = scale,
         Message::Height(h) => state.win_h = h,
+        // ponytail: a view is four fifths of the window (the header and margins are the rest)
+        Message::PageScroll(views) => return Outcome::ScrollBy(views * state.win_h * 0.8),
         Message::Width(w) => state.win_w = w,
         Message::Tick => {
             // (paused: only to show a seek's first picture, at the stopped clock)
@@ -2761,7 +2767,14 @@ pub fn subscription(state: &State) -> Subscription<Message> {
         false => event::listen_with(|event, _status, _window| find_key(event, false)),
     };
     if state.recording.is_none() {
-        return Subscription::batch([clock, find]);
+        // (only keys nothing took: a text field keeps its Home and End; the search menu is over the page)
+        let page = match state.search.is_some() {
+            true => Subscription::none(),
+            false => event::listen_with(|event, status, _window| {
+                (status == event::Status::Ignored).then(|| page_key(event))?
+            }),
+        };
+        return Subscription::batch([clock, find, page]);
     }
     let keys = event::listen_with(|event, _status, _window| {
         if let iced::Event::Keyboard(keyboard::Event::ModifiersChanged(m)) = event {
@@ -2798,6 +2811,27 @@ pub(super) fn find_key(event: iced::Event, open: bool) -> Option<Message> {
         Code::Escape if open && bare => Some(Message::SearchClose),
         _ => None,
     }
+}
+
+/// Page Up / Down, Home and End scroll the page (iced's scroll areas take no keys).
+pub(super) fn page_key(event: iced::Event) -> Option<Message> {
+    use keyboard::key::Named;
+    let iced::Event::Keyboard(keyboard::Event::KeyPressed {
+        key: keyboard::Key::Named(key),
+        modifiers,
+        ..
+    }) = event
+    else {
+        return None;
+    };
+    let views = match key {
+        Named::PageDown => 1.0,
+        Named::PageUp => -1.0,
+        Named::End => f32::INFINITY,
+        Named::Home => f32::NEG_INFINITY,
+        _ => return None,
+    };
+    modifiers.is_empty().then_some(Message::PageScroll(views))
 }
 
 /// With the search menu open: the window losing the focus, or a press nothing took (the header's

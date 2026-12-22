@@ -10,6 +10,9 @@ use iced::{Element, Fill, Padding};
 use super::divider::divider;
 use super::tokens::{Role, size, space};
 
+/// The id of the row `highlighting` marks (a search hit: the page scrolls to it).
+pub const MARKED: &str = "setting-row-marked";
+
 /// The description's gap under the title (`mt-0.5`).
 const DESC_GAP: f32 = 2.0;
 /// Between the text and the control (`gap-x-4`), and its right pad (`pr-2`).
@@ -128,6 +131,7 @@ fn ruled_with<'a, Message: 'a>(
     let row = container(content).padding([pad_y, 0.0]);
     let row = match marked {
         true => row
+            .id(Id::new(MARKED))
             .padding([pad_y, space::GAP])
             .style(|_| iced::widget::container::Style {
                 background: Some(super::themes::c().accent_soft.into()),

@@ -3223,17 +3223,13 @@ impl Windows {
                     return Task::batch([keys, done]);
                 }
                 settings::Outcome::ScrollTo(y) => {
-                    let to = iced::widget::scrollable::RelativeOffset {
-                        x: Some(0.0),
-                        y: Some(y),
-                    };
-                    return Task::batch([
-                        keys,
-                        iced::widget::operation::snap_to(
-                            crate::features::settings::search::PAGE,
-                            to,
-                        ),
-                    ]);
+                    return Task::batch([keys, reveal_hit(y)]);
+                }
+                settings::Outcome::ScrollBy(y) => {
+                    let by = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+                    let page = crate::features::settings::search::PAGE;
+                    let by = iced::widget::operation::scroll_by(page, by);
+                    return Task::batch([keys, by]);
                 }
                 settings::Outcome::Focus(field) => {
                     return Task::batch([keys, iced::widget::operation::focus(field)]);
@@ -3479,6 +3475,13 @@ fn settings_placement() -> (Size, Size, Option<Point>) {
     (size, min, Some(at))
 }
 
+/// Settings' page scrolled to its marked row (a search hit), else `at` of the way down.
+fn reveal_hit(at: f32) -> Task<Msg> {
+    use crate::features::settings::search::PAGE;
+    use crate::shared::kit::{scroll, setting_row::MARKED};
+    iced::advanced::widget::operate(scroll::reveal::<Msg>(PAGE, MARKED, at))
+}
+
 /// How long a confirmation toast shows (the design's 1800 ms).
 pub const TOAST_MS: u64 = 1800;
 /// The "Exported" card stays this long (it has buttons to reach).
@@ -3613,12 +3616,6 @@ fn settings_extras(state: &mut settings::State) -> Task<Msg> {
         })
         .map(|m| Msg::Settings(settings::Message::Mics(m)))
     });
-    let scroll = state.take_scroll().map(|y| {
-        let to = iced::widget::scrollable::RelativeOffset {
-            x: Some(0.0),
-            y: Some(y),
-        };
-        iced::widget::operation::snap_to(crate::features::settings::search::PAGE, to)
-    });
+    let scroll = state.take_scroll().map(reveal_hit);
     Task::batch(mics.into_iter().chain(scroll))
 }

@@ -494,3 +494,11 @@ pub(super) fn most_used(state: &State) -> Vec<Quick> {
         ),
     ]
 }
+
+/// Test support: every row hit of `page`.
+#[cfg(test)]
+pub(super) fn entries(state: &State, page: super::state::Section) -> Vec<Entry> {
+    (index(state).into_iter())
+        .filter(|e| e.section == page && !e.is_page)
+        .collect()
+}
