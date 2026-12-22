@@ -151,9 +151,18 @@ impl Frames {
     /// grab (duplication only says what changes).
     pub fn next(&mut self, wait: Duration) -> io::Result<Option<Vec<u8>>> {
         let first = std::mem::take(&mut self.first);
+        // (an HDR screen starts from the duplication too: a grab of it is washed out. Its
+        // first frame may take longer; without one the grab follows)
         #[cfg(windows)]
-        if !first && let Some(dup) = &mut self.dup {
+        if let Some(dup) = &mut self.dup
+            && (!first || dup.hdr())
+        {
+            let wait = match first {
+                true => wait.max(Duration::from_millis(500)),
+                false => wait,
+            };
             match dup.next(wait.as_millis().min(u32::MAX as u128) as u32) {
+                Ok(None) if first => {}
                 Ok(frame) => return Ok(frame),
                 Err(e) => {
                     crate::log!("[opencircle] screen frames stopped ({e}); grabs");

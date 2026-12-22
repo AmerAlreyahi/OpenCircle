@@ -1,5 +1,7 @@
 //! Windows capture: the screen as shown, through GDI (windows that keep out of
-//! captures, ours among them, are not in it); monitors listed by xcap.
+//! captures, ours among them, are not in it); monitors listed by xcap. A screen
+//! in HDR is read as HDR instead (`win_hdr`, H-01): GDI's 8-bit copy of it is
+//! washed out.
 //! Positions and sizes are physical desktop px (the process is per-monitor DPI
 //! aware, winit's default).
 use xcap::Monitor;
@@ -26,8 +28,13 @@ pub fn monitors() -> Result<Vec<super::Monitor>, String> {
 
 pub fn grab(m: &super::Monitor) -> Result<Frame, String> {
     let (x, y, width, height) = m.rect;
+    let white = super::win_hdr::sdr_white(x + (width / 2) as i32, y + (height / 2) as i32);
     Ok(Frame {
-        rgba: grab_rect(m.rect)?,
+        rgba: super::hdr::picture(
+            white,
+            |_| super::win_hdr::grab(m.rect),
+            || grab_rect(m.rect),
+        )?,
         width,
         height,
         x,
@@ -99,24 +106,9 @@ pub fn grab_rect((x, y, w, h): (i32, i32, u32, u32)) -> Result<Vec<u8>, String> 
 /// to 4 threads from a megapixel.
 fn to_rgba(bgrx: &[u8]) -> Vec<u8> {
     let mut rgba = vec![0u8; bgrx.len()];
-    let px = bgrx.len() / 4;
-    let threads = match px >= 1 << 20 {
-        true => std::thread::available_parallelism().map_or(1, |n| n.get().min(4)),
-        false => 1,
-    };
-    let swap = |from: &[u8], to: &mut [u8]| {
+    super::in_parts(bgrx, 4, &mut rgba, 4, |from, to| {
         for (p, q) in (from.as_chunks::<4>().0.iter()).zip(to.as_chunks_mut::<4>().0) {
             *q = [p[2], p[1], p[0], 255];
-        }
-    };
-    if threads == 1 {
-        swap(bgrx, &mut rgba);
-        return rgba;
-    }
-    let part = px.div_ceil(threads) * 4;
-    std::thread::scope(|s| {
-        for (from, to) in bgrx.chunks(part).zip(rgba.chunks_mut(part)) {
-            s.spawn(move || swap(from, to));
         }
     });
     rgba
@@ -138,6 +130,8 @@ pub struct Duplication {
     context: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
     dup: windows::Win32::Graphics::Dxgi::IDXGIOutputDuplication,
     staging: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+    /// An HDR screen: its FP16 frames are made 8-bit on the GPU before the staging copy.
+    hdr: Option<super::win_hdr::Converter>,
     area: windows::Win32::Graphics::Direct3D11::D3D11_BOX,
     size: (u32, u32),
     /// Frames read and the time copying them took (the log line).
@@ -145,6 +139,30 @@ pub struct Duplication {
     pub copy: std::time::Duration,
     /// How long before `next` returned it the screen showed the last frame read (its present time).
     pub age: std::time::Duration,
+}
+
+/// A duplication of an HDR output in scRGB (FP16), and its conversion to 8-bit.
+fn duplicate_hdr(
+    output: &windows::Win32::Graphics::Dxgi::IDXGIOutput,
+    device: &windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    size: (u32, u32),
+    white: f32,
+) -> Result<
+    (
+        windows::Win32::Graphics::Dxgi::IDXGIOutputDuplication,
+        super::win_hdr::Converter,
+    ),
+    String,
+> {
+    use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16B16A16_FLOAT;
+    use windows::Win32::Graphics::Dxgi::IDXGIOutput5;
+    use windows::core::Interface;
+    let converter = super::win_hdr::Converter::new(device, size, white)?;
+    let output = output.cast::<IDXGIOutput5>().map_err(|e| e.message())?;
+    // SAFETY: a live output and device; the format list is read during the call only.
+    let dup = unsafe { output.DuplicateOutput1(device, 0, &[DXGI_FORMAT_R16G16B16A16_FLOAT]) }
+        .map_err(|e| e.message())?;
+    Ok((dup, converter))
 }
 
 /// Time since `present` (a QueryPerformanceCounter value: a duplicated frame's present time).
@@ -219,17 +237,32 @@ impl Duplication {
                     let (Some(device), Some(context)) = (device, context) else {
                         return Err("no Direct3D device".into());
                     };
-                    let dup = output
-                        .cast::<IDXGIOutput1>()
-                        .map_err(err)?
-                        .DuplicateOutput(&device)
-                        .map_err(err)?;
+                    let hdr = super::win_hdr::sdr_white(r.left, r.top).and_then(|white| {
+                        duplicate_hdr(&output, &device, (w, h), white)
+                            .map_err(|why| super::hdr::failed(&why))
+                            .ok()
+                            .inspect(|_| {
+                                crate::log!(
+                                    "[opencircle] screen frames: HDR screen, SDR white {white:.0} nits"
+                                )
+                            })
+                    });
+                    let (dup, hdr) = match hdr {
+                        Some((dup, converter)) => (dup, Some(converter)),
+                        None => {
+                            let output = output.cast::<IDXGIOutput1>().map_err(err)?;
+                            (output.DuplicateOutput(&device).map_err(err)?, None)
+                        }
+                    };
                     let desc = D3D11_TEXTURE2D_DESC {
                         Width: w,
                         Height: h,
                         MipLevels: 1,
                         ArraySize: 1,
-                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        Format: match hdr {
+                            Some(_) => super::win_hdr::Converter::FORMAT,
+                            None => DXGI_FORMAT_B8G8R8A8_UNORM,
+                        },
                         SampleDesc: DXGI_SAMPLE_DESC {
                             Count: 1,
                             Quality: 0,
@@ -247,6 +280,7 @@ impl Duplication {
                         context,
                         dup,
                         staging: staging.ok_or("no staging texture")?,
+                        hdr,
                         area: D3D11_BOX {
                             left: at(x, r.left),
                             top: at(y, r.top),
@@ -264,6 +298,11 @@ impl Duplication {
             }
         }
         Err("the area is not on one monitor".into())
+    }
+
+    /// The screen is in HDR and its frames are converted here (a GDI grab of it is not).
+    pub fn hdr(&self) -> bool {
+        self.hdr.is_some()
     }
 
     /// The area as of the next frame the screen shows (RGBA), waiting at most `wait`
@@ -299,12 +338,24 @@ impl Duplication {
                 Ok(()) => {}
             }
             let started = std::time::Instant::now();
+            // (0: only the pointer moved. An HDR duplication's first frame counts even
+            // so: it holds the desktop, and there is no grab to start from.)
+            let first_hdr = self.hdr.is_some() && self.frames == 0;
             let copied = match (info.LastPresentTime, resource) {
-                (0, _) | (_, None) => Ok(false),
+                (0, _) if !first_hdr => Ok(false),
+                (_, None) => Ok(false),
                 (_, Some(r)) => r.cast::<ID3D11Texture2D>().map(|t| {
-                    let (to, area) = (&self.staging, Some(&raw const self.area));
-                    self.context
-                        .CopySubresourceRegion(to, 0, 0, 0, 0, &t, 0, area);
+                    match &self.hdr {
+                        Some(converter) => {
+                            converter.run(&self.context, &t, &self.area);
+                            self.context.CopyResource(&self.staging, &converter.output);
+                        }
+                        None => {
+                            let (to, area) = (&self.staging, Some(&raw const self.area));
+                            self.context
+                                .CopySubresourceRegion(to, 0, 0, 0, 0, &t, 0, area);
+                        }
+                    }
                     true
                 }),
             };
@@ -328,7 +379,10 @@ impl Duplication {
                 }),
             }
             self.context.Unmap(&self.staging, 0);
-            self.age = since_present(info.LastPresentTime);
+            self.age = match info.LastPresentTime {
+                0 => std::time::Duration::ZERO,
+                t => since_present(t),
+            };
             self.frames += 1;
             self.copy += started.elapsed();
             Ok(true)

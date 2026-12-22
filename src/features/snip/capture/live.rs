@@ -326,7 +326,9 @@ mod win {
         D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
     };
     use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
+    use windows::Win32::Graphics::Dxgi::Common::{
+        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_SAMPLE_DESC,
+    };
     use windows::Win32::Graphics::Dxgi::IDXGIDevice;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::System::WinRT::Direct3D11::{
@@ -339,10 +341,29 @@ mod win {
 
     use super::{Geom, Pick, Wake};
     use crate::shared::picture::Crop;
+    use crate::shared::platform::capture::{hdr, win_hdr};
 
-    const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
+    /// 8-bit frames; on an HDR screen (H-01) scRGB half floats, made 8-bit by `hdr`.
+    fn format(white: Option<f32>) -> DirectXPixelFormat {
+        match white {
+            Some(_) => DirectXPixelFormat::R16G16B16A16Float,
+            None => DirectXPixelFormat::B8G8R8A8UIntNormalized,
+        }
+    }
+
+    /// The SDR white level of the screen the window is on, if that screen is in HDR.
+    fn white(window: isize) -> Option<f32> {
+        let (x, y, w, h) = geom(window).ok()?.frame;
+        win_hdr::sdr_white(x + (w / 2) as i32, y + (h / 2) as i32)
+    }
     /// Two buffers: one being read, one the next change lands in.
     const BUFFERS: i32 = 2;
+
+    fn log_white(white: Option<f32>) {
+        if let Some(white) = white {
+            crate::log!("[opencircle] live pin: HDR screen, SDR white {white:.0} nits");
+        }
+    }
 
     /// The window still exists.
     pub fn alive(window: isize) -> bool {
@@ -414,6 +435,8 @@ mod win {
         session: GraphicsCaptureSession,
         size: SizeInt32,
         staging: Option<(ID3D11Texture2D, u32, u32)>,
+        /// What the pool's frames are made for (`white`).
+        white: Option<f32>,
         _item: GraphicsCaptureItem,
     }
 
@@ -437,8 +460,11 @@ mod win {
             let item: GraphicsCaptureItem =
                 unsafe { interop.CreateForWindow(HWND(window as *mut c_void)) }.map_err(err)?;
             let size = item.Size().map_err(err)?;
-            let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, FORMAT, BUFFERS, size)
-                .map_err(err)?;
+            let white = white(window);
+            log_white(white);
+            let pool =
+                Direct3D11CaptureFramePool::CreateFreeThreaded(&d3d, format(white), BUFFERS, size)
+                    .map_err(err)?;
             let session = pool.CreateCaptureSession(&item).map_err(err)?;
             // Windows 10 2004+ / 11: no pointer in the pin, no yellow border
             // (a Windows 10 that can't drop the border keeps it).
@@ -464,6 +490,7 @@ mod win {
                 session,
                 size,
                 staging: None,
+                white,
                 _item: item,
             })
         }
@@ -471,6 +498,16 @@ mod win {
         /// The newest frame's picked part, if a frame is waiting.
         pub fn read(&mut self, window: isize, pick: &Pick) -> Result<Option<Crop>, String> {
             let err = |e: windows::core::Error| e.message();
+            // moved to another screen, or HDR switched: frames of the other kind from now
+            let now = white(window);
+            if now != self.white {
+                self.pool
+                    .Recreate(&self.d3d, format(now), BUFFERS, self.size)
+                    .map_err(err)?;
+                (self.white, self.staging) = (now, None);
+                log_white(now);
+                return Ok(None);
+            }
             let mut newest = None;
             while let Ok(frame) = self.pool.TryGetNextFrame() {
                 if let Some(old) = newest.replace(frame) {
@@ -489,7 +526,7 @@ mod win {
                 && size.Height > 0
             {
                 self.pool
-                    .Recreate(&self.d3d, FORMAT, BUFFERS, size)
+                    .Recreate(&self.d3d, format(self.white), BUFFERS, size)
                     .map_err(err)?;
                 self.size = size;
             }
@@ -526,7 +563,10 @@ mod win {
                         Height: h,
                         MipLevels: 1,
                         ArraySize: 1,
-                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        Format: match self.white {
+                            Some(_) => DXGI_FORMAT_R16G16B16A16_FLOAT,
+                            None => DXGI_FORMAT_B8G8R8A8_UNORM,
+                        },
                         SampleDesc: DXGI_SAMPLE_DESC {
                             Count: 1,
                             Quality: 0,
@@ -554,7 +594,6 @@ mod win {
                 back: 1,
             };
             let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            let mut rgba = vec![0u8; w as usize * h as usize * 4];
             // SAFETY: `area` lies inside the frame (`crop` clips it to the
             // texture); the mapped rows are `RowPitch` apart and `w * 4` long.
             unsafe {
@@ -563,6 +602,20 @@ mod win {
                 self.context
                     .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
                     .map_err(err)?;
+                if let Some(white) = self.white {
+                    let (pitch, row) = (mapped.RowPitch as usize, w as usize * 8);
+                    let len = (h as usize - 1) * pitch + row;
+                    let src = std::slice::from_raw_parts(mapped.pData as *const u8, len);
+                    let converted = hdr::to_sdr(src, pitch, 8, (w, h), white);
+                    self.context.Unmap(&staging, 0);
+                    let rgba = converted.ok_or("a short frame")?;
+                    return Ok(Some(Crop {
+                        width: w,
+                        height: h,
+                        rgba,
+                    }));
+                }
+                let mut rgba = vec![0u8; w as usize * h as usize * 4];
                 let row = w as usize * 4;
                 for (i, out) in rgba.chunks_exact_mut(row).enumerate() {
                     let src = (mapped.pData as *const u8).add(i * mapped.RowPitch as usize);
@@ -574,12 +627,12 @@ mod win {
                     }
                 }
                 self.context.Unmap(&staging, 0);
+                Ok(Some(Crop {
+                    width: w,
+                    height: h,
+                    rgba,
+                }))
             }
-            Ok(Some(Crop {
-                width: w,
-                height: h,
-                rgba,
-            }))
         }
     }
 

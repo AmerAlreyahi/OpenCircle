@@ -6,6 +6,7 @@
 //! `win.rs` (Windows, xcap). Scrolling capture: `stitch.rs` + `scroll.rs`.
 pub mod cursor;
 pub mod frames;
+pub mod hdr;
 #[cfg(target_os = "linux")]
 pub mod portal;
 #[cfg(target_os = "linux")]
@@ -25,6 +26,8 @@ use x11 as platform;
 
 #[cfg(windows)]
 pub(crate) mod win;
+#[cfg(windows)]
+pub(crate) mod win_hdr;
 #[cfg(windows)]
 use win as platform;
 /// What the portal's response 1 says (the user closed its dialog): `CaptureError::is_cancel`.
@@ -104,6 +107,31 @@ pub struct Monitor {
     pub rect: WinRect,
     pub scale: f32,
     pub primary: bool,
+}
+
+/// `f` over `from` and `to` in matching parts, one per thread (up to 4) for a screen-sized
+/// `to`; `from_unit` / `to_unit`: the bytes of one indivisible piece (a pixel, a row) of each.
+pub(crate) fn in_parts(
+    from: &[u8],
+    from_unit: usize,
+    to: &mut [u8],
+    to_unit: usize,
+    f: impl Fn(&[u8], &mut [u8]) + Sync,
+) {
+    let threads = match to.len() >= 4 << 20 {
+        true => std::thread::available_parallelism().map_or(1, |n| n.get().min(4)),
+        false => 1,
+    };
+    if threads == 1 {
+        return f(from, to);
+    }
+    let part = (to.len() / to_unit).div_ceil(threads);
+    let f = &f;
+    std::thread::scope(|s| {
+        for (from, to) in (from.chunks(part * from_unit)).zip(to.chunks_mut(part * to_unit)) {
+            s.spawn(move || f(from, to));
+        }
+    });
 }
 
 /// Every monitor (diagnostics); empty where the platform can't list them.

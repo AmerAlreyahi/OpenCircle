@@ -234,7 +234,7 @@ mod tests {
     use super::*;
 
     /// What the Credits link opens: docs/NOTICE.md must hold each row (what, made by, licence).
-    const MADE_BY: [(&str, &str, &str); 11] = [
+    const MADE_BY: [(&str, &str, &str); 13] = [
         (
             "Text recognition",
             "PaddleOCR PP-OCRv5, Baidu",
@@ -254,6 +254,12 @@ mod tests {
         ("Inter font", "Rasmus Andersson", "OFL-1.1"),
         ("Noto Sans Arabic", "Google", "OFL-1.1"),
         ("JetBrains Mono", "JetBrains", "OFL-1.1"),
+        ("Screen capture (Windows)", "xcap, nashaofu", "Apache-2.0"),
+        (
+            "HDR screen capture code",
+            "Piik, TNTcraft and Piik contributors",
+            "MIT",
+        ),
     ];
 
     /// One preview clip's credit: the clips it covers, its one line (what, who,
