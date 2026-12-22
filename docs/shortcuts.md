@@ -37,7 +37,10 @@ of your own stays.
 **Save full screen** saves the screen the mouse is on, at full size, in your
 picture format, to the folder of **Settings > General**, and says where. Press it
 again for another file. On Wayland the desktop hands over all screens as one
-picture. If you already use `Alt+Shift+S`, the row starts with no key. Webex
+picture. On Linux, if a message or floating window of OpenCircle is on screen,
+it leaves the picture first, which adds a quarter of a second. While the overlay
+or Snip is open the key only brings it to the front, and during a long capture it
+does nothing. If you already use `Alt+Shift+S`, the row starts with no key. Webex
 takes `Alt+Shift+S` while you share your screen: choose another key if you use it.
 From a terminal: `opencircle run save --target full_screen`.
 

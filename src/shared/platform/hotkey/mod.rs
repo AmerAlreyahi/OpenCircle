@@ -187,6 +187,10 @@ fn plan(cfg: &Config) -> (Vec<Binding>, Vec<String>) {
 
 /// "Translate (full screen, live)" from the action id and target.
 fn describe(qa: &QuickAction) -> String {
+    // (the words Settings uses for this row)
+    if qa.action == QuickId::Save && qa.target == Target::FullScreen {
+        return "Save full screen".into();
+    }
     let mut name = qa.action.as_str().replace('_', " ");
     if let Some(rest) = name.strip_prefix("ai ") {
         name = format!("AI {rest}");
@@ -921,6 +925,9 @@ mod tests {
         );
         assert_eq!(b[0].shortcut, "Ctrl+Shift+Space");
         assert_eq!(b[2].description, "Translate (full screen, live)");
+        // (the desktop's list says what Settings says)
+        let save = b.iter().find(|b| b.id == "quick-save-full_screen").unwrap();
+        assert_eq!(save.description, "Save full screen");
         assert_eq!(b[3].description, "AI explain (circle)");
     }
 

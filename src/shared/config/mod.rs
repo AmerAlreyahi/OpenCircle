@@ -1651,7 +1651,11 @@ impl Config {
             (QuickId::Save, "Alt+Shift+S", Target::FullScreen),
         ];
         for (action, key, target) in new {
-            if !only(&action) || self.quick_actions.iter().any(|c| c.action == action) {
+            // (Save full screen is its own row: a `save` of another area doesn't stand in)
+            let has = |c: &QuickAction| {
+                c.action == action && (action != QuickId::Save || c.target == target)
+            };
+            if !only(&action) || self.quick_actions.iter().any(has) {
                 continue;
             }
             let taken = |k: &str| {

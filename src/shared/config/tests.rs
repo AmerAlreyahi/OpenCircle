@@ -2394,10 +2394,23 @@ fn s01_2_the_save_full_screen_key_joins_older_files_once() {
     };
     assert_eq!(saves(&Config::parse(&snip("Alt+A")).0), full("Alt+Shift+S"));
     assert_eq!(saves(&Config::parse(&snip("shift+ALT+s")).0), full(""));
-    let own = "version = 17\n[[quick_actions]]\naction = \"save\"\nshortcut = \"Ctrl+Alt+F\"\ntarget = \"last_region\"\n";
+    let own = |target: &str| {
+        format!(
+            "version = 17\n[[quick_actions]]\naction = \"save\"\nshortcut = \"Ctrl+Alt+F\"\ntarget = \"{target}\"\n"
+        )
+    };
+    // their own full-screen save is the row already
     assert_eq!(
-        saves(&Config::parse(own).0),
-        [("Ctrl+Alt+F".to_string(), Target::LastRegion)]
+        saves(&Config::parse(&own("full_screen")).0),
+        full("Ctrl+Alt+F")
+    );
+    // a save of another area is not: theirs stays, the row joins it
+    assert_eq!(
+        saves(&Config::parse(&own("last_region")).0),
+        [
+            ("Ctrl+Alt+F".to_string(), Target::LastRegion),
+            ("Alt+Shift+S".to_string(), Target::FullScreen)
+        ]
     );
     // the capture shortcut counts as taken too
     let capture = format!("shortcut = \"Alt+Shift+S\"\n{}", snip("Alt+A"));

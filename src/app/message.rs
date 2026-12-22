@@ -114,6 +114,8 @@ pub(crate) enum Message {
     /// A Copy / Save run off the UI thread is done: its pill, where the
     /// overlay was (`PillPlace`).
     Confirm(PillPlace, Result<String, String>),
+    /// "Save full screen" is written: its pill, in its own window.
+    Saved(PillPlace, Result<String, String>),
     /// A link opened (or text copied) off the UI thread: the overlay closes,
     /// after this pill if any.
     ThenClose(Option<Said>),

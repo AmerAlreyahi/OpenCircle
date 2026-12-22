@@ -337,16 +337,31 @@ impl App {
             self.o.result = Some((text, ok, at));
             return Self::hold_then_close();
         }
-        let at = pill_at(place, size, inset);
-        let said = (self.windows)
-            .toast(&text, ok, Some(at), windows::TOAST_MS)
-            .map(Message::Windows);
+        let said = self.toast_beside(place, if ok { Ok(text) } else { Err(text) });
         // the overlay stayed for a pill it can't draw here (another screen's): it closes,
         // or the message would wait under it unseen (B-12)
         match self.holds_frame() && self.o.frame.is_some() {
             true => Task::batch([said, self.close()]),
             false => said,
         }
+    }
+
+    /// The pill in its own window beside `place`, whatever the overlay does.
+    pub(crate) fn toast_beside(
+        &mut self,
+        place: PillPlace,
+        result: Result<String, String>,
+    ) -> Task<Message> {
+        let (text, ok) = match result {
+            Ok(text) => (text, true),
+            Err(text) => (text, false),
+        };
+        let (origin, screen, scale, _) = place;
+        let inset = bottom_inset(origin, screen, scale);
+        let at = pill_at(place, windows::toast_size(&text), inset);
+        (self.windows)
+            .toast(&text, ok, Some(at), windows::TOAST_MS)
+            .map(Message::Windows)
     }
 
     /// Runs a quick action on the selection (no action bar). Only once: a new

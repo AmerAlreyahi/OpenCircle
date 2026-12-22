@@ -461,7 +461,7 @@ thread_local! {
 
 /// `image`'s pixels again, for a pin's Copy / Save / drag-out (a copy of up to 20 MB: never on
 /// the UI thread); `None`: not RGBA pixels.
-pub(crate) fn crop_of(image: &image::Handle) -> Option<Crop> {
+fn crop_of(image: &image::Handle) -> Option<Crop> {
     #[cfg(test)]
     PIXEL_COPIES.with(|n| n.set(n.get() + 1));
     let image::Handle::Rgba {
@@ -2012,6 +2012,12 @@ impl Windows {
             // the live controller, its step's mask)
             Toast | TrayMenu | AiChat | LiveController => Vec::new(),
         }
+    }
+
+    /// The error card is up.
+    #[cfg(test)]
+    pub fn failed_shown(&self) -> bool {
+        self.failure.is_some()
     }
 
     /// Some window is out of a grab (`leave_frame`).

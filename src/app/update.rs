@@ -15,12 +15,15 @@ use crate::shared::config;
 use crate::app::background::background;
 use crate::app::keys;
 use crate::app::message::{Hiding, Message, Purpose};
+use crate::features::circle::actions::save;
+use crate::features::circle::app::quick;
 use crate::features::circle::app::quick::Quick;
 use crate::features::circle::screens::bar::geometry as bar;
 use crate::features::snip::screens::snip_toolbar::SnipToolbar;
 use crate::features::snip::snip_more as more;
 use crate::shared::kit::motion;
 use crate::shared::kit::panel_frame as card;
+use crate::shared::platform::capture::CaptureError;
 use crate::shared::platform::hotkey::QuickId;
 use crate::shared::platform::monitor;
 use crate::{
@@ -92,6 +95,7 @@ impl App {
             }
             Message::Trigger(Trigger::Quit) => {
                 self.record_shutdown();
+                save::wait_written(save::QUIT_WAIT);
                 self.on_quit();
                 iced::exit()
             }
@@ -250,6 +254,14 @@ impl App {
             // Wayland: a long capture going on with its overlay gone ends by its
             // pop-up, the tray or any shortcut (Done: Snip opens with the page picked)
             Message::Trigger(Trigger::LongCapture(how)) => self.cast_finish(how),
+            // Wayland: "Save full screen" never ends a long capture, and can't be taken
+            // during one (its pop-up would be in the picture)
+            Message::Trigger(Trigger::Quick(_, qa))
+                if self.cast.is_some() && quick::is_screen_save(&qa.action, qa.target) =>
+            {
+                crate::log!("[opencircle] save full screen: not during a long capture");
+                Task::none()
+            }
             Message::Trigger(Trigger::Capture(_) | Trigger::Quick(..)) if self.cast.is_some() => {
                 self.cast_finish(crate::features::snip::capture::scroll::Finish::Done)
             }
@@ -259,15 +271,12 @@ impl App {
             Message::Snip(pick::Msg::Done(stitched)) if self.cast.is_some() => {
                 self.cast_done(stitched)
             }
-            // "Save full screen" pressed again while its screen is being grabbed: it waits
-            // its turn, so every press saves a file
+            // "Save full screen" pressed while a screen is being grabbed (its own or another
+            // capture's): it waits its turn, so every press saves a file
             Message::Trigger(Trigger::Quick(_, qa))
                 if self.capturing.is_some()
-                    && crate::features::circle::app::quick::is_screen_save(
-                        &qa.action, qa.target,
-                    )
-                    && matches!(self.next, Purpose::Quick(Quick::Action(a), t)
-                        if crate::features::circle::app::quick::is_screen_save(a.id, t)) =>
+                    && self.o.frame.is_none()
+                    && quick::is_screen_save(&qa.action, qa.target) =>
             {
                 self.saves_waiting += 1;
                 Task::none()
@@ -346,6 +355,7 @@ impl App {
                     Ok(s) if s.snip.is_some() => self.leave_frame(n, false),
                     _ => None,
                 };
+                let queued = self.save_waiting(&shot);
                 let opened = self.open(at, shot);
                 if self.o.is_some() {
                     self.o.capture = n; // its other monitors' frames are this one's
@@ -353,6 +363,7 @@ impl App {
                 Task::batch([
                     out.unwrap_or_else(Task::none),
                     opened,
+                    queued,
                     self.check_song_key(),
                 ])
             }
@@ -365,16 +376,14 @@ impl App {
             Message::Chosen(..) => Task::none(),
             Message::Grabbed(n) => self.grabbed(n),
             Message::CaptureTimedOut(n) if self.capturing == Some(n) => {
-                self.record_next = false;
-                self.saves_waiting = 0;
-                self.unshow();
-                crate::log!(
-                    "capture failed: no screenshot after {} s; try again",
+                self.grabbing = false;
+                // as a grab that failed: the error card says so, nothing waits on
+                let why = format!(
+                    "no screenshot after {} s; try again",
                     CAPTURE_TIMEOUT.as_secs()
                 );
-                (self.capturing, self.grabbing) = (None, false);
-                self.next = Purpose::Search;
-                self.windows.back_in_frame(Some(n)).map(Message::Windows)
+                let said = self.open(Instant::now(), Err(CaptureError::Failed(why)));
+                Task::batch([said, self.grab_over(Some(n))])
             }
             // cancelled, or opened by a grab that then died or never answered: it is over
             // all the same, and messages stop waiting for it (B-12)
@@ -396,7 +405,7 @@ impl App {
                 crate::log!("[opencircle] capture cancelled");
                 self.capturing = None;
                 self.next = Purpose::Search;
-                self.windows.back_in_frame(None).map(Message::Windows)
+                self.grab_over(None)
             }
             Message::Overlay(event) => self.on_overlay(event),
             Message::Screen(n, place, frame) => self.add_screen(n, place, frame),
@@ -510,6 +519,9 @@ impl App {
             }
             Message::Snip(msg) => self.on_snip(msg),
             Message::Confirm(place, result) => self.toast_for(place, result),
+            // a "Save full screen" written meanwhile: its pill never draws in, or closes,
+            // an overlay opened since
+            Message::Saved(place, result) => self.toast_beside(place, result),
             Message::ThenClose(Some(pill)) => self.toast_then_close(pill),
             Message::ThenClose(None) => self.close(),
             Message::SearchOpened(opened) => self.on_search_opened(opened),
@@ -1126,6 +1138,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::Drawn
             | Message::Resized(_)
             | Message::Confirm(..)
+            | Message::Saved(..)
             | Message::SongKey
             | Message::UpdateTick
             | Message::TestShot(_)

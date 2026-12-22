@@ -217,6 +217,8 @@ impl App {
         }
         // a recording that runs is closed first (this process exits into the new one)
         self.record_shutdown();
+        use crate::features::circle::actions::save;
+        save::wait_written(save::QUIT_WAIT);
         match crate::shared::update::restart(&staged, Moment::Button) {
             Ok(()) => {
                 self.update = None; // on its way (a quit meanwhile, e.g. the setup's, says nothing)

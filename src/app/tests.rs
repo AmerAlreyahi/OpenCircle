@@ -7682,7 +7682,7 @@ fn s01_1_the_save_key_writes_the_screen_and_opens_nothing() {
             "never shown"
         );
         let place = (Point::ORIGIN, Size::new(4.0, 4.0), 1.0, None);
-        let _ = app.update(Message::Confirm(place, Ok("Saved".into())));
+        let _ = app.update(Message::Saved(place, Ok("Saved".into())));
         assert_eq!(app.windows.toasts(), [("Saved".to_string(), true)]);
         let _ = app.capture(Instant::now(), None);
         assert!(cfg!(windows) || app.windows.toasts().is_empty());
@@ -7724,4 +7724,138 @@ fn s01_4_a_cancelled_grab_drops_the_waiting_presses() {
     let _ = app.update(Message::Captured(n, Instant::now(), failed));
     assert!(app.capturing.is_none());
     assert_eq!(app.saves_waiting, 0);
+}
+
+/// A pinned chat in its own window, the overlay closed.
+fn pinned_closed() -> App {
+    let (mut app, id) = chat_asked();
+    pin_kept_open(&mut app, id);
+    let _ = app.update(Message::Escape);
+    assert!(app.o.is_none() && app.chat_win.is_some());
+    app
+}
+
+/// The save grab in flight answers: its frame, then "done".
+fn grab_answers(app: &mut App) -> u32 {
+    let n = app.capturing.expect("a grab runs");
+    let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+    n
+}
+
+fn chat_out(app: &App) -> bool {
+    app.chat_win.as_ref().is_some_and(|w| w.hidden && w.out)
+}
+
+/// S01-3, X11: with two quick presses the pinned chat stays out of BOTH pictures: it comes
+/// back only when no grab runs or waits.
+#[test]
+fn s01_3_the_pinned_chat_stays_out_of_every_queued_grab() {
+    let files = saved_by("s01-chat-x11", 2, || {
+        let mut app = pinned_closed();
+        let _ = app.update(Message::Trigger(save_key()));
+        let _ = app.update(Message::Trigger(save_key()));
+        assert!(chat_out(&app), "out for the first grab");
+        let first = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(first));
+        assert!(chat_out(&app), "still out: the second grab runs");
+        let second = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(second));
+        assert!(!chat_out(&app) && app.chat_win.is_some(), "back");
+    });
+    assert_eq!(files.len(), 2);
+}
+
+/// S01-3, Wayland: the pinned chat's window, closed for the grab, comes back after the
+/// save: no overlay follows to hand it over.
+#[test]
+fn s01_3_the_wayland_pinned_chat_comes_back_after_a_save() {
+    saved_by("s01-chat-wayland", 2, || {
+        let mut app = pinned_closed();
+        app.can_hide = false;
+        let _ = app.update(Message::Trigger(save_key()));
+        let _ = app.update(Message::Trigger(save_key()));
+        assert!(app.chat_win.is_none(), "closed for the grab");
+        let first = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(first));
+        assert!(app.chat_win.is_none(), "still: the second grab runs");
+        let second = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(second));
+        assert!(app.chat_win.is_some() && app.chat.is_some(), "back");
+    });
+}
+
+/// S01: a "Saved" that arrives after the user opened the overlay neither draws in it nor
+/// closes it.
+#[test]
+fn s01_a_late_saved_leaves_a_newer_overlay_alone() {
+    saved_by("s01-late", 1, || {
+        let mut app = App::idle(window::Id::unique());
+        app.can_hide = false; // (Wayland draws its pills on the overlay)
+        let _ = app.update(Message::Trigger(save_key()));
+        let n = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(n));
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        let n = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(n));
+        let place = (app.o.origin, app.o.screen, 1.0, None);
+        let _ = app.update(Message::Saved(place, Ok("Saved".into())));
+        assert!(app.o.frame.is_some(), "still open");
+        assert!(
+            app.o.result.is_none() && app.o.toast.is_none(),
+            "not drawn in it"
+        );
+    });
+}
+
+/// S01-5: a grab that never answers says so; the presses waiting on it go with it.
+#[test]
+fn s01_5_a_grab_that_times_out_says_so() {
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(save_key()));
+    let _ = app.update(Message::Trigger(save_key()));
+    let n = app.capturing.unwrap();
+    let _ = app.update(Message::CaptureTimedOut(n));
+    assert!(app.windows.failed_shown(), "the error card");
+    assert!(app.capturing.is_none() && app.saves_waiting == 0);
+}
+
+/// S01-4: the key pressed while another capture is being grabbed saves that screen too.
+#[test]
+fn s01_4_a_press_during_another_grab_is_saved() {
+    let files = saved_by("s01-other", 1, || {
+        let mut app = App::idle(window::Id::unique());
+        let _ = app.update(Message::Trigger(Trigger::Capture(Instant::now())));
+        let _ = app.update(Message::Trigger(save_key()));
+        let n = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(n));
+        assert!(app.o.frame.is_some(), "and the overlay opened");
+        assert_eq!(app.saves_waiting, 0);
+    });
+    assert_eq!(files.len(), 1);
+}
+
+/// S01: quitting waits for the pictures being written.
+#[test]
+fn s01_quitting_waits_for_the_save() {
+    use crate::features::circle::actions::save;
+    let files = saved_by("s01-quit", 1, || {
+        let mut app = App::idle(window::Id::unique());
+        // both writers busy: the save is still waiting when Quit comes
+        for _ in 0..2 {
+            save::queued(|| std::thread::sleep(std::time::Duration::from_millis(400)));
+        }
+        let _ = app.update(Message::Trigger(save_key()));
+        let n = grab_answers(&mut app);
+        let _ = app.update(Message::Grabbed(n));
+        let _ = app.update(Message::Trigger(Trigger::Quit));
+        let folder = crate::shared::config::current().general.save_folder;
+        let names: Vec<_> = (std::fs::read_dir(folder).unwrap())
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.len() == 1 && names[0].ends_with(".png"),
+            "written before the exit: {names:?}"
+        );
+    });
+    assert_eq!(files.len(), 1);
 }

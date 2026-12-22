@@ -4,6 +4,7 @@ use crate::shared::app_language::{S, Said};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iced::futures::channel::oneshot;
 use iced::widget::image;
 use iced::window::{self, Level, Mode};
 use iced::{Point, Size, Task};
@@ -18,7 +19,7 @@ use crate::shared::config;
 use crate::shared::platform::capture::{self, CaptureError};
 
 use crate::app::background::background;
-use crate::app::message::{BarKeys, Hiding, Message, Purpose, Shot};
+use crate::app::message::{BarKeys, Hiding, Message, PillPlace, Purpose, Shot};
 use crate::app::opening::Opening;
 use crate::features::circle::app::quick;
 use crate::features::circle::app::quick::{Quick, Start};
@@ -33,7 +34,7 @@ use crate::{
 };
 
 use super::{App, CAPTURE_TIMEOUT, UIA_WINDOWS};
-use crate::shared::picture;
+use crate::shared::picture::{self, Crop};
 use crate::shared::platform::monitor::can_hide_windows;
 
 /// How long the grab waits for the screen to redraw without our floating
@@ -181,26 +182,33 @@ impl App {
         Task::batch([closed, shot, timeout])
     }
 
-    /// "Save full screen": the grabbed screen goes to the save folder on a thread, then the
-    /// usual pill. No overlay, no text reader. A press that waited gets the next grab now.
+    /// "Save full screen": the grabbed screen goes to the save folder. A press that waited
+    /// gets the next grab now.
     fn save_screen(&mut self, shot: Shot) -> Task<Message> {
         let again = std::mem::replace(&mut self.next, Purpose::Search);
-        let config = config::current();
-        let place = (shot.origin, shot.size, shot.scale, None);
-        let image = shot.image;
-        let saved = background(move |tx| {
-            let result = windows::crop_of(&image)
-                .ok_or_else(|| Said(S::pill_not_saved).to_string())
-                .and_then(|crop| save::screen(crop, &config));
-            let _ = tx.unbounded_send(result);
-        })
-        .map(move |result| Message::Confirm(place, result));
+        let saved = save_frame((shot.origin, shot.size, shot.scale, None), shot.image);
         if self.saves_waiting == 0 {
             return saved;
         }
         self.saves_waiting -= 1;
         self.next = again;
         Task::batch([saved, self.capture(Instant::now(), None)])
+    }
+
+    /// Presses of "Save full screen" that waited for ANOTHER capture's grab are saved from
+    /// its frame: the screen as pressed, before its overlay is over it.
+    pub(crate) fn save_waiting(&mut self, shot: &Result<Shot, CaptureError>) -> Task<Message> {
+        match (shot, &self.next) {
+            (_, &Purpose::Quick(Quick::Action(a), t)) if quick::is_screen_save(a.id, t) => {
+                Task::none() // (its own grab: `save_screen`)
+            }
+            (Ok(shot), _) => {
+                let place = (shot.origin, shot.size, shot.scale, None);
+                let waiting = std::mem::take(&mut self.saves_waiting);
+                Task::batch((0..waiting).map(|_| save_frame(place, shot.image.clone())))
+            }
+            (Err(_), _) => Task::none(), // (`open` says so and drops them)
+        }
     }
 
     /// Linux: our floating windows out of capture `n`'s grab (`Windows::leave_frame`;
@@ -217,8 +225,10 @@ impl App {
                 (w.out, w.hidden) = (true, true);
                 Some(window::set_mode(w.id, Mode::Hidden))
             }
-            // ponytail: a capture that then fails leaves the chat for the next overlay.
-            Some(_) if !own && !can_hide_windows() => Some(self.unfloat_chat()),
+            Some(_) if !own && !can_hide_windows() => {
+                self.chat_left = true;
+                Some(self.unfloat_chat())
+            }
             _ => None,
         };
         match (out, gone) {
@@ -230,17 +240,32 @@ impl App {
         }
     }
 
-    /// Capture `n`'s grab is done: what left its frame comes back unless the
-    /// overlay is up (then when it closes, `close`: no window over it).
+    /// Capture `n`'s grab is done. A newer one (a press that waited) still needs our
+    /// windows out; else what left the frame comes back, unless the overlay is up (then
+    /// when it closes, `close`: no window over it).
     pub(crate) fn grabbed(&mut self, n: u32) -> Task<Message> {
-        self.grabbing &= n != self.captures;
+        if n != self.captures {
+            return Task::none();
+        }
+        self.grabbing = false;
         if let Some(w) = &mut self.chat_win {
             w.out = false; // (shown again by `sync_chat_window`)
         }
         match self.o.is_some() {
             true => Task::none(),
-            false => self.windows.back_in_frame(Some(n)).map(Message::Windows),
+            false => self.grab_over(Some(n)),
         }
+    }
+
+    /// No overlay holds the screen after a grab (`None`: a cancelled one): the floating
+    /// windows and Wayland's pinned chat come back.
+    pub(crate) fn grab_over(&mut self, n: Option<u32>) -> Task<Message> {
+        let chat = match std::mem::take(&mut self.chat_left) {
+            true => self.float_chat(),
+            false => Task::none(),
+        };
+        let back = self.windows.back_in_frame(n).map(Message::Windows);
+        Task::batch([chat, back])
     }
 
     /// Snip: every monitor at once (the overlay shows the pointer's, then follows
@@ -720,6 +745,36 @@ enum Grabbed {
     Chosen(pick::Place),
     Active(Result<Shot, CaptureError>),
     Other(pick::Place, image::Handle),
+}
+
+/// One "Save full screen" picture: written by the save queue (full size, the user's format
+/// and folder), its pill once it is.
+fn save_frame(place: PillPlace, image: image::Handle) -> Task<Message> {
+    let config = config::current();
+    let (tx, rx) = oneshot::channel();
+    save::queued(move || {
+        let _ = tx.send(
+            (match image {
+                // (unshared, the frame's own buffer: no second copy)
+                image::Handle::Rgba {
+                    width,
+                    height,
+                    pixels,
+                    ..
+                } => Ok(Crop {
+                    width,
+                    height,
+                    rgba: pixels.into(),
+                }),
+                _ => Err(Said(S::pill_not_saved).to_string()),
+            })
+            .and_then(|crop| save::screen(crop, &config)),
+        );
+    });
+    Task::future(rx).then(move |result| match result {
+        Ok(result) => Task::done(Message::Saved(place, result)),
+        Err(_) => Task::none(),
+    })
 }
 
 /// The overlay window: hidden (pre-created), or full-screen at `size`. Never on

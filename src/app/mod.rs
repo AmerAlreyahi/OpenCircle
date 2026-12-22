@@ -194,6 +194,9 @@ pub(crate) struct App {
     /// "Save full screen" presses that came while one was being grabbed: each gets its
     /// own grab and file after it (`App::save_screen`).
     pub(crate) saves_waiting: u32,
+    /// Wayland: the pinned chat's window was closed for a grab; it comes back after it
+    /// (`grab_over`: no overlay may follow to hand it over).
+    pub(crate) chat_left: bool,
     /// The latest word tap's number (a tap still reading is stale after it).
     pub(crate) taps: u32,
     /// When the overlay drew each frame since the last `log_frames` (the
@@ -336,6 +339,7 @@ impl App {
             captures: 0,
             grabbing: false,
             saves_waiting: 0,
+            chat_left: false,
             taps: 0,
             frame_times: RefCell::default(),
             opening: 0,

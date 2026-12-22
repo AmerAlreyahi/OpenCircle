@@ -1,6 +1,8 @@
 //! Save: the crop as a PNG (or JPEG, `snip.format`) in Settings -> General's save
 //! folder (else Pictures/OpenCircle), named OpenCircle-date-time. Scaled to `snip.max_edge` (the one Picture size; `snip.save_original` is read only to migrate old files).
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use super::{Action, Key};
 use crate::shared::app_language::{S, Said, fmt};
@@ -28,6 +30,52 @@ fn run(crop: Crop) -> Result<String, String> {
 /// "Save full screen": the screen at full size (the Picture size setting is for crops).
 pub fn screen(crop: Crop, config: &Config) -> Result<String, String> {
     store(crop, config.snip.format, config)
+}
+
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Jobs not written yet, and the signal that one was.
+static PENDING: (Mutex<u32>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// How long quitting waits for pictures being written.
+pub const QUIT_WAIT: Duration = Duration::from_secs(5);
+
+/// At most two pictures are encoded at once (a 4K screen is ~33 MB raw); the rest wait
+/// their turn, in order.
+static QUEUE: LazyLock<mpsc::Sender<Job>> = LazyLock::new(|| {
+    let (tx, rx) = mpsc::channel::<Job>();
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..2 {
+        let rx = rx.clone();
+        std::thread::spawn(move || {
+            loop {
+                // (the lock is let go before the job runs)
+                let job = rx.lock().unwrap_or_else(PoisonError::into_inner).recv();
+                let Ok(job) = job else { return };
+                // (a panic is a picture lost, not a queue stuck)
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+                *PENDING.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+                PENDING.1.notify_all();
+            }
+        });
+    }
+    tx
+});
+
+pub fn queued(job: impl FnOnce() + Send + 'static) {
+    *PENDING.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+    let _ = QUEUE.send(Box::new(job));
+}
+
+/// Waits (at most `max`) until every queued picture is written: quitting would cut one off.
+pub fn wait_written(max: Duration) {
+    let pending = PENDING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let (left, _) = (PENDING.1)
+        .wait_timeout_while(pending, max, |n| *n > 0)
+        .unwrap_or_else(PoisonError::into_inner);
+    if *left > 0 {
+        crate::log!("save: {} pictures not written at quit", *left);
+    }
 }
 
 fn store(crop: Crop, format: Format, config: &Config) -> Result<String, String> {
@@ -286,6 +334,35 @@ mod tests {
         }
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S01: two encodes at once at most, the rest in the order they came.
+    #[test]
+    fn s01_8_the_queue_runs_two_at_a_time_in_order() {
+        use std::sync::{Arc, Mutex};
+        let running = Arc::new(Mutex::new((0, 0, Vec::new())));
+        for i in 0..6 {
+            let running = running.clone();
+            super::queued(move || {
+                {
+                    let mut r = running.lock().unwrap();
+                    r.0 += 1;
+                    r.1 = r.1.max(r.0);
+                    r.2.push(i);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                running.lock().unwrap().0 -= 1;
+            });
+        }
+        super::wait_written(super::QUIT_WAIT);
+        let (now, most, order) = running.lock().unwrap().clone();
+        assert_eq!((now, order.len()), (0, 6), "{order:?}");
+        assert!(most <= 2, "{most} at once");
+        // (two workers: a pair may swap, never more)
+        assert!(
+            order.iter().enumerate().all(|(at, i)| at.abs_diff(*i) <= 1),
+            "{order:?}"
+        );
     }
 
     /// S01 speed: key to file on a 4K screen (release):
