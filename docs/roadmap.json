@@ -616,8 +616,8 @@
         },
         {
           "id": "S-01",
-          "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder. With it: the \"What can I do?\" card shows Alt+Shift+R for Record whatever the user set (it asks for an action \"record\" that does not exist; must be record-video)",
-          "status": "todo"
+          "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder. With it: the \"What can I do?\" card shows Alt+Shift+R for Record whatever the user set (it asks for an action \"record\" that does not exist; must be record-video). On main 2026-12-22 (Alt+Shift+S, reviewed twice). To do: VM check on Windows and Ubuntu, the owner's try, his OK on the Arabic name",
+          "status": "in-progress"
         },
         {
           "id": "B-12",
