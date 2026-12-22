@@ -10,7 +10,7 @@ use super::session::{AudioIn, Chan, Config, FrameSource, OpenSource, Session};
 use super::state::Fault;
 use super::zones::{Hook, Zones};
 use crate::shared::platform::audio::{self, Kind};
-use crate::shared::platform::capture::cursor;
+use crate::shared::platform::capture::cursor::{self, Painter};
 use crate::shared::platform::capture::frames::Frames;
 use crate::shared::platform::capture::window_rect::Follow;
 use crate::shared::platform::encode::{self, FileSink, RecordQuality, VideoFmt};
@@ -77,6 +77,23 @@ pub struct Flushed {
 
 /// A frame source over the platform's screen frames.
 struct Screen(Frames);
+
+/// The screen source of a recording of `region`, with the pointer drawn or embedded when
+/// `pointer` is asked for. The OS calls are passed in (the tests give their own).
+fn screen<T: 'static>(
+    cfg: &mut Config,
+    pointer: bool,
+    region: (i32, i32, u32, u32),
+    from: (u32, u32),
+    open: impl FnOnce((i32, i32, u32, u32), bool) -> T + Send + 'static,
+    source: fn(T) -> Box<dyn FrameSource>,
+    painter: impl FnOnce((i32, i32), (u32, u32)) -> Option<Painter>,
+) -> OpenSource {
+    if pointer {
+        cfg.pointer = painter((region.0, region.1), from);
+    }
+    Box::new(move || source(open(region, pointer)))
+}
 
 impl FrameSource for Screen {
     fn next(&mut self, wait: Duration) -> Result<Option<Vec<u8>>, String> {
@@ -245,17 +262,12 @@ impl Real {
             audio::Input::open(kind).map(|i| Box::new(Sound(i)) as Box<dyn AudioIn>)
         })?;
         let fps = req.effective_fps();
-        let (video, source) = match (req.audio_only, req.region) {
+        let (video, region) = match (req.audio_only, req.region) {
             // (even sides: the picture the capture is asked for is what is pushed;
             //  lower quality targets scale the whole area down in the encoder, never crop)
             (false, Some((x, y, w, h))) => {
                 let (w, h) = (w & !1, h & !1);
-                let fmt = req.video_fmt(w, h);
-                let pointer = req.show_cursor;
-                let open: OpenSource = Box::new(move || {
-                    Box::new(Screen(Frames::open_recording((x, y, w, h), pointer)))
-                });
-                (Some(fmt), Some(open))
+                (Some(req.video_fmt(w, h)), Some((x, y, w, h)))
             }
             (false, None) => return Err(fail(Fault::Refused, "no area to record", String::new())),
             (true, _) => (None, None),
@@ -270,10 +282,18 @@ impl Real {
         );
         cfg.frame_bytes = video.map(|v| v.frame_bytes());
         cfg.frame_size = video.map(|v| v.from);
+        let source = video.zip(region).map(|(v, region)| {
+            screen(
+                &mut cfg,
+                req.show_cursor,
+                region,
+                v.from,
+                Frames::open_recording,
+                |f| Box::new(Screen(f)),
+                cursor::painter,
+            )
+        });
         if let (Some(v), Some((x, y, _, _))) = (video, req.region) {
-            if req.show_cursor {
-                cfg.pointer = cursor::painter((x, y), v.from);
-            }
             let mut follow = Follow::default();
             cfg.zones = Some(Hook {
                 zones: req.zones.clone(),
@@ -533,6 +553,53 @@ fn delete(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct NoPointer;
+    impl cursor::Pointer for NoPointer {
+        fn look(&mut self) -> Result<Option<cursor::Look>, String> {
+            Ok(None)
+        }
+        fn draw(&mut self, _: &mut [u8], _: [u32; 4]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    struct NoFrames;
+    impl FrameSource for NoFrames {
+        fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+            Ok(None)
+        }
+        fn fast(&self) -> bool {
+            false
+        }
+    }
+
+    /// B-09: with the switch on the session gets a painter for the area and the screen is opened
+    /// asking for the pointer; with it off, neither.
+    #[test]
+    fn b09_the_recording_is_set_up_with_the_pointer_the_request_asks_for() {
+        for on in [true, false] {
+            let mut cfg = Config::new(30, Box::new(|| None));
+            let (asked, opened) = mpsc::channel();
+            let mut placed = None;
+            let open = screen(
+                &mut cfg,
+                on,
+                (10, 20, 64, 48),
+                (64, 48),
+                move |region, pointer| asked.send((region, pointer)).unwrap(),
+                |()| Box::new(NoFrames),
+                |origin, size| {
+                    placed = Some((origin, size));
+                    Some(Painter::new(Box::new(NoPointer), origin, size))
+                },
+            );
+            open();
+            assert_eq!(opened.recv().unwrap(), ((10, 20, 64, 48), on));
+            assert_eq!(cfg.pointer.is_some(), on);
+            assert_eq!(placed, on.then_some(((10, 20), (64, 48))));
+        }
+    }
 
     struct Silent;
     impl AudioIn for Silent {

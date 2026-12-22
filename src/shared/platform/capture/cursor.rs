@@ -1,7 +1,9 @@
-//! "Capture cursor" (`snip.cursor`): the mouse pointer drawn into a captured
-//! frame. Windows: `GetCursorInfo` + `DrawIconEx` over the frame's pixels (every
-//! cursor kind, monochrome and animated ones too). X11: the XFixes cursor image.
-//! Native Wayland: not drawn (the portal decides).
+//! The mouse pointer drawn into captured frames: snips ("Capture cursor",
+//! `snip.cursor`) and recordings ("Show cursor"). Windows: `GetCursorInfo` +
+//! `DrawIconEx` over the frame's pixels (monochrome cursors too; an animated one
+//! shows its first frame). X11: the XFixes cursor image. Native Wayland: not
+//! drawn here; a recording's screen cast embeds it where the portal can
+//! (`screencast::Cast::start`), snips are left to the portal.
 use super::Frame;
 
 /// Draws the pointer into `frame` if it is on it; a failure only logs.

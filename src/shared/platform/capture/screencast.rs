@@ -773,8 +773,6 @@ fn rgba_rows(bytes: &[u8], width: u32, height: u32) -> Result<Frame, String> {
 mod tests {
     use super::*;
 
-    /// A windowed game can't be placed (Wayland never says where a window sits): the user is told
-    /// plainly what to do, not "frame size mismatch".
     #[test]
     fn b09_the_pointer_is_embedded_only_when_asked_and_offered() {
         assert_eq!(cursor_mode(true, 1 | 2 | 4), EMBEDDED);
@@ -783,6 +781,8 @@ mod tests {
         assert_eq!(cursor_mode(false, 1 | 2), HIDDEN, "not asked");
     }
 
+    /// A windowed game can't be placed (Wayland never says where a window sits): the user is told
+    /// plainly what to do, not "frame size mismatch".
     #[test]
     fn a_windowed_game_is_told_to_go_full_screen() {
         let said = not_full_screen((1280, 720), (1920, 1080));
