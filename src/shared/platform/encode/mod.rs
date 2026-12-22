@@ -485,14 +485,56 @@ impl<T> Default for HeldPicture<T> {
 impl<T> HeldPicture<T> {
     /// Holds `picture`, shown from `at`; gives back the one before it with its length.
     pub(crate) fn push(&mut self, picture: T, at: i64) -> Option<(T, i64)> {
-        let (before, since) = self.0.replace((picture, at))?;
-        Some((before, (at - since).max(1)))
+        let Some((before, since)) = self.0.take() else {
+            self.0 = Some((picture, at));
+            return None;
+        };
+        // (a time that went backwards is paid back by the next: the lengths add up to the times)
+        let len = (at - since).max(1);
+        self.0 = Some((picture, since + len));
+        Some((before, len))
     }
 
     /// The last picture, one frame at `fps` long.
     pub(crate) fn last(&mut self, fps: u32) -> Option<(T, i64)> {
         let (picture, _) = self.0.take()?;
         Some((picture, 10_000_000 / i64::from(fps.max(1))))
+    }
+}
+
+/// The pictures of a cut from `start`, timed from there. The one on screen at the in-point (the
+/// last at or before it) opens the cut at 0: a recording's picture may have begun well before,
+/// and without it everything after would run ahead of the sound.
+pub(crate) struct FromInPoint<T> {
+    start: Duration,
+    before: Option<T>,
+}
+
+impl<T> FromInPoint<T> {
+    pub(crate) fn new(start: Duration) -> Self {
+        FromInPoint {
+            start,
+            before: None,
+        }
+    }
+
+    /// Takes the source's next picture, shown from `at`; gives those now due, in order, each
+    /// with its time in the cut.
+    pub(crate) fn push(&mut self, picture: T, at: Duration) -> [Option<(T, Duration)>; 2] {
+        if at < self.start {
+            self.before = Some(picture);
+            return [None, None];
+        }
+        let opening = self.before.take().filter(|_| at > self.start);
+        [
+            opening.map(|p| (p, Duration::ZERO)),
+            Some((picture, at - self.start)),
+        ]
+    }
+
+    /// No more pictures in the range: the one on screen at the in-point, if none came after it.
+    pub(crate) fn end(&mut self) -> Option<(T, Duration)> {
+        self.before.take().map(|p| (p, Duration::ZERO))
     }
 }
 
@@ -999,9 +1041,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// R-16, run by hand: `OC_R16_OUT=<file> OC_R16_SECONDS=<n> cargo test r16_vm_make -- --ignored
-    /// --nocapture` records a 1080p 30 fps clip with sound (a moving pattern, a tone) with this
-    /// OS's own recorder encoder, as fast as it takes frames: a long recording-like file to cut.
     /// B-10: every picture lasts until the next one's time (a slow capture, a pause the times
     /// already leave out), the last one a frame; none or one picture is fine.
     #[test]
@@ -1017,6 +1056,62 @@ mod tests {
         assert_eq!(held.push(3, 4 * FRAME), Some((2, 3 * FRAME)), "fell behind");
         assert_eq!(held.push(4, 4 * FRAME), Some((3, 1)), "never zero");
         assert_eq!(held.last(30), Some((4, FRAME)));
+        // a time that goes backwards: the lengths still add up to last minus first
+        assert_eq!(held.push(1, 10), None);
+        assert_eq!(held.push(2, 5), Some((1, 1)));
+        assert_eq!(held.push(3, 20), Some((2, 9)));
+    }
+
+    /// B-10: a cut opens on the picture on screen at its in-point, however long ago it began.
+    #[test]
+    fn b10_a_cut_opens_on_the_picture_on_screen_at_the_in_point() {
+        let ms = Duration::from_millis;
+        let mut cut = FromInPoint::new(ms(500));
+        assert_eq!(cut.push(1, ms(0)), [None, None]);
+        assert_eq!(cut.push(2, ms(100)), [None, None]);
+        assert_eq!(cut.push(3, ms(900)), [Some((2, ms(0))), Some((3, ms(400)))]);
+        assert_eq!(cut.push(4, ms(933)), [None, Some((4, ms(433)))]);
+        assert_eq!(cut.end(), None);
+        // one begun exactly at the in-point replaces the one before it
+        let mut cut = FromInPoint::new(ms(500));
+        cut.push(1, ms(0));
+        assert_eq!(cut.push(2, ms(500)), [None, Some((2, ms(0)))]);
+        // one picture covers the whole range
+        let mut cut = FromInPoint::new(ms(500));
+        cut.push(1, ms(0));
+        assert_eq!(cut.end(), Some((1, ms(0))));
+        assert_eq!(cut.end(), None);
+    }
+
+    /// B-10: the pictures a GIF is made of start at 0 when the in-point falls inside a long one.
+    #[test]
+    fn b10_the_pictures_of_a_cut_start_at_its_in_point() {
+        let dir = crate::shared::paths::test_dir("b10-cut");
+        let Ok(ext) = plan(true).map(|p| p.ext) else {
+            crate::log!("no video encoder: skipped");
+            return;
+        };
+        let path = dir.join(format!("sparse.{ext}"));
+        let mut sink = FileSink::open(&path, Some(VideoFmt::of(64, 64, 30)), false).unwrap();
+        let frame = vec![128u8; 64 * 64 * 4];
+        for n in 0..5 {
+            sink.video(&frame, Duration::from_secs(n)).unwrap();
+        }
+        sink.finish().unwrap();
+        let mut times = Vec::new();
+        imp::frames(
+            &path,
+            Duration::from_millis(1500),
+            Duration::from_millis(3500),
+            &std::sync::atomic::AtomicBool::new(false),
+            &mut |_, _, _, at| {
+                times.push(at.as_millis());
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(times, [0, 500, 1500]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// B-10: the file is as long as the pictures' times say, not their number / `fps` (a
@@ -1040,6 +1135,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// R-16, run by hand: `OC_R16_OUT=<file> OC_R16_SECONDS=<n> cargo test r16_vm_make -- --ignored
+    /// --nocapture` records a 1080p 30 fps clip with sound (a moving pattern, a tone) with this
+    /// OS's own recorder encoder, as fast as it takes frames: a long recording-like file to cut.
     #[test]
     #[ignore = "a manual helper that writes a long file (see the doc)"]
     fn r16_vm_make_a_long_clip() {

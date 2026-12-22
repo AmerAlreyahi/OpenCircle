@@ -12,7 +12,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, HSTRING, IUnknown, Interface, Result as Hr, implement};
 
-use super::{HeldPicture, Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
+use super::{FromInPoint, HeldPicture, Plan, RatePlan, VideoFmt, keyframe_interval, moved_time};
 
 /// Media Foundation's time unit: 100 ns.
 const HNS: i64 = 10_000_000;
@@ -808,15 +808,16 @@ impl Imp {
     }
 
     pub(super) fn finish(mut self) -> Result<(), String> {
-        let flush = self.write_held().and_then(|()| self.flush_pending_audio());
+        let held = self.write_held();
+        let audio = self.flush_pending_audio();
+        // closed whatever failed before: what was recorded is offered for saving
         // SAFETY: a live writer; the shutdown is `Drop`'s (once, whatever way this ends).
-        let done = match (flush, self.writer.as_ref()) {
-            (Err(e), _) => Err(e),
-            (Ok(()), Some(w)) => unsafe { w.Finalize() }.map_err(why),
-            (Ok(()), None) => Err("the writer is closed".to_string()),
+        let closed = match self.writer.as_ref() {
+            Some(w) => unsafe { w.Finalize() }.map_err(why),
+            None => Err("the writer is closed".to_string()),
         };
         self.finished = true;
-        done
+        held.and(audio).and(closed)
     }
 }
 
@@ -989,6 +990,16 @@ pub(super) fn frames(
         seek_to(&reader, start_hns);
     }
     let mut any = false;
+    let mut cut = FromInPoint::new(start);
+    let mut give = |samp: IMFSample, at: Duration| -> Result<(), String> {
+        let Some(rgba) = crate::shared::platform::audio::player::sample_rgba(&samp, pw, ph, stride)
+        else {
+            return Err("a picture of the recording could not be read".into());
+        };
+        each(&rgba, pw as u32, ph as u32, at)?;
+        any = true;
+        Ok(())
+    };
     loop {
         if cancel.load(Ordering::Relaxed) {
             return Err("cancelled".into());
@@ -1013,16 +1024,13 @@ pub(super) fn frames(
         let Some(samp) = samp else {
             continue;
         };
-        if ts < start_hns {
-            continue;
+        let shown = Duration::from_nanos((ts.max(0) as u64) * 100);
+        for (samp, at) in cut.push(samp, shown).into_iter().flatten() {
+            give(samp, at)?;
         }
-        let Some(rgba) = crate::shared::platform::audio::player::sample_rgba(&samp, pw, ph, stride)
-        else {
-            return Err("a picture of the recording could not be read".into());
-        };
-        let at = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
-        each(&rgba, pw as u32, ph as u32, at)?;
-        any = true;
+    }
+    if let Some((samp, at)) = cut.end() {
+        give(samp, at)?;
     }
     match any {
         true => Ok(()),
@@ -1239,7 +1247,7 @@ pub(super) fn trim_file(
         // Two threads (the decode + convert, and the encoder with the sound) joined by a
         // channel of at most 3 pictures (3 x 20 MB at 2880x1800: the peak held): neither waits
         // for the other, so a trim takes the longer of the two, not their sum.
-        type Picture = Result<(Vec<u8>, i64), String>;
+        type Picture = Result<(Vec<u8>, Duration), String>;
         let (tx, rx) = std::sync::mpsc::sync_channel::<Picture>(3);
         let times = std::thread::scope(|scope| -> Result<(Duration, Duration, Duration), String> {
             let reader = Lent(&reader);
@@ -1247,6 +1255,31 @@ pub(super) fn trim_file(
                 thread_init();
                 let (mut t_read, mut t_conv) = (Duration::ZERO, Duration::ZERO);
                 let sent = (|| -> Result<(), String> {
+                    let mut cut = FromInPoint::new(start);
+                    // converts a picture due at `at` into the cut and hands it over; false once
+                    // the writer gave up (a closed channel: its error is the answer)
+                    let mut send = |samp: IMFSample, at: Duration| -> Result<bool, String> {
+                        let began = std::time::Instant::now();
+                        // a frame that cannot be read fails the trim: never a file with frames missing
+                        let Some(whole) = crate::shared::platform::audio::player::sample_bgrx(
+                            &samp, pw, ph, stride,
+                        ) else {
+                            return Err("a picture of the recording could not be read".into());
+                        };
+                        // (an odd size is cut to the even one the file is written at)
+                        let bgrx = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
+                            (true, true) => whole,
+                            _ => (0..vf.from.1 as usize)
+                                .flat_map(|y| {
+                                    whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
+                                        .iter()
+                                        .copied()
+                                })
+                                .collect(),
+                        };
+                        t_conv += began.elapsed();
+                        Ok(tx.send(Ok((bgrx, at))).is_ok())
+                    };
                     loop {
                         if cancel.load(Ordering::Relaxed) {
                             return Err("cancelled".into());
@@ -1268,38 +1301,22 @@ pub(super) fn trim_file(
                         .map_err(why)?;
                         t_read += began.elapsed();
                         if flags & (MF_SOURCE_READERF_ENDOFSTREAM.0 as u32) != 0 || ts >= end_hns {
-                            return Ok(());
+                            break;
                         }
                         let Some(samp) = samp else {
                             continue;
                         };
-                        if ts < start_hns {
-                            continue;
-                        }
-                        let began = std::time::Instant::now();
-                        // a frame that cannot be read fails the trim: never a file with frames missing
-                        let Some(whole) = crate::shared::platform::audio::player::sample_bgrx(
-                            &samp, pw, ph, stride,
-                        ) else {
-                            return Err("a picture of the recording could not be read".into());
-                        };
-                        // (an odd size is cut to the even one the file is written at)
-                        let bgrx = match (pw as u32 == vf.from.0, ph as u32 == vf.from.1) {
-                            (true, true) => whole,
-                            _ => (0..vf.from.1 as usize)
-                                .flat_map(|y| {
-                                    whole[y * pw * 4..y * pw * 4 + vf.from.0 as usize * 4]
-                                        .iter()
-                                        .copied()
-                                })
-                                .collect(),
-                        };
-                        t_conv += began.elapsed();
-                        // (a closed channel: the writer gave up, its error is the answer)
-                        if tx.send(Ok((bgrx, ts))).is_err() {
-                            return Ok(());
+                        let shown = Duration::from_nanos((ts.max(0) as u64) * 100);
+                        for (samp, at) in cut.push(samp, shown).into_iter().flatten() {
+                            if !send(samp, at)? {
+                                return Ok(());
+                            }
                         }
                     }
+                    if let Some((samp, at)) = cut.end() {
+                        send(samp, at)?;
+                    }
+                    Ok(())
                 })();
                 if let Err(e) = sent {
                     let _ = tx.send(Err(e));
@@ -1309,13 +1326,13 @@ pub(super) fn trim_file(
             let mut t_enc = Duration::ZERO;
             let mut consumed = || -> Result<(), String> {
                 for picture in &rx {
-                    let (bgrx, ts) = picture?;
+                    let (bgrx, pts) = picture?;
+                    let ts = start_hns + (pts.as_nanos() / 100) as i64;
                     if cancel.load(Ordering::Relaxed) {
                         return Err("cancelled".into());
                     }
                     if bgrx.len() == expected_bytes {
                         let began = std::time::Instant::now();
-                        let pts = Duration::from_nanos(((ts - start_hns).max(0) as u64) * 100);
                         // the sound ended long before the picture: the writer is told, else it waits
                         if pump_audio(&mut *sink, progress, ts, false)? && audio_info.is_some() {
                             sink.lane_ended(true, pts);

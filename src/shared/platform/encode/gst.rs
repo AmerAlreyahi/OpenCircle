@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use super::{FileSink, Plan, RatePlan, VideoFmt, keyframe_interval};
+use super::{FileSink, FromInPoint, Plan, RatePlan, Sink, VideoFmt, keyframe_interval};
 use crate::shared::platform::gst::{Decode, Feed, Gst, Sample, cut_fraction, quote_location};
 
 /// How long the file may stand still while it closes (a slow drive keeps it changing).
@@ -315,6 +315,14 @@ pub(super) fn trim_file(
         fmt = Some(VideoFmt::of(w & !1, h & !1, fps));
     }
     let mut sink = FileSink::open(dst, fmt, audio)?;
+    let mut cut = FromInPoint::new(start);
+    let want = fmt.map_or(0, |f| f.frame_bytes());
+    let write = |sink: &mut Box<dyn Sink>, sample: Sample, at: Duration| {
+        sample
+            .bytes(|b| (b.len() >= want).then(|| sink.video_bgrx(&b[..want], at)))
+            .flatten()
+            .transpose()
+    };
 
     let span = end.saturating_sub(start).as_secs_f64().max(0.001);
     let mut sound_out: u128 = 0;
@@ -369,13 +377,8 @@ pub(super) fn trim_file(
             continue;
         }
         if take_video {
-            let want = fmt.expect("a picture").frame_bytes();
-            if t >= start {
-                let at = t - start;
-                sample
-                    .bytes(|b| (b.len() >= want).then(|| sink.video_bgrx(&b[..want], at)))
-                    .flatten()
-                    .transpose()?;
+            for (sample, at) in cut.push(sample, t).into_iter().flatten() {
+                write(&mut sink, sample, at)?;
                 progress((at.as_secs_f64() / span).clamp(0.0, 0.99) as f32);
             }
         } else {
@@ -399,6 +402,9 @@ pub(super) fn trim_file(
                 }
             }
         }
+    }
+    if let Some((sample, at)) = cut.end() {
+        write(&mut sink, sample, at)?;
     }
     sink.finish()?;
     progress(1.0);
@@ -435,6 +441,19 @@ pub(super) fn frames(
         past: false,
     };
     let mut any = false;
+    let mut cut = FromInPoint::new(start);
+    let mut give = |sample: Sample, at: Duration| -> Result<(), String> {
+        let (w, h, _) = sample.video_caps();
+        let want = w as usize * h as usize * 4;
+        sample
+            .bytes(|b| match b.len() >= want && want > 0 {
+                true => each(&b[..want], w, h, at),
+                false => Err("a picture of the recording could not be read".to_string()),
+            })
+            .ok_or("a picture of the recording could not be read")??;
+        any = true;
+        Ok(())
+    };
     let mut last_data = std::time::Instant::now();
     loop {
         if cancel.load(Ordering::Relaxed) {
@@ -454,18 +473,12 @@ pub(super) fn frames(
         if t >= end {
             break;
         }
-        if t < start {
-            continue;
+        for (sample, at) in cut.push(sample, t).into_iter().flatten() {
+            give(sample, at)?;
         }
-        let (w, h, _) = sample.video_caps();
-        let want = w as usize * h as usize * 4;
-        sample
-            .bytes(|b| match b.len() >= want && want > 0 {
-                true => each(&b[..want], w, h, t - start),
-                false => Err("a picture of the recording could not be read".to_string()),
-            })
-            .ok_or("a picture of the recording could not be read")??;
-        any = true;
+    }
+    if let Some((sample, at)) = cut.end() {
+        give(sample, at)?;
     }
     match any {
         true => Ok(()),

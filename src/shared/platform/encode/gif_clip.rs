@@ -66,6 +66,21 @@ struct Delta {
     whole: bool,
     rect: Option<(usize, usize, usize, usize)>,
     rgba: Vec<u8>,
+    /// Steps before this one that had no picture: the one before stays for them.
+    missed: u32,
+}
+
+impl Delta {
+    /// The picture before, for one more step.
+    fn same(to: (u32, u32)) -> Delta {
+        Delta {
+            to,
+            whole: false,
+            rect: None,
+            rgba: Vec::new(),
+            missed: 0,
+        }
+    }
 }
 
 /// Cuts pictures into `Delta`s against the one before.
@@ -88,6 +103,7 @@ impl Differ {
                 whole: true,
                 rect,
                 rgba: small.to_vec(),
+                missed: 0,
             };
         }
         let rect = changed(self.last.as_chunks::<4>().0, small.as_chunks::<4>().0, w);
@@ -105,6 +121,7 @@ impl Differ {
             whole: false,
             rect,
             rgba,
+            missed: 0,
         }
     }
 }
@@ -173,13 +190,14 @@ fn write_with(
         true => Err("cancelled".to_string()),
         false => Ok(()),
     };
-    // a picture is kept every `STEP` of the clip's time (a 30 fps source gives every third)
-    let kept = |due: &mut Duration, at: Duration| -> bool {
-        let keep = at >= *due;
-        if keep {
+    // a picture is kept every `STEP` of the clip's time (a 30 fps source gives every third);
+    // with it, the steps that passed without one: each shows the picture before for longer
+    let kept = |due: &mut Duration, at: Duration| -> Option<u32> {
+        (at >= *due).then(|| {
+            let missed = ((at - *due).as_nanos() / STEP.as_nanos()) as u32;
             *due = STEP * (at.as_nanos() / STEP.as_nanos() + 1) as u32;
-        }
-        keep
+            missed
+        })
     };
     let span_s = span.as_secs_f64().max(0.001);
     let total = (span_s * f64::from(FPS)).ceil().max(1.0) as usize;
@@ -195,7 +213,7 @@ fn write_with(
     let (mut due, mut n) = (Duration::ZERO, 0usize);
     pictures(&mut |rgba, w, h, at| {
         check()?;
-        if kept(&mut due, at) {
+        if let Some(missed) = kept(&mut due, at) {
             let to = size(w, h);
             let sample = n % every == 0;
             if sample || store.is_some() {
@@ -207,7 +225,8 @@ fn write_with(
                     }
                 }
                 if let Some(all) = store.as_mut() {
-                    let delta = differ.push(&small, to);
+                    let mut delta = differ.push(&small, to);
+                    delta.missed = missed;
                     held += delta.rgba.len();
                     match held > KEEP_BYTES {
                         true => store = None, // too busy to keep: decoded again below
@@ -241,6 +260,7 @@ fn write_with(
         palette: &palette,
         table: &table,
         canvas: Vec::new(),
+        to: (0, 0),
         cores: std::thread::available_parallelism()
             .map_or(1, |n| n.get())
             .min(8),
@@ -257,15 +277,18 @@ fn write_with(
             }
         }
         None => {
-            let (mut due, mut differ) = (Duration::ZERO, Differ::default());
+            let mut differ = Differ::default();
+            due = Duration::ZERO;
             pictures(&mut |rgba, w, h, at| {
                 check()?;
-                if !kept(&mut due, at) {
+                let Some(missed) = kept(&mut due, at) else {
                     return Ok(());
-                }
+                };
                 let to = size(w, h);
                 let small = scale(rgba, (w, h), to)?;
-                out.put(differ.push(&small, to))?;
+                let mut delta = differ.push(&small, to);
+                delta.missed = missed;
+                out.put(delta)?;
                 written += 1;
                 progress((0.45 + at.as_secs_f64() / span_s * 0.54).clamp(0.45, 0.99) as f32);
                 Ok(())
@@ -274,6 +297,12 @@ fn write_with(
     }
     if written == 0 {
         return Err("the recording gave no picture".into());
+    }
+    // the last picture stays to the end of the range
+    let steps = span.as_nanos().div_ceil(STEP.as_nanos()) as u32;
+    let to = out.to;
+    for _ in (due.as_nanos() / STEP.as_nanos()) as u32..steps {
+        out.put(Delta::same(to))?;
     }
     drop(out); // writes the trailer
     crate::log!(
@@ -293,6 +322,8 @@ struct Out<'a> {
     palette: &'a [u8],
     table: &'a color_quant::NeuQuant,
     canvas: Vec<u8>,
+    /// The size of the last picture written.
+    to: (u32, u32),
     cores: usize,
 }
 
@@ -336,6 +367,12 @@ impl Out<'_> {
     /// transparent and the frame is kept (not erased) under the next one; an identical picture is
     /// one pixel (a picture of another size than the last: a whole frame).
     fn put(&mut self, d: Delta) -> Result<(), String> {
+        // (nothing is on screen before the first picture)
+        if self.enc.is_some() {
+            for _ in 0..d.missed {
+                self.put(Delta::same(self.to))?;
+            }
+        }
         let (w16, h16) = (
             u16::try_from(d.to.0).map_err(|_| "too wide for a GIF")?,
             u16::try_from(d.to.1).map_err(|_| "too tall for a GIF")?,
@@ -392,6 +429,7 @@ impl Out<'_> {
                 }
             }
         };
+        self.to = d.to;
         frame.dispose = gif::DisposalMethod::Keep;
         frame.delay = (100 / FPS) as u16;
         self.enc
@@ -446,6 +484,31 @@ mod tests {
             }
             Ok(())
         }
+    }
+
+    /// B-10: a recording with gaps (a picture that stayed up for long) plays at its own speed:
+    /// the picture before fills every step without one, the last one the rest of the range.
+    #[test]
+    fn b10_a_gif_of_a_recording_with_gaps_keeps_its_length() {
+        let dst = temp("gaps");
+        let gaps = |each: Each| {
+            let px = vec![255u8; 64 * 64 * 4];
+            for at in [0, 500, 600] {
+                each(&px, 64, 64, Duration::from_millis(at))?;
+            }
+            Ok(())
+        };
+        let stop = AtomicBool::new(false);
+        write_with(&gaps, &dst, Duration::from_secs(2), &stop, &mut |_| {}).unwrap();
+        let mut r = gif::DecodeOptions::new()
+            .read_info(std::fs::File::open(&dst).unwrap())
+            .unwrap();
+        let mut hundredths = 0;
+        while let Some(f) = r.read_next_frame().unwrap() {
+            hundredths += u32::from(f.delay);
+        }
+        assert_eq!(hundredths, 200);
+        let _ = std::fs::remove_file(dst);
     }
 
     /// R-18: a 2 s clip of a 30 fps feed is 20 frames, 800 x 450, 10 cs each, with the colours
