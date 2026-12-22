@@ -9,7 +9,7 @@ use crate::features::circle::actions::entities::{Entity, Kind};
 use crate::features::circle::actions::{self, Action};
 use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::option_list::{
-    floating_item, floating_menu, floating_menu_height, floating_separator,
+    floating_item, floating_menu_height, floating_menu_width, floating_separator, menu_fit,
 };
 use crate::shared::kit::tooltip::tip;
 
@@ -112,9 +112,15 @@ impl Menu {
     pub fn size(&self) -> Size {
         let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
         Size::new(
-            crate::shared::kit::tokens::widget_e::MENU_W,
+            self.width(),
             floating_menu_height(self.rows.len(), separators),
         )
+    }
+
+    /// The design's width, wider when a row's words need it.
+    fn width(&self) -> f32 {
+        let rows = (self.rows.iter()).map(|(_, label, hint)| (label.as_str(), hint.as_deref()));
+        menu_fit(crate::shared::kit::tokens::widget_e::MENU_W, rows, true)
     }
 
     /// The rows, in order.
@@ -175,7 +181,7 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         );
         rows.push(tip(row, label, iced::widget::tooltip::Position::Left));
     }
-    floating_menu(rows)
+    floating_menu_width(m.width(), rows)
 }
 
 #[cfg(test)]
@@ -297,5 +303,15 @@ mod tests {
                 ));
             }
         });
+    }
+
+    /// L-01: the menu fits its longest row and hint.
+    #[test]
+    fn l01_the_context_menu_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let m = menu_with(true, Some(link()));
+            crate::shared::kit::testing::shot::unreadable(|| view(&m), m.size())
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 }

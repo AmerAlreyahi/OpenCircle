@@ -204,4 +204,14 @@ mod tests {
             }));
         });
     }
+
+    /// L-01: the card with every tile.
+    #[test]
+    fn l01_the_what_can_i_do_card_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let c = Card::new(&Config::default());
+            crate::shared::kit::testing::shot::unreadable(|| view(&c), c.size())
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

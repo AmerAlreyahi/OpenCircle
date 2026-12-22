@@ -272,4 +272,31 @@ mod tests {
             }
         });
     }
+
+    /// L-01: each pill is as wide as its words.
+    #[test]
+    fn l01_every_pill_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let kinds = [How::Restart, How::Setup, How::GetIt].map(|how| Kind::Ready {
+                version: "0.1.5".into(),
+                how,
+            });
+            (kinds.into_iter())
+                .chain([
+                    Kind::Updating,
+                    Kind::Updated {
+                        version: "0.1.5".into(),
+                    },
+                ])
+                .flat_map(|kind| {
+                    let p = Pill::new(kind);
+                    crate::shared::kit::testing::shot::unreadable(
+                        || view(&p, RADIUS, 0.0, true),
+                        p.size(),
+                    )
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

@@ -307,14 +307,23 @@ fn current_bar<'a, Message: 'a>() -> Element<'a, Message> {
 /// `separator`s on the widget surface with `radius::MENU` corners, 4 px in
 /// (`p-1`, inside the 1 px edge). As tall as `menu_height` says.
 pub fn menu<'a, Message: 'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    menu_width(widget_e::MENU_W, items)
+}
+
+/// `menu` of a given `width` (`menu_fit`).
+pub fn menu_width<'a, Message: 'a>(
+    width: f32,
+    items: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
     surface(Material::Widget, radius::MENU, column(items))
         .padding(MENU_PAD)
-        .width(widget_e::MENU_W)
+        .width(width)
         .into()
 }
 
 /// Style E floating menu (right-click context menu, glossary menu): `dropdown`
 /// surface, `rim` border, 14 px corners, 7 px padding (6 + the rim).
+#[cfg(test)]
 pub fn floating_menu<'a, Message: 'a>(items: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     floating_menu_width(widget_e::MENU_W, items)
 }
@@ -403,6 +412,62 @@ pub fn place(at: iced::Point, menu: iced::Size, room: iced::Size, edge: f32) -> 
         at.x.min(room.width - menu.width - edge).max(0.0),
         at.y.min(room.height - menu.height - edge).max(0.0),
     )
+}
+
+/// What a checked row's mark takes beside its words.
+pub fn check_room() -> f32 {
+    CHECK + CHECK_GAP
+}
+
+/// How wide a menu must be so no row's words or key are squeezed: `base` (the
+/// design's width), more only when a longer language needs it. `rows` = (label,
+/// hint); `floating` = a style E menu's row (`floating_item`), else `item`'s.
+pub fn menu_fit<'a>(
+    base: f32,
+    rows: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+    floating: bool,
+) -> f32 {
+    let (role, small) = (Role::MENU, Role::MENU_HINT);
+    let (pad, menu_pad) = match floating {
+        true => (OPENER_PAD, len(widget_e::MENU_PAD)),
+        false => (ITEM_PAD, MENU_PAD),
+    };
+    let widest = (rows.into_iter())
+        .map(|(label, hint)| {
+            let label = super::text::width(label, super::text::size(role), font(role));
+            let hint = hint.map_or(0.0, |h| {
+                HINT_GAP + super::text::width(h, small.size, font(small))
+            });
+            label + hint
+        })
+        .fold(0.0, f32::max);
+    base.max((widest + 2.0 * (pad + menu_pad + 1.0)).ceil())
+}
+
+/// `menu_fit` for an action menu's rows (`action`): (label, external mark, caps). Their
+/// labels may wrap to two lines, so only a label's longest word and the keys count.
+pub fn action_fit<'a>(
+    base: f32,
+    rows: impl IntoIterator<Item = (&'a str, bool, &'a [String])>,
+) -> f32 {
+    let role = Role::CONTROL;
+    let widest = (rows.into_iter())
+        .map(|(label, external, caps)| {
+            let label = (label.split(' '))
+                .map(|w| super::text::width(w, super::text::size(role), font(role)))
+                .fold(0.0, f32::max);
+            let external = match external {
+                true => EXTERNAL + len(ACTION_SPACE),
+                false => 0.0,
+            };
+            let keys: f32 = caps.iter().map(|k| cap_width(k)).sum();
+            let keys = keys + len(CAP_GAP) * caps.len().saturating_sub(1) as f32;
+            // the lead mark, the label and the keys, a gap after and before them
+            len(16.0) + label + external + keys + 2.0 * len(ACTION_SPACE)
+        })
+        .fold(0.0, f32::max);
+    let around = 2.0 * (len(widget_e::MENU_PAD) + len(ACTION_PAD[1]) + 1.0);
+    base.max((widest + around).ceil())
 }
 
 /// A menu's hairline between groups (`h-px my-1 mx-2`).
@@ -614,13 +679,21 @@ pub fn action<'a, Message: Clone + 'a>(r: ActionRow<'a, Message>) -> Element<'a,
         (false, true) => None,
         (false, false) => Some(caps(&r.caps, live)),
     };
-    let mut parts: Vec<Element<'a, Message>> = vec![r.lead, label.into()];
-    parts.extend(external.map(Element::from));
-    parts.push(Space::new().width(Fill).into());
-    parts.extend(trail);
+    let mut words: Vec<Element<'a, Message>> = vec![label.into()];
+    words.extend(external.map(Element::from));
+    let mut parts: Vec<Element<'a, Message>> = vec![r.lead];
     // the caps keep their own order; the row around them mirrors
     if super::dir::rtl() {
+        parts.extend(words);
+        parts.push(Space::new().width(Fill).into());
+        parts.extend(trail);
         parts.reverse();
+    } else {
+        // the words take what the keys leave, and wrap (laid out first, a long
+        // German label squeezed its keys)
+        let words = row(words).spacing(len(ACTION_SPACE)).align_y(Center);
+        parts.push(container(words).width(Fill).into());
+        parts.extend(trail);
     }
     let content = row(parts).spacing(len(ACTION_SPACE)).align_y(Center);
     pick_row(

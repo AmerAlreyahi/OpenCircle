@@ -30,6 +30,8 @@ pub const RADIUS: f32 = radius::WINDOW;
 const PAD: f32 = 8.0;
 /// Button cells (one width per kind, consistency rule) and the drag grip.
 const CHIP_WIDTH: f32 = 76.0;
+/// Room beside a button's word in its cell.
+const CELL_PAD: f32 = 8.0;
 const GRIP_WIDTH: f32 = grip::SIZE.width;
 /// What opens above the controls (the picker's list, the question): as wide
 /// as the controls without the grip.
@@ -44,8 +46,26 @@ const NOTICE_CHARS: usize = 64;
 
 /// What opens above the controls, as wide as the controls without the grip, and the download
 /// question's height (both from the scaled parts).
+/// A button's cell: the design's width, wider when a longer language's word needs it.
+fn chip_w() -> f32 {
+    let role = crate::shared::kit::tokens::Role::CONTROL;
+    let face = crate::shared::kit::text::font(role);
+    let size = crate::shared::kit::text::size(role);
+    [
+        t!(lc_resume),
+        t!(lc_pause),
+        t!(lc_hide),
+        t!(chat_stop),
+        t!(md_download),
+        t!(c_cancel),
+    ]
+    .iter()
+    .map(|w| (crate::shared::kit::text::width(w, size, face) + 2.0 * len(CELL_PAD)).ceil())
+    .fold(len(CHIP_WIDTH), f32::max)
+}
+
 fn list_width() -> f32 {
-    picker::scaled::width() + 3.0 * len(CHIP_WIDTH) + 3.0 * picker::scaled::spacing()
+    picker::scaled::width() + 3.0 * chip_w() + 3.0 * picker::scaled::spacing()
 }
 fn ask_height() -> f32 {
     picker::scaled::spacing()
@@ -178,7 +198,7 @@ impl Controller {
         Size::new(
             len(GRIP_WIDTH)
                 + picker::scaled::width()
-                + 3.0 * len(CHIP_WIDTH)
+                + 3.0 * chip_w()
                 + 4.0 * picker::scaled::spacing()
                 + pad,
             picker::scaled::chip().height + below + pad,
@@ -239,10 +259,10 @@ impl Controller {
     }
 }
 
-/// A button (`.oc-btn`) centred in a `len(CHIP_WIDTH)` cell.
+/// A button (`.oc-btn`) centred in a `chip_w` cell.
 fn cell<'a>(name: &'a str, msg: Msg) -> Element<'a, Msg> {
     container(button(label(name), Kind::Elevated, Some(msg)))
-        .center_x(len(CHIP_WIDTH))
+        .center_x(chip_w())
         .center_y(picker::scaled::chip().height)
         .into()
 }
@@ -417,5 +437,21 @@ mod tests {
                 }));
             }
         });
+    }
+
+    /// L-01: its buttons grow with their words.
+    #[test]
+    fn l01_the_controller_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut c = Controller::new("auto", "ar", true);
+            let mut bad = crate::shared::kit::testing::shot::unreadable(|| c.view(), c.size());
+            c.ask("English", 117_600_822);
+            bad.extend(crate::shared::kit::testing::shot::unreadable(
+                || c.view(),
+                c.size(),
+            ));
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 }

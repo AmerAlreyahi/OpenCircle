@@ -51,3 +51,22 @@ pub fn view<'a, M: Clone + 'a>(
     }
     floating_menu_width(WIDTH, items)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::snip::record::export_menu::{Place, rows};
+    use crate::shared::kit::testing::{every_language, shot};
+
+    /// L-01: the Save / export menu, with the long-GIF warning, is readable in every language.
+    #[test]
+    fn l01_the_export_menu_is_readable_in_every_language() {
+        let len = Duration::from_secs(45);
+        let bad = every_language(|| {
+            let rows = rows(Place::Trim { moved: true }, false, len, false);
+            let size = iced::Size::new(WIDTH, 260.0);
+            shot::unreadable(|| view(&rows, len, false, |_| ()), size)
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+}

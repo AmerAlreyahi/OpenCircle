@@ -900,4 +900,20 @@ mod tests {
         let mut card = Thumb::new(true, Duration::MAX);
         card.update(Msg::Seek(1000));
     }
+
+    /// L-01: video and audio, saved and not.
+    #[test]
+    fn l01_the_result_widget_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut unsaved = video();
+            (unsaved.hover, unsaved.saved_label) = (true, None);
+            [video(), unsaved, trimmed(), audio()]
+                .iter()
+                .flat_map(|t| {
+                    crate::shared::kit::testing::shot::unreadable(|| t.view(t.radius()), t.size())
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

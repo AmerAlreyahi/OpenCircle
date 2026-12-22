@@ -8044,3 +8044,26 @@ fn r17s_video_tab_shows_resolution_fps_quality_and_search_finds_them() {
         );
     }
 }
+
+/// L-01: Settings > General as drawn in each new language, in Sapphire.
+#[test]
+fn l01_settings_general_matches_its_golden_images_in_the_new_languages() {
+    use crate::shared::app_language::{self, Lang};
+    use crate::shared::kit::testing::golden;
+    use crate::shared::kit::themes::{self, SAPPHIRE};
+    let mut failed = Vec::new();
+    themes::set(&SAPPHIRE);
+    for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt] {
+        let (mut s, _) = state(None);
+        let choice = crate::shared::app_language::Choice(lang.code());
+        update(&mut s, Message::AppLanguage(choice));
+        update(&mut s, Message::Section(Section::General));
+        assert_eq!(app_language::current(), lang);
+        let file = format!("settings-general-{}", lang.code());
+        let size = Size::new(WINDOW_SIZE.width, 900.0);
+        failed.extend(golden::check("screens", &file, size, &[1.0], || view(&s)));
+    }
+    app_language::set(Lang::En);
+    theme::apply(Theme::Dark);
+    assert!(failed.is_empty(), "{failed:#?}");
+}

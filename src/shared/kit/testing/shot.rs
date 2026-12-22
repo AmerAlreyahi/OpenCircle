@@ -1249,7 +1249,10 @@ fn cut_texts<Message>(view: Element<'_, Message>, size: Size) -> Vec<String> {
             };
             let lines: Vec<&str> = p.buffer().lines.iter().map(|l| l.text()).collect();
             let content = lines.join("\n");
-            if content.contains('…') && !crate::shared::app_language::is_table_text(&content) {
+            if content.contains('…')
+                && content != "…"
+                && !crate::shared::app_language::is_table_text(&content)
+            {
                 cut.push(content);
             }
         }

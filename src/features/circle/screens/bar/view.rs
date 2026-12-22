@@ -737,4 +737,16 @@ mod tests {
         }
         themes::set(&SAPPHIRE);
     }
+
+    /// L-01: the bottom bar with every button.
+    #[test]
+    fn l01_the_bar_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut app = open_app(1280, 800, 1.0);
+            app.o.labs = crate::features::settings::labs::Labs::all_on();
+            let size = app.bar_size().1;
+            crate::shared::kit::testing::shot::unreadable(|| app.bottom_bar(), size)
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

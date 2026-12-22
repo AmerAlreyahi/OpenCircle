@@ -1351,4 +1351,22 @@ mod tests {
         );
         assert_eq!(chosen(Path::new("/x/opencircle")), "/x/opencircle");
     }
+
+    /// L-01: the setup window (it grows with its words).
+    #[test]
+    fn l01_every_setup_screen_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            (screens().into_iter())
+                .flat_map(|(name, s)| {
+                    let size = Size::new(WIDTH, s.height());
+                    let found = crate::shared::kit::testing::shot::unreadable(
+                        || s.view(window::Id::unique()),
+                        size,
+                    );
+                    found.into_iter().map(move |f| format!("{name}: {f}"))
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

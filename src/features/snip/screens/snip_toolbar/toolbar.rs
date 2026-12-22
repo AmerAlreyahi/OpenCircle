@@ -82,14 +82,10 @@ fn group_widths(primary: bool) -> [Vec<f32>; 4] {
     g1.extend([len(CONTROL), len(CONTROL)]); // Colour, Undo
     let g2 = vec![len(CONTROL), len(CONTROL), len(CONTROL)]; // Pin, Long capture, More
     let g3 = vec![
-        len(CONTROL), // Open in Studio
-        if primary {
-            len(PRIMARY_W)
-        } else {
-            len(CONTROL)
-        }, // Copy / Add step N
-        len(CONTROL), // Save
-        len(widget_e::QUIET_X), // quiet x
+        len(CONTROL),                                     // Open in Studio
+        if primary { primary_w() } else { len(CONTROL) }, // Copy / Add step N
+        len(CONTROL),                                     // Save
+        len(widget_e::QUIET_X),                           // quiet x
     ];
     [g0, g1, g2, g3]
 }
@@ -436,10 +432,17 @@ fn pin_panel(e: &Annotator) -> Element<'_, Message> {
 /// rows; a dimmed row says why in its tooltip) and its size.
 pub fn area_menu(e: &Annotator) -> (Element<'_, Message>, Size) {
     use crate::shared::kit::option_list::{
-        floating_item_when, floating_menu, floating_menu_height, floating_separator,
+        floating_item_when, floating_menu_height, floating_menu_width, floating_separator,
     };
     let rows = area_rows(e);
-    let size = Size::new(len(widget_e::MENU_W), floating_menu_height(rows.len(), 1));
+    let words = (rows.iter()).map(|r| (tr(r.name), r.caps.join("+")));
+    let words: Vec<(&str, String)> = words.collect();
+    let width = crate::shared::kit::option_list::menu_fit(
+        len(widget_e::MENU_W),
+        (words.iter()).map(|(l, k)| (*l, (!k.is_empty()).then_some(k.as_str()))),
+        true,
+    );
+    let size = Size::new(width, floating_menu_height(rows.len(), 1));
     let mut items: Vec<Element<'_, Message>> = Vec::new();
     for (i, r) in rows.into_iter().enumerate() {
         if i == AREA_TEXT_AT {
@@ -459,7 +462,7 @@ pub fn area_menu(e: &Annotator) -> (Element<'_, Message>, Size) {
             None => row,
         });
     }
-    (floating_menu(items), size)
+    (floating_menu_width(width, items), size)
 }
 
 /// The area menu's hairline goes before its text rows (after Copy, Save, Pin, Studio).
@@ -743,15 +746,7 @@ fn build(
     let (panel, width, target) = match menu {
         Menu::Colour => (colour_panel(e), colour::PICKER_W, colour_at),
         Menu::Undo => (undo_panel(e), len(size::PANEL), undo_at),
-        Menu::More => (
-            more_panel(e),
-            if dir::rtl() {
-                len(MORE_W_AR)
-            } else {
-                len(MORE_W)
-            },
-            more_at,
-        ),
+        Menu::More => (more_panel(e), more_width(e), more_at),
         // the Pin drop-down hangs from the button's start edge (D-08)
         Menu::Pin => {
             let btn = group_widths(steps_on(e))[2][0];
@@ -1024,8 +1019,21 @@ fn primary<'a>(e: &Annotator, focused: bool) -> Element<'a, Message> {
         ),
     };
     let on = e.adds_step().then_some(Message::AddStep);
-    let add = button::labelled(LIST_PLUS, label, len(PRIMARY_W), accent, focused, on);
+    let add = button::labelled(LIST_PLUS, label, primary_w(), accent, focused, on);
     hinted(add, tip, why)
+}
+
+/// The "Add step N" button's width: the design's, wider for a longer language
+/// (the same in all three states, so the toolbar doesn't jump).
+fn primary_w() -> f32 {
+    [
+        step_label(S::sn_add_step, 9),
+        step_label(S::sn_update_step, 9),
+        tr(S::sn_steps_full).to_string(),
+    ]
+    .iter()
+    .map(|l| button::labelled_width_padded(l, 4.0))
+    .fold(len(PRIMARY_W), f32::max)
 }
 
 /// "Add step 2": the words, then the number.
@@ -1037,11 +1045,24 @@ fn step_label(words: S, n: usize) -> String {
 pub const MORE_W: f32 = widget_e::MENU_W_MORE;
 pub const MORE_W_AR: f32 = widget_e::MENU_W_MORE_AR;
 
+/// How wide More is: the design's width, wider when a row needs it.
+fn more_width(e: &Annotator) -> f32 {
+    let base = len(if dir::rtl() { MORE_W_AR } else { MORE_W });
+    let rows = more_rows(e);
+    let browser = e.more.browser;
+    option_list::action_fit(
+        base,
+        (rows.iter()).map(|r| {
+            let external = r.of == Some(Row::AskAi) && browser;
+            (tr(r.name), external, r.caps.as_slice())
+        }),
+    )
+}
+
 /// More: the three picture actions, a hairline, then long capture, pin,
 /// share, the screen tools (arrow keys walk it); its foot says why a row is
 /// off (arrow keys skip those) or where Ask AI goes.
 fn more_panel(e: &Annotator) -> Element<'_, Message> {
-    let rtl = dir::rtl();
     let mut items: Vec<Element<'_, Message>> = Vec::new();
     let all = more_rows(e);
     let n = all.len();
@@ -1072,7 +1093,7 @@ fn more_panel(e: &Annotator) -> Element<'_, Message> {
         });
     }
     let foot = snip_more::foot(&e.more, e.capturing).map(|words| option_list::foot(tr(words)));
-    option_list::action_menu(if rtl { len(MORE_W_AR) } else { len(MORE_W) }, items, foot)
+    option_list::action_menu(more_width(e), items, foot)
 }
 
 /// Between the toolbar and its panel.
@@ -2504,5 +2525,55 @@ mod tests {
             );
         }
         themes::set(&SAPPHIRE);
+    }
+
+    /// L-01: the toolbar with "Add step N", More and the area menu.
+    #[test]
+    fn l01_the_toolbar_and_its_menus_are_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut steps = editor();
+            steps.steps = Some(11);
+            let mut bad =
+                crate::shared::kit::testing::shot::unreadable(|| view(&steps), size_for(&steps));
+            steps.updating = Some(11);
+            bad.extend(crate::shared::kit::testing::shot::unreadable(
+                || view(&steps),
+                size_for(&steps),
+            ));
+            let mut e = editor();
+            e.update(Message::Menu(Menu::More));
+            bad.extend(crate::shared::kit::testing::shot::unreadable(
+                || more_panel(&e),
+                iced::Size::new(400.0, 600.0),
+            ));
+            let e = editor();
+            let size = area_menu(&e).1;
+            bad.extend(crate::shared::kit::testing::shot::unreadable(
+                || area_menu(&e).0,
+                size,
+            ));
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// L-01: the longest toolbar (German "Add step N") with More open.
+    #[test]
+    fn l01_the_german_toolbar_matches_its_golden_image() {
+        use crate::shared::app_language::{self, Lang};
+        app_language::set(Lang::De);
+        let mut e = editor();
+        e.steps = Some(2);
+        e.update(Message::Menu(Menu::More));
+        let size = Size::new(size_for(&e).width, 560.0);
+        let failed = crate::shared::kit::testing::golden::check(
+            "screens",
+            "snip-toolbar-add-step-more-de",
+            size,
+            &[1.0],
+            || view(&e),
+        );
+        app_language::set(Lang::En);
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 }

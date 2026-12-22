@@ -6,7 +6,7 @@ use iced::{Element, Size};
 
 use crate::features::settings::labs::Labs;
 use crate::shared::config::Config;
-use crate::shared::kit::option_list::{item, menu, menu_height, separator};
+use crate::shared::kit::option_list::{item, menu_fit, menu_height, menu_width, separator};
 use crate::shared::kit::tokens::radius;
 use crate::shared::kit::tokens::widget_e::MENU_W;
 use crate::shared::kit::tooltip::tip;
@@ -91,7 +91,13 @@ impl Menu {
     /// The window's size (logical px).
     pub fn size(&self) -> Size {
         let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
-        Size::new(MENU_W, menu_height(self.rows.len(), separators))
+        Size::new(self.width(), menu_height(self.rows.len(), separators))
+    }
+
+    /// The design's width, wider when a row's words need it.
+    fn width(&self) -> f32 {
+        let rows = (self.rows.iter()).map(|(e, hint)| (self.label(*e), hint.as_deref()));
+        menu_fit(MENU_W, rows, false)
     }
 
     /// The entries shown, in order.
@@ -140,7 +146,7 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         );
         rows.push(tip(row, label, iced::widget::tooltip::Position::Left));
     }
-    menu(rows)
+    menu_width(m.width(), rows)
 }
 
 #[cfg(test)]
@@ -265,5 +271,39 @@ mod tests {
                 || view(&m),
             ));
         });
+    }
+
+    /// L-01: the menu fits its longest row and hint.
+    #[test]
+    fn l01_the_tray_menu_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let label = crate::shared::app_language::fmt(
+                crate::shared::app_language::S::tray_get_v,
+                &[&"0.1.5"],
+            );
+            let m = Menu::new(&all_on(), &Config::default(), true)
+                .with_update(label)
+                .with_click_pins();
+            crate::shared::kit::testing::shot::unreadable(|| view(&m), m.size())
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// L-01: the menu as drawn in each new language.
+    #[test]
+    fn l01_the_tray_menu_matches_its_golden_images_in_the_new_languages() {
+        use crate::shared::app_language::{self, Lang};
+        use crate::shared::kit::testing::golden;
+        let mut failed = Vec::new();
+        for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt] {
+            app_language::set(lang);
+            let m = Menu::new(&all_on(), &Config::default(), true).with_click_pins();
+            let file = format!("tray-menu-{}", lang.code());
+            failed.extend(golden::check("screens", &file, m.size(), &[1.0], || {
+                view(&m)
+            }));
+        }
+        app_language::set(Lang::En);
+        assert!(failed.is_empty(), "{failed:#?}");
     }
 }

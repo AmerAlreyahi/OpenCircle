@@ -625,3 +625,31 @@ fn tabs_that_do_not_fit_say_so_and_shrink_alike() {
     assert!(!fits);
     assert!(w[0] < w[1] && w.iter().sum::<f32>() < 120.0, "{w:?}");
 }
+
+/// L-01: the Language and Shortcuts steps as drawn in each new language, in Sapphire.
+#[test]
+fn l01_the_onboarding_steps_match_their_golden_images_in_the_new_languages() {
+    use crate::shared::app_language::{self, Lang};
+    use crate::shared::kit::testing::golden;
+    use crate::shared::kit::themes::{self, SAPPHIRE};
+    let mut failed = Vec::new();
+    themes::set(&SAPPHIRE);
+    for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt] {
+        for step in [Step::Language, Step::Screenshots] {
+            let mut s = state(None);
+            app_language::set(Lang::En);
+            update(
+                &mut s,
+                Message::Language(picker::Msg::Pick(lang.code().into())),
+            );
+            s.step = step;
+            let slug = format!("onboarding-{step:?}-{}", lang.code()).to_lowercase();
+            failed.extend(golden::check("screens", &slug, WINDOW_SIZE, &[1.0], || {
+                view(&s)
+            }));
+        }
+    }
+    app_language::set(Lang::En);
+    theme::apply(Theme::Dark);
+    assert!(failed.is_empty(), "{failed:#?}");
+}

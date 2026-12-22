@@ -1543,4 +1543,20 @@ mod tests {
             }
         });
     }
+
+    /// L-01: the strip and "Steps cleared · Undo".
+    #[test]
+    fn l01_the_strip_and_its_cleared_pill_are_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut s = strip(3);
+            let mut bad = crate::shared::kit::testing::shot::unreadable(|| s.view(8.0), s.size());
+            s.update(Msg::Clear);
+            bad.extend(crate::shared::kit::testing::shot::unreadable(
+                || s.view(8.0),
+                s.size(),
+            ));
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

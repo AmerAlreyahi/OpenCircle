@@ -1172,4 +1172,22 @@ mod tests {
         }
         app_language::set(Lang::En);
     }
+
+    /// L-01: every tab.
+    #[test]
+    fn l01_the_preferences_are_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let size = Size::new(1280.0, 800.0);
+            (Tab::ALL.into_iter())
+                .flat_map(|tab| {
+                    let mut d = dialog();
+                    d.update(Msg::Tab(tab));
+                    let found =
+                        crate::shared::kit::testing::shot::unreadable(|| d.view(size), size);
+                    found.into_iter().map(move |f| format!("{tab:?}: {f}"))
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

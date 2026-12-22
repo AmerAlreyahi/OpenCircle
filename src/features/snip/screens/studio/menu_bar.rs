@@ -338,8 +338,19 @@ pub(super) fn offset(menu: Menu) -> f32 {
     x
 }
 
+/// How wide a menu is: the design's width, wider when a row's words need it.
+fn panel_width(rows: &[Item]) -> f32 {
+    let words = rows.iter().map(|r| (r.label, Some(r.keys.as_str())));
+    let check = match rows.iter().any(|r| r.checked) {
+        true => option_list::check_room(),
+        false => 0.0,
+    };
+    check + option_list::menu_fit(MENU_W - check, words, false)
+}
+
 /// A menu's rows as the kit draws them.
 fn panel<'a>(
+    width: f32,
     rows: Vec<Item<'a>>,
     focus: Option<usize>,
     pick: impl Fn(usize) -> Msg,
@@ -363,7 +374,7 @@ fn panel<'a>(
             pick(i),
         ));
     }
-    option_list::menu(list)
+    option_list::menu_width(width, list)
 }
 
 /// `base` with the opened menu under its opener (and the second menu beside it).
@@ -378,13 +389,16 @@ pub fn over<'a>(base: Element<'a, Msg>, s: &'a Studio) -> Element<'a, Msg> {
         let seps = rows[..=at].iter().filter(|r| r.sep).count() as f32;
         Some(MENU_PAD + at as f32 * option_list::ITEM_H + seps * SEPARATOR_H)
     });
-    let first = panel(rows, Some(focus), move |i| Msg::MenuPick(menu, i));
+    let width = panel_width(&rows);
+    let first = panel(width, rows, Some(focus), move |i| Msg::MenuPick(menu, i));
     let x = offset(menu);
     let rise = s.rise();
     // under the opener at the left, kept inside the window (its contents read right to left in Arabic)
-    let room = (s.window.width - MENU_W).max(0.0);
-    let place = |panel: Element<'a, Msg>, x: f32, y: f32| -> Element<'a, Msg> {
-        pin(panel).x(x.clamp(0.0, room)).y(y + rise).into()
+    let window = s.window.width;
+    let room = (window - width).max(0.0);
+    let place = |panel: Element<'a, Msg>, x: f32, width: f32, y: f32| -> Element<'a, Msg> {
+        let x = x.clamp(0.0, (window - width).max(0.0));
+        pin(panel).x(x).y(y + rise).into()
     };
     // a press anywhere under the header (outside the menu) closes it
     let catch = |h: iced::Length| {
@@ -413,16 +427,18 @@ pub fn over<'a>(base: Element<'a, Msg>, s: &'a Studio) -> Element<'a, Msg> {
         ],
         catch(Fill),
     ];
-    let mut layers = vec![base, outside.into(), place(first, x, HEADER_BELOW)];
+    let mut layers = vec![base, outside.into(), place(first, x, width, HEADER_BELOW)];
     if let (Some(sub), Some(y)) = (s.sub, sub_at) {
-        let second = panel(sub_items(sub, s), None, move |i| Msg::SubPick(sub, i));
+        let rows = sub_items(sub, s);
+        let second_w = panel_width(&rows);
+        let second = panel(second_w, rows, None, move |i| Msg::SubPick(sub, i));
         let x = x.clamp(0.0, room);
         // (beside the first menu; at its other side when there is no room)
-        let beside = match x + 2.0 * MENU_W + SUB_GAP <= s.window.width {
-            true => x + MENU_W + SUB_GAP,
-            false => (x - MENU_W - SUB_GAP).max(0.0),
+        let beside = match x + width + SUB_GAP + second_w <= window {
+            true => x + width + SUB_GAP,
+            false => (x - second_w - SUB_GAP).max(0.0),
         };
-        layers.push(place(second, beside, HEADER_BELOW + y));
+        layers.push(place(second, beside, second_w, HEADER_BELOW + y));
     }
     stack(layers).into()
 }

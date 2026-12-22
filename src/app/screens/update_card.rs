@@ -389,4 +389,14 @@ mod tests {
             }
         });
     }
+
+    /// L-01: the card grows with its words.
+    #[test]
+    fn l01_the_whats_new_card_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let c = Card::installed("0.1.5", NOTES, "https://e.x/r");
+            crate::shared::kit::testing::shot::unreadable(|| view(&c, RADIUS), c.size())
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

@@ -97,4 +97,18 @@ mod tests {
             }
         });
     }
+
+    /// L-01: the tip grows with its words.
+    #[test]
+    fn l01_every_tip_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            [Tip::SnipMove, Tip::Original, Tip::Bar]
+                .into_iter()
+                .flat_map(|tip| {
+                    crate::shared::kit::testing::shot::unreadable(|| view(tip), size(tip))
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

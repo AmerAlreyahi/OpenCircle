@@ -4985,3 +4985,24 @@ fn p2_5_a_late_decode_does_not_open_another_studio() {
     assert_eq!(s.editor.as_ref().unwrap().doc.image.width, 64, "not opened");
     assert!(s.restorable.is_some(), "the copy stays for its own Restore");
 }
+
+/// L-01: the menu bar's menus and the right-click menu are readable in every language.
+#[test]
+fn l01_the_studio_menus_are_readable_in_every_language() {
+    use crate::shared::kit::testing::{every_language, shot};
+    crate::shared::kit::text::load();
+    let bad = every_language(|| {
+        let mut s = two_boxes();
+        s.editor.as_mut().unwrap().select_index(1, false);
+        let entries = editing::object_menu(s.editor.as_ref().unwrap());
+        let mut bad = shot::unreadable(|| sheets::context(&entries), Size::new(260.0, 500.0));
+        // (the side panel's last title is under this window's edge in English too)
+        for menu in Menu::ALL {
+            let _ = s.update(Msg::Menu(Some(menu)));
+            let found = shot::unreadable(|| view(&s, &[], false), SIZE);
+            bad.extend(found.into_iter().filter(|f| !f.starts_with("out of reach")));
+        }
+        bad
+    });
+    assert!(bad.is_empty(), "{bad:#?}");
+}

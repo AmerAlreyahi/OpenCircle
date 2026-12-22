@@ -629,4 +629,22 @@ mod tests {
         assert!(texts.iter().all(|t| t != "50%"), "{texts:?}");
         assert!(texts.iter().any(|t| t == "Downloading text recognition"));
     }
+
+    /// L-01: every stage.
+    #[test]
+    fn l01_the_download_card_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            (stages().into_iter())
+                .flat_map(|(name, model, stage, provider)| {
+                    let stage = match stage {
+                        Stage::Failed(_) => Stage::Failed(crate::t!(md_err_offline)),
+                        other => other,
+                    };
+                    let found = shot::unreadable(|| view(model, stage, provider), SIZE);
+                    found.into_iter().map(move |f| format!("{name}: {f}"))
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }

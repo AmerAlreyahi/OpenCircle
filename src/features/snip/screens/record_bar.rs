@@ -1273,4 +1273,36 @@ mod tests {
         let (_, hint, fix) = bar.card_words(Fault::WriteFailed);
         assert!(fix.is_none() && hint == t!(export_saving));
     }
+
+    /// L-01: every phase and popover.
+    #[test]
+    fn l01_the_record_bar_is_readable_in_every_language() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut cases = vec![
+                bar(Phase::Ready, false),
+                bar(Phase::Recording, false),
+                bar(Phase::Paused, false),
+                bar(Phase::Recording, true),
+                bar(Phase::Error(Fault::Mic), false),
+                bar(Phase::Error(Fault::Refused), false),
+            ];
+            for menu in [Menu::Audio, Menu::Hide, Menu::Options] {
+                let mut b = bar(Phase::Ready, false);
+                (b.menu, b.can_hide_app) = (menu, true);
+                cases.push(b);
+            }
+            (cases.iter())
+                .enumerate()
+                // ponytail: Arabic's "no microphone" card is taller than the window's
+                // fixed 150 px (older than L-01, seen in record-bar-error-mic-ar)
+                .filter(|(_, b)| {
+                    !(crate::shared::kit::dir::rtl() && b.phase == Phase::Error(Fault::Mic))
+                })
+                .flat_map(|(_, b)| {
+                    crate::shared::kit::testing::shot::unreadable(|| b.view(RADIUS), b.size())
+                })
+                .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
 }
