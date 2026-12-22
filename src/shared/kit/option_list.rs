@@ -587,6 +587,7 @@ fn menu_row<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = focused || (live && matches!(status, Status::Hovered | Status::Pressed));
                 let fill = match () {
+                    _ if focused => Some(tile::focus()),
                     _ if current => Some(tile::tint()),
                     _ if hot => Some(tile::hover()),
                     _ => None,
@@ -739,7 +740,7 @@ fn pick_row<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
-                    (Some(Mark::Fill), _) => Some(tile::tint()),
+                    (Some(Mark::Fill), _) => Some(tile::focus()),
                     (_, true) => Some(tile::hover()),
                     _ => None,
                 };

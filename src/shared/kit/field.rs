@@ -211,10 +211,11 @@ pub fn logo<'a, Message: Clone + 'a>(
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
+                    _ if focused => Some(tile::focus().into()),
                     button::Status::Hovered | button::Status::Pressed => Some(tile::hover().into()),
                     _ => None,
                 },
-                border: slot_edge(focused),
+                border: slot_corners(),
                 ..button::Style::default()
             }),
         half(radius::FULL),
@@ -253,10 +254,15 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
                     (false, true) => (tile::tint(), c().accent),
                     (false, false) => (tile::veil(), c().text_muted),
                 };
+                let fill = match (focused, ready) {
+                    (true, true) => tile::focus_on(c().accent),
+                    (true, false) => tile::focus(),
+                    (false, _) => fill,
+                };
                 button::Style {
                     background: Some(fill.into()),
                     text_color: ink,
-                    border: slot_edge(focused),
+                    border: slot_corners(),
                     ..button::Style::default()
                 }
             }),
@@ -268,7 +274,7 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
 
 /// A slot's switch (the AI field's Include screen): `glyph` at 14 px in 20x20,
 /// radius 6; `accent` while `on`, `text_sub` at 45 % while off; `hover`
-/// under the cursor; Tab's focus an `accent` edge.
+/// under the cursor; Tab's focus `tile::focus`.
 pub fn toggle<'a, Message: Clone + 'a>(
     glyph: super::icon::Icon,
     on: bool,
@@ -286,10 +292,11 @@ pub fn toggle<'a, Message: Clone + 'a>(
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
+                    _ if focused => Some(tile::focus().into()),
                     button::Status::Hovered | button::Status::Pressed => Some(tile::hover().into()),
                     _ => None,
                 },
-                border: slot_edge(focused),
+                border: slot_corners(),
                 ..button::Style::default()
             }),
         half(radius::FULL),
@@ -309,13 +316,7 @@ pub fn pair<'a, Message: 'a>(
         .into()
 }
 
-/// A slot's corners (6 px) and its edge: `accent` while Tab is on it.
-fn slot_edge(focused: bool) -> Border {
-    Border::default()
-        .rounded(half(radius::FULL))
-        .width(len(if focused { tile::RING } else { 1.0 }))
-        .color(match focused {
-            true => c().accent,
-            false => iced::Color::TRANSPARENT,
-        })
+/// A slot's corners.
+fn slot_corners() -> Border {
+    Border::default().rounded(half(radius::FULL))
 }

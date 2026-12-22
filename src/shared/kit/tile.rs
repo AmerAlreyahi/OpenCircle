@@ -2,6 +2,10 @@
 //! its shape follows the group around it (round ends in a floating bar; in a rectangular place
 //! the group's radius less the room, [`inner`]), and one state table gives its fill, edge and
 //! ink. No other file reads the state colours (a test says so).
+//!
+//! Keyboard focus is a soft accent fill ([`focus`]) in the control's shape, never a ring or a
+//! border (owner's rule): stronger than chosen and "on", and it wins over chosen, "on" and
+//! hover. A control that is "on" keeps its accent ink, so it is told from a focused one.
 use iced::widget::button::{self, Status};
 use iced::{Border, Color};
 
@@ -25,13 +29,18 @@ pub fn pressed(status: Status) -> bool {
     status == Status::Pressed
 }
 
-/// The keyboard focus's ring, drawn inside the control.
-pub const RING: f32 = 2.0;
+/// The keyboard's fill: the accent at 30 % (a light theme's chosen takes 14 %).
+pub fn focus() -> Color {
+    Color {
+        a: 0.30,
+        ..c().accent
+    }
+}
 
-/// The ring on a control filled with a colour (a call to action), where the accent would not
-/// show: the fill pushed toward the text colour, never a plain white ring.
-pub fn ring_on(fill: Color) -> Color {
-    mix(fill, c().text, 0.55)
+/// The keyboard's fill on a control filled with `fill` (a call to action), where the accent
+/// would not show: its text colour at [`tint`]'s strength (`focus::shade` draws the same).
+pub fn focus_on(fill: Color) -> Color {
+    mix(fill, super::themes::on(fill), tint().a)
 }
 
 /// A still, quiet tint (chips, tracks, badges): not a state.
@@ -58,7 +67,7 @@ pub fn raised_hover() -> Color {
     c().elevated_hover
 }
 
-/// "On" (and the keyboard's shade): the accent's soft tint.
+/// "On": the accent's soft tint.
 pub fn tint() -> Color {
     c().accent_soft
 }
@@ -121,10 +130,10 @@ pub struct State {
 pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::Style {
     let hot = !state.off && hot(status);
     let fill = match () {
+        _ if state.focused && !state.off => Some(focus()),
         _ if state.on => Some(if hot { tint_hover() } else { tint() }),
         _ if state.chosen => Some(if hot { chosen_hover() } else { chosen() }),
         _ if hot || state.open => Some(hover()),
-        _ if state.focused => Some(tint()),
         _ => None,
     };
     let text_color = match () {
@@ -137,8 +146,6 @@ pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::S
         _ => ink,
     };
     let (width, edge) = match () {
-        // the keyboard's ring, on top of any fill: chosen, on and hovered show it too
-        _ if state.focused && !state.off => (len(RING), c().accent),
         _ if !state.off && pressed(status) => (2.0, c().widget),
         _ if state.chosen && !state.on => (len(1.0), chosen_edge()),
         // always an edge, if a clear one: every state draws the same quads, so choosing
@@ -379,27 +386,60 @@ mod tests {
         themes::set(&SAPPHIRE);
     }
 
-    /// The keyboard's focus is a 2 px accent ring on any fill, so chosen, on and hovered
-    /// controls show it, in every theme.
+    /// The keyboard's fill stands a visible step (`STEP` of 255 in some channel, on the group's
+    /// fill) from chosen, hover and "on" in every theme, shows over all of them, and no state
+    /// adds an edge for it.
     #[test]
-    fn f04_keyboard_focus_rings_every_state_in_every_theme() {
+    fn f04_keyboard_focus_is_a_soft_fill_told_apart_in_every_theme() {
+        const STEP: f32 = 10.0;
+        let mut bad = Vec::new();
         for theme in themes::THEMES {
             themes::set(theme);
+            let seen = |f: Color| {
+                let w = c().widget;
+                let over = |f: f32, w: f32, a: f32| 255.0 * (f * a + w * (1.0 - a));
+                [
+                    over(f.r, w.r, f.a),
+                    over(f.g, w.g, f.a),
+                    over(f.b, w.b, f.a),
+                ]
+            };
+            for (name, other) in [
+                ("rest", Color::TRANSPARENT),
+                ("chosen", chosen()),
+                ("hover", hover()),
+                ("on", tint()),
+            ] {
+                let step = seen(focus())
+                    .iter()
+                    .zip(seen(other))
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max);
+                if step < STEP {
+                    bad.push(format!("{}: {name} is {step} from focus", theme.id));
+                }
+            }
             for (chosen, on) in [(false, false), (true, false), (false, true)] {
-                let state = State {
-                    chosen,
-                    on,
-                    focused: true,
-                    ..State::default()
-                };
                 for status in [Status::Active, Status::Hovered, Status::Pressed] {
-                    let border = plain(state, 4.0, c().text, status).border;
-                    let t = theme.id;
-                    assert_eq!((border.width, border.color), (RING, c().accent), "{t}");
+                    let at = |focused| {
+                        let state = State {
+                            chosen,
+                            on,
+                            focused,
+                            ..State::default()
+                        };
+                        plain(state, 4.0, c().text, status)
+                    };
+                    let (focused, not) = (at(true), at(false));
+                    assert_eq!(focused.background, Some(focus().into()), "{}", theme.id);
+                    assert_eq!(focused.border, not.border, "{}", theme.id);
+                    // "on" keeps its accent ink, focused or not
+                    assert_eq!(focused.text_color == c().accent, on, "{}", theme.id);
                 }
             }
         }
         themes::set(&SAPPHIRE);
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     /// No other file reads the state colours: every hoverable or chosen control takes them here.

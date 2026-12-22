@@ -604,13 +604,10 @@ fn compact_with<'a, Message: Clone + 'a>(
                 let state = tile::State {
                     on: active && live,
                     off: !live,
+                    focused,
                     ..tile::State::default()
                 };
-                let mut style = tile::plain(state, half(radius::FULL), c().text, status);
-                if focused {
-                    style.border = style.border.width(tile::RING).color(c().accent);
-                }
-                style
+                tile::plain(state, half(radius::FULL), c().text, status)
             }),
         half(radius::FULL),
         on_press,
@@ -621,8 +618,7 @@ fn compact_with<'a, Message: Clone + 'a>(
 /// A toolbar's action (Snip's Copy and Save, icon-only, owner 2026-11-02): a
 /// 16 px glyph, `size::ICON_BUTTON` square, radius 9. `Accent` = the primary
 /// (accent fill, `themes::on` glyph), else `Elevated` (`elevated`, its edge).
-/// Tab's `focused`: a 2 px ring (`accent`; on the accent fill `tile::ring_on`), with an
-/// `accent_soft` fill (Elevated); never a white ring.
+/// Tab's `focused`: `tile::focus` (Elevated) or `tile::focus_on` (Accent); never a ring.
 pub fn tool<'a, Message: Clone + 'a>(
     glyph: char,
     kind: Kind,
@@ -889,9 +885,10 @@ fn tooled_box<'a, Message: Clone + 'a>(
                 let accent = kind == Kind::Accent;
                 let fill = match () {
                     _ if accent && !live => faded(c().accent, 0.45),
+                    _ if accent && focused => tile::focus_on(c().accent),
                     _ if accent && hot => brighter(c().accent),
                     _ if accent => c().accent,
-                    _ if focused => tile::tint(),
+                    _ if focused => tile::focus(),
                     _ if hot => tile::raised_hover(),
                     _ if veil => tile::veil(),
                     _ => tile::raised(),
@@ -903,8 +900,6 @@ fn tooled_box<'a, Message: Clone + 'a>(
                     _ => c().text,
                 };
                 let (width, edge) = match () {
-                    _ if focused && accent => (tile::RING, tile::ring_on(c().accent)),
-                    _ if focused => (tile::RING, c().accent),
                     _ if live && status == Status::Pressed => (2.0, c().widget),
                     _ if accent || veil => (0.0, c().accent),
                     _ => (1.0, c().elevated_border),

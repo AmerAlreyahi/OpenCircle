@@ -290,6 +290,7 @@ pub fn record_button<'a, M: Clone + 'a>(
         half(radius::FULL),
         Some(on_press),
     )
+    .on_fill(red())
     .into()
 }
 

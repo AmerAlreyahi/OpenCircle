@@ -10,8 +10,8 @@
 //!
 //! Keys on the focused stop: Enter / Space press it; the arrows step a value
 //! (`Stop::steps`: segmented, slider; left / right as seen, so mirrored in
-//! RTL). The focused control shows a soft background (`shade`: the theme's
-//! `accent_soft` over it, in its shape; never a ring or a border, owner's
+//! RTL). The focused control shows a soft background (`shade`:
+//! `tile::focus` over it, in its shape; never a ring or a border, owner's
 //! rule), only while the keyboard leads: Tab or a key on a stop turns it on,
 //! any mouse press off and unfocuses every stop (a click never leaves it). A
 //! new scope (a window opened again) starts with nothing focused and the
@@ -142,11 +142,11 @@ impl operation::Focusable for State {
     }
 }
 
-/// The soft background and 2 px accent ring over `bounds` (a control of corner `radius`), while
-/// the keyboard leads: the theme's `accent_soft`, a little stronger than hover
-/// (the overlay bar's Tab focus looks the same). On a control filled with a
-/// colour (`Stop::on_fill`: a call to action) the accent would not show: its
-/// text colour at `accent_soft`'s strength instead.
+/// The soft background over `bounds` (a control of corner `radius`), while
+/// the keyboard leads: `tile::focus` (the overlay bar's Tab focus looks the
+/// same). On a control filled with a colour (`Stop::on_fill`: a call to
+/// action) the accent would not show: its text colour at `accent_soft`'s
+/// strength instead.
 pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced::Color>) {
     use iced::advanced::Renderer as _;
     if !keyboard() {
@@ -155,10 +155,7 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
     renderer.fill_quad(
         renderer::Quad {
             bounds,
-            border: Border::default()
-                .rounded(radius)
-                .width(tile::RING)
-                .color(fill.map_or_else(|| super::themes::c().accent, tile::ring_on)),
+            border: Border::default().rounded(radius),
             ..renderer::Quad::default()
         },
         match fill {
@@ -166,7 +163,7 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
                 a: tile::tint().a,
                 ..super::themes::on(f)
             },
-            None => tile::tint(),
+            None => tile::focus(),
         },
     );
 }
