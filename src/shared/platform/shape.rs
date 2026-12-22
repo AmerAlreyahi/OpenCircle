@@ -880,9 +880,6 @@ mod win {
         }
     }
 
-    /// A layered window (style set once) at `alpha`; GDI still paints into it
-    /// as before (the system keeps its picture) and its region still cuts it.
-    /// A colour key already set (the live controller) stays.
     /// From now on `hwnd` stays layered whatever styles winit writes (`wndproc`).
     pub(crate) fn keep_layered(hwnd: isize) -> Result<(), String> {
         // SAFETY: a property of ours on a live window of this process.
@@ -896,6 +893,9 @@ mod win {
         .map_err(|e| e.to_string())
     }
 
+    /// A layered window (style set once) at `alpha`; GDI still paints into it
+    /// as before (the system keeps its picture) and its region still cuts it.
+    /// A colour key already set (the live controller) stays.
     pub fn opacity(hwnd: isize, alpha: f32) -> Result<(), String> {
         use windows::Win32::Foundation::COLORREF;
         use windows::Win32::UI::WindowsAndMessaging::{

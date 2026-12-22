@@ -25,6 +25,7 @@ use crate::shared::platform::{
     capture::{self, window_rect},
     shape,
 };
+use crate::shared::widget::scale as widget_scale;
 use crate::shared::widget::{Remember, dock, focus, memory, screen, spawn};
 
 /// The disc's diameter at Widget size M (logical px).
@@ -38,6 +39,8 @@ const IDLE: Duration = Duration::from_secs(3);
 const IDLE_ALPHA: f32 = 0.6;
 /// Held still this long, it is a long press.
 const HOLD: Duration = Duration::from_millis(500);
+/// A contact silent this long was never reported as lifted.
+const STUCK: Duration = Duration::from_secs(5);
 /// What a tap and a long press do: the one place that maps them (the owner may swap them).
 const ON_TAP: Action = Action::Menu;
 const ON_HOLD: Action = Action::Circle;
@@ -82,6 +85,8 @@ pub struct Press {
     /// Where on the screen (logical px).
     start: Point,
     dragging: bool,
+    /// When it went down or last moved.
+    seen: Instant,
 }
 
 impl Press {
@@ -92,11 +97,19 @@ impl Press {
             grab: Vector::new(grab.x, grab.y),
             start: now,
             dragging: false,
+            seen: Instant::now(),
         }
+    }
+
+    /// Whether a new press `by` means this one's release was lost: the same contact again,
+    /// the mouse (one pointer), or one silent too long. A second finger is not.
+    fn lost(&self, by: Option<touch::Finger>) -> bool {
+        by.is_none() || self.by.is_none() || self.by == by || self.seen.elapsed() > STUCK
     }
 
     /// The contact is `now` on the screen: the window's new origin, once it is a drag.
     fn moved(&mut self, now: Point) -> Option<Point> {
+        self.seen = Instant::now();
         self.dragging |= now.distance(self.start) > DRAG_START;
         self.dragging.then(|| now - self.grab)
     }
@@ -156,6 +169,24 @@ pub struct Button {
     painted: Option<Look>,
     /// When the menu last lost the focus: the tap that took it away reopens nothing.
     menu_lost: Option<Instant>,
+    /// The window that had the keyboard when the slices opened.
+    back: Option<isize>,
+}
+
+/// The window in front (tests name their own).
+fn front() -> Option<isize> {
+    #[cfg(test)]
+    return tests::FRONT.get();
+    #[cfg(not(test))]
+    window_rect::foreground()
+}
+
+/// The keyboard goes to `window` (tests note it).
+fn give(window: Option<isize>) {
+    #[cfg(test)]
+    tests::GIVEN.with(|g| g.borrow_mut().extend(window));
+    #[cfg(not(test))]
+    window_rect::activate(window);
 }
 
 /// All that changes the button's picture: its state, its px and the theme.
@@ -280,7 +311,7 @@ impl Windows {
             (t.shown).is_some_and(|s| s.d != host::sized(WidgetKind::TouchButton, diameter));
         // its menu goes with it, at once: a capture or a full-screen app is waiting
         let ours = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
-        let menu = match !wanted && ours {
+        let menu = match (!wanted || resized) && ours {
             true => (self.tray_menu.take()).map_or(Task::none(), |(id, _)| super::gone_now(id)),
             false => Task::none(),
         };
@@ -333,7 +364,11 @@ impl Windows {
             return None;
         }
         let face = touch_disc::<()>(s.d, look.0);
-        Some((s.id, px, crate::app::offscreen::alone(face, px, s.scale)))
+        Some((
+            s.id,
+            px,
+            crate::app::offscreen::alone(face, (px, px), s.scale),
+        ))
     }
 
     /// The screens and the window in front, looked at.
@@ -422,6 +457,16 @@ impl Windows {
         (self.touch.shown, self.touch.press) = (None, None);
     }
 
+    /// The button and its slices leave the screen (the caller closes the windows).
+    pub(super) fn take_touch(&mut self) -> Vec<window::Id> {
+        let mut ids: Vec<_> = self.touch_window().into_iter().collect();
+        self.forget_touch();
+        if self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
+            ids.extend(self.tray_menu.take().map(|(id, _)| id));
+        }
+        ids
+    }
+
     /// The window `id` is gone by another hand.
     pub(super) fn touch_closed(&mut self, id: window::Id) {
         if self.touch.shown.is_some_and(|s| s.id == id) {
@@ -436,6 +481,12 @@ impl Windows {
     /// Where the last tap was (physical px), once: the capture it asked for opens there.
     pub(crate) fn take_tap(&mut self) -> Option<(i32, i32)> {
         self.touch.tapped.take()
+    }
+
+    /// A tap at `at`, as if the button saw it.
+    #[cfg(test)]
+    pub(crate) fn set_tap(&mut self, at: (i32, i32)) {
+        self.touch.tapped = Some(at);
     }
 
     pub(super) fn touch_subscription(&self) -> Subscription<Msg> {
@@ -484,6 +535,13 @@ impl Windows {
     }
 
     fn touch_act(&mut self, action: Action) -> Task<Windows_> {
+        // Windows: a tap on the button takes the menu's focus before the tap is seen, so
+        // the menu it saw go is not one to open (or bring back)
+        let lost = self.touch.menu_lost.take();
+        if action == Action::Menu && lost.is_some_and(|at| at.elapsed() < HOLD) {
+            self.touch_give_back();
+            return Task::none();
+        }
         // a tap while they go back brings them out again
         if action == Action::Menu
             && let Some((_, menu)) = self.tray_menu.as_mut()
@@ -497,18 +555,26 @@ impl Windows {
             true => self.leave_tray_menu(None),
             false => Task::none(),
         };
-        let lost = self.touch.menu_lost.take();
-        // (Windows: a tap on the button takes the menu's focus before the tap is seen)
-        let just_closed = lost.is_some_and(|at| at.elapsed() < HOLD);
         let act = match action {
             Action::Circle => {
                 self.touch_aim();
                 Task::done(Windows_::Run(crate::Trigger::Capture(Instant::now())))
             }
-            Action::Menu if !open && !just_closed => self.open_touch_menu(),
+            Action::Menu if !open => self.open_touch_menu(),
             Action::Menu => Task::none(),
         };
         Task::batch([close, act])
+    }
+
+    /// The slices closed with nothing picked and the user went nowhere else: the keyboard
+    /// goes back to the app that had it.
+    pub(super) fn touch_give_back(&mut self) {
+        give(self.touch.back.take());
+    }
+
+    /// Whether the slices lost the focus by a tap elsewhere.
+    pub(super) fn touch_went_elsewhere(&self) -> bool {
+        self.touch.menu_lost.is_some()
     }
 
     /// The menu lost the focus: a tap outside it.
@@ -524,11 +590,17 @@ impl Windows {
             return Task::none();
         };
         let work = screen::work_area(m);
-        let (fan, place) = fan_place(button, work);
-        let menu = tray_menu::Menu::touch(fan);
-        let size = menu.size();
-        // where nothing is see-through, the window is cut to the slices
-        let cut = (!shape::smooth()).then(|| fan.pieces(place.scale));
+        // at the Widget size, as the button is (its view too: `Windows::view`)
+        let (menu, size, place, cut) = widget_scale::sized(|| {
+            let (fan, place) = fan_place(button, work);
+            let menu = tray_menu::Menu::touch(fan);
+            let size = menu.size();
+            // where nothing is see-through, the window is cut to the slices
+            let cut = (!shape::smooth()).then(|| fan.pieces(place.scale));
+            (menu, size, place, cut)
+        });
+        // the keyboard goes back to where it was (`touch_give_back`)
+        (self.touch.back, self.touch.menu_lost) = (front(), None);
         let open = self.open_menu(menu, size, place);
         match (cut, self.tray_menu.as_ref()) {
             (Some(pieces), Some((id, _))) => open.chain(os::pieces(*id, pieces)),
@@ -601,7 +673,7 @@ impl Windows {
                 return Task::none();
             }
             Event::Touch(touch::Event::FingerPressed { id, position }) => {
-                if t.press.is_some() {
+                if t.press.is_some_and(|p| !p.lost(Some(id))) {
                     return Task::none();
                 }
                 let now = on_screen(origin, position, scale);
@@ -609,7 +681,7 @@ impl Windows {
                 return Task::batch([self.touch_wake(), self.touch_hold()]);
             }
             Event::Mouse(mouse::Event::ButtonPressed(Left)) => {
-                if t.press.is_some() {
+                if t.press.is_some_and(|p| !p.lost(None)) {
                     return Task::none();
                 }
                 let now = on_screen(origin, t.cursor, scale);

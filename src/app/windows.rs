@@ -1920,6 +1920,9 @@ impl Windows {
         let Some((id, menu)) = self.tray_menu.take() else {
             return Task::none();
         };
+        if menu.is_touch() && entry.is_none() && !self.touch_went_elsewhere() {
+            self.touch_give_back();
+        }
         let Some(entry) = entry else {
             return close(id);
         };
@@ -2419,7 +2422,6 @@ impl Windows {
                     None => Task::none(),
                 };
             }
-            // A click outside it (or Alt+Tab): the menu goes, like the OS's.
             Msg::MenuTick(now) => {
                 let Some((_, menu)) = self.tray_menu.as_mut() else {
                     return Task::none();
@@ -2444,6 +2446,7 @@ impl Windows {
             }
             // (X11 says "unfocused" to a new window before it ever had the focus: only a
             // focus it HAD can be lost)
+            // A click outside it (or Alt+Tab): the menu goes, like the OS's.
             Msg::Unfocused(id)
                 if (self.tray_menu.as_ref()).is_some_and(|(m, t)| *m == id && t.focused) =>
             {
@@ -2458,8 +2461,8 @@ impl Windows {
                 return self.on_studio(crate::features::snip::screens::studio::Msg::Ctrl(false));
             }
             Msg::Unfocused(_) => {}
-            // `app::App` takes it before here.
             Msg::Touch(msg) => return self.touch_message(msg),
+            // `app::App` takes it before here.
             Msg::Run(_) => {}
             Msg::Chrome(id, event) => return self.on_chrome(id, event),
             Msg::Resized(id, size) => {
@@ -2828,7 +2831,13 @@ impl Windows {
             return Some(view.map(Msg::UpdatePill));
         }
         if let Some((_, menu)) = self.tray_menu.as_ref().filter(|(m, _)| *m == window) {
-            return Some(spoken(|| tray_menu::view(menu)).map(Msg::TrayMenu));
+            let view = || spoken(|| tray_menu::view(menu));
+            // the slices are at the Widget size, like their button; the tray's list is not
+            let view = match menu.is_touch() {
+                true => crate::shared::widget::scale::sized_view(view),
+                false => view(),
+            };
+            return Some(view.map(Msg::TrayMenu));
         }
         if let Some(card) = self.failure_view(window) {
             return Some(card);
@@ -2981,8 +2990,9 @@ impl Windows {
         {
             return crate::t!(win_t_update_status);
         }
-        if self.tray_menu.as_ref().is_some_and(|(m, _)| *m == window) {
-            return crate::t!(win_t_menu);
+        if let Some((_, menu)) = self.tray_menu.as_ref().filter(|(m, _)| *m == window) {
+            // the slices are one canvas: the title says which has the keys
+            return menu.focused_name().unwrap_or_else(|| crate::t!(win_t_menu));
         }
         match (self.id(Kind::Settings), self.id(Kind::Onboarding)) {
             (Some(id), _) if id == window => crate::t!(win_title),

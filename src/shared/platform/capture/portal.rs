@@ -242,11 +242,14 @@ pub fn repair_user_launcher() {
         return;
     };
     match remove_shadowing_launcher(&data_home, &system, &exe) {
-        Ok(Some(path)) => crate::log!(
-            "[opencircle] removed {}: it started another copy and hid the installed launcher",
-            path.display()
-        ),
-        Ok(None) => {}
+        Ok(removed) => {
+            for path in removed {
+                crate::log!(
+                    "[opencircle] removed {}: it started another copy and hid the installed launcher",
+                    path.display()
+                );
+            }
+        }
         Err(e) => crate::log!("[opencircle] could not repair the user launcher: {e}"),
     }
 }
@@ -255,24 +258,28 @@ fn remove_shadowing_launcher(
     data_home: &Path,
     system: &[PathBuf],
     exe: &Path,
-) -> std::io::Result<Option<PathBuf>> {
-    let name = format!("{APP_ID}.desktop");
-    let packaged = exe.starts_with("/usr")
-        && system
-            .iter()
-            .any(|d| d.join("applications").join(&name).exists());
-    let user = data_home.join("applications").join(&name);
-    let Some(have) = packaged
-        .then(|| std::fs::read_to_string(&user).ok())
-        .flatten()
-    else {
-        return Ok(None);
-    };
-    if exec_program(&have).as_deref() == exe.to_str() {
-        return Ok(None);
+) -> std::io::Result<Vec<PathBuf>> {
+    let mut removed = Vec::new();
+    for id in [APP_ID, STUDIO_ID, CIRCLE_ID] {
+        let name = format!("{id}.desktop");
+        let packaged = exe.starts_with("/usr")
+            && system
+                .iter()
+                .any(|d| d.join("applications").join(&name).exists());
+        let user = data_home.join("applications").join(&name);
+        let Some(have) = packaged
+            .then(|| std::fs::read_to_string(&user).ok())
+            .flatten()
+        else {
+            continue;
+        };
+        if exec_program(&have).as_deref() == exe.to_str() {
+            continue;
+        }
+        std::fs::remove_file(&user)?;
+        removed.push(user);
     }
-    std::fs::remove_file(&user)?;
-    Ok(Some(user))
+    Ok(removed)
 }
 
 /// The program of a desktop file's `Exec=` line (quoted or plain; its arguments dropped).
@@ -866,6 +873,23 @@ mod tests {
     /// #146: the .deb is installed, but an old AppImage's user-level launcher (same id)
     /// shadows the system one in the app menu.
     #[test]
+    fn a01_all_three_stale_launchers_go() {
+        let dir = crate::shared::paths::test_dir("portal-stale-three");
+        let (home, sys) = (dir.join("home"), dir.join("sys"));
+        for root in [&home, &sys] {
+            std::fs::create_dir_all(root.join("applications")).unwrap();
+            for id in [APP_ID, STUDIO_ID, CIRCLE_ID] {
+                let file = root.join(format!("applications/{id}.desktop"));
+                std::fs::write(file, circle_entry(Path::new("/home/me/oc.AppImage"))).unwrap();
+            }
+        }
+        let packaged = Path::new("/usr/bin/opencircle");
+        let removed = remove_shadowing_launcher(&home, &[sys], packaged).unwrap();
+        assert_eq!(removed.len(), 3);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_stale_user_launcher_is_removed_when_run_from_a_package() {
         let dir = crate::shared::paths::test_dir("portal-stale");
         let (home, sys) = (dir.join("home"), dir.join("sys"));
@@ -881,20 +905,20 @@ mod tests {
         .unwrap();
 
         // No package launcher yet (a raw binary or an AppImage run): never touched.
-        assert_eq!(run(packaged).unwrap(), None);
+        assert!(run(packaged).unwrap().is_empty());
         assert!(user.exists());
         std::fs::create_dir_all(system.parent().unwrap()).unwrap();
         std::fs::write(&system, "x").unwrap();
         // Package launcher, but this is not the packaged copy: left alone.
-        assert_eq!(run(Path::new("/home/me/opencircle")).unwrap(), None);
+        assert!(run(Path::new("/home/me/opencircle")).unwrap().is_empty());
         assert!(user.exists());
         // The packaged copy runs: the launcher that starts another copy goes.
-        assert_eq!(run(packaged).unwrap().as_deref(), Some(user.as_path()));
+        assert_eq!(run(packaged).unwrap(), std::slice::from_ref(&user));
         assert!(!user.exists());
-        assert_eq!(run(packaged).unwrap(), None, "nothing left to do");
+        assert!(run(packaged).unwrap().is_empty(), "nothing left to do");
         // One that starts this very copy stays.
         std::fs::write(&user, desktop_entry(packaged)).unwrap();
-        assert_eq!(run(packaged).unwrap(), None);
+        assert!(run(packaged).unwrap().is_empty());
         assert!(user.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }

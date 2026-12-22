@@ -120,8 +120,15 @@ impl Menu {
         if !self.bloom.closing() {
             self.bloom.turn(true);
         }
-        self.leaving = entry;
+        // (the focus lost on the way out keeps the pick)
+        self.leaving = self.leaving.or(entry);
         self.bloom.moving()
+    }
+
+    /// The name of the slice the keyboard is on.
+    pub fn focused_name(&self) -> Option<&'static str> {
+        let i = self.focus.filter(|_| self.is_touch())?;
+        Some(face(SLICES[i]).1)
     }
 
     /// Frames are wanted.
@@ -476,5 +483,22 @@ mod tests {
                 app_language::set(Lang::En);
             }
         });
+    }
+
+    /// A-01: a pick stays when the focus goes on the slices' way back.
+    #[test]
+    fn a01_a_pick_survives_losing_the_focus_while_closing() {
+        let mut m = Menu::touch(Fan {
+            left: false,
+            span: crate::shared::kit::slices::Span::Half,
+        });
+        let t = std::time::Instant::now();
+        m.tick(t);
+        m.tick(t + std::time::Duration::from_secs(1));
+        assert!(m.play_out(Some(Entry::Snip)));
+        assert!(m.play_out(None), "the focus goes");
+        m.tick(t + std::time::Duration::from_secs(2));
+        let done = m.tick(t + std::time::Duration::from_secs(3));
+        assert_eq!(done, Some(Some(Entry::Snip)));
     }
 }

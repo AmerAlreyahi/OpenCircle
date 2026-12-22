@@ -5,6 +5,11 @@ use iced::{Event, Point, mouse, window};
 
 use super::super::Msg as Windows_;
 use super::*;
+
+thread_local! {
+    pub(super) static FRONT: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+    pub(super) static GIVEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 use crate::shared::config::{self, Config, TouchButton, WidgetSize};
 use crate::shared::platform::monitor::PLACED;
 use crate::shared::platform::windows::NO_ACTIVATED;
@@ -451,5 +456,133 @@ fn a01_the_widget_size_reopens_it_at_the_size() {
         assert_eq!(shown(w).d, 44.0);
         assert_ne!(shown(w).id, first);
         assert_eq!(shown(w).at.px, (44, 44));
+    });
+}
+
+/// A-01: with nothing picked, the keyboard goes back to the app that had it: Esc, a tap on
+/// the button (Windows takes the menu's focus first) or beside a slice; not when the user
+/// went elsewhere.
+#[test]
+fn a01_the_keyboard_goes_back_to_where_it_was() {
+    with(None, &[MAIN], |w| {
+        FRONT.set(Some(7));
+        let given = || GIVEN.with(|g| std::mem::take(&mut *g.borrow_mut()));
+        let escape = || Windows_::TrayMenu(tray_menu::Msg::Key(tray_menu::Key::Escape));
+        let focus = |w: &mut Windows| {
+            let id = menu(w).unwrap();
+            let _ = w.update(Windows_::Focused(id));
+            id
+        };
+        given();
+        tap(w, 1);
+        focus(w);
+        let _ = w.update(escape());
+        play(w);
+        assert_eq!(given(), [7], "Esc");
+        tap(w, 2);
+        focus(w);
+        tap(w, 3);
+        play(w);
+        assert_eq!(given(), [7], "the button");
+        tap(w, 4);
+        focus(w);
+        let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Outside));
+        play(w);
+        assert_eq!(given(), [7], "beside the slices");
+        tap(w, 5);
+        let id = focus(w);
+        let _ = w.update(Windows_::Unfocused(id));
+        play(w);
+        assert!(given().is_empty(), "went elsewhere");
+    });
+}
+
+/// A-01: the tap that took the menu's focus does not bring it back on its way out.
+#[test]
+fn a01_the_tap_that_closed_the_slices_does_not_turn_them_round() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        let id = menu(w).unwrap();
+        let _ = w.update(Windows_::Focused(id));
+        let _ = w.update(Windows_::Unfocused(id));
+        tap(w, 2);
+        assert_eq!(menu(w), None);
+    });
+}
+
+/// A-01: where the system can't keep our windows out of a capture, the button and its
+/// slices leave with the messages, so the grab waits for them.
+#[test]
+fn a01_the_button_and_slices_leave_before_a_grab_that_would_show_them() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        assert!(menu(w).is_some());
+        assert!(w.clear_for_picture().is_some(), "something to wait for");
+        assert_eq!((menu(w), w.touch_window()), (None, None));
+    });
+}
+
+/// A-01: the slices are at the Widget size, as the button is.
+#[test]
+fn a01_the_slices_follow_the_widget_size() {
+    for size in [WidgetSize::S, WidgetSize::Xl] {
+        let mut c = Config::default();
+        c.general.touch_button = TouchButton::On;
+        c.general.widget_size = size;
+        screen::test_screens(vec![MAIN], None);
+        config::with_test_config(c, || {
+            let mut w = Windows::default();
+            let _ = w.sync_touch(true, true, false);
+            let k = crate::shared::widget::scale::percent(size) as f32 / 100.0;
+            PLACED.with(|p| p.borrow_mut().clear());
+            tap(&mut w, 1);
+            let placed = PLACED.with(|p| p.borrow().last().map(|l| l.1)).unwrap();
+            let id = menu(&mut w).unwrap();
+            // the half's window: (reach + hub) x (2 x reach), reach = 197.5 at M
+            let want = (223.5 * k, 395.0 * k);
+            let (width, height) = (placed.px.0 as f32, placed.px.1 as f32);
+            assert!(
+                (width - want.0).abs() < 3.0 && (height - want.1).abs() < 3.0,
+                "{placed:?}"
+            );
+            // and drawn so: the button among them reaches its radius, no further
+            let view = w.view(id);
+            let px = (width as u32, height as u32);
+            let face = crate::app::offscreen::alone(view.expect("a view"), px, 1.0);
+            let (x, y) = (width - 26.0 * k, height / 2.0);
+            let alpha = |dy: f32| face[((y + dy) as u32 * px.0 + x as u32) as usize * 4 + 3];
+            assert!(
+                alpha(26.0 * k - 2.0) > 0 && alpha(26.0 * k + 3.0) == 0,
+                "{size:?}"
+            );
+        });
+        screen::test_screens(Vec::new(), None);
+    }
+}
+
+/// A-01: the window is named after the slice the keyboard is on.
+#[test]
+fn a01_the_window_title_names_the_focused_slice() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        let id = menu(w).unwrap();
+        let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Key(
+            tray_menu::Key::Down,
+        )));
+        assert_eq!(w.title(id), "Circle");
+    });
+}
+
+/// A-01: a release that never came does not leave the button dead.
+#[test]
+fn a01_a_lost_release_drops_the_press() {
+    with(None, &[MAIN], |w| {
+        let left = mouse::Button::Left;
+        down(w, 1, 26.0, 26.0);
+        to(w, 1, -300.0, 26.0);
+        // (its lift is lost: the mouse is next)
+        event(w, Event::Mouse(mouse::Event::ButtonPressed(left)));
+        event(w, Event::Mouse(mouse::Event::ButtonReleased(left)));
+        assert!(menu(w).is_some());
     });
 }

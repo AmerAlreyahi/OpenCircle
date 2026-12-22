@@ -7927,3 +7927,14 @@ fn s01_4_a_press_during_snips_grab_is_not_taken_from_it() {
     let _ = app.update(Message::Trigger(save_key()));
     assert_eq!(app.saves_waiting, 0);
 }
+
+/// A-01: a tap's place is for the run it asked for: one that started no capture (Video
+/// while recording, a capture on its way) leaves nothing for a later key.
+#[test]
+fn a01_a_tap_that_started_no_capture_is_forgotten() {
+    let mut app = App::idle(window::Id::unique());
+    app.windows.set_tap((3800, 500));
+    let run = windows::Msg::Run(Trigger::OpenSettings);
+    let _ = app.update(Message::Windows(run));
+    assert_eq!(app.windows.take_tap(), None);
+}

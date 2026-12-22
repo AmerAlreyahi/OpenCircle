@@ -298,10 +298,19 @@ pub fn full_screen_app() -> Option<(i32, i32)> {
 }
 
 /// Windows: whether the window in front is a full-screen app: it covers its screen, is
-/// no maximised window with a title bar, and is not the desktop.
+/// no maximised window with a title bar, and is not the desktop nor the shell's own
+/// (Start, search, the lock screen, Task View).
 #[cfg_attr(not(windows), allow(dead_code))]
 fn is_full_screen(covers: bool, maximised: bool, class: &str) -> bool {
-    covers && !maximised && !matches!(class, "Progman" | "WorkerW")
+    let shell = matches!(
+        class,
+        "Progman"
+            | "WorkerW"
+            | "Windows.UI.Core.CoreWindow"
+            | "MultitaskingViewFrame"
+            | "XamlExplorerHostIslandWindow"
+    );
+    covers && !maximised && !shell
 }
 
 /// The window the user is in (Windows: its handle), read before the overlay shows.
@@ -1443,5 +1452,14 @@ mod a01 {
         assert!(!is_full_screen(true, false, "WorkerW"));
         assert!(!is_full_screen(true, true, "Notepad"));
         assert!(!is_full_screen(false, false, "Notepad"));
+    }
+
+    /// A-01: the shell's own screens are no full-screen app (the button stays).
+    #[test]
+    fn a01_start_task_view_and_the_lock_screen_are_no_full_screen_app() {
+        for class in ["Windows.UI.Core.CoreWindow", "MultitaskingViewFrame"] {
+            assert!(!is_full_screen(true, false, class), "{class}");
+        }
+        assert!(is_full_screen(true, false, "UnityWndClass"));
     }
 }

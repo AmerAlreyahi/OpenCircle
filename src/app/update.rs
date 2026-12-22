@@ -56,7 +56,7 @@ impl App {
             task = Task::batch([task, self.close()]);
         }
         // A-01: the touch button is up exactly while it may show
-        let video = match cfg!(windows) {
+        let video = match crate::shared::platform::windows::keeps_out() {
             true => self.grabbing, // (its windows are out of every picture)
             false => self.taking_picture(),
         };
@@ -131,7 +131,13 @@ impl App {
                 .tray_menu(icon, self.live.is_some())
                 .map(Message::Windows),
             // a tray menu row: as if it came from the tray
-            Message::Windows(windows::Msg::Run(trigger)) => self.update(Message::Trigger(trigger)),
+            Message::Windows(windows::Msg::Run(trigger)) => {
+                let task = self.update(Message::Trigger(trigger));
+                // A-01: a tap's place is for this run only: it started no capture (the
+                // capture that did has taken it), so a later key opens by the pointer
+                self.windows.take_tap();
+                task
+            }
             // a step double-clicked (or Enter on it): Snip opens with it, unless busy
             Message::Windows(windows::Msg::EditStep(i)) => {
                 match self.capturing.is_some() || self.o.frame.is_some() {

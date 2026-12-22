@@ -93,13 +93,15 @@ impl Windows {
         Task::batch(back)
     }
 
-    /// Takes our messages off the screen before a grab that our windows would be in
-    /// (`None`: none was up, or the system keeps them out: nothing to wait for).
+    /// Takes our messages, the touch button and its slices off the screen before a grab
+    /// that our windows would be in (`None`: none was up, or the system keeps them out:
+    /// nothing to wait for).
     pub fn clear_for_picture(&mut self) -> Option<Task<super::Msg>> {
         if platform::windows::keeps_out() {
             return None;
         }
-        let ids = self.take_toasts();
+        let mut ids = self.take_toasts();
+        ids.extend(self.take_touch());
         (!ids.is_empty()).then(|| Task::batch(ids.into_iter().map(super::gone_now)))
     }
 

@@ -176,7 +176,7 @@ pub fn mouse_first(
     }
 }
 
-/// The screen Circle to Search opens on: the one holding `from` (a tap on the touch
+/// The screen a capture opens on: the one holding `from` (a tap on the touch
 /// button, A-01), else the pointer's.
 fn first_screen(
     monitors: &[Monitor],
@@ -219,20 +219,36 @@ fn grab_first(
     }
 }
 
-/// Snip: every monitor at once (frozen together), and which one the pointer is on.
-/// `chosen` gets the pointer's monitor before any is grabbed (the overlay can
-/// get ready on it meanwhile; not called for the test frame or a portal).
-pub fn every_monitor(chosen: impl FnOnce(&Monitor)) -> Result<(Vec<Frame>, usize), CaptureError> {
+/// Snip: every monitor at once (frozen together), and which one it is for: the one
+/// holding `from` (a tap on the touch button, A-01), else the pointer's. `chosen`
+/// gets that monitor before any is grabbed (the overlay can get ready on it
+/// meanwhile; not called for the test frame or a portal).
+pub fn every_monitor(
+    from: Option<(i32, i32)>,
+    chosen: impl FnOnce(&Monitor),
+) -> Result<(Vec<Frame>, usize), CaptureError> {
     if let Some(frame) = whole_desktop() {
         return Ok((vec![frame?], 0));
     }
     let monitors = platform::monitors()?;
-    let on = choose(&monitors, None, platform::pointer()).ok_or("no monitor found")?;
+    grab_every(&monitors, from, platform::pointer, chosen, platform::grab)
+}
+
+/// `every_monitor` past listing them.
+fn grab_every(
+    monitors: &[Monitor],
+    from: Option<(i32, i32)>,
+    pointer: impl FnOnce() -> Option<(i32, i32)>,
+    chosen: impl FnOnce(&Monitor),
+    grab: impl Fn(&Monitor) -> Result<Frame, String> + Sync,
+) -> Result<(Vec<Frame>, usize), CaptureError> {
+    let on = first_screen(monitors, from, pointer).ok_or("no monitor found")?;
     chosen(&monitors[on]);
     // A thread each: one capture takes tens of ms.
+    let grab = &grab;
     let frames = std::thread::scope(|s| {
         let grabs: Vec<_> = (monitors.iter())
-            .map(|m| s.spawn(move || platform::grab(m)))
+            .map(|m| s.spawn(move || grab(m)))
             .collect();
         (grabs.into_iter())
             .map(|g| g.join().unwrap_or_else(|_| Err("capture failed".into())))
@@ -385,6 +401,37 @@ mod tests {
         let pointer = || Some((100, 100));
         assert_eq!(first_screen(&monitors, Some((3800, 500)), pointer), Some(1));
         assert_eq!(first_screen(&monitors, None, pointer), Some(0));
+    }
+
+    /// A-01: so does Snip (and a recording's pick) from the button's slices.
+    #[test]
+    fn a01_snip_from_the_button_opens_on_its_screen() {
+        let m = |x, primary| Monitor {
+            rect: (x, 0, 1920, 1080),
+            scale: 1.0,
+            primary,
+        };
+        let monitors = [m(0, true), m(1920, false)];
+        let grab = |_: &Monitor| {
+            Ok(Frame {
+                rgba: Vec::new(),
+                width: 0,
+                height: 0,
+                x: 0,
+                y: 0,
+                scale: 1.0,
+            })
+        };
+        let mut chosen = None;
+        let (frames, on) = grab_every(
+            &monitors,
+            Some((3800, 500)),
+            || Some((100, 100)),
+            |m| chosen = Some(m.rect.0),
+            grab,
+        )
+        .unwrap();
+        assert_eq!((frames.len(), on, chosen), (2, 1, Some(1920)));
     }
 
     #[test]

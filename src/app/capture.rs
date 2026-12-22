@@ -145,7 +145,7 @@ impl App {
                         };
                         let _ = tx.unbounded_send(Grabbed::Chosen(place));
                     };
-                    let _ = tx.unbounded_send(Grabbed::Active(Self::snip_shot(kind, chosen)));
+                    let _ = tx.unbounded_send(Grabbed::Active(Self::snip_shot(kind, from, chosen)));
                 })();
                 let _ = tx.unbounded_send(Grabbed::Done);
             })
@@ -284,6 +284,7 @@ impl App {
     /// (`App::pre_show`).
     pub(crate) fn snip_shot(
         kind: pick::Kind,
+        from: Option<(i32, i32)>,
         chosen: impl FnOnce(&capture::Monitor),
     ) -> Result<Shot, CaptureError> {
         let crate::features::snip::capture::frozen::Snapshot {
@@ -293,6 +294,7 @@ impl App {
             foreground,
         } = crate::features::snip::capture::frozen::snapshot(
             config::current().snip.cursor,
+            from,
             chosen,
         )?;
         let windows = (windows.into_iter())

@@ -23,6 +23,7 @@ pub struct Snapshot {
 /// (`window_rect::widgets_in_grab`), and out of captures again after it.
 pub fn snapshot(
     cursor: bool,
+    from: Option<(i32, i32)>,
     chosen: impl FnOnce(&crate::shared::platform::capture::Monitor),
 ) -> Result<Snapshot, String> {
     let start = Instant::now();
@@ -30,7 +31,7 @@ pub fn snapshot(
     let widgets = window_rect::widgets_in_grab();
     let (grabbed, (windows, listed)) = std::thread::scope(|s| {
         let listing = s.spawn(|| (window_rect::list(), start.elapsed()));
-        let grabbed = every_monitor(chosen).map(|g| (g, start.elapsed()));
+        let grabbed = every_monitor(from, chosen).map(|g| (g, start.elapsed()));
         let listed = listing
             .join()
             .unwrap_or_else(|_| (Vec::new(), start.elapsed()));
