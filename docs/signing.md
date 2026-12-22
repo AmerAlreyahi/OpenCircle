@@ -5,7 +5,7 @@ certificate that costs money and ties to an identity, and this project is free;
 the project has applied for free signing (see the README). Until then:
 
 1. Verify the download with `SHA256SUMS.txt` from the release page.
-2. Or build from source yourself ([README](../README.md#build-from-source)).
+2. Or build from source yourself ([README](../README.md#build-and-contribute)).
 3. Or sign the files with your own certificate, as below. This is useful for a
    company that wants to roll OpenCircle out without SmartScreen warnings.
 

@@ -5,7 +5,8 @@
 Download the installer from the [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases)
 page (see the [README](../README.md#install)).
 
-- **Windows:** run `OpenCircle-Setup-<version>-x64.exe` and click **Install
+- **Windows, Microsoft Store:** [Open Circle](https://apps.microsoft.com/detail/9P2SD5QMXQ35); the Store installs it and keeps it up to date.
+- **Windows, Setup:** run `OpenCircle-Setup-<version>-x64.exe` and click **Install
   OpenCircle** (Windows asks for permission once). **Customize install** picks
   another folder. At the end choose whether OpenCircle starts with Windows, then
   **Launch OpenCircle**. The setup window speaks Windows' display language
