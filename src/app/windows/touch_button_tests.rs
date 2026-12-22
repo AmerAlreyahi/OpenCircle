@@ -512,6 +512,7 @@ fn a01_the_tap_that_closed_the_slices_does_not_turn_them_round() {
 
 /// A-01: where the system can't keep our windows out of a capture, the button and its
 /// slices leave with the messages, so the grab waits for them.
+#[cfg(not(windows))] // (Windows keeps them out by itself: nothing to wait for)
 #[test]
 fn a01_the_button_and_slices_leave_before_a_grab_that_would_show_them() {
     with(None, &[MAIN], |w| {

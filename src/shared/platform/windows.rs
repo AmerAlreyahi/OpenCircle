@@ -937,6 +937,7 @@ mod tests {
         let id = window::Id::unique();
         FLOATING.lock().unwrap().push((id, 0.0, POPUP));
         SEEN.lock().unwrap().retain(|f| *f != id);
+        PLAIN.lock().unwrap().push(id); // (as the area border asks: cut on Windows too)
         assert_eq!(reshape::<()>(id).units(), 1, "a floating window is re-cut");
         let _ = pieces::<()>(id, vec![(0, 0, 2, 10)]);
         assert!(!is_floating(id));
