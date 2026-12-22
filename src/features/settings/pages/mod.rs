@@ -91,7 +91,7 @@ const fn page(
 
 /// In the design's order (Settings round 2): General, Appearance | Circle to Search (its Text reading
 /// section included), AI and Search, Translate, Capture | Shortcuts, Privacy and data (History included)
-/// | Extensions, About, Labs. Song (Labs) and the two pages whose content moved have no sidebar row.
+/// | Extensions, Labs, About (About is last; owner, 2026-12-22). Song (Labs) and the two pages whose content moved have no sidebar row.
 pub const PAGES: [Page; 14] = [
     Page {
         ..page(
@@ -210,17 +210,6 @@ pub const PAGES: [Page; 14] = [
         )
     },
     Page {
-        splash: true,
-        ..page(
-            Section::About,
-            S::nav_about,
-            Icon::Info.glyph(),
-            3,
-            S::pg_about,
-            about::view,
-        )
-    },
-    Page {
         badge: Some(S::nav_exp),
         ..page(
             Section::Labs,
@@ -229,6 +218,17 @@ pub const PAGES: [Page; 14] = [
             3,
             S::lb_note,
             labs::view,
+        )
+    },
+    Page {
+        splash: true,
+        ..page(
+            Section::About,
+            S::nav_about,
+            Icon::Info.glyph(),
+            3,
+            S::pg_about,
+            about::view,
         )
     },
 ];

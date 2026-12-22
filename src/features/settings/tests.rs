@@ -2167,8 +2167,8 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
             "Shortcuts",
             "Privacy & data",
             "Extensions",
-            "About",
-            "Labs"
+            "Labs",
+            "About"
         ]
     );
     update(&mut s, Message::Labs(Feature::Song, true));
@@ -8357,5 +8357,17 @@ fn f01_the_wheel_scrolls_the_page_from_beside_it() {
     assert_eq!(sent.len(), 3, "{sent:?}");
     for message in sent {
         assert_eq!(update(&mut s, message), Outcome::ScrollBy(60.0));
+    }
+}
+
+/// F-05 (owner, 2026-12-22): About is the sidebar's last item, after Labs, in its group.
+#[test]
+fn f05_about_is_the_last_sidebar_item() {
+    for labs in [Labs::default(), Labs::all_on()] {
+        let shown: Vec<_> = pages::visible(&labs).collect();
+        let tail: Vec<_> = shown[shown.len() - 3..].iter().map(|p| p.id).collect();
+        assert_eq!(tail, [Section::Extensions, Section::Labs, Section::About]);
+        let group = pages::of(Section::Extensions).group;
+        assert!(shown[shown.len() - 3..].iter().all(|p| p.group == group));
     }
 }
