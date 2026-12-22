@@ -2,7 +2,7 @@
 //! which area it runs on for its target.
 use iced::{Rectangle, Size};
 
-use crate::features::circle::actions::{self, Action};
+use crate::features::circle::actions::{self, Action, save};
 use crate::shared::config::Target;
 use crate::shared::platform::hotkey::QuickId;
 
@@ -32,6 +32,11 @@ impl Quick {
                 .map(Quick::Action),
         }
     }
+}
+
+/// "Save full screen" (`save` on the whole screen): grabbed and written with no overlay.
+pub fn is_screen_save(id: &str, target: Target) -> bool {
+    id == save::ACTION.id && target == Target::FullScreen
 }
 
 /// Where a quick action starts.

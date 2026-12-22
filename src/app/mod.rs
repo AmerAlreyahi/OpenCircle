@@ -191,6 +191,9 @@ pub(crate) struct App {
     pub(crate) captures: u32,
     /// A grab's thread is still reading the screens (`capturing` ends with the first).
     pub(crate) grabbing: bool,
+    /// "Save full screen" presses that came while one was being grabbed: each gets its
+    /// own grab and file after it (`App::save_screen`).
+    pub(crate) saves_waiting: u32,
     /// The latest word tap's number (a tap still reading is stale after it).
     pub(crate) taps: u32,
     /// When the overlay drew each frame since the last `log_frames` (the
@@ -332,6 +335,7 @@ impl App {
             pre_shown: false,
             captures: 0,
             grabbing: false,
+            saves_waiting: 0,
             taps: 0,
             frame_times: RefCell::default(),
             opening: 0,

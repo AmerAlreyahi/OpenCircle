@@ -1,6 +1,6 @@
 //! Opening an overlay: the capture, the frame, showing and closing the window.
 
-use crate::shared::app_language::Said;
+use crate::shared::app_language::{S, Said};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,7 +11,7 @@ use iced::{Point, Size, Task};
 use crate::features::settings::labs::BarButton;
 use crate::features::text_reading;
 use crate::features::{
-    circle::actions::{Action, Run},
+    circle::actions::{Action, Run, save},
     text_reading::text,
 };
 use crate::shared::config;
@@ -181,6 +181,28 @@ impl App {
         Task::batch([closed, shot, timeout])
     }
 
+    /// "Save full screen": the grabbed screen goes to the save folder on a thread, then the
+    /// usual pill. No overlay, no text reader. A press that waited gets the next grab now.
+    fn save_screen(&mut self, shot: Shot) -> Task<Message> {
+        let again = std::mem::replace(&mut self.next, Purpose::Search);
+        let config = config::current();
+        let place = (shot.origin, shot.size, shot.scale, None);
+        let image = shot.image;
+        let saved = background(move |tx| {
+            let result = windows::crop_of(&image)
+                .ok_or_else(|| Said(S::pill_not_saved).to_string())
+                .and_then(|crop| save::screen(crop, &config));
+            let _ = tx.unbounded_send(result);
+        })
+        .map(move |result| Message::Confirm(place, result));
+        if self.saves_waiting == 0 {
+            return saved;
+        }
+        self.saves_waiting -= 1;
+        self.next = again;
+        Task::batch([saved, self.capture(Instant::now(), None)])
+    }
+
     /// Linux: our floating windows out of capture `n`'s grab (`Windows::leave_frame`;
     /// Windows keeps them out of every capture). The chat's own window hides
     /// till the grab is over (X11, `grabbed`: then it is live above the
@@ -258,6 +280,7 @@ impl App {
             Ok(shot) => shot,
             Err(e) => {
                 self.record_next = false;
+                self.saves_waiting = 0;
                 self.unshow();
                 crate::log!("capture failed: {e}");
                 self.next = Purpose::Search;
@@ -282,6 +305,11 @@ impl App {
             shot.size.height * shot.scale,
             at.elapsed().as_millis()
         );
+        if let Purpose::Quick(Quick::Action(action), target) = self.next
+            && quick::is_screen_save(action.id, target)
+        {
+            return self.save_screen(shot);
+        }
         let size = shot.size;
         let purpose = std::mem::replace(&mut self.next, Purpose::Search);
         self.windows.strip_unpick(); // a step picked before this Snip keeps no keys

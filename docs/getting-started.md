@@ -198,6 +198,9 @@ ready to paste into an AI chat.
 
 Details: [Snip and annotate](snip-and-annotate.md).
 
+**Just want the whole screen?** Press `Alt+Shift+S`: the screen under the mouse
+is saved to your save folder, with nothing to pick.
+
 ## Customize
 
 **Settings > Circle to Search**:

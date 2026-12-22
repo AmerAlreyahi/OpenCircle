@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Action, Key};
 use crate::shared::app_language::{S, Said, fmt};
-use crate::shared::config::{Format, SnipConfig};
+use crate::shared::config::{Config, Format, SnipConfig};
 use crate::shared::picture::Crop;
 
 pub const ACTION: Action = Action {
@@ -22,6 +22,15 @@ pub const ACTION: Action = Action {
 fn run(crop: Crop) -> Result<String, String> {
     let config = crate::shared::config::current();
     let (crop, format) = export(crop, &config.snip);
+    store(crop, format, &config)
+}
+
+/// "Save full screen": the screen at full size (the Picture size setting is for crops).
+pub fn screen(crop: Crop, config: &Config) -> Result<String, String> {
+    store(crop, config.snip.format, config)
+}
+
+fn store(crop: Crop, format: Format, config: &Config) -> Result<String, String> {
     let folder = start_folder(&config.general.save_folder).ok_or_else(|| NOT_SAVED.to_string())?;
     write_into(&folder, &crop, format)
 }
@@ -253,6 +262,64 @@ mod tests {
             super::NOT_SAVED.to_string(),
             "folder is gone"
         );
+    }
+
+    /// S01-5: a folder that can't be written to is said, never silent.
+    #[cfg(unix)]
+    #[test]
+    fn s01_5_a_read_only_folder_is_an_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::shared::paths::test_dir("s01-read-only");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        // (root writes anyway: nothing to prove then)
+        if std::fs::write(dir.join("probe"), b"x").is_err() {
+            let mut cfg = crate::shared::config::Config::default();
+            cfg.general.save_folder = dir.to_string_lossy().into_owned();
+            let crop = super::Crop {
+                width: 1,
+                height: 1,
+                rgba: vec![9; 4],
+            };
+            let said = super::screen(crop, &cfg);
+            assert_eq!(said.unwrap_err(), super::NOT_SAVED.to_string());
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S01 speed: key to file on a 4K screen (release):
+    /// `cargo test --release s01_perf -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a timing, run by hand"]
+    fn s01_perf_a_4k_screen_to_a_file() {
+        let dir = crate::shared::paths::test_dir("s01-perf");
+        let mut cfg = crate::shared::config::Config::default();
+        cfg.general.save_folder = dir.to_string_lossy().into_owned();
+        let shot = crate::shared::picture::screenshot_like(3840, 2160, 1);
+        for format in [
+            crate::shared::config::Format::Png,
+            crate::shared::config::Format::Jpeg,
+        ] {
+            let t = std::time::Instant::now();
+            let crop = shot.clone();
+            println!("PERF copy the pixels: {:?}", t.elapsed());
+            let t = std::time::Instant::now();
+            let bytes = crate::shared::picture::encode(&crop, format).unwrap();
+            println!(
+                "PERF encode {format:?} ({} KB): {:?}",
+                bytes.len() / 1024,
+                t.elapsed()
+            );
+            let t = std::time::Instant::now();
+            super::write_new(&dir, "2026-01-01_00-00-00", "bin", &bytes).unwrap();
+            println!("PERF write: {:?}", t.elapsed());
+            cfg.snip.format = format;
+            let t = std::time::Instant::now();
+            super::screen(crop, &cfg).unwrap();
+            println!("PERF save::screen whole: {:?}", t.elapsed());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

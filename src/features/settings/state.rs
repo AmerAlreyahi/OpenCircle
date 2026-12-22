@@ -597,7 +597,11 @@ pub(super) struct SlotText {
 fn quick_text(config: &Config) -> Vec<SlotText> {
     (config.quick_actions.iter())
         .map(|q| {
-            let label = action_name(&q.action, q.live);
+            // (a user's own `save` on another area keeps its plain name)
+            let label = match q.target {
+                Target::FullScreen if q.action == "save" => t!(k_save_full).into(),
+                _ => action_name(&q.action, q.live),
+            };
             SlotText {
                 hint: quick_hint(q).to_string(),
                 tip: crate::shared::app_language::fmt(S::k_tip, &[&label]),

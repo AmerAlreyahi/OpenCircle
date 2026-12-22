@@ -43,6 +43,7 @@ fn a_v0_1_0_file_loads_without_warnings_and_gets_labs_defaults() {
             ("song_search", "Ctrl+Shift+M"),
             ("record-video", "Alt+Shift+R"),
             ("record-audio", "Alt+Shift+M"),
+            ("save", "Alt+Shift+S"),
         ]
     );
 }
@@ -58,7 +59,7 @@ fn migrating_backs_the_old_file_up_once_then_rewrites_it_as_the_new_schema() {
     // The file is the new schema now, with every old value and the Labs switches.
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
-        text.contains("version = 17") && text.contains("[labs]"),
+        text.contains("version = 18") && text.contains("[labs]"),
         "{text}"
     );
     let (again, w) = Config::load_from(&path);
@@ -135,13 +136,13 @@ fn a_backup_is_never_overwritten() {
 
 #[test]
 fn a_current_file_is_left_alone_and_a_missing_one_is_not_created() {
-    let (dir, path) = config_with("current", "version = 17\n[labs]\nsong = true\n");
+    let (dir, path) = config_with("current", "version = 18\n[labs]\nsong = true\n");
     let (c, w) = Config::load_from(&path);
     assert!(w.is_empty() && c.labs.song, "{w:?}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no backup");
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        "version = 17\n[labs]\nsong = true\n"
+        "version = 18\n[labs]\nsong = true\n"
     );
     let gone = dir.join("none.toml");
     Config::load_from(&gone);
@@ -382,7 +383,7 @@ fn defaults_match_design() {
         "the OS language (English in tests), never Arabic by default"
     );
     assert_eq!(c.ai.provider, Provider::Browser);
-    assert_eq!(c.quick_actions.len(), 9);
+    assert_eq!(c.quick_actions.len(), 10);
     // Song search: unbound, history off.
     let song = c
         .quick_actions
@@ -805,7 +806,7 @@ fn an_old_auto_search_migrates_to_wait_with_a_backup() {
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), old, "{tag}");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.contains("version = 17") && !text.contains("search_with"),
+            text.contains("version = 18") && !text.contains("search_with"),
             "{text}"
         );
         assert!(!text.contains("[results]"), "{text}");
@@ -1081,7 +1082,7 @@ fn broken_toml_and_wrong_shapes_do_not_crash() {
     assert_eq!(c, Config::unreadable());
     assert_eq!(w.len(), 1);
     assert!(w[0].contains("AI is off"), "{w:?}");
-    let (c, w) = Config::parse("ai = 4\nquick_actions = \"x\"\nversion = 18\n");
+    let (c, w) = Config::parse("ai = 4\nquick_actions = \"x\"\nversion = 19\n");
     assert_eq!(c, Config::unreadable());
     assert_eq!(w.len(), 3, "{w:?}");
     assert!(
@@ -1123,8 +1124,8 @@ fn quick_actions_are_validated_per_entry() {
     );
     assert_eq!(
         c.quick_actions.len(),
-        5,
-        "3 and the two recording keys schema 17 adds"
+        6,
+        "3, the two recording keys schema 17 adds and schema 18's save"
     );
     assert_eq!(c.quick_actions[0].target, Target::LastRegion);
     assert_eq!(c.quick_actions[1].shortcut, "", "bad shortcut = unbound");
@@ -1204,7 +1205,7 @@ fn the_default_file_is_byte_for_byte_the_frozen_one() {
     let path = dir.join("config.toml");
     Config::default().save_to(&path).unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
-    let frozen = fixture("default-v17.toml").replace("target = \"ar\"", "target = \"en\"");
+    let frozen = fixture("default-v18.toml").replace("target = \"ar\"", "target = \"en\"");
     assert_eq!(written, frozen);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1243,7 +1244,7 @@ fn older_files_load_quietly_and_schema_9_drops_the_retired_keys() {
         assert_eq!(kept(&again), kept(&c), "v{n}");
         assert_eq!(c, Config::parse(text).0, "v{n}");
         let saved: Table = fs_text(&path).parse().unwrap();
-        assert_eq!(saved["version"].as_integer(), Some(17));
+        assert_eq!(saved["version"].as_integer(), Some(18));
         let labs = saved["labs"].as_table().unwrap();
         assert!(
             !labs.contains_key("snip") && !labs.contains_key("editor"),
@@ -1327,7 +1328,7 @@ fn a_v4_file_still_has_every_v3_key() {
     want.look.theme = LookTheme::Spectrum;
     want.translate.target = "ar".into(); // stored: kept
     assert_eq!(c, want);
-    let frozen = fixture("default-v17.toml").replace("sapphire_glow", "spectrum");
+    let frozen = fixture("default-v18.toml").replace("sapphire_glow", "spectrum");
     assert_eq!(fs_text(&path), frozen);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1373,7 +1374,7 @@ fn schema_8_moves_snip_off_print_screen() {
     let only_recording = c
         .quick_actions
         .iter()
-        .all(|q| q.action.starts_with("record-"));
+        .all(|q| q.action.starts_with("record-") || q.action == "save");
     assert!(w.is_empty() && only_recording, "{w:?}");
 }
 
@@ -1456,7 +1457,7 @@ fn a_v3_file_migrates_once_with_a_bak_v3() {
     assert_eq!(look(&fs_text(&path)), look(old));
     let text = fs_text(&path);
     for want in [
-        "version = 17",
+        "version = 18",
         "glass_effect = false",
         "theme = \"aurora\"",
         "[appearance]",
@@ -1496,7 +1497,7 @@ fn a_stored_copy_moves_to_both_once_editor_and_both_stay() {
             assert_eq!(c.snip.after, want, "{name} (labs snip {snip})");
             assert_eq!(fs_text(&dir.join(format!("config.toml.bak-v{n}"))), text);
             let saved: Table = fs_text(&path).parse().unwrap();
-            assert_eq!(saved["version"].as_integer(), Some(17));
+            assert_eq!(saved["version"].as_integer(), Some(18));
             assert!(saved["labs"].get("snip").is_none(), "dropped (schema 9)");
             let (again, _) = Config::load_from(&path);
             assert_eq!(again.snip.after, want, "migrated once");
@@ -1520,7 +1521,7 @@ fn schema_10_moves_both_to_editor_once_with_a_backup() {
     assert!(w.is_empty(), "{w:?}");
     assert_eq!(c.snip.after, SnipAfter::Editor);
     assert_eq!(fs_text(&dir.join("config.toml.bak-v9")), v9);
-    assert_eq!(fs_text(&path), fixture("default-v17.toml"));
+    assert_eq!(fs_text(&path), fixture("default-v18.toml"));
     let _ = std::fs::remove_dir_all(dir);
     // a v10 file keeps a deliberate "both"
     let (c, w) = Config::parse("version = 10\n[snip]\nafter = \"both\"\n");
@@ -1553,7 +1554,7 @@ fn schema_12_moves_the_translate_keys_off_the_browsers_shortcuts() {
     assert_eq!(key(&c, false).as_deref(), Some("Alt+Shift+T"));
     assert_eq!(key(&c, true).as_deref(), Some("Alt+Shift+L"));
     assert_eq!(fs_text(&dir.join("config.toml.bak-v11")), v11);
-    assert_eq!(fs_text(&path), fixture("default-v17.toml"));
+    assert_eq!(fs_text(&path), fixture("default-v18.toml"));
     let _ = std::fs::remove_dir_all(dir);
     // a user's own key stays; a v12 file keeps even the old default
     let own = v11.replace("Ctrl+Shift+T", "Ctrl+Alt+9");
@@ -1590,7 +1591,7 @@ fn schema_11_stops_writing_the_ignored_keys_with_a_backup() {
     for gone in ["widget_theme", "search_with", "activation_glow", "animate"] {
         assert!(!text.contains(gone), "{gone}: {text}");
     }
-    assert!(text.contains("version = 17"), "{text}");
+    assert!(text.contains("version = 18"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1970,7 +1971,7 @@ fn f11_the_v14_default_file_migrates_to_the_v15_one_with_an_identical_backup() {
     );
     assert_eq!(
         fs_text(&path),
-        fixture("default-v17.toml"),
+        fixture("default-v18.toml"),
         "the new schema's default"
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -2372,4 +2373,44 @@ fn the_first_run_is_over_with_the_file_and_no_pending_flag() {
             .unwrap()
             .contains("onboarding_pending")
     );
+}
+
+/// S01-2: schema 18 adds "Save full screen" (`save`, full screen, Alt+Shift+S) to an older file
+/// once; a key someone else holds stays theirs; the user's own `save` is kept, not doubled.
+#[test]
+fn s01_2_the_save_full_screen_key_joins_older_files_once() {
+    let saves = |c: &Config| -> Vec<(String, Target)> {
+        (c.quick_actions.iter())
+            .filter(|q| q.action == "save")
+            .map(|q| (q.shortcut.clone(), q.target))
+            .collect()
+    };
+    let full = |key: &str| vec![(key.to_string(), Target::FullScreen)];
+    assert_eq!(saves(&Config::default()), full("Alt+Shift+S"));
+    let snip = |key: &str| {
+        format!(
+            "version = 17\n[[quick_actions]]\naction = \"snip\"\nshortcut = \"{key}\"\ntarget = \"circle\"\n"
+        )
+    };
+    assert_eq!(saves(&Config::parse(&snip("Alt+A")).0), full("Alt+Shift+S"));
+    assert_eq!(saves(&Config::parse(&snip("shift+ALT+s")).0), full(""));
+    let own = "version = 17\n[[quick_actions]]\naction = \"save\"\nshortcut = \"Ctrl+Alt+F\"\ntarget = \"last_region\"\n";
+    assert_eq!(
+        saves(&Config::parse(own).0),
+        [("Ctrl+Alt+F".to_string(), Target::LastRegion)]
+    );
+    // the capture shortcut counts as taken too
+    let capture = format!("shortcut = \"Alt+Shift+S\"\n{}", snip("Alt+A"));
+    assert_eq!(saves(&Config::parse(&capture).0), full(""));
+    // a removed row stays removed once the file says schema 18
+    assert!(saves(&Config::parse("version = 18\nquick_actions = []\n").0).is_empty());
+    // once on disk: the old file is kept beside the new one
+    let dir = tmp_dir("save-key");
+    let path = dir.join("config.toml");
+    std::fs::write(&path, snip("Alt+A")).unwrap();
+    let (c, w) = Config::load_from(&path);
+    assert!(w.is_empty(), "{w:?}");
+    assert_eq!(saves(&c), full("Alt+Shift+S"));
+    assert!(dir.join("config.toml.bak-v17").is_file());
+    let _ = std::fs::remove_dir_all(dir);
 }

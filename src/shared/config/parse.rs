@@ -592,6 +592,10 @@ impl Config {
         if file_version < Some(17) {
             c.add_quick_actions(|a| matches!(a, QuickId::RecordVideo | QuickId::RecordAudio));
         }
+        // Schema 18: "Save full screen" (#171) joins the same way.
+        if file_version < Some(18) {
+            c.add_quick_actions(|a| *a == QuickId::Save);
+        }
         // Schema 4: translate is on-device unless the user chose AI for it.
         // Before, "ai" was the default and only ever ran with an API provider
         // (the browser one fell back to on-device); kept that way, picking a

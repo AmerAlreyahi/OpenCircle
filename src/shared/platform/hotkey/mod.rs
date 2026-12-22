@@ -916,6 +916,7 @@ mod tests {
                 "quick-snip-circle",
                 "quick-record-video-circle",
                 "quick-record-audio-circle",
+                "quick-save-full_screen",
             ]
         );
         assert_eq!(b[0].shortcut, "Ctrl+Shift+Space");

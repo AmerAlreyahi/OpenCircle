@@ -7627,3 +7627,101 @@ fn b12_a_capture_that_never_ends_lets_messages_out_at_its_timeout() {
         );
     }
 }
+
+/// Runs `body` with a save folder of its own and Picture size 2 px (the full-screen save
+/// ignores it); answers the folder's files once there are `want` (they are written on threads).
+fn saved_by(name: &str, want: usize, body: impl FnOnce()) -> Vec<std::path::PathBuf> {
+    let dir = crate::shared::paths::test_dir(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut cfg = crate::shared::config::Config::default();
+    cfg.general.save_folder = dir.to_string_lossy().into_owned();
+    cfg.snip.max_edge = 2;
+    crate::shared::config::with_test_config(cfg, body);
+    let files = || -> Vec<std::path::PathBuf> {
+        (std::fs::read_dir(&dir).unwrap())
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|e| e == "png"))
+            .filter(|p| p.metadata().is_ok_and(|m| m.len() > 0))
+            .collect()
+    };
+    let end = Instant::now() + std::time::Duration::from_secs(10);
+    while files().len() < want && Instant::now() < end {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let got = files();
+    let sizes: Vec<_> = (got.iter())
+        .map(|p| ::image::image_dimensions(p).unwrap())
+        .collect();
+    assert!(sizes.iter().all(|s| *s == (4, 4)), "full size: {sizes:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    got
+}
+
+fn save_key() -> Trigger {
+    let qa = (crate::shared::config::Config::default()
+        .quick_actions
+        .into_iter())
+    .find(|q| q.action == "save")
+    .expect("Save full screen has a default entry");
+    Trigger::Quick(Instant::now(), qa)
+}
+
+/// S01-1: the key saves the whole screen at full size with no overlay, no text reader and no
+/// window of ours; S01-3: the pill of the save before is out of the next picture.
+#[test]
+fn s01_1_the_save_key_writes_the_screen_and_opens_nothing() {
+    let files = saved_by("s01-save", 1, || {
+        let mut app = App::idle(window::Id::unique());
+        let _ = app.update(Message::Trigger(save_key()));
+        let n = app.capturing.expect("grabbing");
+        let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+        let _ = app.update(Message::Grabbed(n));
+        assert!(app.o.frame.is_none() && app.o.helper.is_none());
+        assert!(
+            app.capturing.is_none() && app.first_draw.get().is_none(),
+            "never shown"
+        );
+        let place = (Point::ORIGIN, Size::new(4.0, 4.0), 1.0, None);
+        let _ = app.update(Message::Confirm(place, Ok("Saved".into())));
+        assert_eq!(app.windows.toasts(), [("Saved".to_string(), true)]);
+        let _ = app.capture(Instant::now(), None);
+        assert!(cfg!(windows) || app.windows.toasts().is_empty());
+    });
+    assert_eq!(files.len(), 1);
+}
+
+/// S01-4: presses while the screen is still being grabbed are each saved, to their own file.
+#[test]
+fn s01_4_quick_presses_each_save_a_file() {
+    let files = saved_by("s01-quick", 3, || {
+        let mut app = App::idle(window::Id::unique());
+        for _ in 0..3 {
+            let _ = app.update(Message::Trigger(save_key()));
+        }
+        for press in 0..3 {
+            let n = app
+                .capturing
+                .unwrap_or_else(|| panic!("press {press} was dropped"));
+            let _ = app.update(Message::Captured(n, Instant::now(), a_shot()));
+            let _ = app.update(Message::Grabbed(n));
+        }
+        assert!(app.capturing.is_none());
+    });
+    assert_eq!(files.len(), 3);
+}
+
+/// S01-4: presses that were waiting are dropped with a capture that failed or was cancelled.
+#[test]
+fn s01_4_a_cancelled_grab_drops_the_waiting_presses() {
+    let mut app = App::idle(window::Id::unique());
+    let _ = app.update(Message::Trigger(save_key()));
+    let _ = app.update(Message::Trigger(save_key()));
+    let _ = app.update(Message::Escape);
+    let _ = app.update(Message::Trigger(save_key()));
+    let n = app.capturing.unwrap();
+    let failed = Err(CaptureError::Failed("no".into()));
+    let _ = app.update(Message::Trigger(save_key()));
+    let _ = app.update(Message::Captured(n, Instant::now(), failed));
+    assert!(app.capturing.is_none());
+    assert_eq!(app.saves_waiting, 0);
+}

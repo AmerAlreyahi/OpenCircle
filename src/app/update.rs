@@ -259,6 +259,19 @@ impl App {
             Message::Snip(pick::Msg::Done(stitched)) if self.cast.is_some() => {
                 self.cast_done(stitched)
             }
+            // "Save full screen" pressed again while its screen is being grabbed: it waits
+            // its turn, so every press saves a file
+            Message::Trigger(Trigger::Quick(_, qa))
+                if self.capturing.is_some()
+                    && crate::features::circle::app::quick::is_screen_save(
+                        &qa.action, qa.target,
+                    )
+                    && matches!(self.next, Purpose::Quick(Quick::Action(a), t)
+                        if crate::features::circle::app::quick::is_screen_save(a.id, t)) =>
+            {
+                self.saves_waiting += 1;
+                Task::none()
+            }
             Message::Trigger(Trigger::Capture(_) | Trigger::Quick(..))
                 if self.capturing.is_some() =>
             {
@@ -353,6 +366,7 @@ impl App {
             Message::Grabbed(n) => self.grabbed(n),
             Message::CaptureTimedOut(n) if self.capturing == Some(n) => {
                 self.record_next = false;
+                self.saves_waiting = 0;
                 self.unshow();
                 crate::log!(
                     "capture failed: no screenshot after {} s; try again",
@@ -377,6 +391,7 @@ impl App {
             }
             Message::Escape if self.capturing.is_some() => {
                 self.record_next = false;
+                self.saves_waiting = 0;
                 self.unshow();
                 crate::log!("[opencircle] capture cancelled");
                 self.capturing = None;

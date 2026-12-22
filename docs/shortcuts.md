@@ -13,6 +13,7 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Copy text | `Ctrl+Shift+X` | Circle something; its text is copied |
 | Search in browser | unset | Circle something; it opens in Google Lens in your browser |
 | Snip | `Alt+A` | Hover a window and click, or drag an area; `Enter` = full screen |
+| Save full screen | `Alt+Shift+S` | Save the whole screen straight to your save folder; nothing to pick |
 | Record video | `Alt+Shift+R` | Pick an area, window or screen, then record video; the same key stops and saves |
 | Record audio | `Alt+Shift+M` | Start an audio-only recording right away; the same key stops and saves |
 | Colour picker | unset | Pick a colour from anywhere on screen |
@@ -32,6 +33,13 @@ Snip is one row in **Settings > Shortcuts**; there are no separate region,
 window and full-screen rows (older entries in a config still work: see below).
 Older configs that had Snip on `Print Screen` move to `Alt+A` once, unless a key
 of your own stays.
+
+**Save full screen** saves the screen the mouse is on, at full size, in your
+picture format, to the folder of **Settings > General**, and says where. Press it
+again for another file. On Wayland the desktop hands over all screens as one
+picture. If you already use `Alt+Shift+S`, the row starts with no key. Webex
+takes `Alt+Shift+S` while you share your screen: choose another key if you use it.
+From a terminal: `opencircle run save --target full_screen`.
 
 Translate keeps clear of browser shortcuts: its default is
 `Alt+Shift+T`, not `Ctrl+Shift+T`. A config still on

@@ -3303,6 +3303,12 @@ strings! {
         | "Épingle en direct"
         | "Live-Pin"
         | "Item fixado ao vivo";
+    k_save_full: "Save full screen"
+        | "حفظ الشاشة كاملة"
+        | "Guardar pantalla completa"
+        | "Enregistrer tout l’écran"
+        | "Ganzen Bildschirm speichern"
+        | "Salvar a tela inteira";
     k_record_video: "Record video"
         | "تسجيل فيديو"
         | "Grabar video"
