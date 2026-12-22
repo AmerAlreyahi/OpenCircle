@@ -988,8 +988,11 @@ pub enum Message {
     Scale(f32),
     /// The window's height in logical px.
     Height(f32),
-    /// Page Down (1) / Page Up (-1), End (+inf) / Home (-inf), in views.
-    PageScroll(f32),
+    /// Page Down (1) / Page Up (-1), End (+inf) / Home (-inf), in views of the page, and the
+    /// window that took the key.
+    PageKey(iced::window::Id, f32),
+    /// The wheel over the page's area but not over its scroll area (margins, preview column).
+    Wheel(iced::mouse::ScrollDelta),
     /// ... and its width (a wide window shows a page's clip in a column).
     Width(f32),
     /// The footer's question when the window is closed with unsaved changes (#136).
@@ -1095,6 +1098,8 @@ pub enum Outcome {
     ScrollTo(f32),
     /// Scroll the page this far down (logical px; past an end stops there).
     ScrollBy(f32),
+    /// Scroll the page by this many of its own heights (a page key).
+    Page(f32),
     /// Ask the provider for its models on a worker thread (`ModelsJob::run`)
     /// and answer `Message::ModelsLoaded`.
     LoadModels(super::model_list::ModelsJob),
@@ -1907,9 +1912,14 @@ fn open_hit(state: &mut State, at: Option<usize>) -> Outcome {
         .zip(at)
         .and_then(|(s, i)| s.hit(i))
         .cloned();
-    let Some(hit) = hit else {
-        return Outcome::None;
-    };
+    match hit {
+        Some(hit) => open_entry(state, hit),
+        None => Outcome::None,
+    }
+}
+
+/// Opens the page (and tab) of `hit`, marks its row and scrolls to it.
+pub(super) fn open_entry(state: &mut State, hit: super::search::Entry) -> Outcome {
     state.search = None;
     let out = update(state, Message::Section(hit.section));
     if let Some(tab) = hit.tab {
@@ -1988,6 +1998,8 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::SignIn
             | Message::SignInCancel
             | Message::SignedIn(..)
+            | Message::PageKey(..)
+            | Message::Wheel(_)
     );
     let out = apply(state, message);
     if change {
@@ -2000,9 +2012,12 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
 }
 
 pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
-    state.notice = None;
-    if !matches!(message, Message::CloseSave | Message::CloseDiscard) {
-        state.asking_close = false; // any other action is "keep editing"
+    // (a scroll changes nothing: the notice and the close question stay)
+    if !matches!(message, Message::PageKey(..) | Message::Wheel(_)) {
+        state.notice = None;
+        if !matches!(message, Message::CloseSave | Message::CloseDiscard) {
+            state.asking_close = false; // any other action is "keep editing"
+        }
     }
     let picked = match &message {
         Message::DefaultAction(_) => Some(Pick::Default(state.draft.general.default_action)),
@@ -2520,8 +2535,14 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::Scale(scale) => state.scale = scale,
         Message::Height(h) => state.win_h = h,
-        // ponytail: a view is four fifths of the window (the header and margins are the rest)
-        Message::PageScroll(views) => return Outcome::ScrollBy(views * state.win_h * 0.8),
+        Message::PageKey(_, views) => return Outcome::Page(views),
+        // (the pixels a scroll area of iced's moves for the same turn)
+        Message::Wheel(delta) => {
+            return Outcome::ScrollBy(match delta {
+                iced::mouse::ScrollDelta::Lines { y, .. } => -60.0 * y,
+                iced::mouse::ScrollDelta::Pixels { y, .. } => -y,
+            });
+        }
         Message::Width(w) => state.win_w = w,
         Message::Tick => {
             // (paused: only to show a seek's first picture, at the stopped clock)
@@ -2770,8 +2791,8 @@ pub fn subscription(state: &State) -> Subscription<Message> {
         // (only keys nothing took: a text field keeps its Home and End; the search menu is over the page)
         let page = match state.search.is_some() {
             true => Subscription::none(),
-            false => event::listen_with(|event, status, _window| {
-                (status == event::Status::Ignored).then(|| page_key(event))?
+            false => event::listen_with(|event, status, window| {
+                (status == event::Status::Ignored).then(|| page_key(event, window))?
             }),
         };
         return Subscription::batch([clock, find, page]);
@@ -2814,7 +2835,7 @@ pub(super) fn find_key(event: iced::Event, open: bool) -> Option<Message> {
 }
 
 /// Page Up / Down, Home and End scroll the page (iced's scroll areas take no keys).
-pub(super) fn page_key(event: iced::Event) -> Option<Message> {
+pub(super) fn page_key(event: iced::Event, window: iced::window::Id) -> Option<Message> {
     use keyboard::key::Named;
     let iced::Event::Keyboard(keyboard::Event::KeyPressed {
         key: keyboard::Key::Named(key),
@@ -2831,7 +2852,9 @@ pub(super) fn page_key(event: iced::Event) -> Option<Message> {
         Named::Home => f32::NEG_INFINITY,
         _ => return None,
     };
-    modifiers.is_empty().then_some(Message::PageScroll(views))
+    modifiers
+        .is_empty()
+        .then_some(Message::PageKey(window, views))
 }
 
 /// With the search menu open: the window losing the focus, or a press nothing took (the header's

@@ -179,7 +179,10 @@ pub fn view(_: &State) -> Element<'_, Message> {
             .width(ABOUT_LOGO)
             .height(ABOUT_LOGO),
         Space::new().height(AFTER_LOGO),
-        text(Role::HERO_NAME, "OpenCircle"),
+        crate::shared::kit::setting_row::found(
+            &["OpenCircle"],
+            text(Role::HERO_NAME, "OpenCircle")
+        ),
         Space::new().height(AFTER_NAME),
         sub(Role::HERO_TAG, t!(ab_what)).width(Fill).align_x(Center),
         Space::new().height(AFTER_TAG),
@@ -187,7 +190,10 @@ pub fn view(_: &State) -> Element<'_, Message> {
         Space::new().height(AFTER_CHIPS),
         links,
         Space::new().height(AFTER_LINKS),
-        creator(),
+        crate::shared::kit::setting_row::found(
+            &[if dir::rtl() { t!(ab_dev_name) } else { &p.name }],
+            creator()
+        ),
     ]
     .align_x(Center);
     container(container(column).max_width(ABOUT_W))

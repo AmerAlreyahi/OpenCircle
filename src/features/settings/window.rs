@@ -425,7 +425,13 @@ fn page(state: &State) -> Element<'_, Message> {
         None => inside,
     };
     // the bar floats in the window margin beside the card (`scroll::floating`)
-    floating(floating_card(content).width(Fill).height(Fill).clip(true))
+    // the wheel scrolls the page from anywhere in its area: what the scroll area itself
+    // doesn't cover (the margins, a wide window's preview column) passes it on
+    iced::widget::mouse_area(floating(
+        floating_card(content).width(Fill).height(Fill).clip(true),
+    ))
+    .on_scroll(Message::Wheel)
+    .into()
 }
 
 /// Closing with changes that can't be saved yet: Save / Discard / Keep editing.

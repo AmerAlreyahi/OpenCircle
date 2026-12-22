@@ -872,6 +872,40 @@ fn style(theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
     style
 }
 
+/// Scrolls the area `area` by `views` of its own height, less a tenth that stays in sight (a
+/// page key never skips a line); an infinite `views` is an end.
+pub fn paged<T: Send + 'static>(area: &'static str, views: f32) -> impl Operation<T> {
+    Paged {
+        area: area.into(),
+        views,
+    }
+}
+
+struct Paged {
+    area: Id,
+    views: f32,
+}
+
+impl<T: Send + 'static> Operation<T> for Paged {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+        operate(self);
+    }
+    fn scrollable(
+        &mut self,
+        id: Option<&Id>,
+        bounds: Rectangle,
+        content: Rectangle,
+        _: Vector,
+        state: &mut dyn operation::Scrollable,
+    ) {
+        if id == Some(&self.area) {
+            let y = self.views * bounds.height * 0.9;
+            let by = operation::scrollable::AbsoluteOffset { x: 0.0, y };
+            state.scroll_by(by, bounds, content);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use iced::mouse::{Button, Event as M, ScrollDelta};

@@ -8163,7 +8163,6 @@ fn run(
 /// F-01: Page Down, End, Page Up and Home reach every page's ends, as the wheel does.
 #[test]
 fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
-    use iced::advanced::widget::operation::scrollable::{AbsoluteOffset, scroll_by};
     use iced::keyboard::{self, Key, key};
     let press = |named| {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -8181,9 +8180,9 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
         let mut r = shot::renderer();
         // the keys: each turns into the scroll the app's shell runs
         let by = |s: &mut State, named| {
-            let message = super::state::page_key(press(named)).expect("a page key");
-            match update(s, message) {
-                Outcome::ScrollBy(y) => y,
+            let message = super::state::page_key(press(named), iced::window::Id::unique());
+            match update(s, message.expect("a page key")) {
+                Outcome::Page(views) => views,
                 other => panic!("{other:?}"),
             }
         };
@@ -8201,7 +8200,7 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
         let start = probe(&mut ui);
         let room = (start.content - start.view.height).max(0.0);
         scrolled_pages += usize::from(room > 0.0);
-        let page = |y| scroll_by::<()>(super::search::PAGE.into(), AbsoluteOffset { x: 0.0, y });
+        let page = |views| crate::shared::kit::scroll::paged::<()>(super::search::PAGE, views);
         let renderer = shot::renderer();
         run(&mut ui, &renderer, page(end));
         let p = probe(&mut ui);
@@ -8220,9 +8219,14 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
         run(&mut ui, &renderer, page(down));
         let p = probe(&mut ui);
         assert!(
-            (p.down - down.min(room)).abs() < 0.5,
-            "{at}: Page Down {}",
-            p.down
+            (p.down - (0.9 * p.view.height).min(room)).abs() < 0.5,
+            "{at}: Page Down {} of a {} view",
+            p.down,
+            p.view.height
+        );
+        assert!(
+            down == 1.0 && p.down <= p.view.height,
+            "{at}: nothing skipped"
         );
         // the wheel, from the top
         run(&mut ui, &renderer, page(home));
@@ -8250,7 +8254,8 @@ fn f01_a_search_hit_scrolls_its_row_into_view() {
     let mut seen = 0;
     at_small_sizes(|s, page, size, at| {
         for entry in super::search::entries(s, page) {
-            s.marked = entry.mark.clone();
+            // as a pick in the search menu does (a Capture row: its tab too)
+            super::state::open_entry(s, entry.clone());
             let mut r = shot::renderer();
             let mut ui =
                 iced_runtime::UserInterface::build(view(s), size, Default::default(), &mut r);
@@ -8262,7 +8267,8 @@ fn f01_a_search_hit_scrolls_its_row_into_view() {
             run(&mut ui, &r, op);
             let mut p = PageProbe::default();
             ui.operate(&r, &mut p);
-            let Some(row) = p.marked else { continue };
+            let row = p.marked;
+            let row = row.unwrap_or_else(|| panic!("{at}: no row marked for {:?}", entry.title));
             seen += 1;
             let top = row.y - p.down;
             // a row taller than the view shows its middle
@@ -8278,4 +8284,53 @@ fn f01_a_search_hit_scrolls_its_row_into_view() {
         }
     });
     assert!(seen > 100, "{seen}");
+}
+
+/// F-01: on a wide window the wheel also scrolls the page from its margins and from over the
+/// preview column.
+#[test]
+fn f01_the_wheel_scrolls_the_page_from_beside_it() {
+    let (mut s, _) = state(None);
+    // (a page with a preview column)
+    update(&mut s, Message::Section(Section::Translate));
+    let size = Size::new(crate::shared::kit::tokens::settings::WIDE + 100.0, 620.0);
+    update(&mut s, Message::Height(size.height));
+    update(&mut s, Message::Width(size.width));
+    assert!(size.width >= crate::shared::kit::tokens::settings::WIDE);
+    let notch = iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+        delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
+    });
+    let mut r = shot::renderer();
+    let mut ui = iced_runtime::UserInterface::build(view(&s), size, Default::default(), &mut r);
+    let mut p = PageProbe::default();
+    ui.operate(&r, &mut p);
+    let beside = [
+        // the margin right of the page's scroll area, and left of it (past the sidebar)
+        iced::Point::new(size.width - 20.0, p.view.center_y()),
+        iced::Point::new(p.view.x - 6.0, p.view.center_y()),
+        // over the preview column
+        iced::Point::new(p.view.x + p.view.width + 120.0, p.view.center_y()),
+    ];
+    let mut sent = Vec::new();
+    for at in beside {
+        assert!(
+            !p.view.contains(at),
+            "{at:?} is over the scroll area {:?}",
+            p.view
+        );
+        let over = iced::mouse::Cursor::Available(at);
+        let mut clipboard = iced::advanced::clipboard::Null;
+        ui.update(
+            std::slice::from_ref(&notch),
+            over,
+            &mut r,
+            &mut clipboard,
+            &mut sent,
+        );
+    }
+    drop(ui);
+    assert_eq!(sent.len(), 3, "{sent:?}");
+    for message in sent {
+        assert_eq!(update(&mut s, message), Outcome::ScrollBy(60.0));
+    }
 }

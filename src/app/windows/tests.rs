@@ -2941,3 +2941,142 @@ fn b12_a_grab_waits_only_when_a_message_is_up() {
     assert!(w.leave_frame_as(2, true, true).is_some(), "Snip's grab too");
     assert!(said(&w).is_empty());
 }
+
+/// The page of the Settings window `id` after `task`'s widget operations: its view's top and
+/// height, how far down it is, and the marked row.
+fn scrolled(
+    windows: &Windows,
+    id: window::Id,
+    task: Task<Msg>,
+) -> (Rectangle, f32, Option<Rectangle>) {
+    use crate::features::settings::search::PAGE;
+    use iced::advanced::widget::{Id, Operation, operation};
+    use iced::futures::{FutureExt, StreamExt};
+    #[derive(Default)]
+    struct Probe {
+        view: Rectangle,
+        down: f32,
+        marked: Option<Rectangle>,
+    }
+    impl Operation for Probe {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: Rectangle,
+            _: Rectangle,
+            translation: iced::Vector,
+            _: &mut dyn operation::Scrollable,
+        ) {
+            if id == Some(&PAGE.into()) {
+                (self.view, self.down) = (bounds, translation.y);
+            }
+        }
+        fn container(&mut self, id: Option<&Id>, bounds: Rectangle) {
+            if id == Some(&crate::shared::kit::setting_row::MARKED.into()) {
+                self.marked = Some(bounds);
+            }
+        }
+    }
+    let mut r = crate::shared::kit::testing::shot::renderer();
+    let size = Size::new(900.0, 500.0);
+    let mut ui =
+        iced_runtime::UserInterface::build(windows.view(id), size, Default::default(), &mut r);
+    // (what is ready now: the widget operations; background work never is)
+    let mut actions = iced_runtime::task::into_stream(task);
+    while let Some(Some(action)) = actions.as_mut().and_then(|a| a.next().now_or_never()) {
+        if let iced_runtime::Action::Widget(mut op) = action {
+            loop {
+                ui.operate(&r, op.as_mut());
+                match op.finish() {
+                    operation::Outcome::Chain(next) => op = next,
+                    _ => break,
+                }
+            }
+        }
+    }
+    let mut probe = Probe::default();
+    ui.operate(&r, &mut probe);
+    (probe.view, probe.down, probe.marked)
+}
+
+fn settings_window() -> (Windows, window::Id) {
+    use crate::features::settings::Message as S;
+    let mut windows = Windows::default();
+    let _ = windows.open(Kind::Settings);
+    let _ = windows.update(Msg::Settings(S::Height(500.0)));
+    let _ = windows.update(Msg::Settings(S::Width(900.0)));
+    let id = windows.id(Kind::Settings).unwrap();
+    (windows, id)
+}
+
+/// F-01, through the window's messages: a search pick brings its row into view.
+#[test]
+fn f01_a_pick_in_the_window_scrolls_to_the_row() {
+    use crate::features::settings::Message as S;
+    let (mut windows, id) = settings_window();
+    let _ = windows.update(Msg::Settings(S::SearchInput("updates".into())));
+    let task = windows.update(Msg::Settings(S::SearchPick(0)));
+    let (view, down, marked) = scrolled(&windows, id, task);
+    let row = marked.expect("the hit's row");
+    assert!(
+        row.y - down >= view.y - 0.5 && row.y - down + row.height <= view.y + view.height + 0.5,
+        "{row:?} scrolled {down} outside {view:?}"
+    );
+}
+
+/// F-01, through the window's key subscription: End reaches the end, and only Settings'
+/// window's keys do.
+#[test]
+fn f01_end_in_the_window_scrolls_its_page() {
+    use iced::advanced::subscription::{Event as E, into_recipes};
+    use iced::futures::{FutureExt, StreamExt};
+    use iced::keyboard::{self, Key, key};
+    let (mut windows, id) = settings_window();
+    let end = |at: window::Id, windows: &Windows| -> Vec<Msg> {
+        let event = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(key::Named::End),
+            modified_key: Key::Named(key::Named::End),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let mut sent = Vec::new();
+        for recipe in into_recipes(windows.subscription()) {
+            let input = iced::futures::stream::iter([E::Interaction {
+                window: at,
+                event: event.clone(),
+                status: iced::event::Status::Ignored,
+            }]);
+            let mut out = recipe.stream(input.boxed());
+            while let Some(Some(msg)) = out.next().now_or_never() {
+                if matches!(msg, Msg::Settings(_)) {
+                    sent.push(msg);
+                }
+            }
+        }
+        sent
+    };
+    let elsewhere = end(window::Id::unique(), &windows);
+    for msg in elsewhere {
+        let task = windows.update(msg);
+        assert_eq!(scrolled(&windows, id, task).1, 0.0, "another window's End");
+    }
+    let sent = end(id, &windows);
+    assert!(!sent.is_empty(), "End is heard");
+    let mut down = 0.0;
+    for msg in sent {
+        let task = windows.update(msg);
+        down = f32::max(down, scrolled(&windows, id, task).1);
+    }
+    assert!(down > 0.0, "the page scrolled");
+    // ... and the wheel passed on from beside the scroll area moves it too
+    let notch = iced::mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 };
+    let wheel = crate::features::settings::Message::Wheel(notch);
+    let task = windows.update(Msg::Settings(wheel));
+    assert_eq!(scrolled(&windows, id, task).1, 180.0, "the wheel");
+}

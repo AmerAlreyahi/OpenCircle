@@ -684,6 +684,14 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
         (self.menu.as_widget_mut()).update(
             self.tree, event, layout, cursor, renderer, clipboard, shell, &bounds,
         );
+        // the open menu keeps the page keys: the page under it stays where it is
+        if let Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(Named::PageUp | Named::PageDown | Named::Home | Named::End),
+            ..
+        }) = event
+        {
+            shell.capture_event();
+        }
         // a row picked (not the foot's action) or Enter in the search: closed
         let on_foot = self.foot
             && (layout.children().next())
@@ -739,6 +747,44 @@ mod tests {
     use iced::{Point, Size};
 
     use super::super::testing::shot;
+
+    /// F-01: an open menu keeps the page keys (the page under it must not scroll); a closed
+    /// one leaves them.
+    #[test]
+    fn f01_an_open_menu_keeps_the_page_keys() {
+        use iced::keyboard::{self, Key, key};
+        let view: iced::Element<'_, ()> =
+            iced::widget::container(super::dropdown(&LANGS[..], Some("English"), "", |_| ()))
+                .padding(20)
+                .into();
+        let mut r = shot::renderer();
+        let size = Size::new(400.0, 500.0);
+        let mut ui = iced_runtime::UserInterface::build(view, size, Default::default(), &mut r);
+        let mut clipboard = iced::advanced::clipboard::Null;
+        let mut send = |ui: &mut iced_runtime::UserInterface<'_, _, _, _>, at: Point, event| {
+            let over = iced::mouse::Cursor::Available(at);
+            let (_, status) = ui.update(&[event], over, &mut r, &mut clipboard, &mut vec![]);
+            status[0]
+        };
+        let end = iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: Key::Named(key::Named::End),
+            modified_key: Key::Named(key::Named::End),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        });
+        let at = Point::new(40.0, 36.0);
+        assert_eq!(send(&mut ui, at, end.clone()), iced::event::Status::Ignored);
+        for event in [
+            iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left),
+            iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left),
+        ] {
+            send(&mut ui, at, iced::Event::Mouse(event));
+        }
+        assert_eq!(send(&mut ui, at, end), iced::event::Status::Captured);
+    }
 
     const LANGS: [&str; 6] = ["Arabic", "English", "Japanese", "العربية", "Hindi", "Wolof"];
 

@@ -2134,6 +2134,9 @@ impl Windows {
                     return self.on_chrome(id, chrome::Event::from(caption));
                 }
             }
+            // a page key is Settings' only in Settings' window
+            Msg::Settings(settings::Message::PageKey(at, _))
+                if self.id(Kind::Settings) != Some(at) => {}
             Msg::Settings(msg) => {
                 // A new Widget size takes effect at once: the running config carries it (Settings
                 // saves it with the rest, through its own path below) and every open widget
@@ -3276,6 +3279,11 @@ impl Windows {
                     let page = crate::features::settings::search::PAGE;
                     let by = iced::widget::operation::scroll_by(page, by);
                     return Task::batch([keys, by]);
+                }
+                settings::Outcome::Page(views) => {
+                    let page = crate::features::settings::search::PAGE;
+                    let paged = crate::shared::kit::scroll::paged::<Msg>(page, views);
+                    return Task::batch([keys, iced::advanced::widget::operate(paged)]);
                 }
                 settings::Outcome::Focus(field) => {
                     return Task::batch([keys, iced::widget::operation::focus(field)]);

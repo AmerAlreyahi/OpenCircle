@@ -67,6 +67,9 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
             false => t!(ai_hist_off),
         },
     );
+    if !keyed(state) {
+        return vec![stays, keep];
+    }
     // an AI provider only (the browser has no tools); not asked yet = Off
     let on = state.draft.ai.web_search == Some(true);
     let web = setting_row::row(
@@ -85,10 +88,7 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
             Message::ChatZoom,
         ),
     );
-    match keyed(state) {
-        true => vec![stays, zoom, web, keep],
-        false => vec![stays, keep],
-    }
+    vec![stays, zoom, web, keep]
 }
 
 /// Which of the three setup paths the config is on (`None`: an unreadable value, none chosen).

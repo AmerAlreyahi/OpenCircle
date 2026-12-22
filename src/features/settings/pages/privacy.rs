@@ -63,12 +63,24 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .padding([space::ROW_Y, 0.0])
     };
     let head = |s| sub(Role::CARD_TITLE, s).into();
-    let mut table = column![cells(head(t!(p_h1)), head(t!(p_h2)), head(t!(p_h3)))];
+    // (a hit on a line this state hides marks the table's head)
+    let hidden: Vec<&str> = [SONG, ONLINE, WEB]
+        .iter()
+        .filter(|line| !lines.contains(line))
+        .map(|line| tr(line.0))
+        .collect();
+    let mut table = column![setting_row::found(
+        &hidden,
+        cells(head(t!(p_h1)), head(t!(p_h2)), head(t!(p_h3)))
+    )];
     for (feature, leaves, goes) in lines {
-        table = table.push(divider()).push(cells(
-            text(Role::CONTROL, tr(feature)).into(),
-            sub(Role::NOTE, tr(leaves)).into(),
-            sub(Role::NOTE, tr(goes)).into(),
+        table = table.push(divider()).push(setting_row::found(
+            &[tr(feature)],
+            cells(
+                text(Role::CONTROL, tr(feature)).into(),
+                sub(Role::NOTE, tr(leaves)).into(),
+                sub(Role::NOTE, tr(goes)).into(),
+            ),
         ));
     }
     column![

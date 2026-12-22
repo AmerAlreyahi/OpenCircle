@@ -116,6 +116,30 @@ fn ruled<'a, Message: 'a>(
     ruled_with(content, marked, true)
 }
 
+fn highlight<'a, Message: 'a>(
+    row: iced::widget::Container<'a, Message>,
+) -> iced::widget::Container<'a, Message> {
+    row.id(Id::new(MARKED))
+        .style(|_| iced::widget::container::Style {
+            background: Some(super::themes::c().accent_soft.into()),
+            border: iced::Border::default().rounded(super::tokens::radius::CONTROL),
+            ..Default::default()
+        })
+}
+
+/// A part of a page that is not a `row` (an `indexed` line), drawn marked when the search
+/// hit is one of `titles`.
+pub fn found<'a, Message: 'a>(
+    titles: &[&str],
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let hit = HIGHLIGHT.with(|h| (h.borrow().as_deref()).is_some_and(|t| titles.contains(&t)));
+    match hit {
+        true => highlight(container(content)).into(),
+        false => content.into(),
+    }
+}
+
 fn ruled_with<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     marked: bool,
@@ -130,14 +154,7 @@ fn ruled_with<'a, Message: 'a>(
     };
     let row = container(content).padding([pad_y, 0.0]);
     let row = match marked {
-        true => row
-            .id(Id::new(MARKED))
-            .padding([pad_y, space::GAP])
-            .style(|_| iced::widget::container::Style {
-                background: Some(super::themes::c().accent_soft.into()),
-                border: iced::Border::default().rounded(super::tokens::radius::CONTROL),
-                ..Default::default()
-            }),
+        true => highlight(row.padding([pad_y, space::GAP])),
         false => row,
     };
     match rule {
