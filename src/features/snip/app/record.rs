@@ -409,14 +409,7 @@ impl App {
         self.rec.wave.clear();
         self.rec.player = None;
         self.rec.saved_show = None;
-        let task = Task::batch([closed, self.record_start(audio_only, target)]);
-        if let Some((_, _, w, h)) = region {
-            // what is written (scaled over the encoders' limit, never cut)
-            let v = crate::shared::platform::encode::VideoFmt::of(w & !1, h & !1, 30);
-            self.rec.bar.size = (v.width, v.height);
-            return Task::batch([task, self.record_show(Instant::now())]);
-        }
-        task
+        Task::batch([closed, self.record_start(audio_only, target)])
     }
 
     /// `record_start` as an OS that can (`can_keep_out`) or cannot keep our window out of the capture.
@@ -438,6 +431,12 @@ impl App {
         rec.place = place;
         rec.screen = Rectangle::new(place.logical_origin(), place.size());
         rec.bar = Bar::new(audio_only);
+        // what is written (scaled over the encoders' limit, never cut), before the bar is first
+        // shown: its window is as wide as its words
+        if let Some((_, _, w, h)) = rec.region {
+            let v = crate::shared::platform::encode::VideoFmt::of(w & !1, h & !1, 30);
+            rec.bar.size = (v.width, v.height);
+        }
         // (areas always; an app only where the desktop can name its windows)
         rec.bar.can_hide_app = !audio_only && !platform::capture::window_rect::list().is_empty();
         let mics = platform::audio::devices(platform::audio::Kind::Mic(None)).unwrap_or_default();

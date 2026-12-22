@@ -1760,7 +1760,9 @@ impl Studio {
             Msg::ShowRecordings => Outcome::ShowFolder,
             Msg::Recent(recent, info) => {
                 self.recent_info = info;
-                self.recent = recent;
+                self.recent = (recent.into_iter())
+                    .map(|(path, picture)| (path, start::rounded(&picture)))
+                    .collect();
                 // Settings > Studio > Reopen the last picture: the newest, when none is open
                 match self.reopen(crate::shared::config::current().studio.reopen_last) {
                     Some(p) => {

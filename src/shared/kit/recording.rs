@@ -50,30 +50,32 @@ fn hot(status: button::Status) -> bool {
     matches!(status, button::Status::Hovered | button::Status::Pressed)
 }
 
+/// The Hide button's zone count: its face and the gap after the icon.
+const HIDE_COUNT: Role = mono(11.0, Weight::Semibold);
+const HIDE_COUNT_GAP: f32 = 4.0;
+
 /// The width of `words` as the size and fps readout draws them (mono, 11 px at M).
+#[cfg(test)]
 pub fn meta_width(words: &str) -> f32 {
     let role = mono(11.0, Weight::Medium);
     text::width(words, text::size(role), text::font(role))
 }
 
-/// The Hide button's zone count: its face and the gap after the icon (`hide_button` draws them,
-/// `hide_count_width` measures them).
-const HIDE_COUNT: Role = mono(11.0, Weight::Semibold);
-const HIDE_COUNT_GAP: f32 = 4.0;
-
-/// What a hidden-zone count adds to the Hide button (its gap and the digits).
-pub fn hide_count_width(zones: usize) -> f32 {
-    if zones == 0 {
-        return 0.0;
-    }
-    let role = HIDE_COUNT;
-    len(HIDE_COUNT_GAP) + text::width(&zones.to_string(), text::size(role), text::font(role))
+/// The width `bar` takes with what it holds: its window is that wide, so no empty tray follows
+/// the last group.
+pub fn natural_width<M>(mut bar: Element<'_, M>) -> f32 {
+    use iced::advanced::{layout::Limits, widget::Tree};
+    super::text::load();
+    let renderer = iced::Renderer::new(super::text::ui_font(), iced::Pixels(16.0));
+    let mut tree = Tree::new(bar.as_widget());
+    let limits = Limits::new(iced::Size::ZERO, iced::Size::INFINITE);
+    let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    node.size().width.ceil()
 }
 
-/// The bar: a pill `width` wide of `items` (in the reading direction), 4 px apart.
+/// The bar: a pill of `items` (in the reading direction), 4 px apart, as wide as they are.
 pub fn bar<'a, M: 'a>(
     corners: f32,
-    width: f32,
     held: bool,
     lead: Option<Element<'a, M>>,
     segments: Vec<Vec<Element<'a, M>>>,
@@ -95,7 +97,6 @@ pub fn bar<'a, M: 'a>(
             centred_pad_y(len(BAR_H), len(SIDE) + 2.0 * len(widget_e::ROOM)),
             len(widget_e::TRAY_PAD_X),
         ])
-        .width(width)
         .height(len(BAR_H))
         .center_y(len(BAR_H))
         .into()

@@ -17,6 +17,13 @@ use crate::t;
 
 /// A recent picture's thumbnail, and how many sit in a row.
 const THUMB: (f32, f32) = (176.0, 118.0);
+
+/// A recent's picture with its well's round corners (the CPU renderer does not clip a picture to
+/// them); once, as the list arrives.
+pub(super) fn rounded(picture: &image::Handle) -> image::Handle {
+    let well = iced::Size::new(THUMB.0, THUMB.1);
+    crate::shared::kit::thumb::round_handle(picture, well, radius::TRACK, true)
+}
 const PER_ROW: usize = 4;
 
 /// The recent pictures as big thumbnails with their names (nothing when

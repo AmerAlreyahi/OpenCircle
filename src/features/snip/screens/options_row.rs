@@ -501,9 +501,7 @@ pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
                 true => {
                     vec![iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]); styles.len()]
                 }
-                false => crate::features::snip::annotate::style_swatches(
-                    crate::shared::kit::themes::current().light,
-                ),
+                false => swatches(crate::shared::kit::themes::current().light),
             };
             let pictured = group(
                 styles
@@ -598,4 +596,51 @@ pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
     ]);
     items.append(&mut g);
     Some(dir::row(items).spacing(ROW_SPACING).align_y(Center).into())
+}
+
+/// `annotate::style_swatches` with the picture cell's round corners (the CPU renderer does not
+/// clip a picture to them), cached per light/dark theme.
+fn swatches(light: bool) -> Vec<iced::widget::image::Handle> {
+    use crate::shared::kit::{option_bar, thumb};
+    use std::sync::OnceLock;
+    static LIGHT: OnceLock<Vec<iced::widget::image::Handle>> = OnceLock::new();
+    static DARK: OnceLock<Vec<iced::widget::image::Handle>> = OnceLock::new();
+    let cache = if light { &LIGHT } else { &DARK };
+    cache
+        .get_or_init(|| {
+            let cut = |h| thumb::round_handle(&h, option_bar::PICTURE, option_bar::PICTURE_R, true);
+            let raw = crate::features::snip::annotate::style_swatches(light);
+            raw.into_iter().map(cut).collect()
+        })
+        .clone()
+}
+
+#[cfg(test)]
+mod swatch_tests {
+    use super::swatches as style_swatches;
+
+    /// F-04: a swatch sits in a round-ended cell, so the picture itself has round corners (clipping
+    /// does not round a picture on the CPU renderer).
+    #[test]
+    fn f04_hide_swatches_have_round_corners() {
+        for light in [false, true] {
+            for h in style_swatches(light) {
+                let iced::widget::image::Handle::Rgba {
+                    width,
+                    height,
+                    pixels,
+                    ..
+                } = h
+                else {
+                    unreachable!();
+                };
+                let alpha = |x: u32, y: u32| pixels[((y * width + x) * 4 + 3) as usize];
+                let (r, b) = (width - 1, height - 1);
+                for (x, y) in [(0, 0), (r, 0), (0, b), (r, b)] {
+                    assert_eq!(alpha(x, y), 0);
+                }
+                assert_eq!(alpha(width / 2, height / 2), 255);
+            }
+        }
+    }
 }

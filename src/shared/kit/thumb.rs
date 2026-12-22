@@ -311,6 +311,8 @@ fn build<'a, Message: Clone + 'a>(
     } else {
         container(image(picture).content_fit(ContentFit::ScaleDown))
             .center(Fill)
+            // a picture keeps its square corners: room keeps them inside the well's round ones
+            .padding(2)
             .width(well_size.width)
             .height(well_size.height)
             .style(move |_| container::Style {

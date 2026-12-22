@@ -2115,6 +2115,32 @@ fn a_bar_dragged_with_a_list_open_stays_where_it_was_dropped() {
     assert_eq!(w.record_bar_at(), Some(Point::new(500.0, 450.0)));
 }
 
+/// F-04: the bar is as wide as what it shows; a dragged one keeps its centre when that changes
+/// (ready to recording and back), so it does not jump.
+#[test]
+fn f04_a_dragged_recording_bar_keeps_its_centre_as_its_width_follows_what_it_shows() {
+    use crate::features::snip::screens::record_bar::{Bar, Phase};
+    let screen = Rectangle::new(Point::ORIGIN, Size::new(1280.0, 720.0));
+    let mut w = Windows {
+        record_work: screen,
+        record_spot: Some((300, 200)),
+        ..Windows::default()
+    };
+    let shows = |w: &mut Windows, phase| {
+        let mut bar = Bar::new(false);
+        bar.phase = phase;
+        let width = bar.size().width;
+        let _ = w.show_record_bar(bar, screen, None);
+        (width, w.record_bar_at().unwrap().x + width / 2.0)
+    };
+    let (ready, centre) = shows(&mut w, Phase::Ready);
+    let (live, after) = shows(&mut w, Phase::Recording);
+    assert!(live > ready, "{ready} {live}");
+    assert!((after - centre).abs() <= 1.0, "{centre} {after}");
+    let (_, back) = shows(&mut w, Phase::Ready);
+    assert!((back - centre).abs() <= 1.0, "{centre} {back}");
+}
+
 /// C-01: the recording bar docks beside its area only until the user drags it; a dragged spot
 /// is kept for the session, through closing and opening the bar again.
 #[test]

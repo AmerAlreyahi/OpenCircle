@@ -542,7 +542,11 @@ fn pin_view_with(pin: &Pin, drag_out: bool) -> Element<'_, PinMsg> {
         let drag = drag_out.then(|| chip::drag_out(PinMsg::DragOut, crate::t!(chip_drag)));
         let live = pin.live.as_ref().map(|l| {
             let tool = |glyph, message, label, on| {
-                let button = icon_button::tray_tool(glyph, on, Some(message));
+                let state = State {
+                    active: on,
+                    focused: false,
+                };
+                let button = icon_button::pill_icon(glyph, state, Some(message));
                 hint(button, label, Why::Icon, Side::Bottom)
             };
             row![

@@ -57,7 +57,7 @@ pub fn round_option<'a, Message: Clone + 'a>(
 }
 
 /// The round button whose active state is "on" (`accent_soft` + `accent`): Translate
-/// Original/Glossary, bar Live, Chat Pin.
+/// Original/Glossary, bar Live, Chat Pin, a live pin's click-through.
 pub fn pill_icon<'a, Message: Clone + 'a>(
     glyph: char,
     state: State,
@@ -125,24 +125,6 @@ pub fn quiet_small<'a, Message: Clone + 'a>(
     )
 }
 
-/// A button on a style E tray whose active state is the soft `hover` tint
-/// (the live pin's click-through, `.ib.hov`).
-pub fn tray_tool<'a, Message: Clone + 'a>(
-    glyph: char,
-    active: bool,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    let look = Look {
-        veil: true,
-        ..Look::ROUND
-    };
-    let state = State {
-        active,
-        focused: false,
-    };
-    made(glyph_text(glyph), look, state, on_press)
-}
-
 fn glyph_text<'a>(glyph: char) -> iced::widget::Text<'a> {
     text(glyph).font(FONT).size(len(size::ICON))
 }
@@ -155,8 +137,6 @@ struct Look {
     side: f32,
     accent: bool,
     quiet: bool,
-    /// The active one shows as the hover tint (a tray's `.ib.hov`), not chosen.
-    veil: bool,
 }
 
 impl Look {
@@ -169,7 +149,6 @@ impl Look {
             side: size::ICON_BUTTON,
             accent: false,
             quiet: false,
-            veil: false,
         }
     }
 }
@@ -180,11 +159,11 @@ fn made_style(look: Look, state: State, live: bool, status: button::Status) -> b
         _ => c().text_sub,
     };
     let tile = tile::State {
-        chosen: state.active && !look.accent && !look.veil,
+        chosen: state.active && !look.accent,
         on: state.active && look.accent,
-        open: state.active && look.veil,
         focused: state.focused,
         off: !live,
+        ..tile::State::default()
     };
     tile::plain(tile, half(look.corner), ink, status)
 }
@@ -307,6 +286,45 @@ mod tests {
                 ),
                 vec![3]
             );
+        }
+        themes::set(&SAPPHIRE);
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::*;
+    use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
+
+    /// F-04: a chosen or switched-on button never looks like a hovered one, whichever look it
+    /// has (a live pin's click-through looked exactly like hover).
+    #[test]
+    fn f04_an_active_button_never_looks_like_a_hovered_one() {
+        let (rest, active) = (
+            State::default(),
+            State {
+                active: true,
+                focused: false,
+            },
+        );
+        let pill = Look {
+            accent: true,
+            ..Look::ROUND
+        };
+        let quiet = Look {
+            quiet: true,
+            ..Look::ROUND
+        };
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            for look in [Look::ROUND, Look::SQUARE, pill, quiet] {
+                let fill = |state, status| made_style(look, state, true, status).background;
+                let hover = fill(rest, button::Status::Hovered);
+                for status in [button::Status::Active, button::Status::Hovered] {
+                    assert!(fill(active, status).is_some(), "{}", theme.id);
+                    assert_ne!(fill(active, status), hover, "{}", theme.id);
+                }
+            }
         }
         themes::set(&SAPPHIRE);
     }

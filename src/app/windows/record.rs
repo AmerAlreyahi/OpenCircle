@@ -125,6 +125,14 @@ impl Windows {
         let mut bar = bar;
         self.record_bar_for = Some((screen, area));
         let size = bar_size(&bar);
+        // a dragged bar keeps its centre when what it shows changes its width (a docked one is
+        // docked by its new size)
+        let grew = size.width - self.record_bar_size.width;
+        if let (Some(_), Some((x, _))) = (&self.record_bar, &mut self.record_spot)
+            && !self.bar_drag.moving()
+        {
+            *x -= (grew * self.bar_scale / 2.0).round() as i32;
+        }
         let closed = Size::new(size.width, bar_h());
         if self.record_bar.is_none() && self.record_spot.is_none() {
             // a new bar opens where one was left on this screen

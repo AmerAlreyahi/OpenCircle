@@ -288,6 +288,10 @@ pub fn set_tips(side: iced::widget::tooltip::Position) {
     TIPS.set(side);
 }
 
+/// A picture cell's picture, and the corner it is cut to (`thumb::round_handle`).
+pub const PICTURE: iced::Size = iced::Size::new(24.0, 16.0);
+pub const PICTURE_R: f32 = 5.0;
+
 /// A cell with a small live picture of what it does (Hide's styles); its name is the tooltip, so
 /// the row stays narrow enough for a 1280 px screen.
 pub fn picture_cell<'a, Message: Clone + 'static>(
@@ -296,17 +300,25 @@ pub fn picture_cell<'a, Message: Clone + 'static>(
     on_: bool,
     press: Option<Message>,
 ) -> Element<'a, Message> {
-    let shown = container(iced::widget::image(picture).content_fit(iced::ContentFit::Cover))
-        .width(len(24.0))
-        .height(len(16.0))
-        .clip(true)
+    let (w, h) = (len(PICTURE.width), len(PICTURE.height));
+    // the edge over the picture, on the corners the picture itself was cut to
+    let edge = container(Space::new())
+        .width(w)
+        .height(h)
         .style(|_| container::Style {
             border: Border::default()
-                .rounded(half(4.0))
+                .rounded(half(PICTURE_R))
                 .width(len(1.0))
                 .color(c().divider),
             ..container::Style::default()
         });
+    let shown = iced::widget::stack![
+        iced::widget::image(picture)
+            .content_fit(iced::ContentFit::Cover)
+            .width(w)
+            .height(h),
+        edge
+    ];
     let cell = cell(
         container(shown).center_x(len(PICTURE_CELL)).into(),
         Some(len(PICTURE_CELL)),

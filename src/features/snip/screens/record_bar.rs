@@ -27,10 +27,6 @@ use crate::t;
 
 /// The bar's corners (`.rec`: 26).
 pub const RADIUS: f32 = 26.0;
-/// The bar's width by what it shows, so it does not breathe as the time counts.
-const W_VIDEO: f32 = 598.0;
-const W_AUDIO: f32 = 516.0;
-const W_READY: f32 = 580.0;
 /// The error card's width and the gap under the bar.
 const CARD_W: f32 = 420.0;
 const GAP: f32 = parts::GAP;
@@ -202,30 +198,10 @@ impl Bar {
         }
     }
 
+    /// As wide as what it shows (`parts::natural_width`): the time's slot is fixed, so it does
+    /// not breathe as it counts.
     fn bar_width(&self) -> f32 {
-        let base = match (self.phase, self.audio_only) {
-            (_, true) => len(W_AUDIO),
-            (Phase::Ready, false) => len(W_READY),
-            (_, false) => len(W_VIDEO),
-        };
-        base + self.room() + len(parts::END_EXTRA)
-    }
-
-    /// What the bar needs on top of its table width: a longer "fps" (Arabic's) must fit its pill
-    /// at every size (M included), and at a Widget size other than M the last pill keeps the
-    /// bar's end padding (the parts' roundings differ from M's proportions).
-    fn room(&self) -> f32 {
-        let wide = parts::meta_width;
-        let longer = wide(&self.fps_words()) - wide(&format!("{} fps", self.fps));
-        let rounding = match crate::shared::kit::scale::percent() {
-            100 => 0.0,
-            _ => len(6.0) + (0.04 * len(W_VIDEO)).ceil(),
-        };
-        // (only where the readout is drawn tight: the live bar; the ready bar's has room at M)
-        let tight = !self.audio_only && (self.phase != Phase::Ready || rounding > 0.0);
-        (if tight { longer.max(0.0).ceil() } else { 0.0 })
-            + rounding
-            + parts::hide_count_width(self.zones).ceil()
+        parts::natural_width(self.bar(0.0))
     }
 
     fn menu_rows(&self) -> (usize, usize) {
@@ -395,13 +371,7 @@ impl Bar {
                 segs
             }
         };
-        parts::bar(
-            corners,
-            self.bar_width(),
-            false,
-            Some(grip::small(Msg::Grab)),
-            segments,
-        )
+        parts::bar(corners, false, Some(grip::small(Msg::Grab)), segments)
     }
 
     /// The mic button's tooltip: its state and the device it reads.
@@ -723,22 +693,13 @@ mod tests {
         use crate::shared::config::WidgetSize::{L, M, S, Xl};
         use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
         use crate::shared::widget::scale;
-        for (size, w, h) in [
-            (S, 508.0, 44.0),
-            (M, 598.0, 52.0),
-            (L, 687.0, 60.0),
-            (Xl, 777.0, 68.0),
-        ] {
+        let mut widths = Vec::new();
+        for (size, h) in [(S, 44.0), (M, 52.0), (L, 60.0), (Xl, 68.0)] {
             let got = scale::with(size, || bar(Phase::Recording, false).size());
-            // (M is the table's 598; the others are at least the table's width plus the room
-            // their rounding needs)
             assert_eq!(got.height, h, "{size:?}");
-            assert!(
-                got.width >= w + parts::END_EXTRA
-                    && (size != M || got.width == w + parts::END_EXTRA),
-                "{size:?} {got:?}"
-            );
+            widths.push(got.width);
         }
+        assert!(widths.is_sorted_by(|a, b| a < b), "{widths:?}");
         // with the list open the window grows by the scaled list, not by today's
         let open = |size| {
             let mut b = bar(Phase::Recording, false);
@@ -777,7 +738,7 @@ mod tests {
         for rtl in [false, true] {
             let _ar = rtl.then(arabic);
             for size in [S, M, L, Xl] {
-                for phase in [Phase::Recording, Phase::Paused] {
+                for phase in [Phase::Ready, Phase::Recording, Phase::Paused] {
                     let mut b = bar(phase, false);
                     b.size = (2880, 1800);
                     b.zones = 1;
@@ -785,24 +746,19 @@ mod tests {
                     let spots = scale::with(size, || {
                         shot::texts_at(scale::view(size, || b.view(half(RADIUS))), at)
                     });
-                    let words: Vec<_> = spots
-                        .iter()
-                        .filter(|(_, w)| {
-                            !w.is_empty()
-                                && !w.chars().any(|c| ('\u{e000}'..='\u{f8ff}').contains(&c))
-                        })
-                        .collect();
+                    let words = spots.iter().filter(|(_, w)| !w.is_empty());
                     let end = match rtl {
                         false => words
-                            .iter()
                             .map(|(r, _)| at.width - (r.x + r.width))
                             .fold(f32::MAX, f32::min),
-                        true => words.iter().map(|(r, _)| r.x).fold(f32::MAX, f32::min),
+                        true => words.map(|(r, _)| r.x).fold(f32::MAX, f32::min),
                     };
-                    // tray edge + the bar's end room + the pill's own padding (5 + 10)
-                    let want = scale::with(size, || len(widget_e::END_PAD + widget_e::ROOM + 10.0));
+                    // tray edge + the bar's end room + the pill's room + the readout's own
+                    // padding (8 as a button, before the start; 10 as words)
+                    let pad = if phase == Phase::Ready { 8.0 } else { 10.0 };
+                    let want = scale::with(size, || len(widget_e::END_PAD + widget_e::ROOM + pad));
                     assert!(
-                        end + 0.5 >= want,
+                        (end - want).abs() <= 2.0,
                         "{size:?} rtl={rtl} {phase:?}: {end} of {want}"
                     );
                 }
