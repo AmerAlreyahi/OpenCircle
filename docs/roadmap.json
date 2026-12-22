@@ -571,23 +571,23 @@
         },
         {
           "id": "F-02",
-          "title": "Linux: stopping a recording while GNOME's Share Screen dialog is open leaves the dialog (gate F2)",
-          "status": "todo"
+          "title": "Linux: stopping a recording while GNOME's Share Screen dialog is open leaves the dialog (gate F2). Owner 2026-12-22: 1.0.1 waits for it. On main 2026-12-23 (checked on GNOME Wayland; KDE open)",
+          "status": "in-progress"
         },
         {
           "id": "F-03",
-          "title": "Small leftovers: build.rs stamp rerun on branch commits, the glow image freed with Settings, Snip Ctrl+C missed once in 131 (watch)",
-          "status": "todo"
+          "title": "Small leftovers: build.rs stamp rerun on branch commits, the glow image freed with Settings, Snip Ctrl+C missed once in 131 (watch). Owner 2026-12-22: 1.0.1 waits for it. Build stamp and glow picture on main 2026-12-23; the Ctrl+C miss has no known cause (watch)",
+          "status": "in-progress"
         },
         {
           "id": "B-07",
-          "title": "Carried from 0.6.3: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later",
-          "status": "todo"
+          "title": "Carried from 0.6.3: Linux crash-leftover MP4 only ~2 s readable (old, also 0.6.2); own design later. Owner 2026-12-22: 1.0.1 waits for it",
+          "status": "in-progress"
         },
         {
           "id": "B-08",
           "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16",
-          "status": "todo"
+          "status": "in-progress"
         },
         {
           "id": "B-09",
@@ -611,7 +611,7 @@
         },
         {
           "id": "A-01",
-          "title": "Touch button that opens Circle to Search, for tablets and convertibles without a keyboard (public #168). Owner 2026-12-22: Windows 10/11 and Linux X11 get the floating button, off by default; every platform gets a \"Circle to Search\" launcher entry to pin (the answer on Wayland). Later: the button on Wayland (KDE first), showing it by itself in tablet mode",
+          "title": "Touch button that opens Circle to Search, for tablets and convertibles without a keyboard (public #168). Owner 2026-12-22: Windows 10/11 and Linux X11 get the floating button (tap = six slices, design C2 with the Bloom motion, hold = Circle to Search), off by default; every platform gets a \"Circle to Search\" launcher entry to pin (the answer on Wayland). Later: the button on Wayland (KDE first), showing it by itself in tablet mode",
           "status": "in-progress"
         },
         {
@@ -631,8 +631,8 @@
         },
         {
           "id": "B-13",
-          "title": "Arabic: the record bar's \"no microphone\" card is squeezed (older than the languages work)",
-          "status": "todo"
+          "title": "Arabic: the record bar's \"no microphone\" card is squeezed (older than the languages work). On main 2026-12-22 (with S-01)",
+          "status": "in-progress"
         },
         {
           "id": "F-05",
