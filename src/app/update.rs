@@ -377,12 +377,14 @@ impl App {
             Message::Grabbed(n) => self.grabbed(n),
             Message::CaptureTimedOut(n) if self.capturing == Some(n) => {
                 self.grabbing = false;
-                // as a grab that failed: the error card says so, nothing waits on
-                let why = format!(
-                    "no screenshot after {} s; try again",
+                crate::log!(
+                    "capture failed: no screenshot after {} s; try again",
                     CAPTURE_TIMEOUT.as_secs()
                 );
-                let said = self.open(Instant::now(), Err(CaptureError::Failed(why)));
+                // as a grab that failed (with no words of the system's): the error card
+                // says so, nothing waits on
+                let none = CaptureError::Failed(String::new());
+                let said = self.open(Instant::now(), Err(none));
                 Task::batch([said, self.grab_over(Some(n))])
             }
             // cancelled, or opened by a grab that then died or never answered: it is over
