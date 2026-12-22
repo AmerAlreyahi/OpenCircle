@@ -763,7 +763,8 @@ pub fn labelled_width_padded(label: &str, side: f32) -> f32 {
         super::text::size(Role::CONTROL),
         super::text::font(Role::CTA),
     );
-    (2.0 * side + size::ICON_SMALL + space::GAP + words).ceil()
+    let len = super::scale::len;
+    (2.0 * len(side) + len(size::ICON_SMALL) + space::GAP + words).ceil()
 }
 
 /// A section that opens in place (the What's new card's Fixes): a chevron

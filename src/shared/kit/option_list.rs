@@ -333,9 +333,18 @@ pub fn floating_menu_width<'a, Message: 'a>(
     width: f32,
     items: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
+    floating_menu_fitted(len(width), items)
+}
+
+/// `floating_menu_width` of a width already at the widget size (`menu_fit` of
+/// `len(base)`), which must not be scaled a second time.
+pub fn floating_menu_fitted<'a, Message: 'a>(
+    width: f32,
+    items: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
     frame(column(items))
         .padding(len(widget_e::MENU_PAD))
-        .width(len(width))
+        .width(width)
         .into()
 }
 

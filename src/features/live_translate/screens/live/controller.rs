@@ -60,7 +60,11 @@ fn chip_w() -> f32 {
         t!(c_cancel),
     ]
     .iter()
-    .map(|w| (crate::shared::kit::text::width(w, size, face) + 2.0 * len(CELL_PAD)).ceil())
+    .map(|w| {
+        // the button's own padding is 8 px at every widget size
+        let pad = len(CELL_PAD).max(CELL_PAD);
+        (crate::shared::kit::text::width(w, size, face) + 2.0 * pad).ceil()
+    })
     .fold(len(CHIP_WIDTH), f32::max)
 }
 
@@ -442,14 +446,22 @@ mod tests {
     /// L-01: its buttons grow with their words.
     #[test]
     fn l01_the_controller_is_readable_in_every_language() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
         let bad = crate::shared::kit::testing::every_language(|| {
-            let mut c = Controller::new("auto", "ar", true);
-            let mut bad = crate::shared::kit::testing::shot::unreadable(|| c.view(), c.size());
-            c.ask("English", 117_600_822);
-            bad.extend(crate::shared::kit::testing::shot::unreadable(
-                || c.view(),
-                c.size(),
-            ));
+            let mut bad = Vec::new();
+            for size in [S, M, L, Xl] {
+                crate::shared::widget::scale::with(size, || {
+                    let mut c = Controller::new("auto", "ar", true);
+                    let mut found =
+                        crate::shared::kit::testing::shot::unreadable(|| c.view(), c.size());
+                    c.ask("English", 117_600_822);
+                    found.extend(crate::shared::kit::testing::shot::unreadable(
+                        || c.view(),
+                        c.size(),
+                    ));
+                    bad.extend(found.into_iter().map(|f| format!("{size:?} {f}")));
+                });
+            }
             bad
         });
         assert!(bad.is_empty(), "{bad:#?}");

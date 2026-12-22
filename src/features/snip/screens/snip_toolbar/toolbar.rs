@@ -432,7 +432,7 @@ fn pin_panel(e: &Annotator) -> Element<'_, Message> {
 /// rows; a dimmed row says why in its tooltip) and its size.
 pub fn area_menu(e: &Annotator) -> (Element<'_, Message>, Size) {
     use crate::shared::kit::option_list::{
-        floating_item_when, floating_menu_height, floating_menu_width, floating_separator,
+        floating_item_when, floating_menu_fitted, floating_menu_height, floating_separator,
     };
     let rows = area_rows(e);
     let words = (rows.iter()).map(|r| (tr(r.name), r.caps.join("+")));
@@ -462,7 +462,7 @@ pub fn area_menu(e: &Annotator) -> (Element<'_, Message>, Size) {
             None => row,
         });
     }
-    (floating_menu_width(width, items), size)
+    (floating_menu_fitted(width, items), size)
 }
 
 /// The area menu's hairline goes before its text rows (after Copy, Save, Pin, Studio).
@@ -2527,31 +2527,40 @@ mod tests {
         themes::set(&SAPPHIRE);
     }
 
-    /// L-01: the toolbar with "Add step N", More and the area menu.
+    /// L-01: the toolbar with "Add step N", More and the area menu, at every widget size.
     #[test]
     fn l01_the_toolbar_and_its_menus_are_readable_in_every_language() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
         let bad = crate::shared::kit::testing::every_language(|| {
-            let mut steps = editor();
-            steps.steps = Some(11);
-            let mut bad =
-                crate::shared::kit::testing::shot::unreadable(|| view(&steps), size_for(&steps));
-            steps.updating = Some(11);
-            bad.extend(crate::shared::kit::testing::shot::unreadable(
-                || view(&steps),
-                size_for(&steps),
-            ));
-            let mut e = editor();
-            e.update(Message::Menu(Menu::More));
-            bad.extend(crate::shared::kit::testing::shot::unreadable(
-                || more_panel(&e),
-                iced::Size::new(400.0, 600.0),
-            ));
-            let e = editor();
-            let size = area_menu(&e).1;
-            bad.extend(crate::shared::kit::testing::shot::unreadable(
-                || area_menu(&e).0,
-                size,
-            ));
+            let mut bad = Vec::new();
+            for size in [S, M, L, Xl] {
+                crate::shared::widget::scale::with(size, || {
+                    let mut steps = editor();
+                    steps.steps = Some(11);
+                    let mut found = crate::shared::kit::testing::shot::unreadable(
+                        || view(&steps),
+                        size_for(&steps),
+                    );
+                    steps.updating = Some(11);
+                    found.extend(crate::shared::kit::testing::shot::unreadable(
+                        || view(&steps),
+                        size_for(&steps),
+                    ));
+                    let mut e = editor();
+                    e.update(Message::Menu(Menu::More));
+                    found.extend(crate::shared::kit::testing::shot::unreadable(
+                        || more_panel(&e),
+                        iced::Size::new(600.0, 900.0),
+                    ));
+                    let e = editor();
+                    let menu = area_menu(&e).1;
+                    found.extend(crate::shared::kit::testing::shot::unreadable(
+                        || area_menu(&e).0,
+                        menu,
+                    ));
+                    bad.extend(found.into_iter().map(|f| format!("{size:?} {f}")));
+                });
+            }
             bad
         });
         assert!(bad.is_empty(), "{bad:#?}");
