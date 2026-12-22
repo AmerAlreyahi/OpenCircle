@@ -1460,6 +1460,17 @@ fn long_capture_shows_its_picture_and_hint_before_any_scroll() {
         let hint = long.hint_spot(app.o.screen, bar);
         let hint = hint.unwrap_or_else(|| panic!("the hint shows at y {y}"));
         assert!(hint.x + 1.0 < area.x && hint.y >= 0.0, "{hint:?}");
+        // B-11: the size chip follows the page as it grows (the area's width)
+        let long_px = |app: &App| app.o.edit.as_ref().unwrap().annotator.long_px;
+        let (width, _) = long_px(&app).expect("the page's size while capturing");
+        let grown = Update {
+            height: 6236,
+            full: false,
+            lost: false,
+            preview: None,
+        };
+        let _ = app.update(Message::Snip(pick::Msg::Progress(grown)));
+        assert_eq!(long_px(&app), Some((width, 6236)));
         // cancelled: back to the picked area, the toolbar docked on it again
         let _ = app.update(Message::Escape);
         let _ = app.update(Message::Snip(pick::Msg::Done(Ok(Crop {
@@ -1468,6 +1479,7 @@ fn long_capture_shows_its_picture_and_hint_before_any_scroll() {
             rgba: vec![0; 4],
         }))));
         assert!(app.scroll().is_none() && app.o.bar_left.is_none());
+        assert_eq!(long_px(&app), None, "the picked area's size again");
         assert!(app.long_bar().intersects(&area), "docked inside again");
     }
 }

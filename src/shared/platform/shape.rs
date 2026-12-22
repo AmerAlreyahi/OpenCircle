@@ -60,7 +60,6 @@ pub fn corner(max: f32, w: f32, h: f32) -> f32 {
 /// A `w` x `h` rounded rectangle of corner radius `r` (pixels) as `(x, y, w, h)`
 /// bands: one rectangle per corner row, one for the straight middle.
 // ponytail: hard (aliased) edge; X11 without a compositor has no better.
-#[cfg(any(target_os = "linux", test))]
 pub fn round_rect(w: u32, h: u32, r: u32) -> Vec<(i32, i32, u32, u32)> {
     let r = r.min(w / 2).min(h / 2);
     let mut bands = Vec::new();
@@ -269,9 +268,10 @@ pub fn kept_right(old: Edges, new: Edges) -> Option<(Edges, Edges)> {
     ))
 }
 
-/// A `w` x `h` window less `hole`, but with `keep` (bars over the hole) as
-/// rectangles: the bands above, below, left and right of the hole, then `keep`.
-pub fn holed(w: u32, h: u32, hole: Px, keep: &[Px]) -> Vec<Px> {
+/// A `w` x `h` window less `hole`, but with `keep` (bars over the hole, each
+/// with its corner radius: a bar's round ends keep no square of the window
+/// behind them): the bands above, below, left and right of the hole, then `keep`.
+pub fn holed(w: u32, h: u32, hole: Px, keep: &[(Px, u32)]) -> Vec<Px> {
     let (wi, hi) = (w as i32, h as i32);
     let (x0, y0) = (hole.0.clamp(0, wi), hole.1.clamp(0, hi));
     let (x1, y1) = (
@@ -287,14 +287,18 @@ pub fn holed(w: u32, h: u32, hole: Px, keep: &[Px]) -> Vec<Px> {
     (bands.into_iter())
         .filter(|b| b.2 > 0 && b.3 > 0)
         .map(|(x, y, w, h)| (x, y, w as u32, h as u32))
-        .chain(keep.iter().copied().filter(|k| k.2 > 0 && k.3 > 0))
+        .chain(keep.iter().flat_map(|&((x, y, w, h), r)| {
+            (round_rect(w, h, r).into_iter())
+                .filter(|b| b.2 > 0 && b.3 > 0)
+                .map(move |(bx, by, bw, bh)| (x + bx, y + by, bw, bh))
+        }))
         .collect()
 }
 
 /// Shapes the window behind `handle` to `holed`: clicks and the wheel in the
 /// hole reach the window under it (Snip's long capture). `Ok` also where
 /// nothing can be cut (Wayland).
-pub fn hole(handle: RawWindowHandle, hole: Px, keep: &[Px]) -> Result<(), String> {
+pub fn hole(handle: RawWindowHandle, hole: Px, keep: &[(Px, u32)]) -> Result<(), String> {
     match handle {
         #[cfg(windows)]
         RawWindowHandle::Win32(h) => win::rects(h.hwnd.get(), |w, h| {
@@ -1332,7 +1336,7 @@ mod tests {
             (r.iter())
                 .any(|&(x, y, w, h)| px >= x && py >= y && px < x + w as i32 && py < y + h as i32)
         };
-        let bands = holed(100, 80, (20, 10, 50, 40), &[(30, 40, 20, 5)]);
+        let bands = holed(100, 80, (20, 10, 50, 40), &[((30, 40, 20, 5), 0)]);
         assert_eq!(area(&bands[..4]), 100 * 80 - 50 * 40);
         assert!(!inside(&bands, (20, 10)) && !inside(&bands, (69, 49)));
         assert!(inside(&bands, (19, 10)) && inside(&bands, (70, 49)) && inside(&bands, (20, 50)));
@@ -1343,6 +1347,20 @@ mod tests {
             holed(100, 80, (-5, 0, 200, 10), &[]),
             vec![(0, 10, 100, 70)]
         );
+    }
+
+    /// B-11: a bar kept over the hole is cut to its round ends, not its square.
+    #[test]
+    fn b11_a_bar_kept_over_the_hole_is_cut_to_its_round_ends() {
+        let bands = holed(400, 300, (0, 0, 400, 300), &[((100, 50, 200, 40), 20)]);
+        let inside = |px: i32, py: i32| {
+            (bands.iter())
+                .any(|&(x, y, w, h)| px >= x && py >= y && px < x + w as i32 && py < y + h as i32)
+        };
+        for corner in [(100, 50), (299, 50), (100, 89), (299, 89)] {
+            assert!(!inside(corner.0, corner.1), "{corner:?} stays");
+        }
+        assert!(inside(101, 70) && inside(298, 70) && inside(200, 50) && inside(200, 89));
     }
 
     /// #126: DefWindowProc must get WM_NCACTIVATE with lParam -1 (no caption

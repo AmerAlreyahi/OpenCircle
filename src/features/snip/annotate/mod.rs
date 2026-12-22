@@ -761,6 +761,8 @@ pub struct Annotator {
     /// A long capture of the area is running: the toolbar keeps only what
     /// finishes it (Copy, Save, Pin, Share, close); the rest is dimmed.
     pub capturing: bool,
+    /// Long capture's page so far, physical px: the size chip's, while it runs.
+    pub long_px: Option<(u32, u32)>,
     /// Window and control rectangles (image px) the live area's edges snap to
     /// while it is dragged (the host sets them; none on Wayland).
     pub edges: Vec<Rectangle>,
@@ -966,6 +968,7 @@ impl Annotator {
             ctrl_hint: false,
             ctrl_armed: false,
             capturing: false,
+            long_px: None,
             lock: None,
             blur_size: saved.blur_size,
             blur_cell: saved.blur_cell.unwrap_or(Width::Medium),

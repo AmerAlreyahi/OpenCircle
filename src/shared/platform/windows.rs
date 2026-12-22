@@ -671,7 +671,7 @@ fn activation<T: Send + 'static>(id: window::Id, on: bool) -> Task<T> {
 pub fn hole<T: Send + 'static>(
     id: window::Id,
     hole: iced::Rectangle,
-    keep: Vec<iced::Rectangle>,
+    keep: Vec<(iced::Rectangle, f32)>,
     scale: f32,
 ) -> Task<T> {
     forget_floating(id);
@@ -685,7 +685,9 @@ pub fn hole<T: Send + 'static>(
         (x0, y0, (x1 - x0).max(0) as u32, (y1 - y0).max(0) as u32)
     };
     window::run(id, move |w| {
-        let keep: Vec<_> = keep.into_iter().map(px).collect();
+        let keep: Vec<_> = (keep.into_iter())
+            .map(|(r, corner)| (px(r), (corner * scale).round() as u32))
+            .collect();
         if let Ok(handle) = w.window_handle()
             && let Err(e) = super::shape::hole(handle.as_raw(), px(hole), &keep)
         {

@@ -704,13 +704,21 @@ fn hint_at(
     })
 }
 
+/// What long capture keeps of its window over the area: the toolbar (round
+/// ends, as it is drawn: `radius::FULL`) where it lies over `area`, and the
+/// small picture (square). Each with its corner radius.
+pub fn kept(area: Rectangle, bar: Rectangle, picture: Option<Rectangle>) -> Vec<(Rectangle, f32)> {
+    let bar = Some((bar, bar.height / 2.0)).filter(|(b, _)| b.intersects(&area));
+    bar.into_iter().chain(picture.map(|r| (r, 0.0))).collect()
+}
+
 /// `3,240 px`.
 pub fn px(height: u32) -> String {
     format!("{} px", group(height))
 }
 
 /// `3240` as `3,240`.
-fn group(n: u32) -> String {
+pub fn group(n: u32) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -1168,5 +1176,21 @@ mod tests {
         assert_eq!(parts[1].1, crate::shared::kit::tokens::radius::DROPDOWN);
         let parts = popup_parts(POPUP_PANEL, Size::ZERO, false, false, false);
         assert_eq!(parts, vec![(Rectangle::with_size(POPUP_PANEL), parts[0].1)]);
+    }
+
+    /// B-11: over the area the bar is kept with its round ends (half its
+    /// height), the picture square; beside the area the bar is not kept.
+    #[test]
+    fn b11_the_kept_bar_has_round_ends() {
+        let area = Rectangle::new(Point::new(0.0, 0.0), Size::new(1920.0, 1080.0));
+        let bar = Rectangle::new(Point::new(600.0, 900.0), Size::new(700.0, 52.0));
+        let picture = Rectangle::new(Point::new(1600.0, 12.0), Size::new(282.0, 600.0));
+        assert_eq!(kept(area, bar, None), vec![(bar, 26.0)]);
+        assert_eq!(
+            kept(area, bar, Some(picture)),
+            vec![(bar, 26.0), (picture, 0.0)]
+        );
+        let beside = Rectangle::new(Point::new(2000.0, 0.0), Size::new(700.0, 52.0));
+        assert_eq!(kept(area, beside, None), vec![]);
     }
 }

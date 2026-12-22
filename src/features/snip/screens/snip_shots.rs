@@ -297,10 +297,11 @@ fn long(height: u32, full: bool) -> App {
         .collect();
     let mut st = crate::features::snip::capture::stitch::Stitcher::new(w as u32, tall as u32);
     st.push(&page);
-    let (rgba, width, height) = st.whole(room.width as u32, room.height as u32);
+    // (not `height`: the page is taller than its picture)
+    let (rgba, width, scaled) = st.whole(room.width as u32, room.height as u32);
     let preview = Crop {
         width,
-        height,
+        height: scaled,
         rgba,
     };
     let first = Update {

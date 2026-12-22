@@ -17,6 +17,7 @@ use crate::features::circle::screens::bar::geometry as bar;
 use crate::features::snip::annotate::{
     Annotator, Group, Menu, Message, PRESETS, ScreenTool, Tool, ToolInfo, dragout, info,
 };
+use crate::features::snip::screens::long_capture;
 use crate::features::snip::snip_more::{self, Read, Row};
 use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::dir;
@@ -595,7 +596,11 @@ fn build(
 
     // Segment 0: drag grip + size pill
     let px = e.doc.view().size();
-    let label = format!("{} × {}", px.width.round(), px.height.round());
+    // (a long capture: the page captured so far, not the area's first screen)
+    let label = match e.long_px {
+        Some((w, h)) => format!("{w} × {}", long_capture::group(h)),
+        None => format!("{} × {}", px.width.round(), px.height.round()),
+    };
     let chip = match dragout::SUPPORTED && idle {
         true => hinted(
             chip::size_pill(label, e.area_held(), Message::DragOut),
@@ -1536,6 +1541,28 @@ mod tests {
         // a long capture running: the toolbar alone
         e.capturing = true;
         assert!(options_row(&e, 4000.0).is_none());
+    }
+
+    /// B-11: while a long capture runs the size chip is the page captured so far,
+    /// on one line inside its segment, at every widget size and a very tall page.
+    #[test]
+    fn b11_the_size_chip_is_the_page_captured_so_far() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        let mut e = editor();
+        e.capturing = true;
+        e.long_px = Some((3440, 32_768));
+        for size in [S, M, L, Xl] {
+            scale::with(size, || {
+                let at = size_for(&e);
+                let spots =
+                    crate::shared::kit::testing::shot::texts_at(scale::view(size, || view(&e)), at);
+                let label = spots.iter().find(|(_, w)| w.contains('×'));
+                let (spot, words) = label.expect("the size chip");
+                assert_eq!(words, "3440 × 32,768", "{size:?}");
+                assert!(spot.width < len(CHIP_W), "{size:?}: {spot:?}");
+                assert!(spot.x + spot.width < len(bar::HANDLE) * 2.0 + len(CHIP_W) + 24.0);
+            });
+        }
     }
 
     /// C4-3: the row never delays the copy: Copy works with any tool picked,

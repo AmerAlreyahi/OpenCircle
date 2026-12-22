@@ -83,6 +83,7 @@ impl App {
                 }
                 if let Some(edit) = &mut o.edit {
                     edit.annotator.capturing = false;
+                    edit.annotator.long_px = None;
                 }
                 let crop = match stitched {
                     Ok(crop) if crop.height > 0 && !long.cancelled() => crop,
@@ -594,23 +595,27 @@ impl App {
     ) -> Task<Message> {
         let on = self.long_on();
         let bar = self.long_bar_on(&on);
-        let Purpose::Snip(snip) = &mut self.o.purpose else {
+        let o = &mut *self.o;
+        let Purpose::Snip(snip) = &mut o.purpose else {
             return Task::none();
         };
         let Some(long) = &mut snip.scroll else {
             return Task::none();
         };
+        let height = update.height;
         long.update(update);
+        if let Some(px) = (o.edit.as_mut()).and_then(|e| e.annotator.long_px.as_mut()) {
+            px.1 = height;
+        }
         let picture = long.over_area(on.work, bar);
         if picture == long.cut {
             return Task::none();
         }
         long.cut = picture;
-        let keep = [Some(bar).filter(|b| b.intersects(&long.area)), picture];
         windows::hole(
             on.window,
             long.area,
-            keep.into_iter().flatten().collect(),
+            long_capture::kept(long.area, bar, picture),
             on.place.scale,
         )
         .map(Message::Windows)
@@ -679,6 +684,7 @@ impl App {
         snip.scroll = Some(long);
         if let Some(edit) = &mut o.edit {
             edit.annotator.capturing = true;
+            edit.annotator.long_px = Some((region.2, region.3));
             edit.annotator.focus = None;
             edit.annotator.menu = None;
         }
@@ -704,7 +710,7 @@ impl App {
             .chain(windows::hole(
                 window,
                 area,
-                keep.into_iter().collect(),
+                long_capture::kept(area, bar, None),
                 scale,
             ))
             .map(Message::Windows);
