@@ -254,11 +254,6 @@ pub fn label<'a>(label: impl text::IntoFragment<'a>) -> iced::widget::Text<'a> {
         .line_height(1.5)
 }
 
-/// `.oc-btn` at its own size (6x13 px, radius 9, `label`'s 12 px / 500):
-/// `elevated` with its edge, lighter under the cursor; `accent` (a card's
-/// primary action, `.oc-model-primary`) the accent with the window's colour
-/// as text, 600, brighter under the cursor. A 2 px inset edge while pressed;
-/// no `on_press` = dimmed (`opacity .45`), same size and place.
 /// `regular` with round ends, in a floating bar's group.
 pub fn regular_round<'a, Message: Clone + 'a>(
     label: &'a str,
@@ -268,6 +263,11 @@ pub fn regular_round<'a, Message: Clone + 'a>(
     regular_at(label, accent, radius::FULL, on_press)
 }
 
+/// `.oc-btn` at its own size (6x13 px, radius 9, `label`'s 12 px / 500):
+/// `elevated` with its edge, lighter under the cursor; `accent` (a card's
+/// primary action, `.oc-model-primary`) the accent with the window's colour
+/// as text, 600, brighter under the cursor. A 2 px inset edge while pressed;
+/// no `on_press` = dimmed (`opacity .45`), same size and place.
 pub fn regular<'a, Message: Clone + 'a>(
     label: &'a str,
     accent: bool,
@@ -607,8 +607,8 @@ fn compact_with<'a, Message: Clone + 'a>(
                     ..tile::State::default()
                 };
                 let mut style = tile::plain(state, half(radius::FULL), c().text, status);
-                if focused && !tile::pressed(status) {
-                    style.border = style.border.width(1.0).color(c().accent);
+                if focused {
+                    style.border = style.border.width(tile::RING).color(c().accent);
                 }
                 style
             }),
@@ -621,8 +621,8 @@ fn compact_with<'a, Message: Clone + 'a>(
 /// A toolbar's action (Snip's Copy and Save, icon-only, owner 2026-11-02): a
 /// 16 px glyph, `size::ICON_BUTTON` square, radius 9. `Accent` = the primary
 /// (accent fill, `themes::on` glyph), else `Elevated` (`elevated`, its edge).
-/// Tab's `focused`: an `accent_soft` fill (Elevated) or a 3 px `accent_soft`
-/// ring (Accent); never a white ring.
+/// Tab's `focused`: a 2 px ring (`accent`; on the accent fill `tile::ring_on`), with an
+/// `accent_soft` fill (Elevated); never a white ring.
 pub fn tool<'a, Message: Clone + 'a>(
     glyph: char,
     kind: Kind,
@@ -632,12 +632,14 @@ pub fn tool<'a, Message: Clone + 'a>(
     let content = text(glyph)
         .font(super::icon::FONT)
         .size(super::scale::len(size::ICON));
-    tooled_corner(
+    let side = super::scale::len(size::ICON_BUTTON);
+    tooled_box(
         content,
-        size::ICON_BUTTON,
+        side,
+        (side, super::scale::half(radius::FULL)),
         kind,
+        false,
         focused,
-        radius::FULL,
         on_press,
     )
 }
@@ -877,7 +879,7 @@ fn tooled_box<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use iced_button::Status;
     let live = on_press.is_some();
-    super::focus::press(
+    let stop = super::focus::press(
         iced_button(container(content).center(Fill))
             .width(width)
             .height(height)
@@ -901,8 +903,9 @@ fn tooled_box<'a, Message: Clone + 'a>(
                     _ => c().text,
                 };
                 let (width, edge) = match () {
+                    _ if focused && accent => (tile::RING, tile::ring_on(c().accent)),
+                    _ if focused => (tile::RING, c().accent),
                     _ if live && status == Status::Pressed => (2.0, c().widget),
-                    _ if accent && focused => (3.0, tile::tint()),
                     _ if accent || veil => (0.0, c().accent),
                     _ => (1.0, c().elevated_border),
                 };
@@ -915,8 +918,11 @@ fn tooled_box<'a, Message: Clone + 'a>(
             }),
         corner,
         on_press,
-    )
-    .into()
+    );
+    match kind {
+        Kind::Accent => stop.on_fill(c().accent).into(),
+        _ => stop.into(),
+    }
 }
 
 /// Shared background and foreground colours for elevated buttons (one source of truth).

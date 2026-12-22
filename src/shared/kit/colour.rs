@@ -3,6 +3,7 @@
 //! the colour as an 18 px dot (`accent` edge while its picker is open), and
 //! the picker itself is `colour_picker`. `recent`: the screen colour
 //! picker's last colours, the picker's dots in one row.
+use super::scale::{half, len};
 use super::tile;
 use iced::widget::{Space, button, container, row};
 use iced::{Border, Color, Element, Fill};
@@ -84,15 +85,15 @@ fn swatch_face<'a, Message: Clone + 'a>(
         Some(_) => colour,
         None => colour.scale_alpha(0.4),
     };
-    let corner = if floating {
-        radius::FULL
-    } else {
-        radius::CONTROL
+    // Snip's (floating) follows the Widget size; the Studio's and Settings' don't
+    let (side, dot, corner) = match floating {
+        true => (len(size::ICON_BUTTON), len(DOT_E), half(radius::FULL)),
+        false => (size::ICON_BUTTON, DOT, radius::CONTROL),
     };
     super::focus::press(
-        button(container(mark(colour, if floating { DOT_E } else { DOT })).center(Fill))
-            .width(size::ICON_BUTTON)
-            .height(size::ICON_BUTTON)
+        button(container(mark(colour, dot)).center(Fill))
+            .width(side)
+            .height(side)
             .padding(0)
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -112,11 +113,7 @@ fn swatch_face<'a, Message: Clone + 'a>(
                     ..button::Style::default()
                 }
             }),
-        if floating {
-            radius::TRACK
-        } else {
-            radius::FULL
-        },
+        corner,
         on_press,
     )
     .into()

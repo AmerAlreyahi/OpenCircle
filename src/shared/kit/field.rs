@@ -251,7 +251,7 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
                 let (fill, ink) = match (ready, hot) {
                     (true, _) => (c().accent, super::themes::on(c().accent)),
                     (false, true) => (tile::tint(), c().accent),
-                    (false, false) => (tile::hover(), c().text_muted),
+                    (false, false) => (tile::veil(), c().text_muted),
                 };
                 button::Style {
                     background: Some(fill.into()),
@@ -313,7 +313,7 @@ pub fn pair<'a, Message: 'a>(
 fn slot_edge(focused: bool) -> Border {
     Border::default()
         .rounded(half(radius::FULL))
-        .width(len(1.0))
+        .width(len(if focused { tile::RING } else { 1.0 }))
         .color(match focused {
             true => c().accent,
             false => iced::Color::TRANSPARENT,

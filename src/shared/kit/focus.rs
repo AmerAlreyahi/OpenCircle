@@ -142,7 +142,7 @@ impl operation::Focusable for State {
     }
 }
 
-/// The soft background over `bounds` (a control of corner `radius`), while
+/// The soft background and 2 px accent ring over `bounds` (a control of corner `radius`), while
 /// the keyboard leads: the theme's `accent_soft`, a little stronger than hover
 /// (the overlay bar's Tab focus looks the same). On a control filled with a
 /// colour (`Stop::on_fill`: a call to action) the accent would not show: its
@@ -155,7 +155,10 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
     renderer.fill_quad(
         renderer::Quad {
             bounds,
-            border: Border::default().rounded(radius),
+            border: Border::default()
+                .rounded(radius)
+                .width(tile::RING)
+                .color(fill.map_or_else(|| super::themes::c().accent, tile::ring_on)),
             ..renderer::Quad::default()
         },
         match fill {

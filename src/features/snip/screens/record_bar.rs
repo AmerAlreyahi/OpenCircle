@@ -198,8 +198,8 @@ impl Bar {
         }
     }
 
-    /// As wide as what it shows (`parts::natural_width`): the time's slot is fixed, so it does
-    /// not breathe as it counts.
+    /// As wide as what it shows (`parts::natural_width`): the time's slot and the Record
+    /// button's are fixed, so it does not breathe as it counts, up or down.
     fn bar_width(&self) -> f32 {
         parts::natural_width(self.bar(0.0))
     }
@@ -279,6 +279,7 @@ impl Bar {
                                 Some(1) => "1",
                                 _ => t!(rec_record),
                             },
+                            t!(rec_record),
                             Msg::Record,
                         ),
                         tip(
@@ -1254,6 +1255,28 @@ mod tests {
                     crate::shared::kit::testing::shot::unreadable(|| b.view(RADIUS), b.size())
                 })
                 .collect()
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The bar never moves or resizes through the countdown: one slot for Record and 3, 2, 1.
+    #[test]
+    fn f04_the_bar_keeps_its_width_through_the_countdown() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            for size in [85, 100, 115, 130] {
+                let widths = crate::shared::kit::scale::scoped(size, || {
+                    [None, Some(3), Some(2), Some(1)].map(|count| {
+                        let mut bar = Bar::new(false);
+                        bar.count = count;
+                        bar.size().width
+                    })
+                });
+                if widths.iter().any(|w| *w != widths[0]) {
+                    bad.push(format!("{size}%: {widths:?}"));
+                }
+            }
+            bad
         });
         assert!(bad.is_empty(), "{bad:#?}");
     }

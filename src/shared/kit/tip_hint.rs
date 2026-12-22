@@ -7,7 +7,8 @@ use iced::{Center, Element, Size};
 
 use super::button::{Kind, button};
 use super::dir;
-use super::icon_button::quiet_close;
+use super::icon::Icon;
+use super::icon_button::quiet_small;
 use super::key_hint::{cap, cap_width};
 use super::surface::{Join, segment_card, tray};
 use super::text::{self as kit_text, font, sub, text};
@@ -74,7 +75,7 @@ fn segments(runs: &[Run<'_>], words: Words<'_>) -> (f32, f32) {
     let actions = 2.0 * widget_e::ROOM
         + action_width(words.got_it)
         + action_width(words.dont_show)
-        + widget_e::QUIET_X
+        + widget_e::STRIP_HEAD_BTN
         + 2.0 * widget_e::SEGMENT_GAP;
     (message, actions)
 }
@@ -136,7 +137,8 @@ pub fn view<'a, Message: Clone + 'a>(
         dir::row([
             word(words.got_it, true, got_it),
             word(words.dont_show, false, dont_show),
-            quiet_close(false, Some(close)),
+            // small: it fits the 32 px segment
+            quiet_small(Icon::Close.glyph(), false, Some(close)),
         ])
         .spacing(widget_e::SEGMENT_GAP)
         .padding(iced::Padding::new(widget_e::ROOM).top(0).bottom(0))

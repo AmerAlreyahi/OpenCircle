@@ -436,7 +436,7 @@ fn size_face<'a, Message: 'a>(
     .center_y(height)
     .style(move |_| {
         let (fill, width, edge) = match hot {
-            true => (tile::chosen(), 1, tile::chosen_edge()),
+            true => (tile::hover(), 0, tile::veil()),
             false => (tile::veil(), 0, tile::veil()),
         };
         container::Style {

@@ -80,7 +80,7 @@ fn pick<'a, Message: Clone + 'a>(
                 let t = c();
                 let (fill, edge) = match (selected, status) {
                     (true, _) => (t.card_selected, t.card_ring.unwrap_or(t.elevated_border)),
-                    (false, Status::Hovered | Status::Pressed) => (t.hover, t.rim),
+                    (false, Status::Hovered | Status::Pressed) => (super::tile::hover(), t.rim),
                     (false, _) => (t.card_idle, t.divider),
                 };
                 button::Style {

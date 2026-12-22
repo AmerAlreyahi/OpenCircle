@@ -25,6 +25,15 @@ pub fn pressed(status: Status) -> bool {
     status == Status::Pressed
 }
 
+/// The keyboard focus's ring, drawn inside the control.
+pub const RING: f32 = 2.0;
+
+/// The ring on a control filled with a colour (a call to action), where the accent would not
+/// show: the fill pushed toward the text colour, never a plain white ring.
+pub fn ring_on(fill: Color) -> Color {
+    mix(fill, c().text, 0.55)
+}
+
 /// A still, quiet tint (chips, tracks, badges): not a state.
 pub fn veil() -> Color {
     c().hover
@@ -128,6 +137,8 @@ pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::S
         _ => ink,
     };
     let (width, edge) = match () {
+        // the keyboard's ring, on top of any fill: chosen, on and hovered show it too
+        _ if state.focused && !state.off => (len(RING), c().accent),
         _ if !state.off && pressed(status) => (2.0, c().widget),
         _ if state.chosen && !state.on => (len(1.0), chosen_edge()),
         // always an edge, if a clear one: every state draws the same quads, so choosing
@@ -213,6 +224,18 @@ mod tests {
                     Some(radius::CONTROL),
                     option_bar::group(vec![cell(), cell()], false),
                 )
+            }
+            6 => {
+                let swatch = || crate::shared::kit::colour::swatch_e(Color::BLACK, false, Some(()));
+                (
+                    "colour buttons",
+                    None,
+                    surface::segment_row([swatch(), swatch()]),
+                )
+            }
+            7 => {
+                let copy = || button::tool('\u{e0a2}', button::Kind::Accent, false, Some(()));
+                ("copy buttons", None, surface::segment_row([copy(), copy()]))
             }
             _ => return None,
         })
@@ -323,16 +346,58 @@ mod tests {
         assert!(side >= 2.5 && even, "{up} {side} {diag}");
     }
 
+    /// Snip's colour and Copy buttons are as big as the icon buttons beside them, at every
+    /// Widget size.
+    #[test]
+    fn f04_snips_colour_and_copy_buttons_follow_the_widget_size() {
+        for size in [85, 100, 115, 130] {
+            let [plain, colour, copy] = scale::scoped(size, || {
+                use crate::shared::kit::colour::swatch_e;
+                let glyph = '\u{e0a2}';
+                [
+                    icon_button(glyph, Button::default(), Some(())),
+                    swatch_e(Color::BLACK, false, Some(())),
+                    button::tool(glyph, button::Kind::Accent, false, Some(())),
+                ]
+                .map(crate::shared::kit::recording::natural_width)
+            });
+            assert_eq!((colour, copy), (plain, plain), "{size}%");
+        }
+    }
+
     /// Chosen is never plain hover, and hover is stronger than the theme's still tint.
     #[test]
     fn f04_chosen_hover_and_chosen_hovered_differ_in_every_theme() {
-        for theme in [&SAPPHIRE, &DAYLIGHT] {
+        for theme in themes::THEMES {
             themes::set(theme);
             let states = [veil(), hover(), chosen(), chosen_hover()];
             for (i, a) in states.iter().enumerate() {
                 assert!(!states[i + 1..].contains(a), "{}", theme.id);
             }
             assert!(chosen_edge().a > 0.0, "{}", theme.id);
+        }
+        themes::set(&SAPPHIRE);
+    }
+
+    /// The keyboard's focus is a 2 px accent ring on any fill, so chosen, on and hovered
+    /// controls show it, in every theme.
+    #[test]
+    fn f04_keyboard_focus_rings_every_state_in_every_theme() {
+        for theme in themes::THEMES {
+            themes::set(theme);
+            for (chosen, on) in [(false, false), (true, false), (false, true)] {
+                let state = State {
+                    chosen,
+                    on,
+                    focused: true,
+                    ..State::default()
+                };
+                for status in [Status::Active, Status::Hovered, Status::Pressed] {
+                    let border = plain(state, 4.0, c().text, status).border;
+                    let t = theme.id;
+                    assert_eq!((border.width, border.color), (RING, c().accent), "{t}");
+                }
+            }
         }
         themes::set(&SAPPHIRE);
     }
@@ -348,13 +413,27 @@ mod tests {
                     continue;
                 }
                 let name = path.to_string_lossy().replace('\\', "/");
-                let own = name.ends_with("kit/tile.rs") || name.ends_with("kit/themes.rs");
+                // the theme preview paints another theme's colours, not a control's state
+                let own = ["kit/tile.rs", "kit/themes.rs", "kit/theme_preview.rs"]
+                    .iter()
+                    .any(|f| name.ends_with(f));
                 if own || !name.ends_with(".rs") {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
-                let code = text.split("#[cfg(test)]\nmod ").next().unwrap();
-                for (i, line) in code.lines().enumerate() {
+                // test modules are skipped, each from its `mod` line to its closing brace
+                let (mut marked, mut test) = (false, false);
+                for (i, line) in text.lines().enumerate() {
+                    if test {
+                        test = line != "}";
+                        continue;
+                    }
+                    if marked && line.starts_with("mod ") {
+                        test = !line.ends_with(';');
+                        marked = false;
+                        continue;
+                    }
+                    marked = line == "#[cfg(test)]";
                     let read = [
                         "hover",
                         "elevated",
@@ -364,15 +443,17 @@ mod tests {
                     ]
                     .iter()
                     .any(|f| {
-                        [format!("c().{f}"), format!("c.{f}")].iter().any(|p| {
-                            line.match_indices(p.as_str()).any(|(at, _)| {
-                                let before = line[..at].chars().next_back();
-                                let after = line[at + p.len()..].chars().next();
-                                let word = |c: char| c.is_alphanumeric() || c == '_';
-                                !(p.starts_with("c.")
-                                    && before.is_some_and(|c| c == '.' || word(c)))
-                                    && !after.is_some_and(|c| word(c) || c == '(')
-                            })
+                        let p = format!(".{f}");
+                        line.match_indices(p.as_str()).any(|(at, _)| {
+                            let after = line[at + p.len()..].chars().next();
+                            let word = |c: char| c.is_alphanumeric() || c == '_';
+                            // `hover` is also a flag these keep, not the colour
+                            let receiver = line[..at].rsplit(|c| !word(c)).next();
+                            let flag = *f == "hover"
+                                && ["self", "pin", "look", "state", "hold", "page"]
+                                    .contains(&receiver.unwrap_or(""))
+                                || line[..at].ends_with("pins[0]");
+                            !flag && !after.is_some_and(|c| word(c) || c == '(')
                         })
                     });
                     if read && !line.trim_start().starts_with("//") {

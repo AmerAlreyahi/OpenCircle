@@ -110,7 +110,9 @@ fn view_sized<'a, M: Clone + 'a>(
     // never empty: Picture takes a screenshot, Video and Audio start recording
     let start: Element<'a, M> = match mode {
         Mode::Picture => button::regular_round(t!(sn_capture_go), true, Some(send.record)),
-        Mode::Video | Mode::Audio => parts::record_button(t!(rec_record), send.record),
+        Mode::Video | Mode::Audio => {
+            parts::record_button(t!(rec_record), t!(rec_record), send.record)
+        }
     };
     let grab = send.grab.clone();
     let end = container(start).width(slot()).center_x(slot());

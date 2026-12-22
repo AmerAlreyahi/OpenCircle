@@ -588,7 +588,7 @@ fn menu_row<'a, Message: Clone + 'a>(
                 let hot = focused || (live && matches!(status, Status::Hovered | Status::Pressed));
                 let fill = match () {
                     _ if current => Some(tile::tint()),
-                    _ if hot => Some(tile::veil()),
+                    _ if hot => Some(tile::hover()),
                     _ => None,
                 };
                 button::Style {
@@ -740,7 +740,7 @@ fn pick_row<'a, Message: Clone + 'a>(
                 let hovered = live && matches!(status, Status::Hovered | Status::Pressed);
                 let fill = match (focused, hovered) {
                     (Some(Mark::Fill), _) => Some(tile::tint()),
-                    (_, true) => Some(tile::veil()),
+                    (_, true) => Some(tile::hover()),
                     _ => None,
                 };
                 let edge = Border::default().rounded(half(radius::MENU_ITEM));
@@ -915,7 +915,7 @@ pub fn tinted<'a, Message: Clone + 'a>(
                 let hot = matches!(status, Status::Hovered | Status::Pressed);
                 let (fill, edge) = match () {
                     _ if active => (Some(tile::raised()), c().elevated_border),
-                    _ if hot => (Some(tile::veil()), iced::Color::TRANSPARENT),
+                    _ if hot => (Some(tile::hover()), iced::Color::TRANSPARENT),
                     _ => (None, iced::Color::TRANSPARENT),
                 };
                 button::Style {

@@ -155,7 +155,8 @@ impl Look {
 
 fn made_style(look: Look, state: State, live: bool, status: button::Status) -> button::Style {
     let ink = match () {
-        _ if !live || look.quiet => c().text_muted,
+        // off is dimmed by the tile, once
+        _ if live && look.quiet => c().text_muted,
         _ => c().text_sub,
     };
     let tile = tile::State {

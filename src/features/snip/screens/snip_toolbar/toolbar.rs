@@ -1023,7 +1023,7 @@ fn primary<'a>(e: &Annotator, focused: bool) -> Element<'a, Message> {
         LIST_PLUS,
         label,
         primary_w(),
-        (CONTROL, radius::FULL),
+        (len(CONTROL), radius::FULL),
         accent,
         focused,
         on,

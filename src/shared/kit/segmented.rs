@@ -260,17 +260,25 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 .style(move |_, status| {
                     let hovered =
                         matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    // the chosen pill's hover is the thumb's: nothing until it has arrived
+                    // (two pills showed while it glided)
+                    let landed = active && glide >= 1.0;
+                    let fill = match active {
+                        true => landed.then(tile::chosen_hover),
+                        false => Some(tile::hover()),
+                    };
+                    let edge = Border::default().rounded(half(inner));
                     button::Style {
-                        background: hovered.then(|| match active {
-                            true => tile::chosen_hover().into(),
-                            false => tile::hover().into(),
-                        }),
+                        background: fill.filter(|_| hovered).map(Into::into),
                         text_color: if active || hovered {
                             c().text
                         } else {
                             c().text_sub
                         },
-                        border: Border::default().rounded(half(inner)),
+                        border: match hovered && landed {
+                            true => edge.width(len(1.0)).color(tile::chosen_edge()),
+                            false => edge,
+                        },
                         ..button::Style::default()
                     }
                 });
@@ -504,5 +512,26 @@ mod tests {
             assert!(drawn > 0.0, "{label}");
             assert!(super::pill_width(label) >= drawn + 24.0, "{label}: {drawn}");
         }
+    }
+
+    /// While the thumb glides there is one pill: the chosen (target) one paints no hover.
+    #[test]
+    fn f04_no_second_pill_while_the_thumb_glides() {
+        let options = [(0, "Off"), (1, "On")];
+        let size = iced::Size::new(400.0, 40.0);
+        let shot = |glide, cursor| {
+            let view = super::segmented(&options, 1, 0, glide, |_| ());
+            crate::shared::kit::testing::shot::render_with(view, size, cursor, &[])
+        };
+        // over the chosen (second) pill
+        let over = Some(iced::Point::new(
+            crate::shared::kit::tokens::size::CONTROL_COLUMN * 0.75,
+            15.0,
+        ));
+        assert!(
+            shot(0.0, over) == shot(0.0, None),
+            "a pill under the pointer"
+        );
+        assert!(shot(1.0, over) != shot(1.0, None), "landed: hover shows");
     }
 }

@@ -247,7 +247,17 @@ pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
 }
 
 /// The "Record" call to action of the ready bar: red, with its white dot.
-pub fn record_button<'a, M: Clone + 'a>(label: &'a str, on_press: M) -> Element<'a, M> {
+pub fn record_button<'a, M: Clone + 'a>(
+    label: &'a str,
+    widest: &str,
+    on_press: M,
+) -> Element<'a, M> {
+    // one slot for the words and the countdown's digits: the button never changes width
+    let (size, font) = (text::size(Role::CONTROL), text::font(Role::CONTROL));
+    let slot = [label, widest]
+        .map(|l| text::width(l, size, font))
+        .into_iter()
+        .fold(0.0, f32::max);
     let dot = container(Space::new())
         .width(len(8.0))
         .height(len(8.0))
@@ -261,9 +271,10 @@ pub fn record_button<'a, M: Clone + 'a>(label: &'a str, on_press: M) -> Element<
             .spacing(len(7.0))
             .align_y(Center),
     )
-    .center_y(Fill);
+    .center(Fill);
     focus::press(
         button(face)
+            .width(len(2.0 * 14.0 + 8.0 + 7.0) + slot.ceil())
             .height(len(SIDE))
             .padding([0.0, len(14.0)])
             .style(|_, status| button::Style {
