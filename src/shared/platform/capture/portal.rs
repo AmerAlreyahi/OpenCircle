@@ -8,8 +8,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Once;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Once};
 use std::time::Duration;
 
 use gtk::gio::{self, Cancellable, DBusCallFlags, DBusConnection, DBusSignalFlags};
@@ -374,6 +374,27 @@ fn studio_entry(exe: &Path) -> String {
     )
 }
 
+thread_local! {
+    static ABANDON: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Once `flag` is set, a `request` this thread waits in is closed, its dialog with it, and
+/// answers `ABANDONED` (F-02: a recording stopped while the desktop still asks).
+pub fn abandon_on(flag: Arc<AtomicBool>) {
+    ABANDON.set(Some(flag));
+}
+
+/// Whether this thread's caller no longer wants the answer (`abandon_on`).
+pub fn abandoned() -> bool {
+    ABANDON.with_borrow(|f| f.as_ref().is_some_and(|f| f.load(Ordering::SeqCst)))
+}
+
+/// Not "cancelled": the user said no to nothing, so the screen cast keeps its token.
+const ABANDONED: &str = "stopped before the desktop answered";
+
+/// How often a waiting `request` looks at `abandoned`.
+const LOOK: Duration = Duration::from_millis(50);
+
 /// Calls a portal method that answers through a Request object and waits (up to
 /// `wait`) for that Request's Response. `args` builds the call's parameters from the
 /// handle token, which must go in the call's options as `handle_token`.
@@ -390,6 +411,9 @@ pub fn request(
         .unique_name()
         .ok_or("not connected to the session bus")?;
     let path = handle_path("request", &sender, &token);
+    if abandoned() {
+        return Err(ABANDONED.into());
+    }
 
     let ctx = glib::MainContext::new();
     let answer = ctx
@@ -432,7 +456,19 @@ pub fn request(
                     }
                 });
                 timer.attach(Some(&ctx));
+                let stopped = glib::timeout_source_new(LOOK, None, glib::Priority::DEFAULT, {
+                    let main_loop = main_loop.clone();
+                    move || match abandoned() {
+                        true => {
+                            main_loop.quit();
+                            glib::ControlFlow::Break
+                        }
+                        false => glib::ControlFlow::Continue,
+                    }
+                });
+                stopped.attach(Some(&ctx));
                 main_loop.run();
+                stopped.destroy();
                 timer.destroy();
             }
             conn.signal_unsubscribe(sub);
@@ -441,7 +477,7 @@ pub fn request(
             // eventfd) is never freed.
             while ctx.iteration(false) {}
             if called.is_ok() && answer.borrow().is_none() {
-                // Timed out: end the request and its dialog (no Response follows).
+                // Timed out or abandoned: end the request and its dialog (no Response follows).
                 let _ = conn.call_sync(
                     Some(DESKTOP),
                     &path,
@@ -459,7 +495,10 @@ pub fn request(
                 .map_err(|e| format!("{interface} unavailable ({e})"))
         })
         .map_err(|e| e.to_string())??
-        .ok_or(super::NO_ANSWER)?;
+        .ok_or(match abandoned() {
+            true => ABANDONED,
+            false => super::NO_ANSWER,
+        })?;
 
     let (code, results) = answer
         .get::<(u32, VariantDict)>()
@@ -580,6 +619,88 @@ mod tests {
             daemons() <= daemons_before,
             "test left a dbus-daemon running"
         );
+    }
+
+    fn client(addr: &str) -> DBusConnection {
+        gio::DBusConnection::for_address_sync(
+            addr,
+            gio::DBusConnectionFlags::AUTHENTICATION_CLIENT
+                | gio::DBusConnectionFlags::MESSAGE_BUS_CONNECTION,
+            None,
+            None::<&Cancellable>,
+        )
+        .unwrap()
+    }
+
+    /// F-02: a stop while the desktop's dialog is up closes the portal Request (the dialog
+    /// goes with it) and ends the wait at once, not after the dialog's minutes.
+    #[test]
+    fn f02_an_abandoned_request_closes_its_dialog() {
+        let Some((_bus, addr)) = private_bus() else {
+            return; // no usable dbus-daemon here
+        };
+        // a portal that shows its dialog (answers the call) and then never responds
+        let desktop = client(&addr);
+        let (seen, calls) = std::sync::mpsc::channel::<(String, String)>();
+        desktop.add_filter(move |conn, message, incoming| {
+            if !incoming || message.message_type() != gio::DBusMessageType::MethodCall {
+                return Some(message.clone());
+            }
+            let _ = seen.send((
+                message.member().map(Into::into).unwrap_or_default(),
+                message.path().map(Into::into).unwrap_or_default(),
+            ));
+            let reply = message.new_method_reply();
+            let _ = conn.send_message(&reply, gio::DBusSendMessageFlags::NONE);
+            None
+        });
+        desktop
+            .call_sync(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "RequestName",
+                Some(&(DESKTOP, 0u32).to_variant()),
+                None,
+                DBusCallFlags::NONE,
+                5000,
+                None::<&Cancellable>,
+            )
+            .unwrap();
+        let app = client(&addr);
+        let stop = Arc::new(AtomicBool::new(false));
+        let press = stop.clone();
+        let user = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            press.store(true, Ordering::SeqCst);
+        });
+        abandon_on(stop);
+        let started = std::time::Instant::now();
+        let answer = request(
+            &app,
+            "x.ScreenCast",
+            "Start",
+            Duration::from_secs(20),
+            |_| ().to_variant(),
+        );
+        user.join().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5), "still waiting");
+        assert_eq!(
+            answer.err().map(|e| e.to_string()).as_deref(),
+            Some(ABANDONED)
+        );
+        let next = || calls.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(next().0, "Start");
+        let (member, path) = next();
+        assert_eq!(member, "Close", "the request is closed");
+        assert!(path.contains("/request/"), "{path}");
+        // and nothing more is asked of the desktop afterwards
+        assert!(
+            request(&app, "x.ScreenCast", "Start", Duration::ZERO, |_| ()
+                .to_variant())
+            .is_err()
+        );
+        assert!(calls.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
     #[test]

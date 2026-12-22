@@ -118,7 +118,8 @@ pub struct Stats {
 
 #[derive(Default)]
 struct Shared {
-    stop: AtomicBool,
+    /// Shared: the capture thread's open watches it too (`abandon_on`).
+    stop: Arc<AtomicBool>,
     paused: AtomicBool,
     mic_muted: AtomicBool,
     sound_muted: AtomicBool,
@@ -205,6 +206,9 @@ impl Session {
             let pointer = cfg.pointer.take();
             // (opened on its own thread: a desktop's permission dialog must not stall the UI)
             capture_thread = Some(thread::spawn(move || {
+                // a Stop while the desktop still asks closes its dialog (F-02)
+                #[cfg(target_os = "linux")]
+                crate::shared::platform::capture::portal::abandon_on(sh.stop.clone());
                 capture(
                     open(),
                     (fps, bytes),
@@ -1297,6 +1301,34 @@ mod tests {
         assert_eq!(wait_fault(&s), Some(Fault::StreamEnded));
         s.stop().unwrap();
         assert!(log.finished.load(Ordering::SeqCst));
+    }
+
+    /// F-02: a Stop while the source is still in its open (the desktop's dialog) is seen by
+    /// that open, which then gives the dialog up.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn f02_stop_reaches_a_source_still_in_its_open() {
+        use crate::shared::platform::capture::portal::abandoned;
+        let (seen, told) = mpsc::channel();
+        let open: OpenSource = Box::new(move || {
+            let since = Instant::now();
+            while !abandoned() && since.elapsed() < Duration::from_secs(5) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            let _ = seen.send(abandoned());
+            Box::new(fake(0))
+        });
+        let session = Session::start(
+            cfg(u64::MAX),
+            Some(open),
+            Vec::new(),
+            Box::new(FakeSink {
+                log: Arc::default(),
+                slow: Duration::ZERO,
+            }),
+        );
+        session.stop().unwrap();
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok(true));
     }
 
     /// P-06: a source that fails before its first frame raises NoFrames (with its reason), the
