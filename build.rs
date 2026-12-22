@@ -56,6 +56,9 @@ fn main() {
     // 0x800 = LOAD_LIBRARY_SEARCH_SYSTEM32.
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo::rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");
+        // The main thread's stack: Windows gives 1 MB, Linux 8. The views' nested layouts use
+        // much of it. Address space only: memory is taken as it is used.
+        println!("cargo::rustc-link-arg-bins=/STACK:8388608");
     }
     println!("cargo::rerun-if-env-changed=OPENCIRCLE_SETUP_MSI");
     let setup = std::env::var_os("OPENCIRCLE_SETUP_MSI").map(|msi| {

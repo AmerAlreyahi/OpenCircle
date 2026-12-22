@@ -1,0 +1,4 @@
+# Test threads get the main thread's stack (build.rs, 8 MB): drawing whole screens in a debug
+# build passes the default 2 MB.
+[env]
+RUST_MIN_STACK = "8388608"
