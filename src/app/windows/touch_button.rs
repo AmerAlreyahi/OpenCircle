@@ -1,4 +1,4 @@
-//! A-01: the floating touch button. A tap opens its menu (the tray menu's rows), a long
+//! A-01: the floating touch button. A tap opens six slices around it, a long
 //! press Circle to Search on the button's screen; a drag moves it with the finger (or the mouse) and lets it go to the nearer side, at that
 //! share of the height. It is a window only while it may show: not during a capture or
 //! over a full-screen app. Off: no window, no timer, no event watched.
@@ -12,16 +12,14 @@ use iced::widget::button::Status;
 use iced::{Element, Point, Rectangle, Size, Subscription, Task, Vector, mouse, touch, window};
 
 use super::host::{self, WidgetKind};
-use super::{Msg as Windows_, Windows, spoken};
+use super::{Msg as Windows_, Windows};
 use crate::app::background::background;
 use crate::app::screens::tray_menu;
-use crate::features::settings::labs::Labs;
-use crate::shared::config::{self, Config, TouchButton};
 use crate::shared::kit::motion;
 use crate::shared::kit::scale::len;
+use crate::shared::kit::slices::{Fan, Span};
 use crate::shared::kit::touch_disc::touch_disc;
 use crate::shared::platform::monitor::{Place, place_window};
-use crate::shared::platform::tray;
 use crate::shared::platform::windows::{self as os, POPUP};
 use crate::shared::platform::{
     capture::{self, window_rect},
@@ -154,8 +152,6 @@ pub struct Button {
     dim: bool,
     /// Counts the presses: an older hold timer is dropped.
     holds: u32,
-    /// Live translate runs (its row's check mark).
-    live: bool,
     /// When the menu last lost the focus: the tap that took it away reopens nothing.
     menu_lost: Option<Instant>,
 }
@@ -204,22 +200,34 @@ fn spot_of(work: Place, at: (i32, i32), d: u32) -> (i32, i32) {
     (side, share.clamp(0, WHOLE))
 }
 
-/// Where the button's menu of `size` goes on `work` (physical px).
-fn menu_place(button: Place, work: Place, size: Size) -> Place {
-    let px = |v: f32| (v * work.scale).round();
-    let rect = |p: Place| {
-        Rectangle::new(
-            Point::new(p.origin.0 as f32, p.origin.1 as f32),
-            Size::new(p.px.0 as f32, p.px.1 as f32),
-        )
+/// The slices around the button at `button` on `work` (physical px), and their window: a half
+/// towards the screen's middle; a quarter where the half would leave the screen above or below.
+fn fan_place(button: Place, work: Place) -> (Fan, Place) {
+    let centre = |p: Place| {
+        let half = |from: i32, len: u32| from as f32 + len as f32 / 2.0;
+        (half(p.origin.0, p.px.0), half(p.origin.1, p.px.1))
     };
-    let size = Size::new(px(size.width), px(size.height));
-    let at = dock::beside_button(rect(button), size, rect(work), px(MARGIN));
-    Place {
-        origin: (at.x as i32, at.y as i32),
-        px: (size.width as u32, size.height as u32),
+    let ((x, y), (middle, _)) = (centre(button), centre(work));
+    let mut fan = Fan {
+        left: x < middle,
+        span: Span::Half,
+    };
+    let reach = (fan.reach() + MARGIN) * work.scale;
+    let above = y - reach < work.origin.1 as f32;
+    let below = y + reach > (work.origin.1 + work.px.1 as i32) as f32;
+    fan.span = match (above, below) {
+        (true, false) => Span::Down,
+        (false, true) => Span::Up,
+        _ => Span::Half,
+    };
+    let (size, at) = (fan.size(), fan.centre());
+    let px = |v: f32| (v * work.scale).round();
+    let place = Place {
+        origin: ((x - px(at.x)) as i32, (y - px(at.y)) as i32),
+        px: (px(size.width) as u32, px(size.height) as u32),
         scale: work.scale,
-    }
+    };
+    (fan, place)
 }
 
 /// `id`'s events that move or press the button.
@@ -265,9 +273,10 @@ impl Windows {
         // (a new Widget size: closed, and opened again at it)
         let resized =
             (t.shown).is_some_and(|s| s.d != host::sized(WidgetKind::TouchButton, diameter));
-        // its menu goes with it
-        let menu = match !wanted && self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
-            true => self.leave_tray_menu(None),
+        // its menu goes with it, at once: a capture or a full-screen app is waiting
+        let ours = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
+        let menu = match !wanted && ours {
+            true => (self.tray_menu.take()).map_or(Task::none(), |(id, _)| super::gone_now(id)),
             false => Task::none(),
         };
         let task = match self.touch.shown {
@@ -282,11 +291,6 @@ impl Windows {
             _ => Task::none(),
         };
         Task::batch([menu, task])
-    }
-
-    /// Whether Live translate runs, for the menu's check mark.
-    pub fn live_now(&mut self, on: bool) {
-        self.touch.live = on;
     }
 
     /// The screens and the window in front, looked at.
@@ -433,16 +437,15 @@ impl Windows {
         }
     }
 
-    /// "Hide this button": the setting goes off.
-    pub(super) fn hide_touch_button(&mut self) {
-        let off = |c: &mut Config| c.general.touch_button = TouchButton::Off;
-        let mut now = config::current();
-        off(&mut now);
-        config::set_current(now); // gone at once; the file follows
-        config::update_in_background(off);
-    }
-
     fn touch_act(&mut self, action: Action) -> Task<Windows_> {
+        // a tap while they go back brings them out again
+        if action == Action::Menu
+            && let Some((_, menu)) = self.tray_menu.as_mut()
+            && menu.closing()
+        {
+            menu.reopen();
+            return Task::none();
+        }
         let open = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
         let close = match open {
             true => self.leave_tray_menu(None),
@@ -474,19 +477,17 @@ impl Windows {
         let Some(m) = self.touch.monitor else {
             return Task::none();
         };
-        let cfg = config::current();
-        let labs: &Labs = &cfg.labs;
-        let mut menu = tray_menu::Menu::new(labs, &cfg, self.touch.live);
-        if let Some(label) = tray::update_label() {
-            menu = menu.with_update(label);
+        let work = screen::work_area(m);
+        let (fan, place) = fan_place(button, work);
+        let menu = tray_menu::Menu::touch(fan);
+        let size = menu.size();
+        // where nothing is see-through, the window is cut to the slices
+        let cut = (!shape::smooth()).then(|| fan.pieces(place.scale));
+        let open = self.open_menu(menu, size, place);
+        match (cut, self.tray_menu.as_ref()) {
+            (Some(pieces), Some((id, _))) => open.chain(os::pieces(*id, pieces)),
+            _ => open,
         }
-        if self.pins_through() {
-            menu = menu.with_click_pins();
-        }
-        let menu = menu.for_touch();
-        let size = spoken(|| menu.size());
-        let place = menu_place(button, screen::work_area(m), size);
-        self.open_menu(menu, size, place)
     }
 
     fn touch_idle(&mut self) -> Task<Windows_> {

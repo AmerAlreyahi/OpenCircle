@@ -123,6 +123,8 @@ pub enum Msg {
     TrayMenu(tray_menu::Msg),
     /// A window lost the keyboard focus (the tray menu closes then).
     Unfocused(window::Id),
+    /// A frame while the touch button's slices move.
+    MenuTick(Instant),
     /// A window got the keyboard (watched while the menu is up).
     Focused(window::Id),
     /// A tray menu row was chosen and the menu is gone: `app::App` runs it as if it came from the tray.
@@ -1908,6 +1910,12 @@ impl Windows {
     /// The tray menu leaves; a chosen `entry` runs once it is off the screen (a capturing one
     /// after the screen redrew what it covered too).
     fn leave_tray_menu(&mut self, entry: Option<platform::tray::Entry>) -> Task<Msg> {
+        // the touch button's slices go back into it first
+        if let Some((_, menu)) = self.tray_menu.as_mut()
+            && menu.play_out(entry)
+        {
+            return Task::none();
+        }
         let Some((id, menu)) = self.tray_menu.take() else {
             return Task::none();
         };
@@ -1916,10 +1924,6 @@ impl Windows {
         };
         if entry == platform::tray::Entry::ClickPins {
             return Task::batch([close(id), self.clickable_pins()]);
-        }
-        if entry == platform::tray::Entry::HideButton {
-            self.hide_touch_button();
-            return close(id);
         }
         // the button's rows act on the button's screen
         if menu.is_touch() && entry.captures() {
@@ -2415,6 +2419,11 @@ impl Windows {
                 };
             }
             // A click outside it (or Alt+Tab): the menu goes, like the OS's.
+            Msg::MenuTick(now) => {
+                if let Some(entry) = self.tray_menu.as_mut().and_then(|(_, m)| m.tick(now)) {
+                    return self.leave_tray_menu(entry);
+                }
+            }
             Msg::Focused(id) => {
                 if let Some((_, menu)) = self.tray_menu.as_mut().filter(|(m, _)| *m == id) {
                     menu.focused = true;
@@ -2985,6 +2994,10 @@ impl Windows {
         };
         Subscription::batch([
             self.touch_subscription().map(Msg::Touch),
+            match self.tray_menu.as_ref().is_some_and(|(_, m)| m.moving()) {
+                true => crate::shared::kit::motion::frames().map(Msg::MenuTick),
+                false => Subscription::none(),
+            },
             welcome,
             window::close_events().map(Msg::Closed),
             window::close_requests().map(Msg::CloseRequest),

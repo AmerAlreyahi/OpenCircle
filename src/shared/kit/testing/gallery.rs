@@ -856,6 +856,28 @@ fn grip_sheet() {
     sheet("grip", Size::new(80.0, 36.0), &rows);
 }
 
+/// `slices`: what a tap on the touch button opens (the half, on the right).
+#[test]
+fn slices_sheet() {
+    use super::super::slices::{Fan, Span, slices};
+    let fan = Fan {
+        left: false,
+        span: Span::Half,
+    };
+    let items = [
+        ('\u{e3fe}', "Circle"),
+        ('\u{e103}', "Translate"),
+        ('\u{e044}', "Snip"),
+        ('\u{e1a4}', "Video"),
+        ('\u{e11b}', "Audio"),
+        ('\u{e0f9}', "Studio"),
+    ];
+    let wheel = move |_| slices::<()>(fan, items, None, [1.0; 6], |_| (), ());
+    let rows = vec![row("open", Act::Rest, wheel)];
+    let (wide, high) = (fan.size().width + 40.0, fan.size().height + 20.0);
+    sheet("slices", Size::new(wide, high), &rows);
+}
+
 /// `touch_disc`: the floating touch button at rest, under the pointer and held down.
 #[test]
 fn touch_disc_sheet() {

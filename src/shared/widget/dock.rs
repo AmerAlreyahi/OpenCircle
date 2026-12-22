@@ -55,25 +55,6 @@ pub fn free_anchor<A: Copy>(
     all.into_iter().find(|a| clear(*a)).unwrap_or(chosen)
 }
 
-/// Where a menu of `size` opens from a floating `button`: on the side of `work`'s middle,
-/// `gap` away, centred on the button, then moved only as far as keeps `gap` from every edge
-/// of `work`.
-// ponytail: a menu taller than `work` overruns its bottom; scroll it if one ever does.
-pub fn beside_button(button: Rectangle, size: Size, work: Rectangle, gap: f32) -> Point {
-    let from_left = Rectangle {
-        x: button.x - work.x,
-        ..button
-    };
-    let x = match nearest_side(from_left, work.width) {
-        true => button.x + button.width + gap,
-        false => button.x - gap - size.width,
-    };
-    let y = (button.center_y() - size.height / 2.0)
-        .min(work.y + work.height - gap - size.height)
-        .max(work.y + gap);
-    Point::new(x.round(), y.round())
-}
-
 /// Where a widget of size `bar` goes next to `area` (logical px): centred under it, else
 /// above it, else inside its top edge, else inside its bottom edge; on the screen of `screens`
 /// (work areas) that holds the larger part of the area; never off that screen, and never over

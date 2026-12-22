@@ -6,13 +6,13 @@ use iced::{Element, Size};
 
 use crate::features::settings::labs::Labs;
 use crate::shared::config::Config;
-use crate::shared::kit::option_list::{
-    ITEM_H, TOUCH_ITEM_H, item_of, menu_fit, menu_height_of, menu_width, separator,
-};
+use crate::shared::kit::option_list::{item, menu_fit, menu_height, menu_width, separator};
+use crate::shared::kit::slices::{self, Bloom, Fan};
 use crate::shared::kit::tokens::radius;
 use crate::shared::kit::tokens::widget_e::MENU_W;
 use crate::shared::kit::tooltip::tip;
 use crate::shared::platform::tray::{Entry, entries};
+use crate::t;
 
 /// The corners the window is cut to (`platform::windows::floating`).
 pub const RADIUS: f32 = radius::MENU;
@@ -25,8 +25,11 @@ pub struct Menu {
     focus: Option<usize>,
     /// The update row's text, while an update waits (`with_update`).
     update: Option<String>,
-    /// The touch button's (`for_touch`).
-    touch: bool,
+    /// The touch button's (`touch`): drawn as slices around it.
+    fan: Option<Fan>,
+    bloom: Bloom,
+    /// What runs once the slices are back in the button.
+    leaving: Option<Entry>,
     /// Its window has had the keyboard: losing it now closes it.
     pub focused: bool,
 }
@@ -35,6 +38,8 @@ pub struct Menu {
 pub enum Msg {
     /// A row was clicked.
     Pick(usize),
+    /// A tap in the slices' window but on no slice.
+    Outside,
     Key(Key),
 }
 
@@ -64,7 +69,9 @@ impl Menu {
             live_on,
             focus: None,
             update: None,
-            touch: false,
+            fan: None,
+            bloom: Bloom::default(),
+            leaving: None,
             focused: false,
         }
     }
@@ -76,26 +83,57 @@ impl Menu {
         self
     }
 
-    /// The touch button's menu: these rows without Quit (a finger's slip must not close
-    /// the app) and without key hints (no keyboard there), "Hide this button" last, rows a
-    /// finger hits.
-    pub fn for_touch(mut self) -> Menu {
-        self.rows.retain(|(e, _)| *e != Entry::Quit);
-        self.rows.iter_mut().for_each(|(_, hint)| *hint = None);
-        self.rows.push((Entry::HideButton, None));
-        self.touch = true;
-        self
+    /// The touch button's (owner's design C2): six tools as slices around it.
+    pub fn touch(fan: Fan) -> Menu {
+        Menu {
+            rows: SLICES.map(|e| (e, None)).to_vec(),
+            live_on: false,
+            focus: None,
+            update: None,
+            fan: Some(fan),
+            bloom: Bloom::default(),
+            leaving: None,
+            focused: false,
+        }
     }
 
     pub fn is_touch(&self) -> bool {
-        self.touch
+        self.fan.is_some()
     }
 
-    fn row_height(&self) -> f32 {
-        match self.touch {
-            true => TOUCH_ITEM_H,
-            false => ITEM_H,
+    /// The slices go back into the button before `entry` runs; `false`: nothing to play (the
+    /// tray's menu, reduced motion, or they are back already), so it leaves now.
+    pub fn play_out(&mut self, entry: Option<Entry>) -> bool {
+        if self.fan.is_none() || crate::shared::kit::motion::reduced() {
+            return false;
         }
+        if !self.bloom.closing() {
+            self.bloom.turn(true);
+        }
+        self.leaving = entry;
+        self.bloom.moving()
+    }
+
+    /// Frames are wanted.
+    pub fn moving(&self) -> bool {
+        self.fan.is_some() && self.bloom.moving()
+    }
+
+    /// A frame: `Some` once the slices are back, with what runs then.
+    pub fn tick(&mut self, now: std::time::Instant) -> Option<Option<Entry>> {
+        self.bloom.tick(now);
+        (self.bloom.closing() && !self.bloom.moving()).then_some(self.leaving)
+    }
+
+    /// The slices are on their way back.
+    pub fn closing(&self) -> bool {
+        self.fan.is_some() && self.bloom.closing()
+    }
+
+    /// Opens again from where they are.
+    pub fn reopen(&mut self) {
+        self.leaving = None;
+        self.bloom.turn(false);
     }
 
     /// A row's text.
@@ -121,8 +159,10 @@ impl Menu {
     /// The window's size (logical px).
     pub fn size(&self) -> Size {
         let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
-        let height = menu_height_of(self.row_height(), self.rows.len(), separators);
-        Size::new(self.width(), height)
+        match self.fan {
+            Some(fan) => fan.size(),
+            None => Size::new(self.width(), menu_height(self.rows.len(), separators)),
+        }
     }
 
     /// The design's width, wider when a row's words need it.
@@ -143,7 +183,11 @@ impl Menu {
         let last = self.rows.len().checked_sub(1)?;
         match msg {
             Msg::Pick(i) => self.rows.get(i).map(|(e, _)| Outcome::Run(*e)),
-            Msg::Key(Key::Escape) => Some(Outcome::Close),
+            Msg::Outside if self.closing() => {
+                self.reopen();
+                None
+            }
+            Msg::Outside | Msg::Key(Key::Escape) => Some(Outcome::Close),
             Msg::Key(Key::Enter) => self.focus.map(|i| Outcome::Run(self.rows[i].0)),
             Msg::Key(Key::Down) => {
                 self.focus = Some(self.focus.map_or(0, |i| if i == last { 0 } else { i + 1 }));
@@ -160,7 +204,33 @@ impl Menu {
     }
 }
 
+/// The touch button's tools, from the top.
+const SLICES: [Entry; slices::COUNT] = [
+    Entry::Circle,
+    Entry::Translate,
+    Entry::Snip,
+    Entry::RecordVideo,
+    Entry::RecordAudio,
+    Entry::Studio,
+];
+
+/// A slice's icon and short name.
+fn face(entry: Entry) -> (char, &'static str) {
+    match entry {
+        Entry::Circle => ('\u{e3fe}', t!(cu_circle)),
+        Entry::Translate => ('\u{e103}', t!(act_translate)),
+        Entry::Snip => ('\u{e044}', t!(nav_snip)),
+        Entry::RecordVideo => ('\u{e1a4}', t!(sn_mode_video)),
+        Entry::RecordAudio => ('\u{e11b}', t!(sn_mode_audio)),
+        _ => ('\u{e0f9}', t!(cap_studio)),
+    }
+}
+
 pub fn view(m: &Menu) -> Element<'_, Msg> {
+    if let Some(fan) = m.fan {
+        let items = SLICES.map(face);
+        return slices::slices(fan, items, m.focus, m.bloom.q(), Msg::Pick, Msg::Outside);
+    }
     let mut rows = Vec::new();
     for (i, (entry, hint)) in m.rows.iter().enumerate() {
         if m.separated(i) {
@@ -168,8 +238,7 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         }
         let checked = *entry == Entry::Live && m.live_on;
         let label = m.label(*entry);
-        let row = item_of(
-            m.row_height(),
+        let row = item(
             label,
             checked,
             hint.clone(),
@@ -339,25 +408,31 @@ mod tests {
         assert!(failed.is_empty(), "{failed:#?}");
     }
 
-    /// A-01: the touch button's menu is the tray's rows without Quit, "Hide this button"
-    /// last, with no key hints and rows 44 px tall.
+    /// A-01: a tap opens the six tools, top to bottom; the arrows walk them, Enter runs one,
+    /// Esc closes.
     #[test]
-    fn a01_the_touch_menu_is_the_trays_rows_without_quit() {
-        for labs in [Labs::default(), all_on()] {
-            let cfg = Config::default();
-            let tray = Menu::new(&labs, &cfg, false);
-            let touch = tray.clone().for_touch();
-            let mut want = tray.entries();
-            want.retain(|e| *e != Entry::Quit);
-            want.push(Entry::HideButton);
-            assert_eq!(touch.entries(), want);
-            assert!(touch.rows.iter().all(|(_, hint)| hint.is_none()));
-            let rows = want.len() as f32;
-            assert_eq!(touch.size().height, 10.0 + rows * 44.0 + 2.0 * 9.0);
-        }
+    fn a01_the_touch_menu_is_six_slices() {
+        let fan = Fan {
+            left: false,
+            span: slices::Span::Half,
+        };
+        let mut m = Menu::touch(fan);
+        assert_eq!(m.entries(), SLICES);
+        assert_eq!(m.size(), fan.size());
+        m.update(Msg::Key(Key::Up));
+        assert_eq!(
+            m.update(Msg::Key(Key::Enter)),
+            Some(Outcome::Run(Entry::Studio))
+        );
+        m.update(Msg::Key(Key::Down));
+        assert_eq!(
+            m.update(Msg::Key(Key::Enter)),
+            Some(Outcome::Run(Entry::Circle))
+        );
+        assert_eq!(m.update(Msg::Key(Key::Escape)), Some(Outcome::Close));
     }
 
-    /// A-01: the touch menu, Sapphire and Daylight, in English, German and Arabic (mirrored).
+    /// A-01: the slices' names in German and Arabic (mirrored screen: the button on the left).
     #[test]
     fn a01_the_touch_menu_matches_its_golden_images() {
         use crate::shared::app_language::{self, Lang};
@@ -367,7 +442,13 @@ mod tests {
                 if lang != Lang::Ar {
                     app_language::set(lang);
                 }
-                let m = Menu::new(&Labs::default(), &Config::default(), false).for_touch();
+                let mut m = Menu::touch(Fan {
+                    left: lang == Lang::Ar,
+                    span: slices::Span::Half,
+                });
+                let t0 = std::time::Instant::now();
+                m.tick(t0);
+                m.tick(t0 + slices::OPEN);
                 let file = format!("touch-menu-{}-{}", lang.code(), theme.id);
                 failed.extend(golden::check("screens", &file, m.size(), &[1.0], || {
                     view(&m)

@@ -57,6 +57,7 @@ pub mod segmented;
 pub mod setting_row;
 pub mod shortcut_field;
 pub mod side_panel;
+pub mod slices;
 pub mod slide_over;
 pub mod slide_pages;
 pub mod slider;

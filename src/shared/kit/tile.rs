@@ -160,6 +160,22 @@ pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::S
     }
 }
 
+/// A slice around the touch button (`kit::slices`): its fill and ink. Held down it takes the
+/// accent; the keyboard's and the pointer's tints lie over the widget colour.
+pub fn slice(down: bool, focused: bool, over: bool) -> (Color, Color) {
+    let lay = |t: Color| mix(c().widget, Color { a: 1.0, ..t }, t.a);
+    if down {
+        let fill = c().accent;
+        return (fill, super::themes::on(fill));
+    }
+    let fill = match (focused, over) {
+        (true, _) => lay(focus()),
+        (false, true) => lay(hover()),
+        _ => c().widget,
+    };
+    (fill, c().text)
+}
+
 /// A solid disc floating over other apps (the touch button): the widget colour, with the
 /// state's tint laid over it (nothing of the screen may show through). The same circle at
 /// rest, under the pointer and held down: only the fill and the edge change.

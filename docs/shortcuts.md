@@ -23,8 +23,9 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 ## Touch button and the "Circle to Search" entry
 
 **Settings > Circle to Search > Touch button** (off by default; Windows and Linux
-X11) puts a small round button on the screen. Tap or click it for a menu with the
-tray menu's entries (without Quit) and **Hide this button**; press and hold it
+X11) puts a small round button on the screen. Tap or click it and six
+tools fan out around it: Circle to Search, Translate, Snip, Record video, Record
+audio and OpenCircle Studio (arrows, Enter and Esc work too); press and hold it
 (half a second) to open Circle to Search on that screen; drag it to move it: it
 goes to the nearer side and keeps its place. It is hidden during captures and over
 full-screen apps and games.

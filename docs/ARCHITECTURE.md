@@ -378,8 +378,9 @@ outside it (the update gate runs published builds).
   Wayland, no capture or overlay, no full-screen app on its screen); off = no window, timer or event watched. The drag is
   ours, from the touch / mouse events read against the window's reported origin (the system's drag only follows the
   mouse; X11 reports no move of that window, so there the pointer is asked). Never activated: asked again after it shows
-  (showing rewrites the window's style). A tap opens its menu (`tray_menu::Menu::for_touch`: the tray's rows without
-  Quit, plus "Hide this button"), a long press Circle to Search (`ON_TAP` / `ON_HOLD`, one place). Windows never hands winit a cancelled contact: a window subclass notes the flag (`platform::windows::watch_cancel`).
+  (showing rewrites the window's style). A tap opens six slices around it (`tray_menu::Menu::touch`, drawn by
+  `shared/kit/slices.rs`: geometry, hit areas, the X11 cut and the motion's one function `progress`; the frame
+  clock runs only while they move), a long press Circle to Search (`ON_TAP` / `ON_HOLD`, one place). Windows never hands winit a cancelled contact: a window subclass notes the flag (`platform::windows::watch_cancel`).
   Linux: an override-redirect window (no focus, no taskbar). Every 2 s it looks for a full-screen app and a changed screen.
 - `OPENCIRCLE_TEST_SHOT=<out.png>`: Esc saves what the overlay shows before closing
   (shot ~150 ms after Esc, with no message in between: a relayout would drop the

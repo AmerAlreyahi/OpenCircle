@@ -412,16 +412,8 @@ const CHECK: f32 = 12.0;
 
 /// A menu of `items` rows and `separators` lines: its height.
 pub fn menu_height(items: usize, separators: usize) -> f32 {
-    menu_height_of(ITEM_H, items, separators)
+    2.0 * MENU_PAD + items as f32 * ITEM_H + separators as f32 * SEPARATOR_H
 }
-
-/// `menu_height` with rows `row` tall (`TOUCH_ITEM_H`).
-pub fn menu_height_of(row: f32, items: usize, separators: usize) -> f32 {
-    2.0 * MENU_PAD + items as f32 * row + separators as f32 * SEPARATOR_H
-}
-
-/// A menu row a finger hits (the touch button's menu).
-pub const TOUCH_ITEM_H: f32 = 44.0;
 
 /// Where a menu of `menu` size opens for a pointer at `at`: there, kept `edge` px inside `room`.
 pub fn place(at: iced::Point, menu: iced::Size, room: iced::Size, edge: f32) -> iced::Point {
@@ -503,20 +495,8 @@ pub fn item<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    item_of(ITEM_H, label, checked, hint, focused, on_press)
-}
-
-/// `item` at `height`.
-pub fn item_of<'a, Message: Clone + 'a>(
-    height: f32,
-    label: &'a str,
-    checked: bool,
-    hint: Option<String>,
-    focused: bool,
-    on_press: Message,
-) -> Element<'a, Message> {
     let row = RowStyle {
-        height,
+        height: ITEM_H,
         pad: ITEM_PAD,
         corner: half(radius::MENU_ITEM),
         check: CHECK,

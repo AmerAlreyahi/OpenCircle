@@ -95,8 +95,17 @@ fn a01_it_starts_on_the_main_screens_right_side() {
     });
 }
 
-/// The touch menu's window, while it is up.
-fn menu(w: &Windows) -> Option<window::Id> {
+/// The frames of a second go by: what moves has arrived.
+fn play(w: &mut Windows) {
+    let now = std::time::Instant::now();
+    for at in [now, now + std::time::Duration::from_secs(1)] {
+        let _ = w.update(Windows_::MenuTick(at));
+    }
+}
+
+/// The touch menu's window, once it stands.
+fn menu(w: &mut Windows) -> Option<window::Id> {
+    play(w);
     (w.tray_menu.as_ref().filter(|(_, m)| m.is_touch())).map(|(id, _)| *id)
 }
 
@@ -150,10 +159,10 @@ fn a01_tap_hold_and_drag_are_told_apart() {
     });
 }
 
-/// A-01: the menu is beside the button towards the middle and centred on it, moved only as
-/// far as keeps 8 px (at the screen's scale) from the work area's edges.
+/// A-01: the slices are centred on the button and stay inside the work area: a half in the
+/// middle of the screen, a quarter near its top or bottom, mirrored on the left.
 #[test]
-fn a01_the_menu_is_centred_on_the_button_inside_the_work_area() {
+fn a01_the_slices_are_centred_on_the_button_inside_the_work_area() {
     // a top bar and a taskbar taken off; and a screen at 200 %
     let works = [
         Place {
@@ -163,41 +172,46 @@ fn a01_the_menu_is_centred_on_the_button_inside_the_work_area() {
         },
         SECOND,
     ];
-    // the Widget sizes S and XL: the button and the menu beside it
-    let sizes = [
-        (44.0, Size::new(208.0, 360.0)),
-        (68.0, Size::new(318.0, 520.0)),
-    ];
-    for work in works {
-        let px = |v: f32| (v * work.scale).round() as i32;
-        let (top, bottom) = (work.origin.1, work.origin.1 + work.px.1 as i32);
-        for (d, size) in sizes {
-            for side in [LEFT, RIGHT] {
-                for share in [0, WHOLE / 2, WHOLE] {
-                    let button = put(work, (side, share), d);
-                    let m = menu_place(button, work, size);
-                    let case = format!("{d} {side} {share}: {button:?} {m:?}");
-                    let (bx, bw) = (button.origin.0, button.px.0 as i32);
-                    match side {
-                        LEFT => assert_eq!(m.origin.0, bx + bw + px(8.0), "{case}"),
-                        _ => assert_eq!(m.origin.0 + px(size.width), bx - px(8.0), "{case}"),
+    // the Widget sizes S and XL
+    for percent in [85, 130] {
+        crate::shared::kit::scale::scoped(percent, || {
+            for work in works {
+                for side in [LEFT, RIGHT] {
+                    for (share, span) in
+                        [(0, Span::Down), (WHOLE / 2, Span::Half), (WHOLE, Span::Up)]
+                    {
+                        let button = put(work, (side, share), diameter());
+                        let (fan, m) = fan_place(button, work);
+                        let case = format!("{percent} {side} {share}: {button:?} {m:?}");
+                        assert_eq!((fan.left, fan.span), (side == LEFT, span), "{case}");
+                        let at = fan.centre();
+                        for (axis, centre) in [(m.origin.0, at.x), (m.origin.1, at.y)]
+                            .into_iter()
+                            .zip([
+                                button.origin.0 + button.px.0 as i32 / 2,
+                                button.origin.1 + button.px.1 as i32 / 2,
+                            ])
+                            .map(|((o, c), b)| (o + (c * work.scale).round() as i32, b))
+                        {
+                            assert!((axis - centre).abs() <= 2, "{case}");
+                        }
+                        let end = |o: i32, len: u32| o + len as i32;
+                        assert!(
+                            m.origin.0 >= work.origin.0
+                                && m.origin.1 >= work.origin.1
+                                && end(m.origin.0, m.px.0) <= end(work.origin.0, work.px.0)
+                                && end(m.origin.1, m.px.1) <= end(work.origin.1, work.px.1),
+                            "{case}"
+                        );
                     }
-                    let h = px(size.height);
-                    let centred = button.origin.1 + button.px.1 as i32 / 2 - h / 2;
-                    let want = match share {
-                        0 => top + px(8.0),
-                        WHOLE => bottom - px(8.0) - h,
-                        _ => centred,
-                    };
-                    assert!((m.origin.1 - want).abs() <= 1, "{want} {case}");
                 }
             }
-        }
+        });
     }
 }
 
-/// A-01: the menu opens beside the button towards the middle, whole on the screen; a tap
-/// outside it (it loses the focus) closes it, as does a drag of the button or a capture.
+/// A-01: the slices open on a tap; a tap
+/// outside them (it loses the focus) closes it, as does a drag of the button or a capture.
 #[test]
 fn a01_the_menu_opens_towards_the_middle_and_closes() {
     with(None, &[MAIN], |w| {
@@ -223,8 +237,26 @@ fn a01_the_menu_opens_towards_the_middle_and_closes() {
     });
 }
 
-/// A-01: every row does its action: a capturing one on the button's screen, "Hide this
-/// button" switches it off.
+/// A-01: closing slices stay until they are back in the button, and a tap on the way brings
+/// them out again; a slice picked runs only once they are back.
+#[test]
+fn a01_closing_slices_are_played_out_and_a_new_tap_turns_them_round() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        let id = menu(w).unwrap();
+        let up = |w: &Windows| w.tray_menu.as_ref().map(|(id, m)| (*id, m.closing()));
+        tap(w, 2);
+        assert_eq!(up(w), Some((id, true)), "still there, going back");
+        tap(w, 3);
+        assert_eq!(up(w), Some((id, false)), "out again");
+        assert_eq!(menu(w), Some(id));
+        let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Pick(2)));
+        assert_eq!(up(w), Some((id, true)), "the pick waits for them");
+        assert_eq!(menu(w), None);
+    });
+}
+
+/// A-01: every slice does its action: a capturing one on the button's screen.
 #[test]
 fn a01_every_menu_row_acts_on_the_buttons_screen() {
     with(None, &[MAIN], |w| {
@@ -232,7 +264,7 @@ fn a01_every_menu_row_acts_on_the_buttons_screen() {
         let middle = (at.origin.0 + 26, at.origin.1 + 26);
         tap(w, 1);
         let rows = w.tray_menu.as_ref().unwrap().1.entries();
-        assert_eq!(rows.last(), Some(&tray::Entry::HideButton));
+        assert_eq!(rows.len(), 6);
         let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Key(
             tray_menu::Key::Escape,
         )));
@@ -245,9 +277,6 @@ fn a01_every_menu_row_acts_on_the_buttons_screen() {
             let want = entry.captures().then_some(middle);
             assert_eq!(w.take_tap(), want, "{entry:?}");
         }
-        assert!(!config::touch_button(), "hidden");
-        let _ = w.sync_touch(config::touch_button(), true, false);
-        assert_eq!(w.touch_window(), None);
     });
 }
 

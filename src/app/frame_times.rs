@@ -1546,3 +1546,38 @@ fn snip_nudge_frame_times() {
         }
     }
 }
+
+/// A-01: the touch button's slices opening, as their window draws them, at 100 % and 200 %
+/// (by hand, in release: `cargo test --release touch_slices_frame_times -- --ignored --nocapture`).
+#[test]
+#[ignore = "timing, by hand"]
+fn touch_slices_frame_times() {
+    use crate::app::screens::tray_menu::{self, Menu};
+    use crate::shared::kit::slices::{Fan, Span};
+    for span in [Span::Half, Span::Up] {
+        for k in [1.0, 2.0] {
+            let fan = Fan { left: false, span };
+            let mut menu = Menu::touch(fan);
+            let t0 = Instant::now();
+            menu.tick(t0);
+            let still = |_| (iced::mouse::Cursor::Unavailable, Vec::new());
+            let step = |m: &mut Menu, i: u32, _: Instant| {
+                m.tick(t0 + Duration::from_millis(16) * i);
+            };
+            let out = drawn(
+                &mut menu,
+                fan.size(),
+                k,
+                tray_menu::view,
+                14,
+                false,
+                step,
+                still,
+            );
+            let ms: Vec<String> = (out.iter())
+                .map(|f| format!("{:.1}", f.took.as_secs_f64() * 1000.0))
+                .collect();
+            println!("{span:?} {k}x: {} ms", ms.join(" "));
+        }
+    }
+}

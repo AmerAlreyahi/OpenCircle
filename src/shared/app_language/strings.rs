@@ -2860,12 +2860,6 @@ strings! {
         | "Un petit bouton qui ouvre les outils d’OpenCircle"
         | "Eine kleine Taste, die die Werkzeuge von OpenCircle öffnet"
         | "Um botão pequeno que abre as ferramentas do OpenCircle";
-    l_touch_hide: "Hide this button"
-        | "إخفاء هذا الزر"
-        | "Ocultar este botón"
-        | "Masquer ce bouton"
-        | "Diese Taste ausblenden"
-        | "Ocultar este botão";
     l_themes_open_arrow: "Open Appearance →"
         | "فتح «المظهر» ←"
         | "Abrir Apariencia →"
