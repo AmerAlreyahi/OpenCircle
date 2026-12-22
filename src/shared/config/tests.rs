@@ -2427,3 +2427,25 @@ fn s01_2_the_save_full_screen_key_joins_older_files_once() {
     assert!(dir.join("config.toml.bak-v17").is_file());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A-01: the touch button's two keys are optional, additive (no schema change) and round trip.
+#[test]
+fn a01_the_touch_button_keys_round_trip_and_are_additive() {
+    let text = toml::to_string_pretty(&Config::default()).unwrap();
+    assert!(!text.contains("touch_button"), "{text}");
+    let (old, warnings) = Config::parse("");
+    assert_eq!(old.general.touch_button, TouchButton::Off);
+    assert_eq!(old.general.touch_button_spot, None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut c = Config::default();
+    c.general.touch_button = TouchButton::On;
+    c.general.touch_button_spot = Some([1920, 0, 0, 2500]);
+    let text = toml::to_string_pretty(&c).unwrap();
+    assert!(text.contains("touch_button = \"on\""), "{text}");
+    let back = Config::parse(&text).0.general;
+    assert_eq!(back.touch_button, TouchButton::On);
+    assert_eq!(back.touch_button_spot, Some([1920, 0, 0, 2500]));
+    let (bad, warnings) = Config::parse("[general]\ntouch_button = \"maybe\"");
+    assert_eq!(bad.general.touch_button, TouchButton::Off);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}

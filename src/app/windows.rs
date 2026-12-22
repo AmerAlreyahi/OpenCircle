@@ -123,6 +123,8 @@ pub enum Msg {
     TrayMenu(tray_menu::Msg),
     /// A window lost the keyboard focus (the tray menu closes then).
     Unfocused(window::Id),
+    /// A window got the keyboard (watched while the menu is up).
+    Focused(window::Id),
     /// A tray menu row was chosen and the menu is gone: `app::App` runs it as if it came from the tray.
     Run(crate::Trigger),
     /// From the Steps strip.
@@ -209,6 +211,8 @@ pub enum Msg {
         crate::features::snip::screens::trim_player::TrimKey,
     ),
     RecordTick(Instant),
+    /// A-01: from the floating touch button.
+    Touch(touch_button::Msg),
 }
 
 #[derive(Default)]
@@ -320,6 +324,8 @@ pub struct Windows {
     )>,
     /// A recording is on without a bar (the tray is its bar): the beat still runs.
     pub record_beat: bool,
+    /// A-01: the floating touch button.
+    touch: touch_button::Button,
 }
 
 /// What `Windows::leave_frame` took out of capture number `capture`'s grab.
@@ -1278,6 +1284,7 @@ fn tray_menu_events() -> Subscription<Msg> {
     use keyboard::key::Named;
     iced::event::listen_with(|event, _status, window| match event {
         iced::Event::Window(window::Event::Unfocused) => Some(Msg::Unfocused(window)),
+        iced::Event::Window(window::Event::Focused) => Some(Msg::Focused(window)),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key: keyboard::Key::Named(named),
             ..
@@ -1862,6 +1869,16 @@ impl Windows {
             "[opencircle] tray menu at {:?} (icon {icon:?})",
             place.origin
         );
+        self.open_menu(menu, size, place)
+    }
+
+    /// The tray menu's window, for the tray icon or the touch button: an open one goes first.
+    fn open_menu(
+        &mut self,
+        menu: tray_menu::Menu,
+        size: Size,
+        place: platform::monitor::Place,
+    ) -> Task<Msg> {
         let before = match self.tray_menu.take() {
             Some((id, _)) => window::close(id),
             None => Task::none(),
@@ -1891,7 +1908,7 @@ impl Windows {
     /// The tray menu leaves; a chosen `entry` runs once it is off the screen (a capturing one
     /// after the screen redrew what it covered too).
     fn leave_tray_menu(&mut self, entry: Option<platform::tray::Entry>) -> Task<Msg> {
-        let Some((id, _)) = self.tray_menu.take() else {
+        let Some((id, menu)) = self.tray_menu.take() else {
             return Task::none();
         };
         let Some(entry) = entry else {
@@ -1899,6 +1916,14 @@ impl Windows {
         };
         if entry == platform::tray::Entry::ClickPins {
             return Task::batch([close(id), self.clickable_pins()]);
+        }
+        if entry == platform::tray::Entry::HideButton {
+            self.hide_touch_button();
+            return close(id);
+        }
+        // the button's rows act on the button's screen
+        if menu.is_touch() && entry.captures() {
+            self.touch_aim();
         }
         let trigger = entry.trigger(std::time::Instant::now());
         let settle = match entry.captures() {
@@ -1949,6 +1974,11 @@ impl Windows {
         }
         if leaves(WidgetKind::TrayMenu) {
             gone.extend(self.tray_menu.take().map(|(id, _)| id));
+        }
+        // (closed, not hidden: `sync_touch` opens it again)
+        if leaves(WidgetKind::TouchButton) {
+            gone.extend(self.touch_window());
+            self.forget_touch();
         }
         let mut hide: Vec<window::Id> = Vec::new();
         if can_hide {
@@ -2016,7 +2046,7 @@ impl Windows {
             UpdatePill => one(self.update_pill.as_ref().map(|(id, ..)| *id)),
             // closed for good (a pill, a menu) or not ours (the chat, `App::leave_frame`;
             // the live controller, its step's mask)
-            Toast | TrayMenu | AiChat | LiveController => Vec::new(),
+            Toast | TrayMenu | AiChat | LiveController | TouchButton => Vec::new(),
         }
     }
 
@@ -2385,7 +2415,19 @@ impl Windows {
                 };
             }
             // A click outside it (or Alt+Tab): the menu goes, like the OS's.
-            Msg::Unfocused(id) if self.tray_menu.as_ref().is_some_and(|(m, _)| *m == id) => {
+            Msg::Focused(id) => {
+                if let Some((_, menu)) = self.tray_menu.as_mut().filter(|(m, _)| *m == id) {
+                    menu.focused = true;
+                }
+            }
+            // (X11 says "unfocused" to a new window before it ever had the focus: only a
+            // focus it HAD can be lost)
+            Msg::Unfocused(id)
+                if (self.tray_menu.as_ref()).is_some_and(|(m, t)| *m == id && t.focused) =>
+            {
+                if self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
+                    self.touch_menu_lost();
+                }
                 return self.leave_tray_menu(None);
             }
             // focus left the Studio: a Ctrl release may have gone elsewhere
@@ -2395,6 +2437,7 @@ impl Windows {
             }
             Msg::Unfocused(_) => {}
             // `app::App` takes it before here.
+            Msg::Touch(msg) => return self.touch_message(msg),
             Msg::Run(_) => {}
             Msg::Chrome(id, event) => return self.on_chrome(id, event),
             Msg::Resized(id, size) => {
@@ -2429,6 +2472,7 @@ impl Windows {
             }
             Msg::Closed(id) => {
                 platform::windows::forget(id);
+                self.touch_closed(id);
                 if self.exported.as_ref().is_some_and(|(e, _)| *e == id) {
                     self.exported = None;
                 }
@@ -2720,6 +2764,9 @@ impl Windows {
     }
 
     fn view_of(&self, window: window::Id) -> Option<Element<'_, Msg>> {
+        if let Some(button) = self.touch_view(window) {
+            return Some(button);
+        }
         if let Some(rec) = self.record_bar_view(window) {
             return Some(rec);
         }
@@ -2876,6 +2923,9 @@ impl Windows {
     }
 
     pub fn title(&self, window: window::Id) -> &'static str {
+        if self.touch_window() == Some(window) {
+            return crate::t!(l_hero);
+        }
         if self.pins.iter().any(|p| p.id == window) {
             return crate::t!(win_t_pin);
         }
@@ -2934,6 +2984,7 @@ impl Windows {
             None => Subscription::none(),
         };
         Subscription::batch([
+            self.touch_subscription().map(Msg::Touch),
             welcome,
             window::close_events().map(Msg::Closed),
             window::close_requests().map(Msg::CloseRequest),
@@ -3677,6 +3728,7 @@ pub use record::work_rect;
 mod studio;
 #[cfg(test)]
 mod tests;
+pub(crate) mod touch_button;
 
 /// What a Settings update asked for besides its outcome, batched with it: the microphones listed
 /// off the UI thread (answered as `Message::Mics`) and a scroll the outcome had no room for.

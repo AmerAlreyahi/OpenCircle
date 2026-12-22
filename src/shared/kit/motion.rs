@@ -216,6 +216,14 @@ pub fn beats() -> iced::Subscription<Instant> {
     iced::Subscription::run(|| ticks(BEAT))
 }
 
+/// A slow look around: is a full-screen app up, did a screen change (the touch button).
+pub const WATCH: Duration = Duration::from_secs(2);
+
+/// One message per `WATCH` while subscribed.
+pub fn watch() -> iced::Subscription<Instant> {
+    iced::Subscription::run(|| ticks(WATCH))
+}
+
 fn ticks(period: Duration) -> impl iced::futures::Stream<Item = Instant> {
     iced::stream::channel(1, async move |mut out| {
         std::thread::spawn(move || {

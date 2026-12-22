@@ -6,7 +6,9 @@ use iced::{Element, Size};
 
 use crate::features::settings::labs::Labs;
 use crate::shared::config::Config;
-use crate::shared::kit::option_list::{item, menu_fit, menu_height, menu_width, separator};
+use crate::shared::kit::option_list::{
+    ITEM_H, TOUCH_ITEM_H, item_of, menu_fit, menu_height_of, menu_width, separator,
+};
 use crate::shared::kit::tokens::radius;
 use crate::shared::kit::tokens::widget_e::MENU_W;
 use crate::shared::kit::tooltip::tip;
@@ -23,6 +25,10 @@ pub struct Menu {
     focus: Option<usize>,
     /// The update row's text, while an update waits (`with_update`).
     update: Option<String>,
+    /// The touch button's (`for_touch`).
+    touch: bool,
+    /// Its window has had the keyboard: losing it now closes it.
+    pub focused: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -58,6 +64,8 @@ impl Menu {
             live_on,
             focus: None,
             update: None,
+            touch: false,
+            focused: false,
         }
     }
 
@@ -66,6 +74,28 @@ impl Menu {
         self.rows.insert(0, (Entry::Update, None));
         self.update = Some(label);
         self
+    }
+
+    /// The touch button's menu: these rows without Quit (a finger's slip must not close
+    /// the app) and without key hints (no keyboard there), "Hide this button" last, rows a
+    /// finger hits.
+    pub fn for_touch(mut self) -> Menu {
+        self.rows.retain(|(e, _)| *e != Entry::Quit);
+        self.rows.iter_mut().for_each(|(_, hint)| *hint = None);
+        self.rows.push((Entry::HideButton, None));
+        self.touch = true;
+        self
+    }
+
+    pub fn is_touch(&self) -> bool {
+        self.touch
+    }
+
+    fn row_height(&self) -> f32 {
+        match self.touch {
+            true => TOUCH_ITEM_H,
+            false => ITEM_H,
+        }
     }
 
     /// A row's text.
@@ -91,7 +121,8 @@ impl Menu {
     /// The window's size (logical px).
     pub fn size(&self) -> Size {
         let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
-        Size::new(self.width(), menu_height(self.rows.len(), separators))
+        let height = menu_height_of(self.row_height(), self.rows.len(), separators);
+        Size::new(self.width(), height)
     }
 
     /// The design's width, wider when a row's words need it.
@@ -137,7 +168,8 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         }
         let checked = *entry == Entry::Live && m.live_on;
         let label = m.label(*entry);
-        let row = item(
+        let row = item_of(
+            m.row_height(),
             label,
             checked,
             hint.clone(),
@@ -305,5 +337,43 @@ mod tests {
         }
         app_language::set(Lang::En);
         assert!(failed.is_empty(), "{failed:#?}");
+    }
+
+    /// A-01: the touch button's menu is the tray's rows without Quit, "Hide this button"
+    /// last, with no key hints and rows 44 px tall.
+    #[test]
+    fn a01_the_touch_menu_is_the_trays_rows_without_quit() {
+        for labs in [Labs::default(), all_on()] {
+            let cfg = Config::default();
+            let tray = Menu::new(&labs, &cfg, false);
+            let touch = tray.clone().for_touch();
+            let mut want = tray.entries();
+            want.retain(|e| *e != Entry::Quit);
+            want.push(Entry::HideButton);
+            assert_eq!(touch.entries(), want);
+            assert!(touch.rows.iter().all(|(_, hint)| hint.is_none()));
+            let rows = want.len() as f32;
+            assert_eq!(touch.size().height, 10.0 + rows * 44.0 + 2.0 * 9.0);
+        }
+    }
+
+    /// A-01: the touch menu, Sapphire and Daylight, in English, German and Arabic (mirrored).
+    #[test]
+    fn a01_the_touch_menu_matches_its_golden_images() {
+        use crate::shared::app_language::{self, Lang};
+        golden::each_theme(|theme, failed| {
+            for lang in [Lang::En, Lang::De, Lang::Ar] {
+                let _ar = (lang == Lang::Ar).then(crate::shared::kit::testing::arabic);
+                if lang != Lang::Ar {
+                    app_language::set(lang);
+                }
+                let m = Menu::new(&Labs::default(), &Config::default(), false).for_touch();
+                let file = format!("touch-menu-{}-{}", lang.code(), theme.id);
+                failed.extend(golden::check("screens", &file, m.size(), &[1.0], || {
+                    view(&m)
+                }));
+                app_language::set(Lang::En);
+            }
+        });
     }
 }

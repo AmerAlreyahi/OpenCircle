@@ -31,6 +31,8 @@ pub enum WidgetKind {
     TrayMenu,
     AiChat,
     LiveController,
+    /// A-01: the floating button that opens Circle to Search.
+    TouchButton,
 }
 
 /// The registry: kind -> behaviours, one line each (values are today's, per the W-01 audit).
@@ -196,6 +198,20 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             ..B::BASE
         },
     ),
+    // (`windows::touch_button` drags it from the finger's own events, not the system's drag)
+    (
+        WidgetKind::TouchButton,
+        B {
+            remember: Remember::Saved(memory::TOUCH),
+            dock: Dock::Sides,
+            capture: Capture::OutUnpicked,
+            keys: Keys::Never,
+            sized: true,
+            // (DirectComposition cost ~10 MB for one still 52 px window; a cut window ~1 MB)
+            composed: false,
+            ..B::BASE
+        },
+    ),
 ];
 
 /// What `kind` opts into (every kind is in `WIDGETS`: a test).
@@ -261,11 +277,12 @@ mod tests {
             TrayMenu,
             AiChat,
             LiveController,
+            TouchButton,
         ] {
             match k {
                 RecordBar | ResultWidget | TrimPlayer | ZoneOutline | AreaBorder | StepsStrip
                 | Pin | Toast | Failure | WhatCard | UpdateCard | UpdatePill | TrayMenu
-                | AiChat | LiveController => v.push(k),
+                | AiChat | LiveController | TouchButton => v.push(k),
             }
         }
         v
@@ -291,7 +308,7 @@ mod tests {
         for k in [WhatCard, UpdateCard, UpdatePill, ResultWidget, TrimPlayer] {
             assert_eq!(behaviours(k).capture, Capture::In, "{k:?}");
         }
-        for k in [StepsStrip, ZoneOutline, Failure, Toast] {
+        for k in [StepsStrip, ZoneOutline, Failure, Toast, TouchButton] {
             assert_eq!(behaviours(k).capture, Capture::OutUnpicked, "{k:?}");
         }
     }
@@ -309,6 +326,7 @@ mod tests {
             Toast,
             UpdatePill,
             LiveController,
+            TouchButton,
         ] {
             assert_eq!(behaviours(k).keys, Keys::Never, "{k:?}");
         }
@@ -339,6 +357,7 @@ mod tests {
             UpdatePill,
             AiChat,
             LiveController,
+            TouchButton,
         ] {
             assert_eq!(behaviours(k).esc, Esc::Ignore, "{k:?}");
         }
@@ -359,13 +378,13 @@ mod tests {
     /// W-F2 (VM retest): the ring is a plain cut window, never DirectComposition (on Windows its
     /// DirectComposition window drew nothing); every other widget keeps DirectComposition.
     #[test]
-    fn w_f2_only_the_area_border_opts_out_of_direct_composition() {
+    fn w_f2_only_the_area_border_and_the_touch_button_opt_out_of_direct_composition() {
         let plain: Vec<_> = WIDGETS
             .iter()
             .filter(|(_, b)| !b.composed)
             .map(|(k, _)| *k)
             .collect();
-        assert_eq!(plain, [WidgetKind::AreaBorder]);
+        assert_eq!(plain, [WidgetKind::AreaBorder, WidgetKind::TouchButton]);
     }
 
     /// W-F2: the choice is per window: the bar and the ring opened in one update (before any of
@@ -462,6 +481,9 @@ mod tests {
         // U-D: the error card is out of Snip's frozen picture too
         // B-12: our messages are in no picture
         assert!(list(false).contains(&Toast) && list(true).contains(&Toast));
-        assert_eq!(list(true), [ZoneOutline, StepsStrip, Toast, Failure]);
+        assert_eq!(
+            list(true),
+            [ZoneOutline, StepsStrip, Toast, Failure, TouchButton]
+        );
     }
 }

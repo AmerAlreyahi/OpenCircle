@@ -71,6 +71,7 @@ pub mod tile;
 pub mod tip_hint;
 pub mod toast;
 pub mod tooltip;
+pub mod touch_disc;
 pub mod what_card;
 pub mod wrap;
 

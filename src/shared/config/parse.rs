@@ -120,6 +120,14 @@ impl Config {
             );
             c.general.widget_size =
                 get(t, "general.", "widget_size", d.general.widget_size, &mut w);
+            c.general.touch_button = get(
+                t,
+                "general.",
+                "touch_button",
+                d.general.touch_button,
+                &mut w,
+            );
+            c.general.touch_button_spot = get(t, "general.", "touch_button_spot", None, &mut w);
             c.general.shortcuts_taken_shown =
                 get(t, "general.", "shortcuts_taken_shown", vec![], &mut w);
             c.general.pin_hint_seen = get(t, "general.", "pin_hint_seen", false, &mut w);

@@ -31,7 +31,8 @@ impl Memory {
         if how == Remember::No {
             return;
         }
-        if self.spots.insert((key, origin), at) != Some(at)
+        // (the touch button keeps only its last screen: saved even where it has not moved)
+        if (self.spots.insert((key, origin), at) != Some(at) || key == TOUCH)
             && let Remember::Saved(saved) = how
         {
             save(saved, origin, at);
@@ -46,17 +47,23 @@ fn saved_spot(key: &str, origin: (i32, i32)) -> Option<(i32, i32)> {
             let [sx, sy, x, y] = config::current().snip.steps_spot?;
             ((sx, sy) == origin).then_some((x, y))
         }
+        TOUCH => {
+            let [sx, sy, side, share] = config::current().general.touch_button_spot?;
+            ((sx, sy) == origin).then_some((side, share))
+        }
         _ => None,
     }
 }
 
 /// ... and writes there.
-// ponytail: one Saved widget, so its old key is the whole table; an additive `[widgets.spots]`
-// (key -> [sx, sy, x, y], default empty) when a second widget is saved.
+// ponytail: two Saved widgets, each in its own old key; an additive `[widgets.spots]`
+// (key -> [sx, sy, x, y], default empty) if a third is saved.
 fn save(key: &str, origin: (i32, i32), at: (i32, i32)) {
-    if key == STEPS {
-        let spot = [origin.0, origin.1, at.0, at.1];
-        config::update_in_background(move |c| c.snip.steps_spot = Some(spot));
+    let spot = [origin.0, origin.1, at.0, at.1];
+    match key {
+        STEPS => config::update_in_background(move |c| c.snip.steps_spot = Some(spot)),
+        TOUCH => config::update_in_background(move |c| c.general.touch_button_spot = Some(spot)),
+        _ => {}
     }
 }
 
@@ -64,6 +71,8 @@ fn save(key: &str, origin: (i32, i32), at: (i32, i32)) {
 pub const STEPS: &str = "steps";
 pub const RECORD_BAR: &str = "record_bar";
 pub const RESULT: &str = "result";
+/// The touch button's: its units are (side, share of the height), not pixels.
+pub const TOUCH: &str = "touch";
 
 #[cfg(test)]
 mod tests {

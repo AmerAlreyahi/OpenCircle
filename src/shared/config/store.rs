@@ -45,6 +45,24 @@ pub fn set_widget_size(size: WidgetSize) {
     set_current(running);
 }
 
+/// Whether the touch button is switched on (asked after every message: no clone).
+pub fn touch_button() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_CONFIG
+        .with(|t| (t.borrow().as_ref()).map(|c| c.general.touch_button == TouchButton::On))
+    {
+        return on;
+    }
+    let running = CURRENT.read().unwrap_or_else(|e| e.into_inner());
+    match running.as_ref() {
+        Some(c) => c.general.touch_button == TouchButton::On,
+        None => {
+            drop(running);
+            current().general.touch_button == TouchButton::On
+        }
+    }
+}
+
 /// The stored look choice (which design look, and the user's own).
 pub fn look_config() -> LookConfig {
     if let Some(c) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {

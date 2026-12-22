@@ -8371,3 +8371,25 @@ fn f05_about_is_the_last_sidebar_item() {
         assert!(shown[shown.len() - 3..].iter().all(|p| p.group == group));
     }
 }
+
+/// A-01: the Circle to Search page has the Touch button switch (off), which turns it on in
+/// the draft; on Wayland there is no row at all.
+#[test]
+fn a01_the_touch_button_row_switches_it_and_is_not_shown_on_wayland() {
+    use crate::shared::app_language::{S, tr};
+    use crate::shared::config::TouchButton;
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Look));
+    s.wayland = false;
+    let shown = |s: &State| {
+        shot::texts(pages::look::view(s))
+            .iter()
+            .any(|t| t == tr(S::l_touch))
+    };
+    assert!(shown(&s));
+    assert_eq!(s.draft.general.touch_button, TouchButton::Off);
+    update(&mut s, Message::TouchButton(true));
+    assert_eq!(s.draft.general.touch_button, TouchButton::On);
+    s.wayland = true;
+    assert!(!shown(&s));
+}

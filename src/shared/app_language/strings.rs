@@ -2847,6 +2847,25 @@ strings! {
         | "Suit le réglage d’animations du bureau : si désactivé, les transitions sont coupées"
         | "Folgt der Desktop-Animationseinstellung: wenn aus, wechseln Seiten und Widgets ohne Übergänge"
         | "Segue a opção de animações do sistema: desativada lá, páginas e widgets mudam sem transições";
+    // A-01
+    l_touch: "Touch button"
+        | "زر اللمس"
+        | "Botón táctil"
+        | "Bouton tactile"
+        | "Touch-Taste"
+        | "Botão de toque";
+    l_touch_d: "A small button that opens OpenCircle's tools"
+        | "زر صغير يفتح أدوات OpenCircle"
+        | "Un botón pequeño que abre las herramientas de OpenCircle"
+        | "Un petit bouton qui ouvre les outils d’OpenCircle"
+        | "Eine kleine Taste, die die Werkzeuge von OpenCircle öffnet"
+        | "Um botão pequeno que abre as ferramentas do OpenCircle";
+    l_touch_hide: "Hide this button"
+        | "إخفاء هذا الزر"
+        | "Ocultar este botón"
+        | "Masquer ce bouton"
+        | "Diese Taste ausblenden"
+        | "Ocultar este botão";
     l_themes_open_arrow: "Open Appearance →"
         | "فتح «المظهر» ←"
         | "Abrir Apariencia →"

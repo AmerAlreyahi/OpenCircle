@@ -203,6 +203,107 @@ fn protected_in(wins: &[Win]) -> Vec<WinRect> {
         .collect()
 }
 
+/// A-01: a point (physical px) of the screen a full-screen app covers (a game, F11, a
+/// video): the window in front, never the desktop or a maximised window. `None` on
+/// Wayland. No handle on the window's process is opened.
+pub fn full_screen_app() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, IsZoomed,
+            WS_CAPTION,
+        };
+        // SAFETY: plain queries on the foreground window's handle.
+        unsafe {
+            let h = GetForegroundWindow();
+            if h.is_invalid() {
+                return None;
+            }
+            let mut buf = [0u16; 256];
+            let n = GetClassNameW(h, &mut buf).max(0) as usize;
+            let class = String::from_utf16_lossy(&buf[..n]);
+            let mut win = RECT::default();
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..MONITORINFO::default()
+            };
+            if GetWindowRect(h, &mut win).is_err()
+                || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut info)
+                    .as_bool()
+            {
+                return None;
+            }
+            let m = info.rcMonitor;
+            let covers = covers(
+                [win.left, win.top, win.right, win.bottom],
+                [m.left, m.top, m.right, m.bottom],
+            );
+            // (a maximised window with a title bar reaches past every edge where the
+            // taskbar hides: not a full-screen app)
+            let caption = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0;
+            is_full_screen(covers, IsZoomed(h).as_bool() && caption, &class)
+                .then_some(((m.left + m.right) / 2, (m.top + m.bottom) / 2))
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use xcb::{XidNew, x};
+        let window = x::Window::new(x11_foreground()? as u32);
+        let (conn, screen) = xcb::Connection::connect(None).ok()?;
+        let root = conn.get_setup().roots().nth(screen as usize)?.root();
+        let atom = |name: &str| {
+            conn.wait_for_reply(conn.send_request(&x::InternAtom {
+                only_if_exists: true,
+                name: name.as_bytes(),
+            }))
+            .ok()
+            .map(|r| r.atom())
+        };
+        // the window manager's state only: a maximised window is as big as the screen too
+        let state = conn
+            .wait_for_reply(conn.send_request(&x::GetProperty {
+                delete: false,
+                window,
+                property: atom("_NET_WM_STATE")?,
+                r#type: x::ATOM_ATOM,
+                long_offset: 0,
+                long_length: 256,
+            }))
+            .ok()?;
+        let full = atom("_NET_WM_STATE_FULLSCREEN")?;
+        if !state.value::<x::Atom>().contains(&full) {
+            return None;
+        }
+        let size = conn
+            .wait_for_reply(conn.send_request(&x::GetGeometry {
+                drawable: x::Drawable::Window(window),
+            }))
+            .ok()?;
+        let at = conn
+            .wait_for_reply(conn.send_request(&x::TranslateCoordinates {
+                src_window: window,
+                dst_window: root,
+                src_x: (size.width() / 2) as i16,
+                src_y: (size.height() / 2) as i16,
+            }))
+            .ok()?;
+        Some((at.dst_x().into(), at.dst_y().into()))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    None
+}
+
+/// Windows: whether the window in front is a full-screen app: it covers its screen, is
+/// no maximised window with a title bar, and is not the desktop.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_full_screen(covers: bool, maximised: bool, class: &str) -> bool {
+    covers && !maximised && !matches!(class, "Progman" | "WorkerW")
+}
+
 /// The window the user is in (Windows: its handle), read before the overlay shows.
 pub fn foreground() -> Option<isize> {
     #[cfg(windows)]
@@ -1327,5 +1428,20 @@ mod tests {
             Some([0, 144, 1716, 1200])
         );
         assert_eq!(clip((1700, 0, 800, 600), (1716, 1271)), None);
+    }
+}
+
+#[cfg(test)]
+mod a01 {
+    use super::*;
+
+    /// A-01: a game hides the touch button; the desktop and a maximised window do not.
+    #[test]
+    fn a01_full_screen_is_a_game_not_the_desktop_nor_a_maximised_window() {
+        assert!(is_full_screen(true, false, "UnrealWindow"));
+        assert!(!is_full_screen(true, false, "Progman"));
+        assert!(!is_full_screen(true, false, "WorkerW"));
+        assert!(!is_full_screen(true, true, "Notepad"));
+        assert!(!is_full_screen(false, false, "Notepad"));
     }
 }

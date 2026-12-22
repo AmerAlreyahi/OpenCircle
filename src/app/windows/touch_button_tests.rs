@@ -1,0 +1,389 @@
+//! A-01: the touch button's gestures, place and life. The screens are the test's own.
+use iced::touch::{Event as Touch, Finger};
+use iced::{Event, Point, mouse, window};
+
+use super::super::Msg as Windows_;
+use super::*;
+use crate::shared::config::{self, Config, TouchButton, WidgetSize};
+use crate::shared::platform::monitor::PLACED;
+use crate::shared::platform::windows::NO_ACTIVATED;
+
+const MAIN: Place = Place {
+    origin: (0, 0),
+    px: (1920, 1080),
+    scale: 1.0,
+};
+const SECOND: Place = Place {
+    origin: (1920, 0),
+    px: (2560, 1440),
+    scale: 2.0,
+};
+
+/// `body` with the button on, on these screens.
+fn with(spot: Option<[i32; 4]>, places: &[Place], body: impl FnOnce(&mut Windows)) {
+    let mut c = Config::default();
+    c.general.touch_button = TouchButton::On;
+    c.general.touch_button_spot = spot;
+    screen::test_screens(places.to_vec(), None);
+    config::with_test_config(c, || {
+        let mut w = Windows::default();
+        let _ = w.sync_touch(true, true, false);
+        body(&mut w);
+    });
+    screen::test_screens(Vec::new(), None);
+}
+
+fn shown(w: &Windows) -> Shown {
+    w.touch.shown.unwrap()
+}
+
+/// Where a window of the button's size belongs for `spot` on the screen `m`.
+fn expected(m: Place, spot: (i32, i32)) -> Place {
+    put(screen::work_area(m), spot, SIZE)
+}
+
+fn event(w: &mut Windows, e: Event) {
+    let _ = w.touch_message(Msg::Event(e));
+}
+
+fn down(w: &mut Windows, f: u64, x: f32, y: f32) {
+    let (id, position) = (Finger(f), Point::new(x, y));
+    event(w, Event::Touch(Touch::FingerPressed { id, position }));
+}
+
+fn to(w: &mut Windows, f: u64, x: f32, y: f32) {
+    let (id, position) = (Finger(f), Point::new(x, y));
+    event(w, Event::Touch(Touch::FingerMoved { id, position }));
+}
+
+fn lift(w: &mut Windows, f: u64) {
+    let (id, position) = (Finger(f), Point::ORIGIN);
+    event(w, Event::Touch(Touch::FingerLifted { id, position }));
+}
+
+fn lost(w: &mut Windows, f: u64) {
+    let (id, position) = (Finger(f), Point::ORIGIN);
+    event(w, Event::Touch(Touch::FingerLost { id, position }));
+}
+
+fn moved_to(w: &mut Windows, x: f32, y: f32) {
+    let at = Point::new(x, y);
+    event(w, Event::Window(window::Event::Moved(at)));
+}
+
+/// A-01: a contact is a drag only past 8 px; then the window follows it, keeping where it
+/// was held, even as the window's own origin moves under it.
+#[test]
+fn a01_a_tap_or_a_drag_is_told_by_eight_px() {
+    let (origin, grab) = (Point::new(100.0, 200.0), Point::new(20.0, 30.0));
+    let now = |origin: Point, x: f32| on_screen(origin, Point::new(x, 30.0), 1.0);
+    let mut p = Press::down(Some(Finger(1)), grab, now(origin, 20.0));
+    assert_eq!(p.moved(now(origin, 28.0)), None, "8 px is a tap");
+    assert!(!p.dragging);
+    assert_eq!(p.moved(now(origin, 29.0)), Some(Point::new(109.0, 200.0)));
+    // the window moved there: the same screen point reads as the grab again
+    let moved = Point::new(109.0, 200.0);
+    assert_eq!(p.moved(now(moved, 20.0)), Some(moved));
+}
+
+/// A-01: the first place is the main screen's right side, half way down.
+#[test]
+fn a01_it_starts_on_the_main_screens_right_side() {
+    with(None, &[SECOND, MAIN], |w| {
+        assert_eq!(shown(w).at, expected(MAIN, (RIGHT, 5000)));
+        assert_eq!(shown(w).d, 52.0);
+    });
+}
+
+/// The touch menu's window, while it is up.
+fn menu(w: &Windows) -> Option<window::Id> {
+    (w.tray_menu.as_ref().filter(|(_, m)| m.is_touch())).map(|(id, _)| *id)
+}
+
+fn tap(w: &mut Windows, f: u64) {
+    down(w, f, 20.0, 20.0);
+    lift(w, f);
+}
+
+/// The press that is down is now `HOLD` old.
+fn hold(w: &mut Windows) {
+    let n = w.touch.holds;
+    let _ = w.touch_message(Msg::Held(n));
+}
+
+/// A-01: a tap opens the menu (and the next closes it), a long press Circle to Search at
+/// the button's place; a drag or an older press is no long press; a second finger is
+/// ignored, a cancelled touch opens nothing.
+#[test]
+fn a01_tap_hold_and_drag_are_told_apart() {
+    with(None, &[MAIN], |w| {
+        let at = shown(w).at;
+        down(w, 1, 20.0, 20.0);
+        down(w, 2, 30.0, 30.0);
+        lift(w, 2);
+        assert_eq!(menu(w), None, "the second finger does nothing");
+        lift(w, 1);
+        assert!(menu(w).is_some());
+        assert_eq!(w.take_tap(), None, "a tap captures nothing");
+        tap(w, 3);
+        assert_eq!(menu(w), None, "tapped again");
+
+        down(w, 4, 20.0, 20.0);
+        hold(w);
+        assert_eq!(w.take_tap(), Some((at.origin.0 + 26, at.origin.1 + 26)));
+        lift(w, 4);
+        assert_eq!(menu(w), None, "the lift after a long press does nothing");
+
+        down(w, 5, 20.0, 20.0);
+        let old = w.touch.holds.wrapping_sub(1);
+        let _ = w.touch_message(Msg::Held(old));
+        assert!(w.touch.press.is_some(), "an older press's timer");
+        to(w, 5, 200.0, 20.0);
+        hold(w);
+        assert_eq!(w.take_tap(), None, "a drag is no long press");
+        lift(w, 5);
+
+        down(w, 6, 20.0, 20.0);
+        lost(w, 6);
+        hold(w);
+        assert_eq!((menu(w), w.take_tap()), (None, None), "cancelled");
+    });
+}
+
+/// A-01: the menu is beside the button towards the middle and centred on it, moved only as
+/// far as keeps 8 px (at the screen's scale) from the work area's edges.
+#[test]
+fn a01_the_menu_is_centred_on_the_button_inside_the_work_area() {
+    // a top bar and a taskbar taken off; and a screen at 200 %
+    let works = [
+        Place {
+            origin: (0, 29),
+            px: (1920, 1011),
+            scale: 1.0,
+        },
+        SECOND,
+    ];
+    // the Widget sizes S and XL: the button and the menu beside it
+    let sizes = [
+        (44.0, Size::new(208.0, 360.0)),
+        (68.0, Size::new(318.0, 520.0)),
+    ];
+    for work in works {
+        let px = |v: f32| (v * work.scale).round() as i32;
+        let (top, bottom) = (work.origin.1, work.origin.1 + work.px.1 as i32);
+        for (d, size) in sizes {
+            for side in [LEFT, RIGHT] {
+                for share in [0, WHOLE / 2, WHOLE] {
+                    let button = put(work, (side, share), d);
+                    let m = menu_place(button, work, size);
+                    let case = format!("{d} {side} {share}: {button:?} {m:?}");
+                    let (bx, bw) = (button.origin.0, button.px.0 as i32);
+                    match side {
+                        LEFT => assert_eq!(m.origin.0, bx + bw + px(8.0), "{case}"),
+                        _ => assert_eq!(m.origin.0 + px(size.width), bx - px(8.0), "{case}"),
+                    }
+                    let h = px(size.height);
+                    let centred = button.origin.1 + button.px.1 as i32 / 2 - h / 2;
+                    let want = match share {
+                        0 => top + px(8.0),
+                        WHOLE => bottom - px(8.0) - h,
+                        _ => centred,
+                    };
+                    assert!((m.origin.1 - want).abs() <= 1, "{want} {case}");
+                }
+            }
+        }
+    }
+}
+
+/// A-01: the menu opens beside the button towards the middle, whole on the screen; a tap
+/// outside it (it loses the focus) closes it, as does a drag of the button or a capture.
+#[test]
+fn a01_the_menu_opens_towards_the_middle_and_closes() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        let id = menu(w).unwrap();
+        // X11 says so to a new window that never had the focus
+        let _ = w.update(Windows_::Unfocused(id));
+        assert_eq!(menu(w), Some(id), "not lost: never had");
+        let _ = w.update(Windows_::Focused(id));
+        let _ = w.update(Windows_::Unfocused(id));
+        assert_eq!(menu(w), None, "a tap outside");
+        // that was the button itself (Windows: the focus goes before the tap arrives)
+        tap(w, 9);
+        assert_eq!(menu(w), None, "tapped again: it stays closed");
+        tap(w, 2);
+        down(w, 3, 20.0, 20.0);
+        to(w, 3, -300.0, 20.0);
+        assert_eq!(menu(w), None, "the button dragged away");
+        lift(w, 3);
+        tap(w, 4);
+        let _ = w.sync_touch(true, true, true);
+        assert_eq!((menu(w), w.touch_window()), (None, None), "a capture");
+    });
+}
+
+/// A-01: every row does its action: a capturing one on the button's screen, "Hide this
+/// button" switches it off.
+#[test]
+fn a01_every_menu_row_acts_on_the_buttons_screen() {
+    with(None, &[MAIN], |w| {
+        let at = shown(w).at;
+        let middle = (at.origin.0 + 26, at.origin.1 + 26);
+        tap(w, 1);
+        let rows = w.tray_menu.as_ref().unwrap().1.entries();
+        assert_eq!(rows.last(), Some(&tray::Entry::HideButton));
+        let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Key(
+            tray_menu::Key::Escape,
+        )));
+        assert_eq!(menu(w), None, "Esc");
+        for (i, entry) in rows.iter().enumerate() {
+            tap(w, 2 + i as u64);
+            assert!(menu(w).is_some(), "{entry:?}");
+            let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Pick(i)));
+            assert_eq!(menu(w), None, "{entry:?}");
+            let want = entry.captures().then_some(middle);
+            assert_eq!(w.take_tap(), want, "{entry:?}");
+        }
+        assert!(!config::touch_button(), "hidden");
+        let _ = w.sync_touch(config::touch_button(), true, false);
+        assert_eq!(w.touch_window(), None);
+    });
+}
+
+/// A-01: the mouse drags and taps too.
+#[test]
+fn a01_the_mouse_taps_and_drags() {
+    with(None, &[MAIN], |w| {
+        let left = mouse::Button::Left;
+        let cursor = |x, y| {
+            Event::Mouse(mouse::Event::CursorMoved {
+                position: Point::new(x, y),
+            })
+        };
+        event(w, cursor(10.0, 10.0));
+        event(w, Event::Mouse(mouse::Event::ButtonPressed(left)));
+        event(w, Event::Mouse(mouse::Event::ButtonReleased(left)));
+        assert!(menu(w).is_some(), "a click");
+        event(w, Event::Mouse(mouse::Event::ButtonPressed(left)));
+        event(w, cursor(-1500.0, 10.0));
+        assert!(w.touch.press.is_some_and(|p| p.dragging));
+        moved_to(w, 300.0, 500.0);
+        event(w, Event::Mouse(mouse::Event::ButtonReleased(left)));
+        assert_eq!(w.take_tap(), None);
+        assert_eq!(shown(w).at.origin.0, expected(MAIN, (LEFT, 0)).origin.0);
+    });
+}
+
+/// A-01: let go, it goes to the nearer side at that share of the height, on the screen it
+/// was left on, and that is written.
+#[test]
+fn a01_a_drag_ends_on_the_nearer_side_and_is_remembered() {
+    with(None, &[MAIN, SECOND], |w| {
+        down(w, 1, 26.0, 26.0);
+        to(w, 1, -300.0, 26.0);
+        // over to the second screen, at its 200 %: logical 2000 is physical 4000
+        event(w, Event::Window(window::Event::Rescaled(2.0)));
+        moved_to(w, 2000.0, 100.0);
+        PLACED.with(|p| p.borrow_mut().clear());
+        lift(w, 1);
+        assert_eq!(w.take_tap(), None);
+        let at = shown(w).at;
+        assert_eq!(at.origin.0, expected(SECOND, (RIGHT, 0)).origin.0);
+        assert!((at.origin.1 - 200).abs() <= 1, "{at:?}");
+        assert_eq!(PLACED.with(|p| p.borrow().last().map(|l| l.1)), Some(at));
+        let spot = config::current().general.touch_button_spot.unwrap();
+        assert_eq!(&spot[..3], &[1920, 0, RIGHT]);
+    });
+}
+
+/// A-01: a click or a tap on it never takes the keyboard: asked at creation, and again once
+/// it is shown (showing rewrites the window's style on Windows).
+#[test]
+fn a01_it_never_takes_the_keyboard() {
+    with(None, &[MAIN], |w| {
+        let id = shown(w).id;
+        let asked = NO_ACTIVATED.with(|n| n.borrow().iter().filter(|&&i| i == id).count());
+        assert_eq!(asked, 2);
+    });
+}
+
+/// A-01: the saved screen, side and share; a screen turned or scaled keeps the share; a
+/// screen gone: the main one.
+#[test]
+fn a01_its_place_survives_rotation_scale_and_a_lost_screen() {
+    let spot = Some([1920, 0, LEFT, 2500]);
+    with(spot, &[MAIN, SECOND], |w| {
+        assert_eq!(shown(w).at, expected(SECOND, (LEFT, 2500)));
+        for (now, want) in [
+            // turned
+            (
+                Place {
+                    px: (1440, 2560),
+                    ..SECOND
+                },
+                None,
+            ),
+            // 100 % instead of 200 %
+            (
+                Place {
+                    scale: 1.0,
+                    ..SECOND
+                },
+                None,
+            ),
+            // gone
+            (MAIN, Some(expected(MAIN, (RIGHT, 5000)))),
+        ] {
+            screen::test_screens(vec![MAIN, now], None);
+            let _ = w.touch_message(Msg::Watch);
+            let want = want.unwrap_or_else(|| expected(now, (LEFT, 2500)));
+            assert_eq!(shown(w).at, want, "{now:?}");
+        }
+    });
+}
+
+/// A-01: away during a capture and over a full-screen app on its screen, then back.
+#[test]
+fn a01_it_leaves_for_a_capture_and_a_full_screen_app_and_comes_back() {
+    with(None, &[MAIN, SECOND], |w| {
+        let _ = w.sync_touch(true, true, true);
+        assert_eq!(w.touch_window(), None, "capturing");
+        let _ = w.sync_touch(true, true, false);
+        assert!(w.touch_window().is_some());
+        w.touch.full = Some((2500, 500));
+        let _ = w.sync_touch(true, true, false);
+        assert!(w.touch_window().is_some(), "a game on the other screen");
+        w.touch.full = Some((500, 500));
+        let _ = w.sync_touch(true, true, false);
+        assert_eq!(w.touch_window(), None, "a game on its screen");
+        w.touch.full = None;
+        let _ = w.sync_touch(true, true, false);
+        assert!(w.touch_window().is_some());
+    });
+}
+
+/// A-01: off, or where windows can't be placed (Wayland): no window and nothing watched.
+#[test]
+fn a01_off_or_on_wayland_there_is_no_window_and_no_watch() {
+    with(None, &[MAIN], |w| {
+        for (on, placeable) in [(false, true), (true, false)] {
+            let _ = w.sync_touch(on, placeable, false);
+            assert_eq!(w.touch_window(), None, "{on} {placeable}");
+            assert!(!w.touch.on);
+        }
+    });
+}
+
+/// A-01: a new Widget size opens it again at that size.
+#[test]
+fn a01_the_widget_size_reopens_it_at_the_size() {
+    with(None, &[MAIN], |w| {
+        let first = shown(w).id;
+        config::set_widget_size(WidgetSize::S);
+        let _ = w.sync_touch(true, true, false);
+        assert_eq!(shown(w).d, 44.0);
+        assert_ne!(shown(w).id, first);
+        assert_eq!(shown(w).at.px, (44, 44));
+    });
+}

@@ -587,6 +587,59 @@ pub fn hide_from_capture<T: Send + 'static>(id: window::Id, on: bool) -> Task<T>
     .discard()
 }
 
+/// Windows: the message that lifts a finger the system took back (a palm, an edge swipe,
+/// the pen coming near) carries the "cancelled" flag, which winit drops: it arrives there as
+/// an ordinary lift. From now on the window `id`'s cancelled contacts are noted
+/// (`take_cancelled`). Nothing elsewhere (X11 reports a lost finger itself).
+pub fn watch_cancel<T: Send + 'static>(id: window::Id) -> Task<T> {
+    window::run(id, |w| {
+        #[cfg(windows)]
+        if let Ok(handle) = w.window_handle()
+            && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::Shell::SetWindowSubclass;
+            // SAFETY: `h` is this window's live handle; `note_cancel` is a plain subclass
+            // procedure that passes every message on.
+            let set = unsafe {
+                SetWindowSubclass(HWND(h.hwnd.get() as *mut _), Some(note_cancel), 0xA01, 0)
+            };
+            if !set.as_bool() {
+                crate::log!("[opencircle] touch button: cancelled contacts are not seen");
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = w;
+    })
+    .discard()
+}
+
+static CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the contact lifted last was cancelled (asked once per lift).
+pub fn take_cancelled() -> bool {
+    CANCELLED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn note_cancel(
+    hwnd: windows::Win32::Foundation::HWND,
+    msg: u32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+    _id: usize,
+    _data: usize,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::Shell::DefSubclassProc;
+    use windows::Win32::UI::WindowsAndMessaging::{POINTER_MESSAGE_FLAG_CANCELED, WM_POINTERUP};
+    // (the flags are the high word of wParam)
+    if msg == WM_POINTERUP && (wparam.0 >> 16) as u32 & POINTER_MESSAGE_FLAG_CANCELED != 0 {
+        CANCELLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    // SAFETY: the subclass chain of this window.
+    unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+}
+
 /// The OS handle of the window `id` (`None` where there is none).
 pub fn hwnd(id: window::Id) -> Task<Option<isize>> {
     window::run(id, |w| {

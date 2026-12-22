@@ -373,6 +373,14 @@ outside it (the update gate runs published builds).
   the update's pills and card always show) are not excluded from screen capture on Windows (VM screenshots of them over the desktop; they then
   also show in the next capture's frozen frame). Linux takes them out of each grab but Snip's (`Windows::leave_frame`) whatever this says.
   Snip's grab always has them in, as targets (`window_rect::widgets_in_grab`; owner, 2026-11-10).
+- Touch button (A-01, `app/windows/touch_button.rs`, view `shared/kit/touch_disc.rs`, `[general] touch_button` /
+  `touch_button_spot`): the window exists exactly while it may show (`Windows::sync_touch` after every message: on, not
+  Wayland, no capture or overlay, no full-screen app on its screen); off = no window, timer or event watched. The drag is
+  ours, from the touch / mouse events read against the window's reported origin (the system's drag only follows the
+  mouse; X11 reports no move of that window, so there the pointer is asked). Never activated: asked again after it shows
+  (showing rewrites the window's style). A tap opens its menu (`tray_menu::Menu::for_touch`: the tray's rows without
+  Quit, plus "Hide this button"), a long press Circle to Search (`ON_TAP` / `ON_HOLD`, one place). Windows never hands winit a cancelled contact: a window subclass notes the flag (`platform::windows::watch_cancel`).
+  Linux: an override-redirect window (no focus, no taskbar). Every 2 s it looks for a full-screen app and a changed screen.
 - `OPENCIRCLE_TEST_SHOT=<out.png>`: Esc saves what the overlay shows before closing
   (shot ~150 ms after Esc, with no message in between: a relayout would drop the
   text editor's drawn text from the shot).

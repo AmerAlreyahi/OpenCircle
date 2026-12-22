@@ -856,6 +856,20 @@ fn grip_sheet() {
     sheet("grip", Size::new(80.0, 36.0), &rows);
 }
 
+/// `touch_disc`: the floating touch button at rest, under the pointer and held down.
+#[test]
+fn touch_disc_sheet() {
+    use super::super::touch_disc::touch_disc;
+    use iced::widget::button::Status;
+    let disc = |status| move |_| touch_disc::<()>(52.0, status);
+    let rows = vec![
+        row("rest", Act::Rest, disc(Status::Active)),
+        row("hover", Act::Rest, disc(Status::Hovered)),
+        row("pressed", Act::Rest, disc(Status::Pressed)),
+    ];
+    sheet("touch_disc", Size::new(80.0, 64.0), &rows);
+}
+
 /// `thumb`: a step at rest, under the cursor (ring, x), lifted, focused
 /// (right to left on the right), the small x at rest and under the cursor.
 #[test]

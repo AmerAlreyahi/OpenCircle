@@ -85,6 +85,8 @@ impl App {
         // Snip picking an area at once: the overlay gets ready meanwhile (`pre_show`).
         let early = snip.is_some_and(|k| k.picks()) && config::current().snip.delay == 0;
         // (`background` starts its thread at once: made only when the grab may run)
+        // A-01: a tap on the touch button: its screen, not the pointer's
+        let from = self.windows.take_tap();
         let shot = move || {
             background(move |tx| {
                 // (a closure: its returns end the grab, then `Done`)
@@ -96,7 +98,7 @@ impl App {
                         // isn't up yet): the bar's Snip outlines them (`snip_here`).
                         let mut listing = Some(std::thread::spawn(capture::window_rect::list));
                         let mut first = true;
-                        capture::mouse_first(all, |mut frame| {
+                        capture::mouse_first(all, from, |mut frame| {
                             // our own edge glow (Live translate) is never frozen
                             if let Ok(frame) = &mut frame {
                                 crate::shared::on_screen::take_out_of(frame);

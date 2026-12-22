@@ -20,6 +20,21 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Screen ruler | unset | Measure distances on screen |
 | Live pin (Labs) | unset | Pin a window's area, updating live (Windows: clicks pass through; hold `Ctrl` to use it) |
 
+## Touch button and the "Circle to Search" entry
+
+**Settings > Circle to Search > Touch button** (off by default; Windows and Linux
+X11) puts a small round button on the screen. Tap or click it for a menu with the
+tray menu's entries (without Quit) and **Hide this button**; press and hold it
+(half a second) to open Circle to Search on that screen; drag it to move it: it
+goes to the nearer side and keeps its place. It is hidden during captures and over
+full-screen apps and games.
+
+Everywhere, Wayland included, the Start menu or app list also has a **Circle to
+Search** entry: pin it to the taskbar or dock and one tap opens the overlay (the
+same as `opencircle capture`). On Wayland there is no floating button, because
+apps can't place windows there; use the pinned entry. Run as an AppImage or a
+bare binary on Wayland, OpenCircle writes the entry itself.
+
 In any OpenCircle window: `F1` opens the **What can I do?** card (the core
 features with your own keys; `Esc` closes it). The tray menu has it too.
 

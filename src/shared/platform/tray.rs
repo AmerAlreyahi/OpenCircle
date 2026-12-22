@@ -38,6 +38,9 @@ pub enum Entry {
     /// Only while a live pin lets clicks pass through (`tray_menu::Menu::with_click_pins`;
     /// not in `ALL`): they take clicks again. `app::windows` runs it itself.
     ClickPins,
+    /// Last in the touch button's menu only (`tray_menu::Menu::for_touch`; not in `ALL`):
+    /// switches the button off. `app::windows` runs it itself.
+    HideButton,
     Settings,
     Quit,
 }
@@ -73,6 +76,7 @@ impl Entry {
             Entry::Song => t!(lb_song),
             Entry::WhatCanIDo => t!(wc_title),
             Entry::ClickPins => t!(tray_click_pins),
+            Entry::HideButton => t!(l_touch_hide),
             Entry::Settings => t!(tray_settings),
             Entry::Quit => t!(tray_quit),
         }
@@ -81,7 +85,10 @@ impl Entry {
     /// A separator goes above it (unless it is the first row: Circle to Search
     /// is separated from the update row above it).
     pub fn separated(self) -> bool {
-        matches!(self, Entry::WhatCanIDo | Entry::Circle | Entry::Quit)
+        matches!(
+            self,
+            Entry::WhatCanIDo | Entry::Circle | Entry::Quit | Entry::HideButton
+        )
     }
 
     /// The Labs switch that shows it (`None` = always shown).
@@ -110,6 +117,7 @@ impl Entry {
             | Entry::Studio
             | Entry::WhatCanIDo
             | Entry::ClickPins
+            | Entry::HideButton
             | Entry::Settings
             | Entry::Quit => None,
         }
@@ -124,6 +132,7 @@ impl Entry {
                 | Entry::Studio
                 | Entry::WhatCanIDo
                 | Entry::ClickPins
+                | Entry::HideButton
                 | Entry::Settings
                 | Entry::Quit
         )
@@ -158,8 +167,8 @@ impl Entry {
                 },
             ),
             Entry::Song => run("song_search", None),
-            // never sent: `app::windows` runs it (the pins are its own); Settings at worst
-            Entry::ClickPins | Entry::Settings => Trigger::OpenSettings,
+            // never sent: `app::windows` runs these itself; Settings at worst
+            Entry::ClickPins | Entry::HideButton | Entry::Settings => Trigger::OpenSettings,
             Entry::Quit => Trigger::Quit,
         }
     }

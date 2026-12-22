@@ -25,6 +25,9 @@
 //! app_language = ""                 # the app's own language: "" = follow `language` (Settings' "Your
 //!                                   # language (...)"), else en | ar | es | fr | de | pt (written only when picked)
 //! widget_size = "m"                 # s | m | l | xl: the size of the floating widgets (written only when not "m")
+//! touch_button = "on"               # A-01: the floating touch button: off | on (written only when on)
+//! touch_button_spot = [0, 0, 1, 5000] # where it was left: [screen x, screen y, side (0 left, 1 right),
+//!                                   # share of the height in 1/10000] (written only once it was dragged)
 //! shortcuts_taken_shown = []        # the shortcuts another app held when the one-time notice said so
 //!                                   # (written only when not empty)
 //! pin_hint_seen = true              # the one-time "Pinned" hint of the AI chat was shown (written only when true)
@@ -187,8 +190,8 @@ pub use look::PRESETS;
 #[cfg(test)]
 pub use store::with_test_config;
 pub use store::{
-    appearance, current, look, look_config, rebase, set_current, set_widget_size, update,
-    update_at, update_in_background, widget_size,
+    appearance, current, look, look_config, rebase, set_current, set_widget_size, touch_button,
+    update, update_at, update_in_background, widget_size,
 };
 use {look::*, migrate::*, parse::*};
 
@@ -939,6 +942,12 @@ pub struct GeneralConfig {
     /// Settings' Widget size: how big the floating widgets draw (`widget::scale`); M is today's.
     #[serde(skip_serializing_if = "WidgetSize::is_default")]
     pub widget_size: WidgetSize,
+    /// A-01: the floating touch button (text, so "tablet" can join later).
+    #[serde(skip_serializing_if = "TouchButton::is_off")]
+    pub touch_button: TouchButton,
+    /// ... where it was last left (`app::windows::touch_button`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_button_spot: Option<[i32; 4]>,
     /// The shortcuts another app held when the start notice last said so
     /// (`hotkey::taken_notice`): the same ones aren't told again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -969,12 +978,29 @@ impl Default for GeneralConfig {
             language: String::new(),
             app_language: String::new(),
             widget_size: WidgetSize::default(),
+            touch_button: TouchButton::Off,
+            touch_button_spot: None,
             shortcuts_taken_shown: Vec::new(),
             pin_hint_seen: false,
             ctrl_hint_seen: false,
             onboarding_pending: false,
             folder_note: String::new(),
         }
+    }
+}
+
+/// `[general] touch_button`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TouchButton {
+    #[default]
+    Off,
+    On,
+}
+
+impl TouchButton {
+    fn is_off(&self) -> bool {
+        *self == TouchButton::Off
     }
 }
 

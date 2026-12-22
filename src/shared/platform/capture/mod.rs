@@ -157,7 +157,11 @@ pub fn monitor_under_cursor() -> Result<Frame, CaptureError> {
 /// after it. A monitor that fails is left out (logged); only the pointer's
 /// failing is an error, and then nothing else is grabbed. Wayland and the
 /// test frame: the one whole desktop, as before.
-pub fn mouse_first(all: bool, each: impl FnMut(Result<Frame, CaptureError>)) {
+pub fn mouse_first(
+    all: bool,
+    from: Option<(i32, i32)>,
+    each: impl FnMut(Result<Frame, CaptureError>),
+) {
     let mut each = each;
     if let Some(frame) = whole_desktop() {
         return each(frame);
@@ -166,10 +170,20 @@ pub fn mouse_first(all: bool, each: impl FnMut(Result<Frame, CaptureError>)) {
         Ok(monitors) => monitors,
         Err(e) => return each(Err(e.into())),
     };
-    match choose(&monitors, None, platform::pointer()) {
+    match first_screen(&monitors, from, platform::pointer) {
         Some(at) => grab_first(&monitors, at, all, platform::grab, each),
         None => each(Err("no monitor found".into())),
     }
+}
+
+/// The screen Circle to Search opens on: the one holding `from` (a tap on the touch
+/// button, A-01), else the pointer's.
+fn first_screen(
+    monitors: &[Monitor],
+    from: Option<(i32, i32)>,
+    pointer: impl FnOnce() -> Option<(i32, i32)>,
+) -> Option<usize> {
+    choose(monitors, None, from.or_else(pointer))
 }
 
 /// `mouse_first` past choosing: `monitors[at]` first, then (`all`) the rest.
@@ -358,6 +372,20 @@ pub(crate) fn decode_png(png: impl std::io::BufRead + std::io::Seek) -> Result<F
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A-01: a tap on the touch button opens on the button's screen, not the pointer's.
+    #[test]
+    fn a01_a_tap_on_the_button_opens_on_its_screen_not_the_pointers() {
+        let m = |x, primary| Monitor {
+            rect: (x, 0, 1920, 1080),
+            scale: 1.0,
+            primary,
+        };
+        let monitors = [m(0, true), m(1920, false)];
+        let pointer = || Some((100, 100));
+        assert_eq!(first_screen(&monitors, Some((3800, 500)), pointer), Some(1));
+        assert_eq!(first_screen(&monitors, None, pointer), Some(0));
+    }
 
     #[test]
     fn the_pointers_monitor_opens_and_an_area_takes_the_monitor_holding_most_of_it() {

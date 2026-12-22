@@ -55,6 +55,17 @@ impl App {
             self.o.close_when_idle = false;
             task = Task::batch([task, self.close()]);
         }
+        // A-01: the touch button is up exactly while it may show
+        let video = match cfg!(windows) {
+            true => self.grabbing, // (its windows are out of every picture)
+            false => self.taking_picture(),
+        };
+        let busy = self.capturing.is_some() || self.o.is_some() || video;
+        self.windows.live_now(self.live.is_some());
+        let touch = (self.windows)
+            .sync_touch(crate::shared::config::touch_button(), self.can_hide, busy)
+            .map(Message::Windows);
+        let task = Task::batch([task, touch]);
         let hush = self
             .windows
             .hush(self.taking_picture(), self.o.is_some())

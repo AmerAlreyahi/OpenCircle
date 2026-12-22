@@ -1,0 +1,663 @@
+//! A-01: the floating touch button. A tap opens its menu (the tray menu's rows), a long
+//! press Circle to Search on the button's screen; a drag moves it with the finger (or the mouse) and lets it go to the nearer side, at that
+//! share of the height. It is a window only while it may show: not during a capture or
+//! over a full-screen app. Off: no window, no timer, no event watched.
+//!
+//! The drag is ours, from the contact's own events, never the system's window drag (which
+//! only follows the mouse): each event is read against the window's last reported origin
+//! (the move's event and the contact's come in one ordered stream).
+use std::time::{Duration, Instant};
+
+use iced::widget::button::Status;
+use iced::{Element, Point, Rectangle, Size, Subscription, Task, Vector, mouse, touch, window};
+
+use super::host::{self, WidgetKind};
+use super::{Msg as Windows_, Windows, spoken};
+use crate::app::background::background;
+use crate::app::screens::tray_menu;
+use crate::features::settings::labs::Labs;
+use crate::shared::config::{self, Config, TouchButton};
+use crate::shared::kit::motion;
+use crate::shared::kit::scale::len;
+use crate::shared::kit::touch_disc::touch_disc;
+use crate::shared::platform::monitor::{Place, place_window};
+use crate::shared::platform::tray;
+use crate::shared::platform::windows::{self as os, POPUP};
+use crate::shared::platform::{
+    capture::{self, window_rect},
+    shape,
+};
+use crate::shared::widget::{Remember, dock, focus, memory, screen, spawn};
+
+/// The disc's diameter at Widget size M (logical px).
+const SIZE: f32 = 52.0;
+/// The room to the screen's side: a finger down on the very edge pixel is the system's swipe.
+const MARGIN: f32 = 8.0;
+/// A contact that moved this far (logical px) is a drag, not a tap.
+const DRAG_START: f32 = 8.0;
+/// Left alone this long, it dims to `IDLE_ALPHA` (Windows: the system composites it).
+const IDLE: Duration = Duration::from_secs(3);
+const IDLE_ALPHA: f32 = 0.6;
+/// Held still this long, it is a long press.
+const HOLD: Duration = Duration::from_millis(500);
+/// What a tap and a long press do: the one place that maps them (the owner may swap them).
+const ON_TAP: Action = Action::Menu;
+const ON_HOLD: Action = Action::Circle;
+/// A share of the height, in 1/10000.
+const WHOLE: i32 = 10_000;
+const LEFT: i32 = 0;
+const RIGHT: i32 = 1;
+/// The first place: the right side, half way down.
+const FIRST: (i32, i32) = (RIGHT, WHOLE / 2);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Action {
+    /// Circle to Search on the button's screen.
+    Circle,
+    /// The button's menu (an open one closes).
+    Menu,
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    /// A window, finger or mouse event of the button's window.
+    Event(iced::Event),
+    /// The slow look around (`motion::watch`).
+    Watch,
+    /// Left alone since the `n`th touch.
+    Idle(u32),
+    /// The `n`th press is `HOLD` old.
+    Held(u32),
+}
+
+/// The button's diameter at the Widget size (inside `host::sized`).
+pub fn diameter() -> f32 {
+    len(SIZE)
+}
+
+/// One contact (a finger, or `None`: the mouse) from down to up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Press {
+    by: Option<touch::Finger>,
+    /// Where in the window it went down.
+    grab: Vector,
+    /// Where on the screen (logical px).
+    start: Point,
+    dragging: bool,
+}
+
+impl Press {
+    /// Down at `grab` in the window, `now` on the screen (logical px).
+    fn down(by: Option<touch::Finger>, grab: Point, now: Point) -> Press {
+        Press {
+            by,
+            grab: Vector::new(grab.x, grab.y),
+            start: now,
+            dragging: false,
+        }
+    }
+
+    /// The contact is `now` on the screen: the window's new origin, once it is a drag.
+    fn moved(&mut self, now: Point) -> Option<Point> {
+        self.dragging |= now.distance(self.start) > DRAG_START;
+        self.dragging.then(|| now - self.grab)
+    }
+}
+
+/// Where a contact `at` in the window at `origin` is on the screen (logical px). Windows
+/// orders the window's Moved events with the contact's, so their sum is exact. X11 reports
+/// no move of an override-redirect window and applies ours late: there the pointer is
+/// asked (the first finger drives it too).
+fn on_screen(origin: Point, at: Point, scale: f32) -> Point {
+    let pointer = (cfg!(target_os = "linux") && !cfg!(test))
+        .then(capture::pointer)
+        .flatten();
+    pointer.map_or(origin + Vector::new(at.x, at.y), |(x, y)| {
+        Point::new(x as f32 / scale, y as f32 / scale)
+    })
+}
+
+/// The window while it is up.
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    id: window::Id,
+    /// Its origin as last reported (logical px at its screen's scale).
+    origin: Point,
+    /// Its diameter (logical px).
+    d: f32,
+    /// The window's scale now (it changes as a drag crosses to another screen).
+    scale: f32,
+    /// Where it was last put (physical px).
+    at: Place,
+}
+
+#[derive(Debug, Default)]
+pub struct Button {
+    shown: Option<Shown>,
+    /// Switched on where there can be a button (not on Wayland).
+    on: bool,
+    press: Option<Press>,
+    /// The pointer in the window (the mouse's button events carry no position).
+    cursor: Point,
+    /// The pointer is over it.
+    over: bool,
+    /// The origin of the screen it was last left on (`None`: the last run's, else primary).
+    screen: Option<(i32, i32)>,
+    /// That screen as last looked at.
+    monitor: Option<Place>,
+    /// A point of the screen a full-screen app covers.
+    full: Option<(i32, i32)>,
+    /// A tap's place (physical px): the capture it asks for opens there.
+    tapped: Option<(i32, i32)>,
+    /// Counts the touches: an older idle timer is dropped.
+    idle: u32,
+    dim: bool,
+    /// Counts the presses: an older hold timer is dropped.
+    holds: u32,
+    /// Live translate runs (its row's check mark).
+    live: bool,
+    /// When the menu last lost the focus: the tap that took it away reopens nothing.
+    menu_lost: Option<Instant>,
+}
+
+/// The screen the button is on: the one at `wanted`, else the primary one.
+fn screen_of(places: &[Place], wanted: Option<(i32, i32)>) -> Option<Place> {
+    let primary = || {
+        (places.iter())
+            .min_by_key(|p| (p.origin != (0, 0), p.origin))
+            .copied()
+    };
+    (places.iter().find(|p| Some(p.origin) == wanted).copied()).or_else(primary)
+}
+
+/// The window (physical px) for `(side, share)` on the work area `work`, `d` logical px wide.
+fn put(work: Place, (side, share): (i32, i32), d: f32) -> Place {
+    let px = |v: f32| (v * work.scale).round() as i32;
+    let (d, margin) = (px(d), px(MARGIN));
+    let x = match side {
+        LEFT => work.origin.0 + margin,
+        _ => work.origin.0 + work.px.0 as i32 - d - margin,
+    };
+    let room = (work.px.1 as i32 - d).max(0);
+    let y = work.origin.1
+        + (i64::from(room) * i64::from(share.clamp(0, WHOLE)) / i64::from(WHOLE)) as i32;
+    Place {
+        origin: (x, y),
+        px: (d as u32, d as u32),
+        scale: work.scale,
+    }
+}
+
+/// The side and share of the height of a window `d` physical px wide left at `at` on `work`.
+fn spot_of(work: Place, at: (i32, i32), d: u32) -> (i32, i32) {
+    let off = |v: i32, from: i32| (v - from) as f32;
+    let r = Rectangle::new(
+        Point::new(off(at.0, work.origin.0), off(at.1, work.origin.1)),
+        Size::new(d as f32, d as f32),
+    );
+    let side = match dock::nearest_side(r, work.px.0 as f32) {
+        true => LEFT,
+        false => RIGHT,
+    };
+    let room = work.px.1.saturating_sub(d).max(1) as f32;
+    let share = (r.y / room * WHOLE as f32).round() as i32;
+    (side, share.clamp(0, WHOLE))
+}
+
+/// Where the button's menu of `size` goes on `work` (physical px).
+fn menu_place(button: Place, work: Place, size: Size) -> Place {
+    let px = |v: f32| (v * work.scale).round();
+    let rect = |p: Place| {
+        Rectangle::new(
+            Point::new(p.origin.0 as f32, p.origin.1 as f32),
+            Size::new(p.px.0 as f32, p.px.1 as f32),
+        )
+    };
+    let size = Size::new(px(size.width), px(size.height));
+    let at = dock::beside_button(rect(button), size, rect(work), px(MARGIN));
+    Place {
+        origin: (at.x as i32, at.y as i32),
+        px: (size.width as u32, size.height as u32),
+        scale: work.scale,
+    }
+}
+
+/// `id`'s events that move or press the button.
+fn events(id: window::Id) -> Subscription<Msg> {
+    use iced::Event;
+    iced::event::listen_with(|event, _, window| {
+        let wanted = matches!(
+            event,
+            Event::Window(window::Event::Moved(_) | window::Event::Rescaled(_))
+                | Event::Touch(_)
+                | Event::Mouse(
+                    mouse::Event::CursorMoved { .. }
+                        | mouse::Event::CursorLeft
+                        | mouse::Event::ButtonPressed(mouse::Button::Left)
+                        | mouse::Event::ButtonReleased(mouse::Button::Left)
+                )
+        );
+        wanted.then_some((window, event))
+    })
+    .with(id)
+    .filter_map(|(id, (window, event))| (window == id).then_some(Msg::Event(event)))
+}
+
+impl Windows {
+    /// After every message: the button's window is there exactly while it may show.
+    /// `on`: the switch; `placeable`: windows can be placed and hidden here (not Wayland);
+    /// `busy`: a capture or the overlay is up.
+    pub fn sync_touch(&mut self, on: bool, placeable: bool, busy: bool) -> Task<Windows_> {
+        let on = on && placeable;
+        if std::mem::replace(&mut self.touch.on, on) != on {
+            // switched on: look at once (the watch comes every 2 s)
+            (self.touch.full, self.touch.monitor) = (None, None);
+            if on {
+                self.look_around();
+            }
+        }
+        let t = &self.touch;
+        let covered = t
+            .full
+            .zip(t.monitor)
+            .is_some_and(|((x, y), m)| m.rect().contains(Point::new(x as f32, y as f32)));
+        let wanted = on && !busy && !covered;
+        // (a new Widget size: closed, and opened again at it)
+        let resized =
+            (t.shown).is_some_and(|s| s.d != host::sized(WidgetKind::TouchButton, diameter));
+        // its menu goes with it
+        let menu = match !wanted && self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
+            true => self.leave_tray_menu(None),
+            false => Task::none(),
+        };
+        let task = match self.touch.shown {
+            Some(_) if !wanted || resized => {
+                let closed = self.close_touch();
+                match wanted {
+                    true => closed.chain(self.open_touch()),
+                    false => closed,
+                }
+            }
+            None if wanted => self.open_touch(),
+            _ => Task::none(),
+        };
+        Task::batch([menu, task])
+    }
+
+    /// Whether Live translate runs, for the menu's check mark.
+    pub fn live_now(&mut self, on: bool) {
+        self.touch.live = on;
+    }
+
+    /// The screens and the window in front, looked at.
+    fn look_around(&mut self) {
+        let wanted = self.touch_screen();
+        self.touch.monitor = screen_of(&screen::all(), wanted);
+        // (tests set `full` themselves: the machine's own windows are not asked)
+        if !cfg!(test) {
+            self.touch.full = window_rect::full_screen_app();
+        }
+    }
+
+    fn touch_screen(&self) -> Option<(i32, i32)> {
+        let saved = || crate::shared::config::current().general.touch_button_spot;
+        (self.touch.screen).or_else(|| saved().map(|[x, y, ..]| (x, y)))
+    }
+
+    /// Where the button goes now.
+    fn touch_place(&self) -> Option<Place> {
+        let places = screen::all();
+        let m = screen_of(&places, self.touch_screen())?;
+        let spot = (self.memory)
+            .get(memory::TOUCH, Remember::Saved(memory::TOUCH), m.origin)
+            .unwrap_or(FIRST);
+        let d = host::sized(WidgetKind::TouchButton, diameter);
+        Some(put(screen::work_area(m), spot, d))
+    }
+
+    fn open_touch(&mut self) -> Task<Windows_> {
+        let Some(place) = self.touch_place() else {
+            return Task::none();
+        };
+        self.touch.monitor = screen_of(&screen::all(), self.touch_screen());
+        let d = host::sized(WidgetKind::TouchButton, diameter);
+        #[allow(unused_mut)]
+        let mut settings = window::Settings {
+            size: Size::new(d, d),
+            resizable: false,
+            position: spawn::position(Some(place), window::Position::Default),
+            visible: false,
+            ..window::Settings::default()
+        };
+        // X11: a window the window manager never gets: it takes no focus and no taskbar entry
+        #[cfg(target_os = "linux")]
+        {
+            settings.platform_specific.override_redirect = true;
+        }
+        let radius = shape::radius(d / 2.0);
+        let (id, open) = host::open(WidgetKind::TouchButton, settings, radius, POPUP);
+        self.touch.shown = Some(Shown {
+            id,
+            origin: place.logical_origin(),
+            d,
+            scale: place.scale,
+            at: place,
+        });
+        (self.touch.press, self.touch.over, self.touch.dim) = (None, false, false);
+        Task::batch([
+            // (showing it rewrites the window's style: never-activated is asked again after)
+            spawn::placed(id, open, Some(place), POPUP)
+                .chain(focus::lock(id))
+                .chain(os::watch_cancel(id)),
+            self.touch_idle(),
+        ])
+    }
+
+    /// The button's window goes.
+    fn close_touch(&mut self) -> Task<Windows_> {
+        self.touch.press = None;
+        match self.touch.shown.take() {
+            Some(s) => super::gone_now(s.id),
+            None => Task::none(),
+        }
+    }
+
+    /// The window is being closed by the caller (`leave_frame`).
+    pub(super) fn forget_touch(&mut self) {
+        (self.touch.shown, self.touch.press) = (None, None);
+    }
+
+    /// The window `id` is gone by another hand.
+    pub(super) fn touch_closed(&mut self, id: window::Id) {
+        if self.touch.shown.is_some_and(|s| s.id == id) {
+            (self.touch.shown, self.touch.press) = (None, None);
+        }
+    }
+
+    pub(crate) fn touch_window(&self) -> Option<window::Id> {
+        self.touch.shown.map(|s| s.id)
+    }
+
+    /// Where the last tap was (physical px), once: the capture it asked for opens there.
+    pub(crate) fn take_tap(&mut self) -> Option<(i32, i32)> {
+        self.touch.tapped.take()
+    }
+
+    pub(super) fn touch_subscription(&self) -> Subscription<Msg> {
+        Subscription::batch([
+            match self.touch.on {
+                true => motion::watch().map(|_| Msg::Watch),
+                false => Subscription::none(),
+            },
+            match self.touch_window() {
+                Some(id) => events(id),
+                None => Subscription::none(),
+            },
+        ])
+    }
+
+    pub(super) fn touch_view(&self, window: window::Id) -> Option<Element<'_, Windows_>> {
+        let s = self.touch.shown.filter(|s| s.id == window)?;
+        let status = match (self.touch.press.is_some(), self.touch.over) {
+            (true, _) => Status::Pressed,
+            (false, true) => Status::Hovered,
+            _ => Status::Active,
+        };
+        Some(touch_disc(s.d, status))
+    }
+
+    /// Touched: whole again, and the idle time starts over.
+    fn touch_wake(&mut self) -> Task<Windows_> {
+        self.touch.idle = self.touch.idle.wrapping_add(1);
+        match (std::mem::take(&mut self.touch.dim), self.touch_window()) {
+            (true, Some(id)) => os::opacity(id, 1.0),
+            _ => Task::none(),
+        }
+    }
+
+    fn touch_hold(&mut self) -> Task<Windows_> {
+        let n = self.touch.holds.wrapping_add(1);
+        self.touch.holds = n;
+        background(move |tx| {
+            std::thread::sleep(HOLD);
+            let _ = tx.unbounded_send(n);
+        })
+        .map(|n| Windows_::Touch(Msg::Held(n)))
+    }
+
+    /// The capture asked for next opens on the button's screen.
+    pub(super) fn touch_aim(&mut self) {
+        if let Some(s) = self.touch.shown {
+            let half = (s.at.px.0 / 2) as i32;
+            self.touch.tapped = Some((s.at.origin.0 + half, s.at.origin.1 + half));
+        }
+    }
+
+    /// "Hide this button": the setting goes off.
+    pub(super) fn hide_touch_button(&mut self) {
+        let off = |c: &mut Config| c.general.touch_button = TouchButton::Off;
+        let mut now = config::current();
+        off(&mut now);
+        config::set_current(now); // gone at once; the file follows
+        config::update_in_background(off);
+    }
+
+    fn touch_act(&mut self, action: Action) -> Task<Windows_> {
+        let open = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
+        let close = match open {
+            true => self.leave_tray_menu(None),
+            false => Task::none(),
+        };
+        let lost = self.touch.menu_lost.take();
+        // (Windows: a tap on the button takes the menu's focus before the tap is seen)
+        let just_closed = lost.is_some_and(|at| at.elapsed() < HOLD);
+        let act = match action {
+            Action::Circle => {
+                self.touch_aim();
+                Task::done(Windows_::Run(crate::Trigger::Capture(Instant::now())))
+            }
+            Action::Menu if !open && !just_closed => self.open_touch_menu(),
+            Action::Menu => Task::none(),
+        };
+        Task::batch([close, act])
+    }
+
+    /// The menu lost the focus: a tap outside it.
+    pub(super) fn touch_menu_lost(&mut self) {
+        self.touch.menu_lost = Some(Instant::now());
+    }
+
+    fn open_touch_menu(&mut self) -> Task<Windows_> {
+        let Some(button) = self.touch.shown.map(|s| s.at) else {
+            return Task::none();
+        };
+        let Some(m) = self.touch.monitor else {
+            return Task::none();
+        };
+        let cfg = config::current();
+        let labs: &Labs = &cfg.labs;
+        let mut menu = tray_menu::Menu::new(labs, &cfg, self.touch.live);
+        if let Some(label) = tray::update_label() {
+            menu = menu.with_update(label);
+        }
+        if self.pins_through() {
+            menu = menu.with_click_pins();
+        }
+        let menu = menu.for_touch();
+        let size = spoken(|| menu.size());
+        let place = menu_place(button, screen::work_area(m), size);
+        self.open_menu(menu, size, place)
+    }
+
+    fn touch_idle(&mut self) -> Task<Windows_> {
+        let n = self.touch.idle.wrapping_add(1);
+        self.touch.idle = n;
+        // (X11 stays solid: without a compositor there is nothing to dim with)
+        if !cfg!(windows) {
+            return Task::none();
+        }
+        background(move |tx| {
+            std::thread::sleep(IDLE);
+            let _ = tx.unbounded_send(n);
+        })
+        .map(|n| Windows_::Touch(Msg::Idle(n)))
+    }
+
+    pub(super) fn touch_message(&mut self, msg: Msg) -> Task<Windows_> {
+        match msg {
+            Msg::Event(event) => self.touch_event(event),
+            Msg::Idle(n) => match self.touch_window() {
+                Some(id) if n == self.touch.idle && self.touch.press.is_none() => {
+                    self.touch.dim = true;
+                    os::opacity(id, IDLE_ALPHA)
+                }
+                _ => Task::none(),
+            },
+            Msg::Held(n) => match self.touch.press {
+                Some(p) if n == self.touch.holds && !p.dragging => {
+                    self.touch.press = None; // (its lift then does nothing)
+                    self.touch_act(ON_HOLD)
+                }
+                _ => Task::none(),
+            },
+            Msg::Watch => {
+                self.look_around();
+                // a screen turned, scaled or gone: back to its place
+                let place = self.touch.press.is_none().then(|| self.touch_place());
+                match (self.touch.shown.as_mut(), place.flatten()) {
+                    (Some(s), Some(place)) if s.at != place => {
+                        (s.at, s.origin, s.scale) = (place, place.logical_origin(), place.scale);
+                        place_window(s.id, place)
+                    }
+                    _ => Task::none(),
+                }
+            }
+        }
+    }
+
+    fn touch_event(&mut self, event: iced::Event) -> Task<Windows_> {
+        use iced::Event;
+        use mouse::Button::Left;
+        let t = &mut self.touch;
+        let Some(shown) = t.shown.as_mut() else {
+            return Task::none();
+        };
+        let (id, origin, scale) = (shown.id, shown.origin, shown.scale);
+        // the contact's new place, or its end (cancelled or not); others are ignored
+        let (at, end) = match event {
+            Event::Window(window::Event::Moved(to)) => {
+                shown.origin = to;
+                return Task::none();
+            }
+            Event::Window(window::Event::Rescaled(scale)) => {
+                shown.scale = scale;
+                return Task::none();
+            }
+            Event::Touch(touch::Event::FingerPressed { id, position }) => {
+                if t.press.is_some() {
+                    return Task::none();
+                }
+                let now = on_screen(origin, position, scale);
+                t.press = Some(Press::down(Some(id), position, now));
+                return Task::batch([self.touch_wake(), self.touch_hold()]);
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(Left)) => {
+                if t.press.is_some() {
+                    return Task::none();
+                }
+                let now = on_screen(origin, t.cursor, scale);
+                t.press = Some(Press::down(None, t.cursor, now));
+                return Task::batch([self.touch_wake(), self.touch_hold()]);
+            }
+            Event::Touch(touch::Event::FingerMoved { id, position }) => {
+                (Some((Some(id), position)), None)
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                t.cursor = position;
+                if !std::mem::replace(&mut t.over, true) && t.press.is_none() {
+                    return self.touch_wake();
+                }
+                (Some((None, position)), None)
+            }
+            Event::Mouse(mouse::Event::CursorLeft) => {
+                t.over = false;
+                return match t.press {
+                    None => self.touch_idle(),
+                    Some(_) => Task::none(),
+                };
+            }
+            Event::Touch(touch::Event::FingerLifted { id, .. }) => {
+                (None, Some((Some(id), os::take_cancelled())))
+            }
+            Event::Touch(touch::Event::FingerLost { id, .. }) => (None, Some((Some(id), true))),
+            Event::Mouse(mouse::Event::ButtonReleased(Left)) => (None, Some((None, false))),
+            _ => return Task::none(),
+        };
+        if let Some((by, at)) = at {
+            let Some(press) = t.press.as_mut().filter(|p| p.by == by) else {
+                return Task::none();
+            };
+            let Some(to) = press.moved(on_screen(origin, at, scale)) else {
+                return Task::none();
+            };
+            // (X11 sends no Moved for it)
+            if cfg!(target_os = "linux") {
+                shown.origin = to;
+            }
+            let menu = match self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
+                true => self.leave_tray_menu(None),
+                false => Task::none(),
+            };
+            return Task::batch([menu, window::move_to(id, to)]);
+        }
+        match end {
+            Some((by, cancelled)) => match t.press.filter(|p| p.by == by) {
+                Some(press) => {
+                    t.press = None;
+                    self.touch_up(press.dragging, cancelled)
+                }
+                None => Task::none(),
+            },
+            None => Task::none(),
+        }
+    }
+
+    /// The contact is up: a drag goes to the nearer side; a tap does `ON_TAP`.
+    fn touch_up(&mut self, dragged: bool, cancelled: bool) -> Task<Windows_> {
+        let Some(s) = self.touch.shown else {
+            return Task::none();
+        };
+        if !dragged {
+            let idle = self.touch_idle();
+            if cancelled {
+                return idle;
+            }
+            return Task::batch([idle, self.touch_act(ON_TAP)]);
+        }
+        let px = |v: f32| (v * s.scale).round() as i32;
+        let at = (px(s.origin.x), px(s.origin.y));
+        let size = Size::new(s.d, s.d);
+        let Some(m) = screen::holding_px(&screen::all(), at, size, s.scale) else {
+            return Task::none();
+        };
+        let work = screen::work_area(m);
+        let d = (s.d * m.scale).round() as u32;
+        let spot = spot_of(work, at, d);
+        self.memory.set(
+            memory::TOUCH,
+            Remember::Saved(memory::TOUCH),
+            m.origin,
+            spot,
+        );
+        (self.touch.screen, self.touch.monitor) = (Some(m.origin), Some(m));
+        let place = put(work, spot, s.d);
+        if let Some(s) = self.touch.shown.as_mut() {
+            (s.at, s.origin, s.scale) = (place, place.logical_origin(), place.scale);
+        }
+        Task::batch([place_window(s.id, place), self.touch_idle()])
+    }
+}
+
+#[cfg(test)]
+#[path = "touch_button_tests.rs"]
+mod tests;

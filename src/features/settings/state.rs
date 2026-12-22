@@ -29,7 +29,7 @@ use crate::features::translate::lang::{self, LANGUAGES, Language};
 use crate::shared::config::{
     self, BarStyle, BracketColour, BracketStyle, ColourSet, Config, DefaultAction, EdgeMode,
     EdgeStyle, Engine, Look, LookConfig, LookTheme, Provider, Rgb, SelectStyle, SnipConfig,
-    SongSource, StaysOpen, Target, TextReader, Theme, parse_shortcut,
+    SongSource, StaysOpen, Target, TextReader, Theme, TouchButton, parse_shortcut,
 };
 use crate::shared::history::{Counts, Kind};
 use crate::shared::kit::header::Caption;
@@ -907,6 +907,7 @@ pub enum Message {
     /// What was typed in the live-interval field.
     LiveInterval(String),
     SelectStyle(SelectStyle),
+    TouchButton(bool),
     TextReader(TextReader),
     /// The text reader row's button: Windows' language settings.
     OpenLanguageSettings,
@@ -2256,6 +2257,12 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::WidgetSize(size) => state.draft.general.widget_size = size,
         Message::SelectStyle(v) => state.draft.selection.style = v,
+        Message::TouchButton(on) => {
+            state.draft.general.touch_button = match on {
+                true => TouchButton::On,
+                false => TouchButton::Off,
+            };
+        }
         Message::TextReader(v) => state.draft.selection.text_reader = v,
         Message::OpenLanguageSettings => open_language_settings(),
         Message::OpenKeyboardSettings => open_keyboard_settings(),

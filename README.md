@@ -50,6 +50,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 - Circle or box anything on any screen, then choose: Search in browser (Google Lens), Copy text, Translate, Ask AI or Snip.
 - Select text like on a desktop, in many languages including Arabic and mixed-language pages; right-click it for more.
 - `Ctrl+C` copies the picture, `Ctrl+S` saves it; the bar docks in six spots on any screen.
+- By touch or mouse: an optional [floating touch button](docs/shortcuts.md#touch-button-and-the-circle-to-search-entry) and a "Circle to Search" entry to pin.
 
 **Translate** (`Alt+Shift+T`)
 - The whole screen translated in place: the original is erased and the translation drawn with matching colour and size.

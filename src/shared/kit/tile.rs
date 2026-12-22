@@ -160,6 +160,23 @@ pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::S
     }
 }
 
+/// A solid disc floating over other apps (the touch button): the widget colour, with the
+/// state's tint laid over it (nothing of the screen may show through). The same circle at
+/// rest, under the pointer and held down: only the fill and the edge change.
+pub fn disc(status: Status, radius: f32) -> iced::widget::container::Style {
+    let over = |t: Color| mix(c().widget, Color { a: 1.0, ..t }, t.a);
+    let (fill, edge) = match status {
+        Status::Pressed => (over(tint()), chosen_edge()),
+        Status::Hovered => (over(hover()), c().rim),
+        _ => (c().widget, c().rim),
+    };
+    iced::widget::container::Style {
+        background: Some(fill.into()),
+        border: Border::default().rounded(radius).width(1.0).color(edge),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use iced::{Element, Size};
