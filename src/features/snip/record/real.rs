@@ -10,6 +10,7 @@ use super::session::{AudioIn, Chan, Config, FrameSource, OpenSource, Session};
 use super::state::Fault;
 use super::zones::{Hook, Zones};
 use crate::shared::platform::audio::{self, Kind};
+use crate::shared::platform::capture::cursor;
 use crate::shared::platform::capture::frames::Frames;
 use crate::shared::platform::capture::window_rect::Follow;
 use crate::shared::platform::encode::{self, FileSink, RecordQuality, VideoFmt};
@@ -29,6 +30,8 @@ pub struct Request {
     pub sound: bool,
     /// The microphone starts muted.
     pub mic_muted: bool,
+    /// The mouse pointer is in the video.
+    pub show_cursor: bool,
     pub fps: u32,
     /// Encoder quality preset (scale, fps, level); `Default` = Original / 30 fps / Standard.
     pub quality: RecordQuality,
@@ -248,8 +251,10 @@ impl Real {
             (false, Some((x, y, w, h))) => {
                 let (w, h) = (w & !1, h & !1);
                 let fmt = req.video_fmt(w, h);
-                let open: OpenSource =
-                    Box::new(move || Box::new(Screen(Frames::open((x, y, w, h)))));
+                let pointer = req.show_cursor;
+                let open: OpenSource = Box::new(move || {
+                    Box::new(Screen(Frames::open_recording((x, y, w, h), pointer)))
+                });
                 (Some(fmt), Some(open))
             }
             (false, None) => return Err(fail(Fault::Refused, "no area to record", String::new())),
@@ -266,6 +271,9 @@ impl Real {
         cfg.frame_bytes = video.map(|v| v.frame_bytes());
         cfg.frame_size = video.map(|v| v.from);
         if let (Some(v), Some((x, y, _, _))) = (video, req.region) {
+            if req.show_cursor {
+                cfg.pointer = cursor::painter((x, y), v.from);
+            }
             let mut follow = Follow::default();
             cfg.zones = Some(Hook {
                 zones: req.zones.clone(),

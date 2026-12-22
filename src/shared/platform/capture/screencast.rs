@@ -98,7 +98,7 @@ pub fn capture(conn: &DBusConnection) -> Result<Frame, CaptureError> {
             "Wayland screen cast: not allowed yet".into(),
         ));
     }
-    let session = Session::start(conn, Source::Monitors)?;
+    let session = Session::start(conn, Source::Monitors, false)?;
     if session.asked {
         // GNOME fades its dialog out for ~150 ms: not into the frozen frame.
         std::thread::sleep(DIALOG_FADE);
@@ -111,7 +111,7 @@ pub fn capture(conn: &DBusConnection) -> Result<Frame, CaptureError> {
 /// Onboarding's Allow: the dialog only (its "Share" is remembered); no frame taken.
 pub fn allow(conn: &DBusConnection) -> Result<(), CaptureError> {
     forget_token(&token_file());
-    Session::start(conn, Source::Monitors).map(drop)
+    Session::start(conn, Source::Monitors, false).map(drop)
 }
 
 /// Whether long capture can stream the screen here: a ScreenCast portal that can
@@ -152,10 +152,10 @@ pub struct Cast {
 impl Cast {
     /// Streams the monitor holding `region` (physical desktop px, as the frozen
     /// frame's). The desktop shows its dialog only without a valid token.
-    pub fn start(region: (i32, i32, u32, u32)) -> Result<Cast, String> {
+    pub fn start(region: (i32, i32, u32, u32), pointer: bool) -> Result<Cast, String> {
         let gst = pipewire_gst().ok_or("GStreamer's PipeWire source is missing")?;
         let conn = super::portal::session_bus()?;
-        let session = Session::start(&conn, Source::Monitors)?;
+        let session = Session::start(&conn, Source::Monitors, pointer)?;
         let (stream, area) =
             holding(&session.streams, region).ok_or("the area is off the shared screens")?;
         let fd = session.remote()?;
@@ -184,7 +184,7 @@ impl Cast {
     pub fn window(size: (u32, u32)) -> Result<Cast, String> {
         let gst = pipewire_gst().ok_or("GStreamer's PipeWire source is missing")?;
         let conn = super::portal::session_bus()?;
-        let session = Session::start(&conn, Source::Window)?;
+        let session = Session::start(&conn, Source::Window, false)?;
         let node = session.streams.first().ok_or("no window shared")?.node;
         let fd = session.remote()?;
         let pipe = match gst.launch(&streaming(fd, node)) {
@@ -391,6 +391,18 @@ impl Source {
     }
 }
 
+/// The portal's `cursor_mode` bits: the pointer left out, or in the frames.
+const HIDDEN: u32 = 1;
+const EMBEDDED: u32 = 2;
+
+/// Embedded only when asked for and offered, else hidden (like the Screenshot portal).
+fn cursor_mode(pointer: bool, offered: u32) -> u32 {
+    match pointer && offered & EMBEDDED != 0 {
+        true => EMBEDDED,
+        false => HIDDEN,
+    }
+}
+
 /// A started ScreenCast session; closed on drop.
 struct Session {
     conn: DBusConnection,
@@ -414,7 +426,7 @@ struct Stream {
 }
 
 impl Session {
-    fn start(conn: &DBusConnection, source: Source) -> Result<Self, CaptureError> {
+    fn start(conn: &DBusConnection, source: Source, pointer: bool) -> Result<Self, CaptureError> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
         let err = |e: CaptureError| match e {
             // "Cancel" in the desktop's dialog: the user said no; ask again next time.
@@ -461,6 +473,16 @@ impl Session {
         };
         let object = || ObjectPath::try_from(session.path.as_str()).expect("valid session path");
         let token = read_token(&source.token());
+        let offered = match pointer {
+            true => property(conn, DESKTOP, PATH, IFACE, "AvailableCursorModes")
+                .and_then(|v| v.get::<u32>())
+                .unwrap_or(0),
+            false => 0,
+        };
+        let cursor = cursor_mode(pointer, offered);
+        if pointer && cursor != EMBEDDED {
+            crate::log!("[opencircle] this desktop's screen cast cannot show the pointer");
+        }
         request(
             conn,
             IFACE,
@@ -472,7 +494,7 @@ impl Session {
                 options.insert("types", source.types());
                 // every screen the user shares; one window
                 options.insert("multiple", source == Source::Monitors);
-                options.insert("cursor_mode", 1u32); // hidden, like the Screenshot portal
+                options.insert("cursor_mode", cursor);
                 options.insert("persist_mode", 2u32); // until revoked
                 if let Some(token) = &token {
                     options.insert("restore_token", token.as_str());
@@ -753,6 +775,14 @@ mod tests {
 
     /// A windowed game can't be placed (Wayland never says where a window sits): the user is told
     /// plainly what to do, not "frame size mismatch".
+    #[test]
+    fn b09_the_pointer_is_embedded_only_when_asked_and_offered() {
+        assert_eq!(cursor_mode(true, 1 | 2 | 4), EMBEDDED);
+        assert_eq!(cursor_mode(true, 1 | 4), HIDDEN, "not offered");
+        assert_eq!(cursor_mode(true, 0), HIDDEN);
+        assert_eq!(cursor_mode(false, 1 | 2), HIDDEN, "not asked");
+    }
+
     #[test]
     fn a_windowed_game_is_told_to_go_full_screen() {
         let said = not_full_screen((1280, 720), (1920, 1080));

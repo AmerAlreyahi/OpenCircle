@@ -20,6 +20,7 @@ use super::mix::Mixer;
 use super::state::Fault;
 use super::zones::{Hook, Under};
 use crate::shared::platform::capture::CAST_CANCELLED;
+use crate::shared::platform::capture::cursor::Painter;
 use crate::shared::platform::capture::window_rect::WinRect;
 use crate::shared::platform::encode::Sink;
 
@@ -81,6 +82,8 @@ pub struct Config {
     pub sound_muted: bool,
     /// Blur zones (R-06): hidden in every frame BEFORE it is queued for the encoder.
     pub zones: Option<Hook>,
+    /// Draws the mouse pointer over every frame queued, where the source's frames lack it.
+    pub pointer: Option<Painter>,
     /// Continuous all-zero frames from an unmuted microphone before raising the silent-mic notice
     /// (default: 3 s at 48 kHz; `0` disables).
     pub mic_silent_frames: u64,
@@ -99,6 +102,7 @@ impl Config {
             mic_muted: false,
             sound_muted: false,
             zones: None,
+            pointer: None,
             mic_silent_frames: 3 * u64::from(crate::shared::platform::audio::RATE),
         }
     }
@@ -198,9 +202,19 @@ impl Session {
             let (sh, cl, ft) = (shared.clone(), clock.clone(), fault_tx.clone());
             let (fps, bytes) = (cfg.fps, cfg.frame_bytes);
             let hook = cfg.zones.take();
+            let pointer = cfg.pointer.take();
             // (opened on its own thread: a desktop's permission dialog must not stall the UI)
             capture_thread = Some(thread::spawn(move || {
-                capture(open(), (fps, bytes), hook, origin, &sh, &cl, frames_tx, &ft);
+                capture(
+                    open(),
+                    (fps, bytes),
+                    (hook, pointer),
+                    origin,
+                    &sh,
+                    &cl,
+                    frames_tx,
+                    &ft,
+                );
                 // (ended on its own: Stop ending it is the normal end, the sound goes on to the last)
                 let on_its_own = !sh.stop.load(Ordering::SeqCst);
                 sh.ended.store(on_its_own, Ordering::SeqCst);
@@ -460,11 +474,12 @@ fn go(shared: &Shared, clock: &Mutex<Clock>, origin: Instant) {
 /// The capture thread: a frame every 1/fps, the newest one again while nothing new came. With
 /// zones the frame kept is the raw one and every frame queued is its hidden copy (made again
 /// only when the picture or a zone moved), so a zone added in a pause hides the very next frame.
+/// The pointer is painted over that and lifted off again before the buffer is changed.
 #[allow(clippy::too_many_arguments)]
 fn capture(
     mut src: Box<dyn FrameSource>,
     (fps, frame_bytes): (u32, Option<usize>),
-    mut hook: Option<Hook>,
+    (mut hook, mut pointer): (Option<Hook>, Option<Painter>),
     origin: Instant,
     shared: &Shared,
     clock: &Mutex<Clock>,
@@ -522,7 +537,10 @@ fn capture(
                 if let Some(old) = last.take() {
                     pool.give(old);
                 }
-                (last, veil, bgra, answered) = (Some(Arc::new(buf)), None, order, true)
+                (last, veil, bgra, answered) = (Some(Arc::new(buf)), None, order, true);
+                if let Some(p) = &mut pointer {
+                    p.reset();
+                }
             }
             Ok(None) => {
                 answered = true;
@@ -551,35 +569,43 @@ fn capture(
             continue;
         }
         let Some(mut cur) = last.take() else { continue };
-        if let Some(h) = &mut hook {
-            let rects = h.rects();
-            if veil.as_ref().map_or(!rects.is_empty(), |v| *v != rects) {
-                // the picture or a zone moved: the frame is hidden for these zones, in its own
-                // memory when nothing else holds it (a new frame always is), else in a copy
-                // that has the pieces the zones painted over given back first
-                let mut copy = match Arc::get_mut(&mut cur) {
-                    Some(_) => None,
-                    None => {
-                        let mut v = pool.get();
-                        v.clear();
-                        v.extend_from_slice(&cur);
-                        Some(v)
-                    }
-                };
-                let frame = match &mut copy {
-                    Some(v) => v,
-                    None => Arc::get_mut(&mut cur).expect("held by nothing else"),
-                };
+        let rects = hook.as_mut().map(Hook::rects).unwrap_or_default();
+        let rehide = veil.as_ref().map_or(!rects.is_empty(), |v| *v != rects);
+        let moved = pointer.as_mut().is_some_and(Painter::moved);
+        if rehide || moved {
+            // the picture, a zone or the pointer moved: the frame is changed in its own memory
+            // when nothing else holds it (a new frame always is), else in a copy that has the
+            // pieces painted over given back first
+            let mut copy = match Arc::get_mut(&mut cur) {
+                Some(_) => None,
+                None => {
+                    let mut v = pool.get();
+                    v.clear();
+                    v.extend_from_slice(&cur);
+                    Some(v)
+                }
+            };
+            let frame = match &mut copy {
+                Some(v) => v,
+                None => Arc::get_mut(&mut cur).expect("held by nothing else"),
+            };
+            if let Some(p) = &mut pointer {
+                p.lift(frame);
+            }
+            if rehide && let Some(h) = &mut hook {
                 if veil.is_some() {
                     under.give_back(frame);
                 }
                 if !rects.is_empty() {
                     h.hide_in_place(frame, &rects, &mut under);
                 }
-                if let Some(v) = copy {
-                    pool.give(std::mem::replace(&mut cur, Arc::new(v)));
-                }
                 veil = (!rects.is_empty()).then_some(rects);
+            }
+            if let Some(p) = &mut pointer {
+                p.paint(frame, bgra);
+            }
+            if let Some(v) = copy {
+                pool.give(std::mem::replace(&mut cur, Arc::new(v)));
             }
         }
         let frame = cur.clone();
@@ -984,6 +1010,73 @@ mod tests {
         }
         fn fast(&self) -> bool {
             true
+        }
+    }
+
+    /// A still screen (one frame, then nothing new) under a moving pointer: every frame queued
+    /// shows the pointer where it is now and nowhere else, also while the writer still holds the
+    /// frame before it.
+    #[test]
+    fn b09_a_moving_pointer_over_a_still_screen_leaves_no_trail() {
+        use crate::shared::platform::capture::cursor::{Look, Pointer};
+        struct Still(bool);
+        impl FrameSource for Still {
+            fn next(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+                Ok((!std::mem::replace(&mut self.0, true)).then(|| vec![0; 8 * 4]))
+            }
+            fn fast(&self) -> bool {
+                false
+            }
+        }
+        struct Walk(i32);
+        impl Pointer for Walk {
+            fn look(&mut self) -> Result<Option<Look>, String> {
+                self.0 += 1;
+                Ok(Some(Look {
+                    at: ((self.0 - 1) % 8, 0),
+                    size: (1, 1),
+                    image: 0,
+                }))
+            }
+            fn draw(&mut self, patch: &mut [u8], _: [u32; 4]) -> Result<(), String> {
+                patch.fill(9);
+                Ok(())
+            }
+        }
+        struct Keep(Arc<Mutex<Vec<Vec<u8>>>>);
+        impl Sink for Keep {
+            fn video(&mut self, px: &[u8], _: Duration) -> Result<(), String> {
+                // (slow: the capture thread has to work on a copy)
+                thread::sleep(Duration::from_millis(15));
+                self.0.lock().unwrap().push(px.to_vec());
+                Ok(())
+            }
+            fn audio(&mut self, _: &[f32], _: Duration) -> Result<(), String> {
+                Ok(())
+            }
+            fn finish(self: Box<Self>) -> Result<(), String> {
+                Ok(())
+            }
+        }
+        for fps in [50, 200] {
+            let got = Arc::new(Mutex::new(Vec::new()));
+            let mut cfg = Config::new(fps, Box::new(|| None));
+            cfg.pointer = Some(Painter::new(Box::new(Walk(0)), (0, 0), (8, 1)));
+            let open: OpenSource = Box::new(|| Box::new(Still(false)));
+            let session = Session::start(cfg, Some(open), Vec::new(), Box::new(Keep(got.clone())));
+            thread::sleep(Duration::from_millis(250));
+            session.stop().unwrap();
+            let frames = got.lock().unwrap();
+            assert!(frames.len() > 4, "{} frames", frames.len());
+            let at: Vec<usize> = frames
+                .iter()
+                .map(|f| {
+                    let drawn: Vec<usize> = (0..8).filter(|&x| f[x * 4] == 9).collect();
+                    assert_eq!(drawn.len(), 1, "one pointer, no trail: {f:?}");
+                    drawn[0]
+                })
+                .collect();
+            assert!(at.windows(2).any(|w| w[0] != w[1]), "it moves: {at:?}");
         }
     }
 

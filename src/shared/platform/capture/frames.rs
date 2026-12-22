@@ -41,6 +41,13 @@ pub struct Frames {
 impl Frames {
     /// For `region` (physical desktop px: x, y, width, height).
     pub fn open(region: (i32, i32, u32, u32)) -> Frames {
+        Frames::open_recording(region, false)
+    }
+
+    /// `open` for a recording. With `pointer` a Wayland cast has it in its frames; every
+    /// other source never does (`cursor::painter` draws it).
+    pub fn open_recording(region: (i32, i32, u32, u32), pointer: bool) -> Frames {
+        let _ = pointer;
         #[cfg(windows)]
         let (dup, why) = match super::win::Duplication::start(region) {
             Ok(dup) => (Some(dup), None),
@@ -48,7 +55,7 @@ impl Frames {
         };
         #[cfg(target_os = "linux")]
         let (cast, shm, why) = match super::wayland_session() {
-            true => match super::screencast::Cast::start(region) {
+            true => match super::screencast::Cast::start(region, pointer) {
                 Ok(cast) => (Some(cast), None, None),
                 Err(e) => (None, None, Some(e)),
             },

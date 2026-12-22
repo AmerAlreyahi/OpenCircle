@@ -775,6 +775,7 @@ impl App {
             mic,
             sound: rec.bar.sound_on,
             mic_muted: rec.bar.muted,
+            show_cursor: rec.bar.show_cursor,
             fps: rec.bar.fps,
             quality: crate::shared::platform::encode::RecordQuality::from_config(rc),
             zones: rec.zones.clone(),
@@ -5917,6 +5918,17 @@ mod tests {
         assert_eq!((vf2.width, vf2.height), (1920, 1080));
         assert_eq!(vf2.fps, 60);
         assert_eq!(vf2.level, QualityLevel::High);
+    }
+
+    /// B-09: the "Show cursor" switch reaches the recorder.
+    #[test]
+    fn b09_the_cursor_switch_reaches_the_request() {
+        let mut app = app();
+        for on in [true, false] {
+            app.rec.bar.show_cursor = on;
+            let req = App::build_request(&app.rec, &Default::default());
+            assert_eq!(req.show_cursor, on);
+        }
     }
 }
 
