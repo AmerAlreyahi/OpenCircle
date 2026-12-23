@@ -509,6 +509,25 @@ pub fn keep_above(handle: RawWindowHandle, owner: isize) -> Result<(), String> {
     }
 }
 
+/// X11: whether the window manager may give this window the keyboard (`WM_HINTS`
+/// input; asked before it is mapped, a window never takes it on the way up). Nothing elsewhere.
+#[cfg(target_os = "linux")]
+pub fn takes_keys(handle: RawWindowHandle, on: bool) -> Result<(), String> {
+    match xid(handle) {
+        Some(window) => x11::takes_keys(window, on),
+        None => Ok(()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn xid(handle: RawWindowHandle) -> Option<u32> {
+    match handle {
+        RawWindowHandle::Xlib(h) => Some(h.window as u32),
+        RawWindowHandle::Xcb(h) => Some(h.window.get()),
+        _ => None,
+    }
+}
+
 /// Windows: no system backdrop (blur, acrylic, mica) behind the window behind
 /// `handle`, whatever put it there. A theming mod (Windhawk "Translucent Windows",
 /// owner 2026-11-03) gives every new top-level window of every process an
@@ -1116,6 +1135,24 @@ mod x11 {
             property: x::ATOM_WM_TRANSIENT_FOR,
             r#type: x::ATOM_WINDOW,
             data: &[x::Window::new(parent)],
+        })
+        .map_err(|e| format!("X11: {e:?}"))
+    }
+
+    pub fn takes_keys(window: u32, on: bool) -> Result<(), String> {
+        // ICCCM WM_HINTS: flags (InputHint), input, and seven fields left unset
+        let hints = [1u32, u32::from(on), 0, 0, 0, 0, 0, 0, 0];
+        set(window, x::ATOM_WM_HINTS, x::ATOM_WM_HINTS, &hints)
+    }
+
+    fn set(window: u32, property: x::Atom, r#type: x::Atom, data: &[u32]) -> Result<(), String> {
+        let (conn, _) = xcb::Connection::connect(None).map_err(|e| format!("X11: {e:?}"))?;
+        conn.send_and_check_request(&x::ChangeProperty {
+            mode: x::PropMode::Replace,
+            window: x::Window::new(window),
+            property,
+            r#type,
+            data,
         })
         .map_err(|e| format!("X11: {e:?}"))
     }
@@ -1792,6 +1829,50 @@ mod tests {
         // Cleared: the whole window again.
         x11::clear(window.resource_id()).unwrap();
         assert_eq!(area(&x11::bounding(window.resource_id())), 120 * 40);
+    }
+
+    /// U-3: what a message window tells the window manager before it is mapped: no
+    /// keyboard for it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_a_message_asks_for_no_keys() {
+        use xcb::{Xid, x};
+        if std::env::var_os("DISPLAY").is_none() {
+            crate::log!("no X11 display: skipped");
+            return;
+        }
+        let (conn, screen) = xcb::Connection::connect(None).unwrap();
+        let root = conn.get_setup().roots().nth(screen as usize).unwrap();
+        let window: x::Window = conn.generate_id();
+        conn.send_and_check_request(&x::CreateWindow {
+            depth: x::COPY_FROM_PARENT as u8,
+            wid: window,
+            parent: root.root(),
+            x: 0,
+            y: 0,
+            width: 40,
+            height: 40,
+            border_width: 0,
+            class: x::WindowClass::InputOutput,
+            visual: root.root_visual(),
+            value_list: &[],
+        })
+        .unwrap();
+        x11::takes_keys(window.resource_id(), false).unwrap();
+        let read = |property, r#type| {
+            let reply = conn
+                .wait_for_reply(conn.send_request(&x::GetProperty {
+                    delete: false,
+                    window,
+                    property,
+                    r#type,
+                    long_offset: 0,
+                    long_length: 9,
+                }))
+                .unwrap();
+            reply.value::<u32>().to_vec()
+        };
+        assert_eq!(read(x::ATOM_WM_HINTS, x::ATOM_WM_HINTS)[..2], [1, 0]);
     }
 
     /// U-1: a window that can't be resized by the user still takes our new size under a

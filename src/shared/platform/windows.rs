@@ -72,7 +72,9 @@ pub fn floating_as(
     never_activated: bool,
     composed: bool,
 ) -> (window::Id, Task<window::Id>) {
-    let fades = settings.visible && super::shape::can_fade();
+    // (shown only once it is told what it is: Linux, a message that takes no keys)
+    let hold = cfg!(target_os = "linux") && never_activated;
+    let fades = settings.visible && (super::shape::can_fade() || hold);
     let settings = window::Settings {
         decorations: false,
         transparent: true,
@@ -711,7 +713,7 @@ pub fn stay_topmost<T: Send + 'static>(id: window::Id) -> Task<T> {
     .discard()
 }
 
-/// Windows: a click on the window `id` never activates it (no keys taken from the overlay or
+/// Windows, X11: a click on the window `id` never activates it (no keys taken from the overlay or
 /// the user's app); it still gets the mouse. Elsewhere nothing.
 pub fn no_activate<T: Send + 'static>(id: window::Id) -> Task<T> {
     record(Rec::NoActivate, id, None);
@@ -732,7 +734,13 @@ fn activation<T: Send + 'static>(id: window::Id, on: bool) -> Task<T> {
         {
             crate::shared::platform::sys::open::set_activatable(h.hwnd.get(), on);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        if let Ok(handle) = w.window_handle()
+            && let Err(e) = super::shape::takes_keys(handle.as_raw(), on)
+        {
+            crate::log!("[opencircle] window input: {e}");
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         let _ = (w, on);
     })
     .discard()
