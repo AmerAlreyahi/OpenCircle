@@ -854,6 +854,65 @@ fn p3_5_a_whole_screen_result_is_not_copied() {
     assert_eq!((part[0], part[5 * 4]), (1, 9));
 }
 
+/// F-04: the offer's Get stands on one line in a tag as wide as its words, inside a 1280 px
+/// screen, in every language and Widget size (the short word where the long one doesn't fit);
+/// the pill's groups have one height.
+#[test]
+fn f04_the_offer_stands_on_one_line_in_every_language() {
+    use crate::shared::config::WidgetSize::{L, M, S, Xl};
+    use crate::shared::kit::testing::shot;
+    let screen = Size::new(1280.0, 720.0);
+    let bad = crate::shared::kit::testing::every_language(|| {
+        let mut bad = Vec::new();
+        for size in [S, M, L, Xl] {
+            crate::shared::widget::scale::with(size, || {
+                for source in ["en", "es", "fr", "de", "pt", "ru", "ja", "zh", "ar"] {
+                    for target in ["ar", "es", "fr", "de", "pt"] {
+                        let mut s = session(true);
+                        let offer = Offer::new((es_ar(), Vec::new()), source, target);
+                        let words = [offer.found.clone(), offer.get.clone()];
+                        let mut msg = shown(Vec::new());
+                        if let Msg::Done(Ok(shown)) = &mut msg {
+                            shown.offer = Some(Box::new(offer));
+                        }
+                        let _ = s.update(msg);
+                        let at = card::place(screen, None, None);
+                        let spots = shot::texts_at(s.view(screen, at, false), screen);
+                        let case = format!("{size:?} {source}-{target}");
+                        let line = crate::shared::kit::scale::len(24.0);
+                        let short = crate::t!(md_download);
+                        let get = spots.iter().find(|(_, t)| *t == words[1] || t == short);
+                        let found = spots.iter().find(|(_, t)| *t == words[0]);
+                        for spot in [found, get] {
+                            let fits = spot.is_some_and(|(r, _)| {
+                                r.height <= line && r.x >= 0.0 && r.x + r.width <= screen.width
+                            });
+                            if !fits {
+                                bad.push(format!("{case}: {spot:?} {words:?}"));
+                            }
+                        }
+                        let groups = shot::containers(
+                            s.view(screen, at, false),
+                            screen,
+                            crate::shared::kit::surface::GROUP,
+                        );
+                        if groups.len() != 2 || groups[0].height != groups[1].height {
+                            bad.push(format!("{case}: groups {groups:?}"));
+                        }
+                    }
+                }
+            });
+        }
+        bad
+    });
+    assert!(
+        bad.is_empty(),
+        "{} {:#?}",
+        bad.len(),
+        &bad[..bad.len().min(30)]
+    );
+}
+
 /// Every translate state over the frame in Sapphire and Daylight: the
 /// download questions and progress, the pill while translating, an error, the
 /// pill with the target list open, and the word card (Arabic translation).
@@ -1159,12 +1218,17 @@ fn every_picker_state_matches_its_golden_image() {
             });
 
             let file = format!("picker-{name}-{}", theme.id);
-            // (a wide screen for the Arabic offer: its tag is longer than the room
-            // a 720 px screen leaves beside the pill)
-            let wide = Size::new(1100.0, 120.0);
-            let (size, at) = match name == "offer-ar" || name.starts_with("update") {
-                true => (wide, card::place(wide, None, None)),
-                false => (SCREEN, at),
+            // (wide screens: the offers' "Get Spanish → Arabic" stands whole beside the pill
+            // at 1280, the update tags at 1100)
+            let wide = match name.starts_with("offer") {
+                true => Some(Size::new(1280.0, 120.0)),
+                false => name
+                    .starts_with("update")
+                    .then_some(Size::new(1100.0, 120.0)),
+            };
+            let (size, at) = match wide {
+                Some(wide) => (wide, card::place(wide, None, None)),
+                None => (SCREEN, at),
             };
             failed.extend(golden::check("screens", &file, size, &[1.0], || {
                 s.view(size, at, false)

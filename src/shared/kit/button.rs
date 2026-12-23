@@ -260,7 +260,7 @@ pub fn regular_round<'a, Message: Clone + 'a>(
     accent: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    regular_at(label, accent, radius::FULL, on_press)
+    regular_at(label, accent, radius::FULL, None, on_press)
 }
 
 /// `.oc-btn` at its own size (6x13 px, radius 9, `label`'s 12 px / 500):
@@ -273,13 +273,23 @@ pub fn regular<'a, Message: Clone + 'a>(
     accent: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    regular_at(label, accent, radius::CONTROL, on_press)
+    regular_at(label, accent, radius::CONTROL, None, on_press)
+}
+
+/// `regular_round` as wide as `width`, its word centred (a group of equal buttons).
+pub fn regular_round_in<'a, Message: Clone + 'a>(
+    label: &'a str,
+    width: f32,
+    on_press: Message,
+) -> Element<'a, Message> {
+    regular_at(label, false, radius::FULL, Some(width), Some(on_press))
 }
 
 fn regular_at<'a, Message: Clone + 'a>(
     label: &'a str,
     accent: bool,
     corner: f32,
+    width: Option<f32>,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     use super::tokens::Role;
@@ -294,9 +304,13 @@ fn regular_at<'a, Message: Clone + 'a>(
         .font(font);
     // a floating bar's pill is as tall as the round buttons beside it
     let b = match corner == radius::FULL {
-        true => iced_button(container(words).center_y(Fill))
-            .height(super::scale::len(size::ICON_BUTTON))
-            .padding([0.0, 13.0]),
+        true => match width {
+            Some(w) => iced_button(container(words).center(Fill))
+                .width(w)
+                .padding(0),
+            None => iced_button(container(words).center_y(Fill)).padding([0.0, 13.0]),
+        }
+        .height(super::scale::len(size::ICON_BUTTON)),
         false => iced_button(words).padding([6.0, 13.0]),
     };
     super::focus::press(

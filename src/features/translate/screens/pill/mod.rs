@@ -136,7 +136,11 @@ pub struct Offer {
 
 impl Offer {
     fn new((pair, lines): (&'static Pair, Vec<String>), source: &str, target: &str) -> Offer {
-        use crate::shared::app_language::name_in_sentence as name;
+        // "Chinese (Simplified)" -> "Chinese", as in the pill's chips: one line beside it
+        let name = |code| {
+            let full = crate::shared::app_language::name_in_sentence(code).to_string();
+            full.split(" (").next().unwrap_or_default().to_string()
+        };
         Offer {
             pair,
             lines,

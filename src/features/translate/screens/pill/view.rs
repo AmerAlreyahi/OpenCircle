@@ -19,7 +19,7 @@ use crate::shared::kit::icon_button::{State, pill_icon, quiet_close};
 use crate::shared::kit::markdown;
 use crate::shared::kit::panel_frame::{self as frame, Header};
 use crate::shared::kit::surface::{Material, segment_row, surface};
-use crate::shared::kit::text::{muted, text as label};
+use crate::shared::kit::text::{self, muted, text as label};
 use crate::shared::kit::themes::c;
 use crate::shared::kit::tokens::{Role, radius};
 use crate::shared::kit::tooltip::{Why, hint};
@@ -33,6 +33,8 @@ const TAG_GAP: f32 = 8.0;
 /// Inside the status tag, and between its text and its button.
 const TAG_PAD: [f32; 2] = [3.0, 10.0];
 const TAG_SPACING: f32 = 8.0;
+/// The tag button's own side padding (the kit's word pill).
+const BUTTON_PAD: f32 = 8.0;
 /// Between a card's blocks.
 const STACK: f32 = 10.0;
 /// The error card's width under the pill.
@@ -264,7 +266,19 @@ impl Session {
 
     /// The pill with the offer beside it: "Spanish text found" and its Get.
     fn offer<'a>(&'a self, region: Rectangle, o: &'a super::Offer) -> Element<'a, Msg> {
-        let get = word_pill(button_label(&o.get), Some(Msg::GetHeld));
+        // one line beside the pill: where the pair's words don't fit there, the short word
+        let wide = |s: &str, role| text::width(s, text::size(role), text::font(role));
+        let need = 2.0 * len(TAG_PAD[1])
+            + wide(&o.found, Role::NOTE)
+            + len(TAG_SPACING)
+            + wide(&o.get, Role::CONTROL)
+            + 2.0 * BUTTON_PAD;
+        let room = (region.width - picker::scaled::pill().width) / 2.0 - len(TAG_GAP);
+        let words = match need <= room {
+            true => o.get.as_str(),
+            false => t!(md_download),
+        };
+        let get = word_pill(button_label(words), Some(Msg::GetHeld));
         self.pill(region, Some(&o.found), Some(get), None)
     }
 

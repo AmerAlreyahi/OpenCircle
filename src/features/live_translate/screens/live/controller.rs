@@ -16,13 +16,14 @@ use iced::{Center, Element, Fill, Size};
 
 use crate::features::ask_ai::screens::ai_chat::note;
 use crate::features::translate::screens::language_picker::{self as picker, Picker};
-use crate::shared::kit::button::{label, pill as word_pill};
+use crate::shared::kit::button::{label, pill as word_pill, regular_round_in};
+use crate::shared::kit::dir;
 use crate::shared::kit::grip::{self, grip};
 use crate::shared::kit::progress;
 use crate::shared::kit::scale::len;
-use crate::shared::kit::surface::{Material, surface};
+use crate::shared::kit::surface::{Material, segment, segment_row, surface};
 use crate::shared::kit::text::error;
-use crate::shared::kit::tokens::{Role, radius};
+use crate::shared::kit::tokens::{Role, radius, space};
 use crate::shared::widget::scale;
 
 /// The window's corners (`rounded-2xl`) and the room inside its edge (`p-2`).
@@ -68,8 +69,18 @@ fn chip_w() -> f32 {
     .fold(len(CHIP_WIDTH), f32::max)
 }
 
+/// The two groups and the gap between them: the pickers, then Pause / Hide / Stop.
 fn list_width() -> f32 {
-    picker::scaled::width() + 3.0 * chip_w() + 3.0 * picker::scaled::spacing()
+    picker::scaled::width()
+        + 3.0 * chip_w()
+        + 2.0 * picker::scaled::spacing()
+        + 2.0 * picker::scaled::seg_extra()
+        + len(space::GAP)
+}
+
+/// A group's height: the controls' one height.
+fn group_h() -> f32 {
+    picker::scaled::chip().height + picker::scaled::seg_extra()
 }
 fn ask_height() -> f32 {
     picker::scaled::spacing()
@@ -200,12 +211,8 @@ impl Controller {
             below += picker::scaled::spacing() + len(NOTICE_HEIGHT);
         }
         Size::new(
-            len(GRIP_WIDTH)
-                + picker::scaled::width()
-                + 3.0 * chip_w()
-                + 4.0 * picker::scaled::spacing()
-                + pad,
-            picker::scaled::chip().height + below + pad,
+            len(GRIP_WIDTH) + len(space::GAP) + list_width() + pad,
+            group_h() + below + pad,
         )
     }
 
@@ -217,29 +224,34 @@ impl Controller {
         if self.minimised {
             return crate::shared::kit::button::dot(len(DOT), Msg::Restore);
         }
-        let controls = row![
-            container(grip(Msg::Drag)).center_y(picker::scaled::chip().height),
-            self.picker.chips().map(Msg::Picker),
-            cell(
-                if self.paused {
-                    t!(lc_resume)
-                } else {
-                    t!(lc_pause)
-                },
-                Msg::Pause
-            ),
-            cell(t!(lc_hide), Msg::Minimise),
-            cell(t!(chat_stop), Msg::Stop),
-        ]
-        .spacing(picker::scaled::spacing())
+        let pause = match self.paused {
+            true => t!(lc_resume),
+            false => t!(lc_pause),
+        };
+        let button = |name, msg| regular_round_in(name, chip_w(), msg);
+        let controls = dir::row([
+            container(grip(Msg::Drag)).center_y(group_h()).into(),
+            segment(self.picker.chips().map(Msg::Picker)).into(),
+            segment_row([
+                button(pause, Msg::Pause),
+                button(t!(lc_hide), Msg::Minimise),
+                button(t!(chat_stop), Msg::Stop),
+            ]),
+        ])
+        .spacing(len(space::GAP))
         .align_y(Center);
         // The window grows upward from the controls (it sits at the bottom of
         // the screen), so what opens goes above them.
         let mut body = column![].spacing(picker::scaled::spacing());
         let width = list_width();
         let indent = |e: Element<'a, Msg>| {
-            container(e)
-                .padding(iced::Padding::ZERO.left(len(GRIP_WIDTH) + picker::scaled::spacing()))
+            // past the grip, on whichever side it is
+            let past = len(GRIP_WIDTH) + len(space::GAP);
+            let pad = iced::Padding::ZERO;
+            container(e).padding(match dir::rtl() {
+                true => pad.right(past),
+                false => pad.left(past),
+            })
         };
         if let Some(ask) = &self.ask {
             body = body.push(indent(ask_view(ask, width)));
@@ -460,6 +472,48 @@ mod tests {
                         c.size(),
                     ));
                     bad.extend(found.into_iter().map(|f| format!("{size:?} {f}")));
+                });
+            }
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// F-04: the controller's two groups (the pickers, Pause / Hide / Stop) have the bar's one
+    /// height, in every state, language and Widget size.
+    #[test]
+    fn f04_every_group_of_the_controller_has_one_height() {
+        use crate::shared::config::WidgetSize::{L, M, S, Xl};
+        use crate::shared::kit::testing::shot;
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            for size in [S, M, L, Xl] {
+                crate::shared::widget::scale::with(size, || {
+                    let c = Controller::new("auto", "ar", true);
+                    let mut paused = c.clone();
+                    paused.paused = true;
+                    paused.set_notice(Some("x".into()));
+                    let mut list = c.clone();
+                    open(&mut list, Side::Target);
+                    for (name, c) in [("closed", c), ("paused", paused), ("list", list)] {
+                        let groups = shot::containers(
+                            c.view(),
+                            c.size(),
+                            crate::shared::kit::surface::GROUP,
+                        );
+                        let [a, b] = groups[..] else {
+                            bad.push(format!("{size:?} {name}: {} groups", groups.len()));
+                            continue;
+                        };
+                        // (either order: the bar is mirrored in Arabic)
+                        let apart = a.x + a.width <= b.x || b.x + b.width <= a.x;
+                        if a.height != b.height || !apart {
+                            bad.push(format!("{size:?} {name}: {a:?} {b:?}"));
+                        }
+                        if groups.iter().any(|g| g.x + g.width > c.size().width) {
+                            bad.push(format!("{size:?} {name}: cut at the end {groups:?}"));
+                        }
+                    }
                 });
             }
             bad
