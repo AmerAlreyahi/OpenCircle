@@ -65,6 +65,16 @@ pub fn view<'a, M: 'a>(size: WidgetSize, build: impl FnOnce() -> Element<'a, M>)
     }
 }
 
+/// `view` drawn at its own factor even at M: for a widget inside its window's scope that must
+/// be smaller than the chosen size (the tray menu on a low screen).
+pub fn always<'a, M: 'a>(
+    size: WidgetSize,
+    build: impl FnOnce() -> Element<'a, M>,
+) -> Element<'a, M> {
+    let p = percent(size);
+    scale::drawn(p, scale::scoped(p, build))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

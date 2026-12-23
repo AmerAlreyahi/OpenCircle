@@ -305,6 +305,15 @@ pub fn menu_place(icon: [i32; 4], size: iced::Size) -> Place {
     }
 }
 
+/// How tall a menu may be beside `icon` (logical px): the work area less its two gaps.
+pub fn room(icon: [i32; 4]) -> f32 {
+    let (work, scale) = monitor_of(icon);
+    match cfg!(windows) {
+        true => (work[3] - work[1]) as f32 / scale - 16.0,
+        false => f32::MAX, // (the desktop draws the menu)
+    }
+}
+
 /// The work area (`[left, top, right, bottom]`, physical px) and the scale of the monitor the icon is on.
 #[cfg(windows)]
 fn monitor_of(icon: [i32; 4]) -> ([i32; 4], f32) {

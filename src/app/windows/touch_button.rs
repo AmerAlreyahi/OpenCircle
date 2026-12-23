@@ -178,6 +178,10 @@ struct Bin {
 #[derive(Debug, Default)]
 pub struct Button {
     shown: Option<Shown>,
+    /// The drag has been away from the target, which may now take it.
+    armed: bool,
+    /// The last tick found the mouse's button up.
+    up: bool,
     bin: Option<Bin>,
     /// The "is off" toast whose Undo switches it on again.
     undo: Option<window::Id>,
@@ -704,10 +708,18 @@ impl Windows {
     pub(super) fn touch_message(&mut self, msg: Msg) -> Task<Windows_> {
         match msg {
             Msg::Event(event) => self.touch_event(event),
-            Msg::DragTick => match escape() {
-                true => self.touch_give_up(),
-                false => Task::none(),
-            },
+            Msg::DragTick => {
+                // the mouse's release can be lost (the lock screen, an elevation prompt):
+                // twice in a row, as a tick may come before the release it saw
+                let up = self.touch.press.is_some_and(|p| p.by.is_none()) && !button_down();
+                match escape() || (up && std::mem::replace(&mut self.touch.up, up)) {
+                    true => self.touch_give_up(),
+                    false => {
+                        self.touch.up = up;
+                        Task::none()
+                    }
+                }
+            }
             Msg::Idle(n) => match self.touch_window() {
                 Some(id) if n == self.touch.idle && self.touch.press.is_none() => {
                     self.touch.dim = true;
@@ -760,16 +772,15 @@ impl Windows {
                     return Task::none();
                 }
                 let now = on_screen(origin, position, scale, true);
-                t.press = Some(Press::down(Some(id), position, now));
-                return Task::batch([self.touch_wake(), self.touch_hold()]);
+                return self.touch_press(Press::down(Some(id), position, now));
             }
             Event::Mouse(mouse::Event::ButtonPressed(Left)) => {
                 if t.press.is_some_and(|p| !p.lost(None)) {
                     return Task::none();
                 }
                 let now = on_screen(origin, t.cursor, scale, false);
-                t.press = Some(Press::down(None, t.cursor, now));
-                return Task::batch([self.touch_wake(), self.touch_hold()]);
+                let press = Press::down(None, t.cursor, now);
+                return self.touch_press(press);
             }
             Event::Touch(touch::Event::FingerMoved { id, position }) => {
                 (Some((Some(id), position)), None)
@@ -829,6 +840,16 @@ impl Windows {
             },
             None => Task::none(),
         }
+    }
+
+    /// A contact went down; a drag whose release was lost ends first.
+    fn touch_press(&mut self, press: Press) -> Task<Windows_> {
+        let lost = match self.touch.press.is_some_and(|p| p.dragging) {
+            true => self.touch_give_up(),
+            false => Task::none(),
+        };
+        (self.touch.press, self.touch.armed, self.touch.up) = (Some(press), false, false);
+        Task::batch([lost, self.touch_wake(), self.touch_hold()])
     }
 
     /// The contact is up: a drag stays where it is (on the target: switched off); a tap does
@@ -899,7 +920,13 @@ impl Windows {
             );
             let own = s.d * s.scale / 2.0;
             let off = (at.0 as f32 + own - centre.0).hypot(at.1 as f32 + own - centre.1);
-            let near = off <= host::sized(WidgetKind::TouchBin, || len(REACH)) * m.scale;
+            let reach = host::sized(WidgetKind::TouchBin, || len(REACH)) * m.scale;
+            // a short drag that starts beside the x is not a drop on it: armed once the
+            // button has been outside its reach (where it rested, or on the way)
+            let rested = (s.at.origin.0 as f32 + own - centre.0)
+                .hypot(s.at.origin.1 as f32 + own - centre.1);
+            self.touch.armed |= off > reach || rested > reach;
+            let near = off <= reach && self.touch.armed;
             if near {
                 to = Point::new((centre.0 - own) / s.scale, (centre.1 - own) / s.scale);
             }
@@ -995,7 +1022,8 @@ impl Windows {
     /// Dropped on the target: the button goes and its setting is off; the pill offers Undo.
     fn touch_dismiss(&mut self) -> Task<Windows_> {
         let off = self.touch_set(false);
-        let gone = self.close_touch();
+        // (an older Undo's pill goes: a click on it would be taken for this one's)
+        let gone = Task::batch([self.close_touch(), self.close_action_toasts()]);
         let pill = self.toast_with(
             t!(l_touch_off),
             true,
@@ -1028,6 +1056,14 @@ impl Windows {
         let on = self.touch_set(true);
         Task::batch([on, self.close_action_toasts()])
     }
+}
+
+/// The mouse's button held (tests say so themselves; X11 is not asked).
+fn button_down() -> bool {
+    #[cfg(test)]
+    return !tests::UP.get();
+    #[cfg(not(test))]
+    crate::shared::platform::sys::pointer::left_button_down()
 }
 
 /// Escape held (tests say so themselves).

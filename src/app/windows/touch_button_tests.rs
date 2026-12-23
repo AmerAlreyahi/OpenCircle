@@ -10,6 +10,7 @@ use crate::shared::kit::slices::Span;
 thread_local! {
     pub(super) static FRONT: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
     pub(super) static ESCAPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(super) static POINTER: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
     pub(super) static GIVEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -833,5 +834,79 @@ fn a01_a_finger_drags_without_the_windows_pointer() {
         lift(w, 1);
         POINTER.set(None);
         assert_eq!(shown(w).at.origin, (374, 274));
+    });
+}
+
+/// A-01: the "is off" pill takes an older Undo's place, so a click can't be taken for it.
+#[test]
+fn a01_the_off_pill_takes_an_older_undos_place() {
+    with(None, &[MAIN], |w| {
+        let _ = w.toast_with("discarded", true, None, 5000, Some("Undo"));
+        carry(w, TARGET);
+        lift(w, 1);
+        assert_eq!(said(w).len(), 1, "{:?}", said(w));
+        assert!(w.touch_undo_pending());
+    });
+}
+
+/// A-01: a capture by shortcut in the middle of a drag takes the target off the screen too.
+#[test]
+fn a01_a_capture_during_a_drag_takes_the_target_too() {
+    with(None, &[MAIN], |w| {
+        carry(w, (600.0, 500.0));
+        assert!(w.touch.bin.is_some());
+        let both = w.leave_frame_as(1, false, false).expect("to close").units();
+        assert!(w.touch.bin.is_none() && w.touch.shown.is_none());
+        let _ = w.sync_touch(true, true, false);
+        let button = w.leave_frame_as(2, false, false).expect("to close").units();
+        assert_eq!(both, button + 1, "the target's window too");
+    });
+}
+
+/// A-01: a drag whose release is lost ends: at the next press, or when the mouse's button is
+/// found up twice.
+#[test]
+fn a01_a_lost_release_ends_the_drag() {
+    with(None, &[MAIN], |w| {
+        carry(w, (600.0, 500.0));
+        down(w, 1, 26.0, 26.0);
+        assert!(w.touch.bin.is_none() && w.touch.press.is_some_and(|p| !p.dragging));
+        lift(w, 1);
+        mouse_down(w);
+        POINTER.set(Some((600, 500)));
+        mouse_at(w, 26.0, 26.0);
+        UP.set(true);
+        let _ = w.touch_message(Msg::DragTick);
+        assert!(w.touch.bin.is_some(), "the release may still be on its way");
+        let _ = w.touch_message(Msg::DragTick);
+        UP.set(false);
+        POINTER.set(None);
+        assert!(w.touch.bin.is_none() && w.touch.press.is_none());
+    });
+}
+
+/// A-01: a short drag that starts beside the x does not switch the button off; dragged away
+/// and back, it does.
+#[test]
+fn a01_the_target_takes_only_a_drag_that_came_from_outside() {
+    let spot = {
+        // (resting on the target's place: the middle of the top edge)
+        let work = screen::work_area(MAIN);
+        let at = (
+            (TARGET.0 - SIZE / 2.0) as i32,
+            (TARGET.1 - SIZE / 2.0) as i32,
+        );
+        let s = spot_of(work, at, SIZE as u32);
+        [0, 0, s.0, s.1]
+    };
+    with(Some(spot), &[MAIN], |w| {
+        carry(w, (TARGET.0 + 30.0, TARGET.1));
+        assert!(w.touch.bin.is_some_and(|b| !b.near));
+        lift(w, 1);
+        assert_eq!(config::current().general.touch_button, TouchButton::On);
+        carry(w, (600.0, 500.0));
+        moved_to(w, 574.0, 474.0);
+        to(w, 1, TARGET.0 - 574.0, TARGET.1 - 474.0);
+        assert!(w.touch.bin.is_some_and(|b| b.near));
     });
 }

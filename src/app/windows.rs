@@ -1868,6 +1868,7 @@ impl Windows {
         if self.pins_through() {
             menu = menu.with_click_pins();
         }
+        spoken(|| menu.fit(config::widget_size(), platform::tray::room(icon)));
         let size = host::sized(WidgetKind::TrayMenu, || spoken(|| menu.size()));
         let place = platform::tray::menu_place(icon, size);
         crate::log!(
@@ -1990,8 +1991,7 @@ impl Windows {
         }
         // (closed, not hidden: `sync_touch` opens it again)
         if leaves(WidgetKind::TouchButton) {
-            gone.extend(self.touch_window());
-            self.forget_touch();
+            gone.extend(self.take_touch());
         }
         let mut hide: Vec<window::Id> = Vec::new();
         if can_hide {

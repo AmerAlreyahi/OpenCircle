@@ -71,10 +71,13 @@ pub fn set_touch_button(on: bool) {
     } else {
         TouchButton::Off
     };
-    // (before the first read, `current` loads the file)
-    let mut running = current();
-    running.general.touch_button = value;
-    set_current(running);
+    {
+        let _w = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        // (before the first read, `current` loads the file)
+        let mut running = current();
+        running.general.touch_button = value;
+        set_current(running);
+    }
     update_in_background(move |c| c.general.touch_button = value);
 }
 
@@ -230,4 +233,18 @@ pub fn rebase(base: &Config, from: &Config, to: &Config) -> Config {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    /// A-01: the touch button's switch waits for the config's writer, like every change.
+    #[test]
+    fn a01_the_touch_switch_waits_for_the_writer() {
+        let writing = super::WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        let turned = std::thread::spawn(|| super::set_touch_button(false));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!turned.is_finished());
+        drop(writing);
+        turned.join().unwrap();
+    }
 }

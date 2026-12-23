@@ -322,6 +322,8 @@ pub struct TrayRow<'a> {
     pub label: &'a str,
     /// A tool (and the switch): the tall row with the round icon.
     pub tool: bool,
+    /// The tool's row as low as the others (a screen too low for the menu).
+    pub short: bool,
     pub checked: bool,
     pub hint: Option<String>,
     /// The touch button's switch at the row's end, on or off.
@@ -330,7 +332,10 @@ pub struct TrayRow<'a> {
 
 impl TrayRow<'_> {
     pub fn height(&self) -> f32 {
-        len(if self.tool { TRAY_ROW } else { TRAY_SMALL })
+        len(match self.tool && !self.short {
+            true => TRAY_ROW,
+            false => TRAY_SMALL,
+        })
     }
 
     fn lead_room(&self) -> f32 {
@@ -377,6 +382,7 @@ pub fn tray_row<'a, Message: Clone + 'a>(
     focused: bool,
     press: Message,
 ) -> Element<'a, Message> {
+    let height = r.height();
     let (role, small) = (Role::MENU, Role::MENU_HINT);
     let lead_ink = match (r.tool, hot) {
         (true, true) => super::themes::on(c().accent),
@@ -435,7 +441,6 @@ pub fn tray_row<'a, Message: Clone + 'a>(
         .push(switch)
         .width(Fill)
         .align_y(Center);
-    let height = if r.tool { TRAY_ROW } else { TRAY_SMALL };
     let start = if r.tool { TRAY_START } else { TRAY_SMALL_START };
     let pad = super::dir::pad(Padding {
         left: len(start),
@@ -445,7 +450,7 @@ pub fn tray_row<'a, Message: Clone + 'a>(
     super::focus::press(
         button(container(content).center_y(Fill))
             .width(Fill)
-            .height(len(height))
+            .height(height)
             .padding(pad)
             .style(move |_, status| {
                 let fill = match () {

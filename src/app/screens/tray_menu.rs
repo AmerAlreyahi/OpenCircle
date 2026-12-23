@@ -6,7 +6,7 @@ use iced::widget::mouse_area;
 use iced::{Element, Size};
 
 use crate::features::settings::labs::Labs;
-use crate::shared::config::{Config, TouchButton};
+use crate::shared::config::{Config, TouchButton, WidgetSize};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::option_list::{
     TrayRow, floating_separator, tray_height, tray_row, tray_surface, tray_width,
@@ -15,6 +15,7 @@ use crate::shared::kit::slices::{self, Bloom, Fan};
 use crate::shared::kit::tokens::radius;
 use crate::shared::kit::tooltip::tip;
 use crate::shared::platform::tray::{Entry, entries};
+use crate::shared::widget::scale;
 use crate::t;
 
 /// The corners the window is cut to (`platform::windows::floating`).
@@ -34,6 +35,10 @@ pub struct Menu {
     update: Option<String>,
     /// The touch button's (`touch`): drawn as slices around it.
     fan: Option<Fan>,
+    /// The widget size it is drawn at where the chosen one is too tall for the screen.
+    fit: Option<WidgetSize>,
+    /// Still too tall at S: the tools' rows are as low as the others.
+    short: bool,
     bloom: Bloom,
     /// The frames of this run of the slices, for the log.
     pub frames: std::cell::RefCell<Vec<std::time::Instant>>,
@@ -86,6 +91,8 @@ impl Menu {
             focus: None,
             update: None,
             fan: None,
+            fit: None,
+            short: false,
             bloom: Bloom::default(),
             frames: Default::default(),
             leaving: None,
@@ -110,6 +117,8 @@ impl Menu {
             focus: None,
             update: None,
             fan: Some(fan),
+            fit: None,
+            short: false,
             bloom: Bloom::default(),
             frames: Default::default(),
             leaving: None,
@@ -201,11 +210,33 @@ impl Menu {
         self
     }
 
+    /// No taller than `room` (the work area, logical px), so Settings and Quit are always on
+    /// the screen: the largest widget size up to `chosen` that fits, then lower tool rows.
+    pub fn fit(&mut self, chosen: WidgetSize, room: f32) {
+        use WidgetSize::{L, M, S, Xl};
+        for size in [Xl, L, M, S] {
+            if scale::percent(size) <= scale::percent(chosen) {
+                self.fit = Some(size);
+                if self.size().height <= room {
+                    return;
+                }
+            }
+        }
+        self.short = true;
+    }
+
     /// The window's size (logical px, at the Widget size in force).
     pub fn size(&self) -> Size {
         if let Some(fan) = self.fan {
             return fan.size();
         }
+        match self.fit {
+            Some(size) => scale::with(size, || self.measure()),
+            None => self.measure(),
+        }
+    }
+
+    fn measure(&self) -> Size {
         let rows = self.tray_rows();
         let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
         Size::new(tray_width(&rows), tray_height(&rows, separators))
@@ -220,6 +251,7 @@ impl Menu {
                     lead: lead.glyph(),
                     label: self.label(*entry),
                     tool,
+                    short: self.short,
                     checked: *entry == Entry::Live && self.live_on,
                     hint: hint.clone(),
                     switch: (*entry == Entry::TouchButton).then_some(self.touch_on),
@@ -307,6 +339,13 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         let items = SLICES.map(face);
         return slices::slices(fan, items, m.focus, m.bloom.q(), Msg::Pick, Msg::Outside);
     }
+    match m.fit {
+        Some(size) => scale::always(size, || rows_of(m)),
+        None => rows_of(m),
+    }
+}
+
+fn rows_of(m: &Menu) -> Element<'_, Msg> {
     let mut rows = Vec::new();
     for (i, row) in m.tray_rows().into_iter().enumerate() {
         if m.separated(i) {
@@ -465,6 +504,32 @@ mod tests {
     }
 
     /// A-01: the menu takes the Widget size like the other widgets.
+    /// A-01: never taller than the screen: a smaller widget size, then lower tool rows.
+    #[test]
+    fn a01_the_tray_menu_fits_the_work_area() {
+        use crate::shared::config::WidgetSize::{S, Xl};
+        let menu = || {
+            Menu::new(&all_on(), &Config::default(), false)
+                .with_update("Restart to update (1.0.1)".into())
+                .with_click_pins()
+        };
+        let mut m = menu();
+        m.fit(Xl, 2000.0);
+        assert_eq!((m.fit, m.short), (Some(Xl), false));
+        // 1080p at 200 %, under the taskbar
+        let mut m = menu();
+        m.fit(Xl, 484.0);
+        assert!(
+            m.size().height <= 484.0,
+            "{:?} {:?}",
+            m.size(),
+            (m.fit, m.short)
+        );
+        assert_eq!(m.fit, Some(S));
+        assert!(m.entries().ends_with(&[Entry::Settings, Entry::Quit]));
+        drop(view(&m));
+    }
+
     #[test]
     fn a01_the_tray_menu_grows_with_the_widget_size() {
         use crate::shared::config::WidgetSize;
