@@ -27,6 +27,8 @@ const HUB: f32 = 26.0;
 pub const OPEN: Duration = Duration::from_millis(200);
 pub const CLOSE: Duration = Duration::from_millis(120);
 const STEP: Duration = Duration::from_millis(9);
+/// The most an opening moves on its first step.
+const FIRST: Duration = Duration::from_millis(20);
 
 /// Which part of the circle the slices take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,7 +196,7 @@ pub fn progress(slice: usize, time: Duration, closing: bool) -> f32 {
 pub struct Bloom {
     /// Where each slice was when this run began.
     from: [f32; COUNT],
-    /// The run's first frame (the clock starts when the window draws, not when it is asked for).
+    /// When the run began.
     since: Option<Instant>,
     time: Duration,
     closing: bool,
@@ -202,7 +204,12 @@ pub struct Bloom {
 
 impl Bloom {
     pub fn tick(&mut self, now: Instant) {
-        self.time = now.saturating_duration_since(*self.since.get_or_insert(now));
+        let mut time = now.saturating_duration_since(*self.since.get_or_insert(now));
+        // a late first frame starts from the button, never part of the way out
+        if !self.closing && self.time.is_zero() && time > FIRST {
+            (self.since, time) = (now.checked_sub(FIRST), FIRST);
+        }
+        self.time = time;
     }
 
     /// Each slice's place now: 0 in the button, 1 out.
@@ -507,8 +514,22 @@ mod tests {
         assert_eq!((b.q(), b.moving()), ([0.0; COUNT], false));
         b.turn(false);
         b.tick(t0 + ms(200));
+        b.tick(t0 + ms(216));
         b.tick(t0 + ms(400));
         assert_eq!((b.q(), b.moving()), ([1.0; COUNT], false));
+    }
+
+    /// A-01: a first frame that comes late starts the slices from the button, without a jump.
+    #[test]
+    fn a01_a_late_first_frame_starts_the_bloom_from_the_button() {
+        let (t0, ms) = (Instant::now(), Duration::from_millis);
+        let (mut late, mut due) = (Bloom::default(), Bloom::default());
+        late.tick(t0);
+        late.tick(t0 + ms(190));
+        due.tick(t0);
+        due.tick(t0 + FIRST);
+        assert_eq!(late.q(), due.q());
+        assert!(late.moving(), "and the rest still plays");
     }
 
     /// A-01: the slices, Sapphire and Daylight; a half on each side and a quarter, mirrored.

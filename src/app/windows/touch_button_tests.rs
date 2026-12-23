@@ -117,6 +117,19 @@ fn menu(w: &mut Windows) -> Option<window::Id> {
     (w.tray_menu.as_ref().filter(|(_, m)| m.is_touch())).map(|(id, _)| *id)
 }
 
+/// A-01: the slices move on the first frame their window draws (the clock starts with the
+/// window, not with that frame).
+#[test]
+fn a01_the_slices_move_on_their_first_frame() {
+    with(None, &[MAIN], |w| {
+        tap(w, 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let _ = w.update(Windows_::MenuTick(std::time::Instant::now()));
+        let (_, menu) = w.tray_menu.as_ref().expect("the slices");
+        assert!(menu.moving() && menu.first_out() > 0.0);
+    });
+}
+
 fn tap(w: &mut Windows, f: u64) {
     down(w, f, 20.0, 20.0);
     lift(w, f);

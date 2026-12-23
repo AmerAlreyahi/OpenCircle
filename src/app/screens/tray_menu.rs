@@ -131,9 +131,20 @@ impl Menu {
         Some(face(SLICES[i]).1)
     }
 
+    /// How far out the first slice is (0 in the button, 1 in place).
+    #[cfg(test)]
+    pub fn first_out(&self) -> f32 {
+        self.bloom.q()[0]
+    }
+
     /// Frames are wanted.
     pub fn moving(&self) -> bool {
         self.fan.is_some() && self.bloom.moving()
+    }
+
+    /// The window is opening: the slices' clock starts now, so its first frame moves.
+    pub fn start(&mut self, now: std::time::Instant) {
+        self.bloom.tick(now);
     }
 
     /// A frame: `Some` once the slices are back, with what runs then.
@@ -474,6 +485,7 @@ mod tests {
                 });
                 let t0 = std::time::Instant::now();
                 m.tick(t0);
+                m.tick(t0 + std::time::Duration::from_millis(16));
                 m.tick(t0 + slices::OPEN);
                 let corner = if span == Up { "corner-" } else { "" };
                 let file = format!("touch-menu-{corner}{}-{}", lang.code(), theme.id);
