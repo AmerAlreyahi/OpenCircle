@@ -132,10 +132,29 @@ pub fn floating_as(
             .chain(keep_out(id, seen))
             .chain(unpick.take().unwrap_or_else(Task::none))
             .chain(quiet.take().unwrap_or_else(Task::none))
+            .chain(goes_at_once(id))
             .chain(shown)
             .chain(Task::done(id))
     });
     (id, open)
+}
+
+/// `shape::goes_at_once` for the window `id`; nothing off Linux.
+fn goes_at_once<T: Send + 'static>(id: window::Id) -> Task<T> {
+    #[cfg(target_os = "linux")]
+    return window::run(id, |w| {
+        if let Ok(handle) = w.window_handle()
+            && let Err(e) = super::shape::goes_at_once(handle.as_raw())
+        {
+            crate::log!("[opencircle] window close: {e}");
+        }
+    })
+    .discard();
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Task::none()
+    }
 }
 
 /// A floating window of ours (Steps strip, pins, pills, the update card, the

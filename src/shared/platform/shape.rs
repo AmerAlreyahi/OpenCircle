@@ -519,6 +519,16 @@ pub fn takes_keys(handle: RawWindowHandle, on: bool) -> Result<(), String> {
     }
 }
 
+/// X11 (KDE): the window goes at once when it closes; KWin would fade it out, into the
+/// capture that follows. Nothing elsewhere.
+#[cfg(target_os = "linux")]
+pub fn goes_at_once(handle: RawWindowHandle) -> Result<(), String> {
+    match xid(handle) {
+        Some(window) => x11::goes_at_once(window),
+        None => Ok(()),
+    }
+}
+
 #[cfg(target_os = "linux")]
 fn xid(handle: RawWindowHandle) -> Option<u32> {
     match handle {
@@ -1143,6 +1153,18 @@ mod x11 {
         // ICCCM WM_HINTS: flags (InputHint), input, and seven fields left unset
         let hints = [1u32, u32::from(on), 0, 0, 0, 0, 0, 0, 0];
         set(window, x::ATOM_WM_HINTS, x::ATOM_WM_HINTS, &hints)
+    }
+
+    pub fn goes_at_once(window: u32) -> Result<(), String> {
+        let (conn, _) = xcb::Connection::connect(None).map_err(|e| format!("X11: {e:?}"))?;
+        let atom = conn
+            .wait_for_reply(conn.send_request(&x::InternAtom {
+                only_if_exists: false,
+                name: b"_KDE_NET_WM_SKIP_CLOSE_ANIMATION",
+            }))
+            .map_err(|e| format!("X11: {e:?}"))?
+            .atom();
+        set(window, atom, x::ATOM_CARDINAL, &[1])
     }
 
     fn set(window: u32, property: x::Atom, r#type: x::Atom, data: &[u32]) -> Result<(), String> {
@@ -1831,11 +1853,11 @@ mod tests {
         assert_eq!(area(&x11::bounding(window.resource_id())), 120 * 40);
     }
 
-    /// U-3: what a message window tells the window manager before it is mapped: no
-    /// keyboard for it.
+    /// U-3, U-2: what a message window tells the window manager before it is mapped: no
+    /// keyboard for it, and (KDE) no fade when it goes.
     #[cfg(target_os = "linux")]
     #[test]
-    fn x11_a_message_asks_for_no_keys() {
+    fn x11_a_message_asks_for_no_keys_and_no_close_fade() {
         use xcb::{Xid, x};
         if std::env::var_os("DISPLAY").is_none() {
             crate::log!("no X11 display: skipped");
@@ -1859,6 +1881,7 @@ mod tests {
         })
         .unwrap();
         x11::takes_keys(window.resource_id(), false).unwrap();
+        x11::goes_at_once(window.resource_id()).unwrap();
         let read = |property, r#type| {
             let reply = conn
                 .wait_for_reply(conn.send_request(&x::GetProperty {
@@ -1873,6 +1896,14 @@ mod tests {
             reply.value::<u32>().to_vec()
         };
         assert_eq!(read(x::ATOM_WM_HINTS, x::ATOM_WM_HINTS)[..2], [1, 0]);
+        let fade = conn
+            .wait_for_reply(conn.send_request(&x::InternAtom {
+                only_if_exists: true,
+                name: b"_KDE_NET_WM_SKIP_CLOSE_ANIMATION",
+            }))
+            .unwrap()
+            .atom();
+        assert_eq!(read(fade, x::ATOM_CARDINAL), [1]);
     }
 
     /// U-1: a window that can't be resized by the user still takes our new size under a
