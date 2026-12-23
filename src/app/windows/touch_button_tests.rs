@@ -831,6 +831,7 @@ fn a01_a_finger_drags_without_the_windows_pointer() {
         let at = shown(w).origin;
         down(w, 1, 26.0, 26.0);
         to(w, 1, 400.0 - at.x, 300.0 - at.y);
+        moved_to(w, 374.0, 274.0); // (Windows says where it went)
         lift(w, 1);
         POINTER.set(None);
         assert_eq!(shown(w).at.origin, (374, 274));
