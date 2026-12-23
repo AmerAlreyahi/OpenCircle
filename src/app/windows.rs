@@ -290,6 +290,9 @@ pub struct Windows {
     /// Where the bar is now (physical px): a bar dragged to another screen stays there while the
     /// recording goes on. Gone with the bar; the next one starts from `memory`.
     record_spot: Option<(i32, i32)>,
+    /// U-1: the running recording's silent-mic card had no room that isn't filmed: it is
+    /// said once after Stop instead.
+    pub mic_unheard: bool,
     bar_drag: drag::Drag,
     /// The scale of the screen the bar was last put on (0: not yet).
     bar_scale: f32,

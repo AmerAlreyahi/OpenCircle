@@ -122,6 +122,7 @@ pub fn floating_as(
         true => Some(no_activate::<window::Id>(id)),
         false => None,
     };
+    let mut at_once = Some(goes_at_once::<window::Id>(id));
     let open = open.then(move |id| {
         let shown = match fades {
             true => appear(id, how),
@@ -132,7 +133,7 @@ pub fn floating_as(
             .chain(keep_out(id, seen))
             .chain(unpick.take().unwrap_or_else(Task::none))
             .chain(quiet.take().unwrap_or_else(Task::none))
-            .chain(goes_at_once(id))
+            .chain(at_once.take().unwrap_or_else(Task::none))
             .chain(shown)
             .chain(Task::done(id))
     });
@@ -141,6 +142,8 @@ pub fn floating_as(
 
 /// `shape::goes_at_once` for the window `id`; nothing off Linux.
 fn goes_at_once<T: Send + 'static>(id: window::Id) -> Task<T> {
+    #[cfg(target_os = "linux")]
+    record(Rec::AtOnce, id, None);
     #[cfg(target_os = "linux")]
     return window::run(id, |w| {
         if let Ok(handle) = w.window_handle()
@@ -452,6 +455,11 @@ enum Rec {
     NoActivate,
     Activatable,
     StayTop,
+    /// `takes_keys` and `goes_at_once`: the calls made (X11).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    TakesKeys,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    AtOnce,
 }
 
 /// Tests: the call `what` was made for `id` (and above `owner`) on this thread; nothing outside tests.
@@ -464,6 +472,8 @@ fn record(what: Rec, id: window::Id, owner: Option<window::Id>) {
         (Rec::NoActivate, _) => NO_ACTIVATED.with(|s| s.borrow_mut().push(id)),
         (Rec::Activatable, _) => ACTIVATABLE.with(|s| s.borrow_mut().push(id)),
         (Rec::StayTop, _) => STAY_TOP.with(|s| s.borrow_mut().push(id)),
+        (Rec::TakesKeys, _) => KEYS_TOLD.with(|s| s.borrow_mut().push(id)),
+        (Rec::AtOnce, _) => AT_ONCE.with(|s| s.borrow_mut().push(id)),
         (Rec::Stacked, None) => {}
     }
 }
@@ -476,6 +486,8 @@ thread_local! {
     pub static RAISED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static NO_ACTIVATED: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static ACTIVATABLE: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static KEYS_TOLD: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
+    pub static AT_ONCE: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
     pub static STAY_TOP: std::cell::RefCell<Vec<window::Id>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -746,21 +758,31 @@ pub fn activatable<T: Send + 'static>(id: window::Id) -> Task<T> {
 }
 
 fn activation<T: Send + 'static>(id: window::Id, on: bool) -> Task<T> {
-    window::run(id, move |w| {
+    let set = window::run(id, move |w| {
         #[cfg(windows)]
         if let Ok(handle) = w.window_handle()
             && let iced::window::raw_window_handle::RawWindowHandle::Win32(h) = handle.as_raw()
         {
             crate::shared::platform::sys::open::set_activatable(h.hwnd.get(), on);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(not(windows))]
+        let _ = (w, on);
+    })
+    .discard();
+    #[cfg(target_os = "linux")]
+    let set = set.chain(takes_keys(id, on));
+    set
+}
+
+#[cfg(target_os = "linux")]
+fn takes_keys<T: Send + 'static>(id: window::Id, on: bool) -> Task<T> {
+    record(Rec::TakesKeys, id, None);
+    window::run(id, move |w| {
         if let Ok(handle) = w.window_handle()
             && let Err(e) = super::shape::takes_keys(handle.as_raw(), on)
         {
             crate::log!("[opencircle] window input: {e}");
         }
-        #[cfg(not(any(windows, target_os = "linux")))]
-        let _ = (w, on);
     })
     .discard()
 }

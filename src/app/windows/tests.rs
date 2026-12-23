@@ -3141,3 +3141,16 @@ fn b12_a_stale_plain_message_is_dropped_and_an_error_is_not() {
         assert_eq!(said(&w), shown, "after {waited} s");
     }
 }
+
+/// U-2, U-3: a message window is told it takes no keyboard and goes at once (the calls, so
+/// this needs no display).
+#[cfg(target_os = "linux")]
+#[test]
+fn u3_u2_a_message_is_told_no_keys_and_no_close_fade() {
+    use crate::shared::platform::windows::{AT_ONCE, KEYS_TOLD};
+    let mut w = Windows::default();
+    let _ = w.toast("Saved", true, None, 60_000);
+    let id = w.toasts.last().expect("the toast").0;
+    assert!(KEYS_TOLD.with(|s| s.borrow().contains(&id)));
+    assert!(AT_ONCE.with(|s| s.borrow().contains(&id)));
+}

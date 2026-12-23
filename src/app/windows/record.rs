@@ -162,26 +162,52 @@ impl Windows {
         let base = spot.unwrap_or_else(|| default_at(closed));
         // (kept inside by the whole px the window takes: at 150 % an odd width is half a px more)
         let taken = |side: f32| (side * scale).ceil() / scale;
-        let held_at = |bar: &mut Bar, size: Size| {
+        // where the window of `size` goes, its list or card on the given side of the bar
+        let held_at = |above: bool, size: Size| {
             let under = size.height - closed.height;
-            bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
-            let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
+            let held = Point::new(base.x, base.y - if above { under } else { 0.0 });
             spot::inside(held, Size::new(taken(size.width), taken(size.height)), work)
         };
+        let side = |size: Size| {
+            let under = size.height - closed.height;
+            popover::opens_above(base.y, closed.height, under, work.y + work.height)
+        };
         let mut size = size;
-        let mut held = held_at(&mut bar, size);
+        bar.above = side(size);
+        let mut held = held_at(bar.above, size);
         // U-1: the silent-mic card opens by itself: never over an area where it would be filmed
-        // (no room for it there: the level bars still show the silence)
         let filmed = area.filter(|_| !crate::shared::platform::windows::keeps_out());
-        if bar.shows_silent_card()
-            && filmed.is_some_and(|a| a.intersects(&Rectangle::new(held, size)))
-        {
-            bar.mic_silent = false;
-            size = bar_size(&bar);
-            held = held_at(&mut bar, size);
+        let hits =
+            |at: Point, size: Size| filmed.is_some_and(|a| a.intersects(&Rectangle::new(at, size)));
+        let mut unheard = false;
+        if bar.shows_silent_card() && hits(held, size) {
+            // the other side of the bar, else no card
+            bar.above = !bar.above;
+            held = held_at(bar.above, size);
+            if hits(held, size) {
+                unheard = true;
+                bar.mic_silent = false;
+                size = bar_size(&bar);
+                bar.above = side(size);
+                held = held_at(bar.above, size);
+            }
         }
+        if matches!(
+            bar.phase,
+            record_bar::Phase::Recording | record_bar::Phase::Paused
+        ) {
+            self.mic_unheard = unheard;
+        }
+        // X11 (U-3's counterpart): the bar takes keys while it waits, so Esc ends the start
+        let waits = bar.phase == record_bar::Phase::Ready;
         match &mut self.record_bar {
             Some((id, shown)) => {
+                let keys = match (shown.phase == record_bar::Phase::Ready, waits) {
+                    _ if !cfg!(target_os = "linux") => Task::none(),
+                    (true, false) => platform::windows::no_activate(*id),
+                    (false, true) => platform::windows::activatable(*id),
+                    _ => Task::none(),
+                };
                 let resized = self.record_bar_size != size;
                 *shown = bar;
                 let id = *id;
@@ -196,7 +222,7 @@ impl Windows {
                 let place = || {
                     platform::monitor::place_window(id, physical(Rectangle::new(at, size), scale))
                 };
-                match (resized, moved) {
+                let placed = match (resized, moved) {
                     // (a new size cuts the window to its new corners too)
                     (true, _) => {
                         let radius =
@@ -205,7 +231,8 @@ impl Windows {
                     }
                     (_, true) => place(),
                     _ => Task::none(),
-                }
+                };
+                Task::batch([keys, placed])
             }
             None => {
                 let at = held;
@@ -229,6 +256,11 @@ impl Windows {
                 );
                 self.record_bar = Some((id, bar));
                 self.record_bar_size = size;
+                // (asked before it is mapped, so the window manager gives it the keys)
+                let mut keys = (waits && cfg!(target_os = "linux"))
+                    .then(|| platform::windows::activatable::<window::Id>(id));
+                let open = open
+                    .then(move |id| keys.take().unwrap_or_else(Task::none).chain(Task::done(id)));
                 spawn::placed(id, open, Some(place), POPUP)
             }
         }

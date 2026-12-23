@@ -457,6 +457,7 @@ impl App {
         rec.bar.show_cursor = rc.show_cursor;
         rec.bar.countdown = rc.countdown;
         rec.mic_silent_dismissed = false;
+        self.windows.mic_unheard = false;
         rec.t0 = Instant::now();
         rec.last_beat = rec.t0;
         rec.clock = Clock::default(); // Ready: the timer stands at 00:00
@@ -1025,6 +1026,10 @@ impl App {
             State::Error(f) => Some(Phase::Error(f)),
             State::Idle | State::Result { .. } => None,
         };
+        rec.bar.count = match rec.state {
+            State::Countdown(n) | State::AudioCountdown(n) => Some(n),
+            _ => None,
+        };
         let entering_error = matches!(phase, Some(Phase::Error(_))) && !rec.err_seen;
         rec.err_seen = matches!(phase, Some(Phase::Error(_)));
         let screen = rec.screen;
@@ -1048,10 +1053,6 @@ impl App {
                     && !b.muted
                     && rec.real.as_ref().is_some_and(|r| r.mic_silent());
                 b.zones = rec.zones.list().len();
-                b.count = match rec.state {
-                    State::Countdown(n) | State::AudioCountdown(n) => Some(n),
-                    _ => None,
-                };
                 b.mic_level = if b.muted {
                     0.0
                 } else {
@@ -1140,6 +1141,11 @@ impl App {
                 let work = crate::app::windows::work_rect(self.rec.place);
                 self.windows.record_place = self.rec.place;
                 tasks.push(self.windows.show_record_thumb(t, work));
+                // (U-1; an error's tone: the "Saved in" message doesn't take its place)
+                if std::mem::take(&mut self.windows.mic_unheard) {
+                    let words = t!(rec_mic_silent_h);
+                    tasks.push(self.windows.toast(words, Tone::Error, None, 12000));
+                }
             }
             _ => {
                 self.rec.player = None;
@@ -1176,8 +1182,9 @@ impl App {
         let muted = self.rec.bar.muted;
         let label = match phase {
             // no running timer before the start, nor on a failed one (the tray names what
-            // failed): neither shows "● 00:00"
-            Phase::Error(_) | Phase::Ready => String::new(),
+            // failed): neither shows "● 00:00"; the 3, 2, 1 shows its count
+            Phase::Ready => (self.rec.bar.count).map_or_else(String::new, |n| n.to_string()),
+            Phase::Error(_) => String::new(),
             _ => format!("● {}", clock::format(elapsed)),
         };
         let rows = placement::tray_rows(self.rec.state);
@@ -1199,7 +1206,7 @@ impl App {
             .quick_key(wanted, false, None)
             .unwrap_or_default();
         // waiting for the key that starts it: the label says so
-        let again = (phase == Phase::Ready && !key.is_empty()).then(|| {
+        let again = (phase == Phase::Ready && label.is_empty() && !key.is_empty()).then(|| {
             crate::shared::app_language::fmt(
                 crate::shared::app_language::S::rec_press_again,
                 &[&key],
@@ -2050,7 +2057,17 @@ impl App {
         for f in files::leftovers(dir) {
             // a file with nothing in it (younger than the sweep's grace: a recording may still
             // wait at the desktop's dialog) is kept but never offered
-            if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) || repair::no_index(&f) {
+            if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) {
+                continue;
+            }
+            if repair::no_index(&f) {
+                if !files::was_offered(&f) {
+                    crate::log!(
+                        "[opencircle] recording: {} has no index, kept and not offered",
+                        f.display()
+                    );
+                    files::mark_offered(&f);
+                }
                 continue;
             }
             // only a session that never ended (a crash) is offered. Everything else (a cleanly
@@ -3473,16 +3490,20 @@ mod tests {
         ))));
     }
 
-    /// U-1: the silent-mic card never opens over an area that would film it; with room
-    /// for it beside the area it shows.
+    /// U-1: the silent-mic card never opens over an area that would film it: below the bar,
+    /// else above it, else not at all (and then it is said after Stop, once).
     #[cfg(not(windows))]
     #[test]
     fn u1_the_silent_mic_card_is_not_filmed() {
-        let screen = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1416.0, 780.0));
+        let screen = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1920.0, 1080.0));
         let area = |y, height| {
             iced::Rectangle::new(iced::Point::new(99.0, y), iced::Size::new(1002.0, height))
         };
-        for (area, card) in [(area(169.0, 432.0), false), (area(40.0, 300.0), true)] {
+        for (area, card) in [
+            (area(40.0, 300.0), true),
+            (area(500.0, 540.0), true), // the bar above it: free space above the bar
+            (area(100.0, 860.0), false),
+        ] {
             let mut app = app();
             let mut bar = crate::features::snip::screens::record_bar::Bar::new(false);
             bar.phase = Phase::Recording;
@@ -3492,8 +3513,49 @@ mod tests {
             let shown = app.windows.record_bar().expect("the bar");
             assert_eq!(shown.shows_silent_card(), card, "{area:?}");
             let at = app.windows.record_bar_at().expect("placed");
-            assert!(at.y >= area.y + area.height, "{at:?}");
+            let window = iced::Rectangle::new(at, shown.size());
+            assert!(!area.intersects(&window), "{window:?} over {area:?}");
+            assert_eq!(app.windows.mic_unheard, !card);
+            app.rec.state = State::Result { audio_only: false };
+            let _ = app.record_show(Instant::now());
+            assert!(!app.windows.mic_unheard);
+            let said = app.windows.toasts().len();
+            assert_eq!(said, usize::from(!card), "{area:?}");
         }
+    }
+
+    /// U-3: the record bar takes keys while it waits (Esc ends the start), not once it
+    /// records.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn u3_the_record_bar_takes_keys_until_the_recording_starts() {
+        use crate::shared::platform::windows::{ACTIVATABLE, NO_ACTIVATED};
+        let screen = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1416.0, 780.0));
+        let mut app = app();
+        let mut bar = crate::features::snip::screens::record_bar::Bar::new(false);
+        let _ = app.windows.show_record_bar(bar.clone(), screen, None);
+        let id = app.windows.record_bar_window().expect("the bar");
+        let count = |list: &[iced::window::Id]| list.iter().filter(|&&i| i == id).count();
+        assert_eq!(ACTIVATABLE.with(|s| count(&s.borrow())), 1);
+        let locked = NO_ACTIVATED.with(|s| count(&s.borrow()));
+        bar.phase = Phase::Recording;
+        let _ = app.windows.show_record_bar(bar, screen, None);
+        assert_eq!(NO_ACTIVATED.with(|s| count(&s.borrow())), locked + 1);
+    }
+
+    /// U-4: the 3, 2, 1 shows its count in the tray, not the key to press.
+    #[test]
+    fn u4_the_tray_shows_the_countdown() {
+        REC_SHOWN.with_borrow_mut(Vec::clear);
+        let mut app = app();
+        let _ = app.record_start_on(false, Target::WholeScreen, false);
+        app.rec.state = State::Countdown(3);
+        let _ = app.record_show(Instant::now());
+        let label = |()| REC_SHOWN.with_borrow(|s| s.last().cloned().flatten().expect("tray").0);
+        assert_eq!(label(()), "3");
+        app.rec.state = State::Countdown(2);
+        let _ = app.record_show(Instant::now());
+        assert_eq!(label(()), "2");
     }
 
     /// R02-19: a fault while recording keeps what there is for a full disk, shows the card for a mic.
