@@ -854,6 +854,39 @@ fn p3_5_a_whole_screen_result_is_not_copied() {
     assert_eq!((part[0], part[5 * 4]), (1, 9));
 }
 
+/// The offer for `source`-`target` on `screen`, and what is wrong with its two texts (one
+/// line each, inside the screen).
+fn f04_offer(source: &str, target: &str, screen: Size) -> (Session, Vec<String>) {
+    use crate::shared::kit::testing::shot;
+    let mut s = session(true);
+    let offer = Offer::new((es_ar(), Vec::new()), source, target);
+    let words = [offer.found.clone(), offer.get.clone()];
+    let mut msg = shown(Vec::new());
+    if let Msg::Done(Ok(shown)) = &mut msg {
+        shown.offer = Some(Box::new(offer));
+    }
+    let _ = s.update(msg);
+    let at = card::place(screen, None, None);
+    let spots = shot::texts_at(s.view(screen, at, false), screen);
+    let line = crate::shared::kit::scale::len(24.0);
+    let short = crate::t!(md_download);
+    let get = spots.iter().find(|(_, t)| *t == words[1] || t == short);
+    let found = spots.iter().find(|(_, t)| *t == words[0]);
+    let mut bad = Vec::new();
+    for spot in [found, get] {
+        let fits = spot
+            .is_some_and(|(r, _)| r.height <= line && r.x >= 0.0 && r.x + r.width <= screen.width);
+        if !fits {
+            let p = crate::shared::kit::scale::percent();
+            bad.push(format!(
+                "{p}% {source}-{target} {}: {spot:?} {words:?}",
+                screen.width
+            ));
+        }
+    }
+    (s, bad)
+}
+
 /// F-04: the offer's Get stands on one line in a tag as wide as its words, inside a 1280 px
 /// screen, in every language and Widget size (the short word where the long one doesn't fit);
 /// the pill's groups have one height.
@@ -868,29 +901,10 @@ fn f04_the_offer_stands_on_one_line_in_every_language() {
             crate::shared::widget::scale::with(size, || {
                 for source in ["en", "es", "fr", "de", "pt", "ru", "ja", "zh", "ar"] {
                     for target in ["ar", "es", "fr", "de", "pt"] {
-                        let mut s = session(true);
-                        let offer = Offer::new((es_ar(), Vec::new()), source, target);
-                        let words = [offer.found.clone(), offer.get.clone()];
-                        let mut msg = shown(Vec::new());
-                        if let Msg::Done(Ok(shown)) = &mut msg {
-                            shown.offer = Some(Box::new(offer));
-                        }
-                        let _ = s.update(msg);
+                        let (s, wrong) = f04_offer(source, target, screen);
+                        bad.extend(wrong);
                         let at = card::place(screen, None, None);
-                        let spots = shot::texts_at(s.view(screen, at, false), screen);
                         let case = format!("{size:?} {source}-{target}");
-                        let line = crate::shared::kit::scale::len(24.0);
-                        let short = crate::t!(md_download);
-                        let get = spots.iter().find(|(_, t)| *t == words[1] || t == short);
-                        let found = spots.iter().find(|(_, t)| *t == words[0]);
-                        for spot in [found, get] {
-                            let fits = spot.is_some_and(|(r, _)| {
-                                r.height <= line && r.x >= 0.0 && r.x + r.width <= screen.width
-                            });
-                            if !fits {
-                                bad.push(format!("{case}: {spot:?} {words:?}"));
-                            }
-                        }
                         let groups = shot::containers(
                             s.view(screen, at, false),
                             screen,
@@ -905,6 +919,21 @@ fn f04_the_offer_stands_on_one_line_in_every_language() {
         }
         bad
     });
+    // every px of screen width: the edge, where the words only just fit
+    let mut edge = Vec::new();
+    for size in [M, L] {
+        crate::shared::widget::scale::with(size, || {
+            for source in ["fr", "ar"] {
+                for target in ["ar", "es", "fr", "de", "pt"] {
+                    for width in 1150..1450 {
+                        let screen = Size::new(width as f32, 720.0);
+                        edge.extend(f04_offer(source, target, screen).1);
+                    }
+                }
+            }
+        });
+    }
+    let bad = [bad, edge].concat();
     assert!(
         bad.is_empty(),
         "{} {:#?}",

@@ -273,7 +273,7 @@ impl Session {
             + len(TAG_SPACING)
             + wide(&o.get, Role::CONTROL)
             + 2.0 * BUTTON_PAD;
-        let room = (region.width - picker::scaled::pill().width) / 2.0 - len(TAG_GAP);
+        let room = tag_room(region);
         let words = match need <= room {
             true => o.get.as_str(),
             false => t!(md_download),
@@ -308,12 +308,9 @@ impl Session {
             .padding([len(TAG_PAD[0]), len(TAG_PAD[1])]);
             let tag = container(opaque(tag)).center_y(picker::scaled::pill().height);
             let tag: Element<'a, Msg> = match rtl {
-                true => {
-                    let room = (at.x - region.x - len(TAG_GAP)).max(0.0);
-                    pin(tag.align_right(room))
-                        .position(Point::new(region.x, at.y))
-                        .into()
-                }
+                true => pin(tag.align_right(tag_room(region)))
+                    .position(Point::new(region.x, at.y))
+                    .into(),
                 false => pin(tag)
                     .position(Point::new(
                         at.x + picker::scaled::pill().width + len(TAG_GAP),
@@ -336,6 +333,17 @@ impl Session {
         }
         layer.into()
     }
+}
+
+/// The room the status tag has beside the pill, on its end side: what its layout gets and
+/// what the offer's words are chosen by (`pill_at` rounds, so this is not half what's left).
+fn tag_room(region: Rectangle) -> f32 {
+    let (at, pill) = (pill_at(region), picker::scaled::pill().width);
+    let left = match dir::rtl() {
+        true => at.x - region.x,
+        false => region.x + region.width - at.x - pill,
+    };
+    (left - len(TAG_GAP)).max(0.0)
 }
 
 /// Where the pill's top-left corner is in `region`: centred, `PILL_TOP` down.
