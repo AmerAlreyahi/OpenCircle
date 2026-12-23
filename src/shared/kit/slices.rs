@@ -27,8 +27,9 @@ const HUB: f32 = 26.0;
 pub const OPEN: Duration = Duration::from_millis(200);
 pub const CLOSE: Duration = Duration::from_millis(120);
 const STEP: Duration = Duration::from_millis(9);
-/// The most an opening moves on its first step.
-const FIRST: Duration = Duration::from_millis(20);
+/// One frame of an opening: what its window's first picture shows, and the most the first
+/// frame clock tick after it moves on.
+const FRAME: Duration = Duration::from_millis(16);
 
 /// Which part of the circle the slices take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,14 +201,27 @@ pub struct Bloom {
     since: Option<Instant>,
     time: Duration,
     closing: bool,
+    /// Drawn by a new window, the clock not yet a step on.
+    fresh: bool,
 }
 
 impl Bloom {
+    /// The window is opening: its first picture already shows one frame of the motion.
+    pub fn start(&mut self) {
+        (self.time, self.fresh) = (FRAME, true);
+    }
+
+    /// The clock goes on from what is drawn.
     pub fn tick(&mut self, now: Instant) {
-        let mut time = now.saturating_duration_since(*self.since.get_or_insert(now));
-        // a late first frame starts from the button, never part of the way out
-        if !self.closing && self.time.is_zero() && time > FIRST {
-            (self.since, time) = (now.checked_sub(FIRST), FIRST);
+        let Some(since) = self.since else {
+            self.since = now.checked_sub(self.time);
+            return;
+        };
+        let mut time = now.saturating_duration_since(since);
+        // the first tick that comes late after the window's picture doesn't jump
+        if std::mem::take(&mut self.fresh) && time > self.time + FRAME {
+            time = self.time + FRAME;
+            self.since = now.checked_sub(time);
         }
         self.time = time;
     }
@@ -514,22 +528,24 @@ mod tests {
         assert_eq!((b.q(), b.moving()), ([0.0; COUNT], false));
         b.turn(false);
         b.tick(t0 + ms(200));
-        b.tick(t0 + ms(216));
         b.tick(t0 + ms(400));
         assert_eq!((b.q(), b.moving()), ([1.0; COUNT], false));
     }
 
-    /// A-01: a first frame that comes late starts the slices from the button, without a jump.
+    /// A-01: the window's first picture shows the slices just out of the button, and a late
+    /// clock goes on one frame from there, without a jump.
     #[test]
     fn a01_a_late_first_frame_starts_the_bloom_from_the_button() {
         let (t0, ms) = (Instant::now(), Duration::from_millis);
-        let (mut late, mut due) = (Bloom::default(), Bloom::default());
-        late.tick(t0);
-        late.tick(t0 + ms(190));
-        due.tick(t0);
-        due.tick(t0 + FIRST);
-        assert_eq!(late.q(), due.q());
-        assert!(late.moving(), "and the rest still plays");
+        let mut b = Bloom::default();
+        b.start();
+        let drawn = b.q();
+        assert!(drawn[0] > 0.0 && drawn[0] < 0.4);
+        b.tick(t0);
+        assert_eq!(b.q(), drawn, "the clock starts at what is drawn");
+        b.tick(t0 + ms(190));
+        assert_eq!(b.time, FRAME * 2);
+        assert!(b.moving(), "and the rest still plays");
     }
 
     /// A-01: the slices, Sapphire and Daylight; a half on each side and a quarter, mirrored.

@@ -671,7 +671,7 @@ impl Windows {
         (self.touch.back, self.touch.menu_lost) = (front(), None);
         let open = self.open_menu(menu, size, place);
         if let Some((_, menu)) = self.tray_menu.as_mut() {
-            menu.start(Instant::now());
+            menu.start();
         }
         match (cut, self.tray_menu.as_ref()) {
             (Some(pieces), Some((id, _))) => open.chain(os::pieces(*id, pieces)),

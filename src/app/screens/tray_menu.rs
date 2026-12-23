@@ -158,9 +158,9 @@ impl Menu {
         self.fan.is_some() && self.bloom.moving()
     }
 
-    /// The window is opening: the slices' clock starts now, so its first frame moves.
-    pub fn start(&mut self, now: std::time::Instant) {
-        self.bloom.tick(now);
+    /// The window is opening: its first frame already shows the slices coming out.
+    pub fn start(&mut self) {
+        self.bloom.start();
     }
 
     /// A frame: `Some` once the slices are back, with what runs then.
@@ -607,7 +607,6 @@ mod tests {
                 });
                 let t0 = std::time::Instant::now();
                 m.tick(t0);
-                m.tick(t0 + std::time::Duration::from_millis(16));
                 m.tick(t0 + slices::OPEN);
                 let corner = if span == Up { "corner-" } else { "" };
                 let file = format!("touch-menu-{corner}{}-{}", lang.code(), theme.id);
