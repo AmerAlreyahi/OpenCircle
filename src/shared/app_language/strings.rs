@@ -9232,6 +9232,12 @@ strings! {
         | "Démarrer"
         | "Aufnehmen"
         | "Gravar";
+    rec_press_again: "Press {} to record"
+        | "اضغط {} للتسجيل"
+        | "Presiona {} para grabar"
+        | "Appuyez sur {} pour démarrer"
+        | "{} drücken zum Aufnehmen"
+        | "Pressione {} para gravar";
     rec_cancel: "Cancel"
         | "إلغاء"
         | "Cancelar"

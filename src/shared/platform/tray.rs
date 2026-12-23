@@ -443,24 +443,13 @@ pub fn recording(shown: Option<Shown>) {
         gtk::glib::idle_add_once(move || {
             crate::shared::app_language::set(lang);
             let on = shown.is_some();
-            // an error card is no running recording: the idle icon, not the red dot
-            let failed = (shown.iter().flat_map(|(_, r)| r)).any(|(r, _)| {
-                matches!(
-                    r,
-                    Row::ErrMic
-                        | Row::ErrRefused
-                        | Row::ErrEncoder
-                        | Row::ErrWrite
-                        | Row::ErrDisk
-                        | Row::ErrFolder
-                )
-            });
+            let idle = !running(shown.as_ref());
             let was = RECORDING.replace(on);
             let rows: Vec<(Row, String)> = (shown.iter().flat_map(|(_, r)| r)).cloned().collect();
             let same = on && was && REC_ROWS.with_borrow(|r| *r == rows);
             HELD.with_borrow(|held| {
                 if let Some(tray) = held {
-                    let dot = if (on && !failed) || CAPTURING.get() {
+                    let dot = if (on && !idle) || CAPTURING.get() {
                         Some(RECORD)
                     } else {
                         DOT.get()
@@ -496,6 +485,26 @@ pub fn recording(shown: Option<Shown>) {
     }
     #[cfg(not(target_os = "linux"))]
     let _ = shown;
+}
+
+/// Whether the rows are a running (or paused, or saving) recording's: a ready one and an
+/// error card keep the idle icon, no red dot.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn running(shown: Option<&Shown>) -> bool {
+    !shown.is_some_and(|(_, rows)| {
+        rows.iter().any(|(r, _)| {
+            matches!(
+                r,
+                Row::Record
+                    | Row::ErrMic
+                    | Row::ErrRefused
+                    | Row::ErrEncoder
+                    | Row::ErrWrite
+                    | Row::ErrDisk
+                    | Row::ErrFolder
+            )
+        })
+    })
 }
 
 #[cfg(test)]

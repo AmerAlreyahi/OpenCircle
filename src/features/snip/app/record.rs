@@ -1175,8 +1175,9 @@ impl App {
     fn record_tray(&mut self, phase: Phase, elapsed: Duration) {
         let muted = self.rec.bar.muted;
         let label = match phase {
-            // a failed start is no running timer: the tray names what failed, not "● 00:00"
-            Phase::Error(_) => String::new(),
+            // no running timer before the start, nor on a failed one (the tray names what
+            // failed): neither shows "● 00:00"
+            Phase::Error(_) | Phase::Ready => String::new(),
             _ => format!("● {}", clock::format(elapsed)),
         };
         let rows = placement::tray_rows(self.rec.state);
@@ -1197,6 +1198,14 @@ impl App {
         let key = crate::shared::config::current()
             .quick_key(wanted, false, None)
             .unwrap_or_default();
+        // waiting for the key that starts it: the label says so
+        let again = (phase == Phase::Ready && !key.is_empty()).then(|| {
+            crate::shared::app_language::fmt(
+                crate::shared::app_language::S::rec_press_again,
+                &[&key],
+            )
+        });
+        let label = again.unwrap_or(label);
         let ctx = Ctx {
             key,
             muted,
@@ -3447,6 +3456,21 @@ mod tests {
         // an area keeps the bar even there
         let _ = app.record_start_on(false, Target::Area, false);
         assert!(app.windows.record_bar().is_some());
+    }
+
+    /// U-4: a whole-screen recording that waits for its key looks ready, not running.
+    #[test]
+    fn u4_a_recording_that_waits_for_the_key_shows_no_timer() {
+        REC_SHOWN.with_borrow_mut(Vec::clear);
+        let mut app = app();
+        let _ = app.record_start_on(false, Target::WholeScreen, false);
+        let (label, rows) =
+            (REC_SHOWN.with_borrow(|s| s.last().cloned()).flatten()).expect("the tray's state");
+        assert_eq!(rows[0].0, Row::Record);
+        assert!(!label.contains("00:00") && !label.contains('●'), "{label}");
+        assert!(!crate::shared::platform::tray::running(Some(&(
+            label, rows
+        ))));
     }
 
     /// U-1: the silent-mic card never opens over an area that would film it; with room
