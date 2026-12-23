@@ -606,8 +606,8 @@
         },
         {
           "id": "H-01",
-          "title": "HDR screens (Windows; public #166): snips, long capture, recordings, live layer and pins look like what the user sees. On main 2026-12-22 (reviewed twice, gate green, conversion and shader tests pass on the Windows 10 VM): our own HDR duplication for stills and streams, one GPU / CPU conversion, screen capture when the duplication is busy or the screen is turned; streams come back after UAC, Win+L and HDR switches. xcap stays as it was. Bright neutral highlights are plain white (owner to judge). OWNER APPROVED 2026-12-22 (build hdr5, laptop at 200 %, recording and snips match the screen). Cause of the wrong recordings: the screen list was made before the app was DPI aware, so a 200 % panel was listed at half its size and read as SDR (reproduced and proven on the Windows VM at 2880x1800, 200 %). On main 2026-12-22. The guesses made on the way (advanced colour, FP16 as the only format, switching capture for good) were taken out again after review; he records once more with the combined build, a full-screen SDR game or video included",
-          "status": "in-progress"
+          "title": "HDR screens (Windows; public #166): snips, long capture, recordings, live layer and pins look like what the user sees. On main 2026-12-22 (reviewed twice, gate green, conversion and shader tests pass on the Windows 10 VM): our own HDR duplication for stills and streams, one GPU / CPU conversion, screen capture when the duplication is busy or the screen is turned; streams come back after UAC, Win+L and HDR switches. xcap stays as it was. Bright neutral highlights are plain white (owner to judge). OWNER APPROVED 2026-12-22 (build hdr5, laptop at 200 %, recording and snips match the screen). Cause of the wrong recordings: the screen list was made before the app was DPI aware, so a 200 % panel was listed at half its size and read as SDR (reproduced and proven on the Windows VM at 2880x1800, 200 %). On main 2026-12-22. The guesses made on the way (advanced colour, FP16 as the only format, switching capture for good) were taken out again after review; he records once more with the combined build, a full-screen SDR game or video included. OWNER APPROVED the final version 2026-12-23 (installed 1.0.1, laptop)",
+          "status": "done"
         },
         {
           "id": "A-01",
@@ -675,7 +675,7 @@
         },
         {
           "id": "M-01",
-          "title": "Smooth, clean motion (docs/internal/glass-plan.md): selection glides, hover fades, menus rise, options row crosses over, messages, Steps strip, Settings pages, record bar; 0.1 to 0.2 s, no bounce, a new click interrupts, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant",
+          "title": "Smooth, clean motion (docs/internal/glass-plan.md): selection glides, hover fades, menus rise, options row crosses over, messages, Steps strip, Settings pages, record bar; 0.1 to 0.2 s, no bounce, a new click interrupts, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant. Owner 2026-12-23, after using 1.0.1 (\"everything goes without motion\"): page change, button hover / press, Settings search opening, and the sidebar's collapse like Nyra's",
           "status": "todo"
         }
       ]

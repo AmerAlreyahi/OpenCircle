@@ -1265,10 +1265,17 @@ production systems.
   default. Tap opens six slices around it (design C2: Circle to Search, Translate, Snip, Video, Audio, Studio; icon + short
   name; a quarter circle in a corner); hold opens Circle to Search; both on the button's screen. The slices bloom: each grows
   from the button's centre to its place, one just after the other, 0.2 s; closing 0.12 s back into the button; no bounce, off
-  with reduced motion. Drag puts it on the nearest side, its place is remembered; hidden over full-screen apps; never in our
+  with reduced motion. It stays wherever it is dropped (owner, 2026-12-23; no snapping to a side), remembered; dragged onto the x
+  that shows at the top centre it turns itself off (message + Undo). Its switch is in Settings > General. It is hidden over full-screen apps; never in our
   captures. Not in the slices: Settings, Hide, Quit (the tray and Settings have them). Wayland has no button for now: a "Circle
   to Search" launcher entry to pin, on every platform, is the one-tap way there. Later: Wayland (KDE first) and showing it by
   itself in tablet mode. A tap on the Windows tray icon keeps opening Settings.
+
+- Tray menu (owner, 2026-12-23, design 2 "Round icons"; SUPERSEDES the plain text menu of 2026-10-27): every tool has our round
+  icon and its shortcut, a "Touch button" switch sits below them, then What can I do?, Settings and Quit with small icons; still
+  calm: no header, no status, no AI row. Picture: .claude/artifacts/design/tray-menu/.
+- One look per bar (owner, 2026-12-23): in a floating bar every group and readout has the same height and round ends in every state
+  (the record bar's time and size too); no smaller chips beside full groups.
 
 ## Domain quirks
 
