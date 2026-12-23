@@ -3449,6 +3449,29 @@ mod tests {
         assert!(app.windows.record_bar().is_some());
     }
 
+    /// U-1: the silent-mic card never opens over an area that would film it; with room
+    /// for it beside the area it shows.
+    #[cfg(not(windows))]
+    #[test]
+    fn u1_the_silent_mic_card_is_not_filmed() {
+        let screen = iced::Rectangle::new(iced::Point::ORIGIN, iced::Size::new(1416.0, 780.0));
+        let area = |y, height| {
+            iced::Rectangle::new(iced::Point::new(99.0, y), iced::Size::new(1002.0, height))
+        };
+        for (area, card) in [(area(169.0, 432.0), false), (area(40.0, 300.0), true)] {
+            let mut app = app();
+            let mut bar = crate::features::snip::screens::record_bar::Bar::new(false);
+            bar.phase = Phase::Recording;
+            bar.mic_silent = true;
+            app.windows.record_work = screen;
+            let _ = app.windows.show_record_bar(bar, screen, Some(area));
+            let shown = app.windows.record_bar().expect("the bar");
+            assert_eq!(shown.shows_silent_card(), card, "{area:?}");
+            let at = app.windows.record_bar_at().expect("placed");
+            assert!(at.y >= area.y + area.height, "{at:?}");
+        }
+    }
+
     /// R02-19: a fault while recording keeps what there is for a full disk, shows the card for a mic.
     #[test]
     fn r02_19_a_full_disk_keeps_the_recording() {

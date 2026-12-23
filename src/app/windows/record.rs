@@ -159,13 +159,27 @@ impl Windows {
             (None, true) => self.record_work,
             (None, false) => screen,
         };
-        let under = size.height - closed.height;
         let base = spot.unwrap_or_else(|| default_at(closed));
-        bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
-        let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
         // (kept inside by the whole px the window takes: at 150 % an odd width is half a px more)
         let taken = |side: f32| (side * scale).ceil() / scale;
-        let held = spot::inside(held, Size::new(taken(size.width), taken(size.height)), work);
+        let held_at = |bar: &mut Bar, size: Size| {
+            let under = size.height - closed.height;
+            bar.above = popover::opens_above(base.y, closed.height, under, work.y + work.height);
+            let held = Point::new(base.x, base.y - if bar.above { under } else { 0.0 });
+            spot::inside(held, Size::new(taken(size.width), taken(size.height)), work)
+        };
+        let mut size = size;
+        let mut held = held_at(&mut bar, size);
+        // U-1: the silent-mic card opens by itself: never over an area where it would be filmed
+        // (no room for it there: the level bars still show the silence)
+        let filmed = area.filter(|_| !crate::shared::platform::windows::keeps_out());
+        if bar.shows_silent_card()
+            && filmed.is_some_and(|a| a.intersects(&Rectangle::new(held, size)))
+        {
+            bar.mic_silent = false;
+            size = bar_size(&bar);
+            held = held_at(&mut bar, size);
+        }
         match &mut self.record_bar {
             Some((id, shown)) => {
                 let resized = self.record_bar_size != size;

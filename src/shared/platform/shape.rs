@@ -1181,6 +1181,7 @@ mod x11 {
                 });
             }
         }
+        refix(&conn, window, (w, h))?;
         conn.send_and_check_request(&x::ConfigureWindow {
             window,
             value_list: &[
@@ -1189,6 +1190,42 @@ mod x11 {
                 x::ConfigWindow::Width(w),
                 x::ConfigWindow::Height(h),
             ],
+        })
+        .map_err(|e| os(&e))
+    }
+
+    /// A window that can't be resized says so as its minimum = maximum size
+    /// (`WM_NORMAL_HINTS`), and the window manager holds it to that: our own new size
+    /// is said there first, else only the move happens (U-1: a card under the record
+    /// bar moved the bar and never showed).
+    fn refix(conn: &xcb::Connection, window: x::Window, (w, h): (u32, u32)) -> Result<(), String> {
+        const FIXED: u32 = 16 | 32; // PMinSize | PMaxSize
+        let os = |e: &dyn std::fmt::Debug| format!("X11: {e:?}");
+        let reply = conn
+            .wait_for_reply(conn.send_request(&x::GetProperty {
+                delete: false,
+                window,
+                property: x::ATOM_WM_NORMAL_HINTS,
+                r#type: x::ATOM_WM_SIZE_HINTS,
+                long_offset: 0,
+                long_length: 18,
+            }))
+            .map_err(|e| os(&e))?;
+        if reply.format() != 32 {
+            return Ok(());
+        }
+        let mut hints = reply.value::<u32>().to_vec();
+        // (min width, min height, max width, max height)
+        if hints.len() < 9 || hints[0] & FIXED != FIXED || hints[5..7] != hints[7..9] {
+            return Ok(());
+        }
+        hints[5..9].copy_from_slice(&[w, h, w, h]);
+        conn.send_and_check_request(&x::ChangeProperty {
+            mode: x::PropMode::Replace,
+            window,
+            property: x::ATOM_WM_NORMAL_HINTS,
+            r#type: x::ATOM_WM_SIZE_HINTS,
+            data: &hints,
         })
         .map_err(|e| os(&e))
     }
@@ -1755,6 +1792,58 @@ mod tests {
         // Cleared: the whole window again.
         x11::clear(window.resource_id()).unwrap();
         assert_eq!(area(&x11::bounding(window.resource_id())), 120 * 40);
+    }
+
+    /// U-1: a window that can't be resized by the user still takes our new size under a
+    /// window manager, which holds it to the size its hints say.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn x11_placing_a_fixed_window_moves_its_fixed_size_too() {
+        use xcb::{Xid, x};
+        if std::env::var_os("DISPLAY").is_none() {
+            crate::log!("no X11 display: skipped");
+            return;
+        }
+        let (conn, screen) = xcb::Connection::connect(None).unwrap();
+        let root = conn.get_setup().roots().nth(screen as usize).unwrap();
+        let window: x::Window = conn.generate_id();
+        conn.send_and_check_request(&x::CreateWindow {
+            depth: x::COPY_FROM_PARENT as u8,
+            wid: window,
+            parent: root.root(),
+            x: 0,
+            y: 0,
+            width: 528,
+            height: 52,
+            border_width: 0,
+            class: x::WindowClass::InputOutput,
+            visual: root.root_visual(),
+            value_list: &[],
+        })
+        .unwrap();
+        let mut hints = [0u32; 18];
+        hints[0] = 16 | 32;
+        hints[5..9].copy_from_slice(&[528, 52, 528, 52]);
+        conn.send_and_check_request(&x::ChangeProperty {
+            mode: x::PropMode::Replace,
+            window,
+            property: x::ATOM_WM_NORMAL_HINTS,
+            r#type: x::ATOM_WM_SIZE_HINTS,
+            data: &hints,
+        })
+        .unwrap();
+        x11::place(window.resource_id(), (10, 20), (420, 188), None).unwrap();
+        let reply = conn
+            .wait_for_reply(conn.send_request(&x::GetProperty {
+                delete: false,
+                window,
+                property: x::ATOM_WM_NORMAL_HINTS,
+                r#type: x::ATOM_WM_SIZE_HINTS,
+                long_offset: 0,
+                long_length: 18,
+            }))
+            .unwrap();
+        assert_eq!(reply.value::<u32>()[5..9], [420, 188, 420, 188]);
     }
 
     /// X11: the AI chat's window is the overlay's transient, so the window

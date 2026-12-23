@@ -219,7 +219,7 @@ impl Bar {
         }
     }
 
-    fn shows_silent_card(&self) -> bool {
+    pub fn shows_silent_card(&self) -> bool {
         self.mic_silent
             && self.menu == Menu::None
             && matches!(self.phase, Phase::Recording | Phase::Paused)
