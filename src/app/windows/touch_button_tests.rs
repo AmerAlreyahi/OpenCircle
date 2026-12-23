@@ -10,6 +10,7 @@ use crate::shared::kit::slices::Span;
 thread_local! {
     pub(super) static FRONT: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
     pub(super) static ESCAPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static POINTER: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
     pub(super) static GIVEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 use crate::shared::config::{self, Config, TouchButton, WidgetSize};
@@ -84,7 +85,7 @@ fn moved_to(w: &mut Windows, x: f32, y: f32) {
 #[test]
 fn a01_a_tap_or_a_drag_is_told_by_eight_px() {
     let (origin, grab) = (Point::new(100.0, 200.0), Point::new(20.0, 30.0));
-    let now = |origin: Point, x: f32| on_screen(origin, Point::new(x, 30.0), 1.0);
+    let now = |origin: Point, x: f32| on_screen(origin, Point::new(x, 30.0), 1.0, true);
     let mut p = Press::down(Some(Finger(1)), grab, now(origin, 20.0));
     assert_eq!(p.moved(now(origin, 28.0)), None, "8 px is a tap");
     assert!(!p.dragging);
@@ -766,5 +767,71 @@ fn a01_the_tray_switch_takes_the_button_away_and_keeps_the_menu() {
         // (what the app does after every message)
         let _ = w.sync_touch(config::touch_button(), true, false);
         assert!(w.tray_menu.is_some() && w.touch.shown.is_none());
+    });
+}
+
+fn mouse_at(w: &mut Windows, x: f32, y: f32) {
+    let position = Point::new(x, y);
+    event(w, Event::Mouse(mouse::Event::CursorMoved { position }));
+}
+
+/// The left button goes down on the button, the pointer at its middle.
+fn mouse_down(w: &mut Windows) {
+    let at = shown(w).origin;
+    POINTER.set(Some((at.x as i32 + 26, at.y as i32 + 26))); // (MAIN is at 100 %)
+    mouse_at(w, 26.0, 26.0);
+    event(
+        w,
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+    );
+}
+
+fn mouse_up(w: &mut Windows) {
+    event(
+        w,
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    );
+    POINTER.set(None);
+}
+
+/// A-01: a button dragged with the mouse lands where the pointer is, also when the place the
+/// window gives for it is from before the window moved.
+#[test]
+fn a01_a_dragged_button_lands_under_the_pointer() {
+    with(None, &[MAIN], |w| {
+        mouse_down(w);
+        for (x, y) in [(600, 500), (400, 300)] {
+            POINTER.set(Some((x, y)));
+            mouse_at(w, 26.0, 26.0); // (a stale place in the window)
+        }
+        mouse_up(w);
+        assert_eq!(shown(w).at.origin, (374, 274));
+    });
+}
+
+/// A-01: the drop is where the pointer is at the release, even when no move told of it.
+#[test]
+fn a01_the_drop_is_where_the_pointer_is_let_go() {
+    with(None, &[MAIN], |w| {
+        mouse_down(w);
+        POINTER.set(Some((400, 300)));
+        mouse_up(w);
+        assert_eq!(shown(w).at.origin, (374, 274));
+        assert_eq!(menu(w), None, "a drag, not a tap");
+    });
+}
+
+/// A-01: a finger leaves the Windows pointer where it was, so its drag is read from the
+/// window; X11's pointer follows the finger.
+#[test]
+fn a01_a_finger_drags_without_the_windows_pointer() {
+    with(None, &[MAIN], |w| {
+        POINTER.set((!cfg!(target_os = "linux")).then_some((900, 600)));
+        let at = shown(w).origin;
+        down(w, 1, 26.0, 26.0);
+        to(w, 1, 400.0 - at.x, 300.0 - at.y);
+        lift(w, 1);
+        POINTER.set(None);
+        assert_eq!(shown(w).at.origin, (374, 274));
     });
 }

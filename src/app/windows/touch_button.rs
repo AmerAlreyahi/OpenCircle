@@ -23,10 +23,7 @@ use crate::shared::kit::slices::{Fan, Span};
 use crate::shared::kit::touch_disc::{bin_disc, touch_disc};
 use crate::shared::platform::monitor::{Place, place_window};
 use crate::shared::platform::windows::{self as os, POPUP};
-use crate::shared::platform::{
-    capture::{self, window_rect},
-    shape,
-};
+use crate::shared::platform::{capture::window_rect, shape};
 use crate::shared::widget::scale as widget_scale;
 use crate::shared::widget::{Remember, focus, memory, screen, spawn};
 use crate::t;
@@ -130,17 +127,28 @@ impl Press {
     }
 }
 
-/// Where a contact `at` in the window at `origin` is on the screen (logical px). Windows
-/// orders the window's Moved events with the contact's, so their sum is exact. X11 reports
-/// no move of an override-redirect window and applies ours late: there the pointer is
-/// asked (the first finger drives it too).
-fn on_screen(origin: Point, at: Point, scale: f32) -> Point {
-    let pointer = (cfg!(target_os = "linux") && !cfg!(test))
-        .then(capture::pointer)
+/// Where a contact `at` in the window at `origin` is on the screen (logical px). The mouse:
+/// where the pointer is. The sum is not it while the window moves under the mouse (its new
+/// origin and the mouse's place arrive out of step: a dragged button was left short of the
+/// drop). A finger: the sum, which Windows orders (its pointer stays put under a touch);
+/// X11 reports no move of an override-redirect window, and its pointer follows the finger.
+fn on_screen(origin: Point, at: Point, scale: f32, finger: bool) -> Point {
+    let pointer = (!finger || cfg!(target_os = "linux"))
+        .then(pointer)
         .flatten();
-    pointer.map_or(origin + Vector::new(at.x, at.y), |(x, y)| {
-        Point::new(x as f32 / scale, y as f32 / scale)
-    })
+    pointer.map_or(origin + Vector::new(at.x, at.y), |px| logical(px, scale))
+}
+
+fn logical((x, y): (i32, i32), scale: f32) -> Point {
+    Point::new(x as f32 / scale, y as f32 / scale)
+}
+
+/// The pointer, physical desktop px (tests say so themselves).
+fn pointer() -> Option<(i32, i32)> {
+    #[cfg(test)]
+    return tests::POINTER.get();
+    #[cfg(not(test))]
+    crate::shared::platform::capture::pointer()
 }
 
 /// The window while it is up.
@@ -751,7 +759,7 @@ impl Windows {
                 if t.press.is_some_and(|p| !p.lost(Some(id))) {
                     return Task::none();
                 }
-                let now = on_screen(origin, position, scale);
+                let now = on_screen(origin, position, scale, true);
                 t.press = Some(Press::down(Some(id), position, now));
                 return Task::batch([self.touch_wake(), self.touch_hold()]);
             }
@@ -759,7 +767,7 @@ impl Windows {
                 if t.press.is_some_and(|p| !p.lost(None)) {
                     return Task::none();
                 }
-                let now = on_screen(origin, t.cursor, scale);
+                let now = on_screen(origin, t.cursor, scale, false);
                 t.press = Some(Press::down(None, t.cursor, now));
                 return Task::batch([self.touch_wake(), self.touch_hold()]);
             }
@@ -791,7 +799,7 @@ impl Windows {
             let Some(press) = t.press.as_mut().filter(|p| p.by == by) else {
                 return Task::none();
             };
-            let Some(to) = press.moved(on_screen(origin, at, scale)) else {
+            let Some(to) = press.moved(on_screen(origin, at, scale, by.is_some())) else {
                 return Task::none();
             };
             if escape() {
@@ -806,9 +814,16 @@ impl Windows {
         }
         match end {
             Some((by, cancelled)) => match t.press.filter(|p| p.by == by) {
-                Some(press) => {
+                Some(mut press) => {
                     t.press = None;
-                    self.touch_up(press.dragging, cancelled)
+                    // the drop is where the pointer is now: the mouse's last move may never
+                    // come (the window moving under it swallows it)
+                    let last = pointer()
+                        .filter(|_| !cancelled && by.is_none())
+                        .and_then(|(x, y)| press.moved(logical((x, y), scale)));
+                    let moved = last.map_or_else(Task::none, |to| self.touch_drag(to));
+                    let to = press.dragging.then(|| last.unwrap_or(origin));
+                    Task::batch([moved, self.touch_up(to, cancelled)])
                 }
                 None => Task::none(),
             },
@@ -818,17 +833,17 @@ impl Windows {
 
     /// The contact is up: a drag stays where it is (on the target: switched off); a tap does
     /// `ON_TAP`.
-    fn touch_up(&mut self, dragged: bool, cancelled: bool) -> Task<Windows_> {
+    fn touch_up(&mut self, dragged: Option<Point>, cancelled: bool) -> Task<Windows_> {
         let Some(s) = self.touch.shown else {
             return Task::none();
         };
-        if !dragged {
+        let Some(to) = dragged else {
             let idle = self.touch_idle();
             if cancelled {
                 return idle;
             }
             return Task::batch([idle, self.touch_act(ON_TAP)]);
-        }
+        };
         let bin = self.touch.bin.take();
         let gone = bin.map_or(Task::none(), |b| super::close(b.id));
         if bin.is_some_and(|b| b.near) {
@@ -839,7 +854,7 @@ impl Windows {
             };
         }
         let px = |v: f32| (v * s.scale).round() as i32;
-        let at = (px(s.origin.x), px(s.origin.y));
+        let at = (px(to.x), px(to.y));
         let size = Size::new(s.d, s.d);
         let Some(m) = screen::holding_px(&screen::all(), at, size, s.scale) else {
             return Task::none();
