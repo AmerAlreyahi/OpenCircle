@@ -9,14 +9,19 @@ use super::tile;
 
 /// `d` logical px square; `status` as a button's: resting, `Hovered` or `Pressed`.
 pub fn touch_disc<'a, Message: Clone + 'a>(d: f32, status: Status) -> Element<'a, Message> {
+    mouse_area(face(d, status))
+        .interaction(mouse::Interaction::Pointer)
+        .into()
+}
+
+/// The disc with no pointer of its own, for drawing over something that takes the click: a
+/// layer with a pointer shape hides the mouse from the layers under it (iced's `stack`).
+pub fn face<'a, Message: 'a>(d: f32, status: Status) -> Element<'a, Message> {
     let mark = (d * 0.54).round();
-    let face = image(logo(mark as u32)).width(mark).height(mark);
-    let disc = container(face)
+    container(image(logo(mark as u32)).width(mark).height(mark))
         .center_x(d)
         .center_y(d)
-        .style(move |_| tile::disc(status, d / 2.0));
-    mouse_area(disc)
-        .interaction(mouse::Interaction::Pointer)
+        .style(move |_| tile::disc(status, d / 2.0))
         .into()
 }
 

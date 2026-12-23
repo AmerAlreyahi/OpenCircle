@@ -13,7 +13,7 @@ use super::motion;
 use super::scale::len;
 use super::text::ui_font;
 use super::tile;
-use super::touch_disc::touch_disc;
+use super::touch_disc;
 
 pub const COUNT: usize = 6;
 /// The corners' rounding: half the width of the stroke round each slice's core (at M).
@@ -372,9 +372,11 @@ impl<Message: Clone> canvas::Program<Message> for Slices<'_, Message> {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> mouse::Interaction {
-        match cursor.position_in(bounds).and_then(|p| self.fan.hit(p)) {
-            Some(_) => mouse::Interaction::Pointer,
-            None => mouse::Interaction::None,
+        // (the button in the middle too: a click there closes them)
+        let takes = |p| self.fan.hit(p).is_some() || self.fan.polar(p).0 <= len(HUB);
+        match cursor.position_in(bounds).is_some_and(takes) {
+            true => mouse::Interaction::Pointer,
+            false => mouse::Interaction::None,
         }
     }
 }
@@ -404,7 +406,7 @@ pub fn slices<'a, Message: Clone + 'a>(
         Space::new().height(c.y - hub),
         row![
             Space::new().width(c.x - hub),
-            touch_disc(2.0 * hub, iced::widget::button::Status::Active)
+            touch_disc::face(2.0 * hub, iced::widget::button::Status::Active)
         ]
     ];
     stack![wheel, button].into()
@@ -450,6 +452,22 @@ mod tests {
                 (pieces.iter()).any(|&(px, py, w, _)| py == y && x >= px && x < px + w as i32)
             };
             assert!(has(fan.label_at(0)) && !has(seam), "{fan:?}");
+        }
+    }
+
+    /// A-01: a MOUSE click on the button the slices draw closes them, as a finger's tap does,
+    /// anywhere on the square it sits in.
+    #[test]
+    fn a01_a_mouse_click_on_the_button_closes_the_slices() {
+        use crate::shared::kit::testing::shot::click;
+        let items = [('x', "x"); COUNT];
+        for fan in fans() {
+            let (c, out) = (fan.centre(), len(HUB) - 2.0);
+            for d in [(0.0, 0.0), (out, 0.0), (0.0, out), (out - 8.0, out - 8.0)] {
+                let at = Point::new(c.x + if fan.left { d.0 } else { -d.0 }, c.y - d.1);
+                let view = slices(fan, items, None, [1.0; COUNT], Some, None);
+                assert_eq!(click(view, fan.size(), at), [None], "{fan:?} {d:?}");
+            }
         }
     }
 
