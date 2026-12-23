@@ -174,6 +174,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::TrayMenu,
         B {
             esc: Esc::Close,
+            sized: true,
             ..B::BASE
         },
     ),
@@ -454,16 +455,11 @@ mod tests {
         // the zone outlines and the area border (a line and a 2 px ring, no chrome)
         let all: Vec<_> = WIDGETS
             .iter()
-            .filter(|(k, _)| {
-                !matches!(
-                    k,
-                    WidgetKind::TrayMenu | WidgetKind::ZoneOutline | WidgetKind::AreaBorder
-                )
-            })
+            .filter(|(k, _)| !matches!(k, WidgetKind::ZoneOutline | WidgetKind::AreaBorder))
             .map(|(k, _)| *k)
             .collect();
         assert_eq!(sized, all);
-        assert!(!behaviours(WidgetKind::TrayMenu).sized);
+        assert!(behaviours(WidgetKind::TrayMenu).sized);
         assert!(
             !behaviours(WidgetKind::AreaBorder).sized,
             "a 2 px ring: nothing to size"
@@ -475,11 +471,7 @@ mod tests {
             let len = |k| sized_len(k);
             assert_eq!(len(WidgetKind::RecordBar), 44.0);
             assert_eq!(len(WidgetKind::Toast), 44.0);
-            assert_eq!(
-                len(WidgetKind::TrayMenu),
-                34.0,
-                "the tray menu stays as it is"
-            );
+            assert_eq!(len(WidgetKind::TrayMenu), 44.0);
         });
     }
 

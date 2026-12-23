@@ -2,26 +2,33 @@
 //! `kit::option_list` rows with the user's shortcuts as hints, a separator above Settings, a ✓ on
 //! Live translate while it runs. Arrows walk the rows, Enter picks, Esc closes (`Menu::key`); the
 //! window (`app::windows`) closes it on focus loss, which an outside click is.
+use iced::widget::mouse_area;
 use iced::{Element, Size};
 
 use crate::features::settings::labs::Labs;
-use crate::shared::config::Config;
-use crate::shared::kit::option_list::{item, menu_fit, menu_height, menu_width, separator};
+use crate::shared::config::{Config, TouchButton};
+use crate::shared::kit::icon::Icon;
+use crate::shared::kit::option_list::{
+    TrayRow, floating_separator, tray_height, tray_row, tray_surface, tray_width,
+};
 use crate::shared::kit::slices::{self, Bloom, Fan};
 use crate::shared::kit::tokens::radius;
-use crate::shared::kit::tokens::widget_e::MENU_W;
 use crate::shared::kit::tooltip::tip;
 use crate::shared::platform::tray::{Entry, entries};
 use crate::t;
 
 /// The corners the window is cut to (`platform::windows::floating`).
-pub const RADIUS: f32 = radius::MENU;
+pub const RADIUS: f32 = radius::DROPDOWN;
 
 /// The open menu: its rows and the keyboard's row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Menu {
     rows: Vec<(Entry, Option<String>)>,
     live_on: bool,
+    /// The touch button is on (read when the menu opens).
+    touch_on: bool,
+    /// The row under the pointer.
+    over: Option<usize>,
     focus: Option<usize>,
     /// The update row's text, while an update waits (`with_update`).
     update: Option<String>,
@@ -42,6 +49,8 @@ pub enum Msg {
     Pick(usize),
     /// A tap in the slices' window but on no slice.
     Outside,
+    /// The pointer came onto a row, or left it (`None`).
+    Hover(usize, bool),
     Key(Key),
 }
 
@@ -58,17 +67,22 @@ pub enum Key {
 pub enum Outcome {
     Run(Entry),
     Close,
+    /// The touch button's switch was turned (the menu stays).
+    TouchButton(bool),
 }
 
 impl Menu {
     /// The rows for `labs`, hints from `cfg`; `live_on` = live translate runs now (its ✓).
     pub fn new(labs: &Labs, cfg: &Config, live_on: bool) -> Menu {
-        let rows = (entries(labs, false).into_iter())
+        // (our own menu is Windows' only: there can always be a button)
+        let rows = (entries(labs, false, true).into_iter())
             .map(|e| (e, e.shortcut(cfg)))
             .collect();
         Menu {
             rows,
             live_on,
+            touch_on: cfg.general.touch_button == TouchButton::On,
+            over: None,
             focus: None,
             update: None,
             fan: None,
@@ -91,6 +105,8 @@ impl Menu {
         Menu {
             rows: SLICES.map(|e| (e, None)).to_vec(),
             live_on: false,
+            touch_on: true,
+            over: None,
             focus: None,
             update: None,
             fan: Some(fan),
@@ -185,19 +201,42 @@ impl Menu {
         self
     }
 
-    /// The window's size (logical px).
+    /// The window's size (logical px, at the Widget size in force).
     pub fn size(&self) -> Size {
-        let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
-        match self.fan {
-            Some(fan) => fan.size(),
-            None => Size::new(self.width(), menu_height(self.rows.len(), separators)),
+        if let Some(fan) = self.fan {
+            return fan.size();
         }
+        let rows = self.tray_rows();
+        let separators = (0..self.rows.len()).filter(|i| self.separated(*i)).count();
+        Size::new(tray_width(&rows), tray_height(&rows, separators))
     }
 
-    /// The design's width, wider when a row's words need it.
-    fn width(&self) -> f32 {
-        let rows = (self.rows.iter()).map(|(e, hint)| (self.label(*e), hint.as_deref()));
-        menu_fit(MENU_W, rows, false)
+    /// The tray's rows as the kit draws them.
+    fn tray_rows(&self) -> Vec<TrayRow<'_>> {
+        (self.rows.iter())
+            .map(|(entry, hint)| {
+                let (lead, tool) = lead(*entry);
+                TrayRow {
+                    lead: lead.glyph(),
+                    label: self.label(*entry),
+                    tool,
+                    checked: *entry == Entry::Live && self.live_on,
+                    hint: hint.clone(),
+                    switch: (*entry == Entry::TouchButton).then_some(self.touch_on),
+                }
+            })
+            .collect()
+    }
+
+    /// The row `i` was chosen: the switch turns here, every other entry runs.
+    fn choose(&mut self, i: usize) -> Option<Outcome> {
+        match self.rows.get(i)?.0 {
+            Entry::TouchButton => {
+                self.touch_on = !self.touch_on;
+                Some(Outcome::TouchButton(self.touch_on))
+            }
+            entry => Some(Outcome::Run(entry)),
+        }
     }
 
     /// The entries shown, in order.
@@ -211,13 +250,21 @@ impl Menu {
     pub fn update(&mut self, msg: Msg) -> Option<Outcome> {
         let last = self.rows.len().checked_sub(1)?;
         match msg {
-            Msg::Pick(i) => self.rows.get(i).map(|(e, _)| Outcome::Run(*e)),
+            Msg::Pick(i) => self.choose(i),
+            Msg::Hover(i, on) => {
+                if on {
+                    self.over = Some(i);
+                } else if self.over == Some(i) {
+                    self.over = None;
+                }
+                None
+            }
             Msg::Outside if self.closing() => {
                 self.reopen();
                 None
             }
             Msg::Outside | Msg::Key(Key::Escape) => Some(Outcome::Close),
-            Msg::Key(Key::Enter) => self.focus.map(|i| Outcome::Run(self.rows[i].0)),
+            Msg::Key(Key::Enter) => self.focus.and_then(|i| self.choose(i)),
             Msg::Key(Key::Down) => {
                 self.focus = Some(self.focus.map_or(0, |i| if i == last { 0 } else { i + 1 }));
                 None
@@ -261,22 +308,38 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         return slices::slices(fan, items, m.focus, m.bloom.q(), Msg::Pick, Msg::Outside);
     }
     let mut rows = Vec::new();
-    for (i, (entry, hint)) in m.rows.iter().enumerate() {
+    for (i, row) in m.tray_rows().into_iter().enumerate() {
         if m.separated(i) {
-            rows.push(separator());
+            rows.push(floating_separator());
         }
-        let checked = *entry == Entry::Live && m.live_on;
-        let label = m.label(*entry);
-        let row = item(
-            label,
-            checked,
-            hint.clone(),
-            m.focus == Some(i),
-            Msg::Pick(i),
-        );
-        rows.push(tip(row, label, iced::widget::tooltip::Position::Left));
+        let label = row.label;
+        let drawn = tray_row(row, m.over == Some(i), m.focus == Some(i), Msg::Pick(i));
+        let drawn = mouse_area(drawn)
+            .on_enter(Msg::Hover(i, true))
+            .on_exit(Msg::Hover(i, false));
+        rows.push(tip(drawn, label, iced::widget::tooltip::Position::Left));
     }
-    menu_width(m.width(), rows)
+    tray_surface(tray_width(&m.tray_rows()), rows)
+}
+
+/// An entry's icon, and whether it is a tool (the tall row with the round icon).
+fn lead(entry: Entry) -> (Icon, bool) {
+    match entry {
+        Entry::Update => (Icon::Download, true),
+        Entry::Circle => (Icon::CircleArrowOut, true),
+        Entry::Translate => (Icon::Translate, true),
+        Entry::Snip => (Icon::Aperture, true),
+        Entry::RecordVideo => (Icon::Video, true),
+        Entry::RecordAudio => (Icon::Mic, true),
+        Entry::Studio => (Icon::Picture, true),
+        Entry::Live => (Icon::AudioLines, true),
+        Entry::Song => (Icon::Music, true),
+        Entry::TouchButton => (Icon::Focus, true),
+        Entry::WhatCanIDo => (Icon::Info, false),
+        Entry::ClickPins => (Icon::Pin, false),
+        Entry::Settings => (Icon::Settings, false),
+        Entry::Quit => (Icon::Close, false),
+    }
 }
 
 #[cfg(test)]
@@ -309,8 +372,8 @@ mod tests {
             m.update(Msg::Key(Key::Enter)),
             Some(Outcome::Run(Entry::Translate))
         );
-        // Snip, Record video, Record audio, Studio, What can I do?, Settings, Quit
-        for _ in 0..7 {
+        // Snip, Record video, Record audio, Studio, Touch button, What can I do?, Settings, Quit
+        for _ in 0..8 {
             m.update(Msg::Key(Key::Down));
         }
         assert_eq!(
@@ -335,25 +398,81 @@ mod tests {
         );
         assert_eq!(m.update(Msg::Key(Key::Escape)), Some(Outcome::Close));
         assert_eq!(m.update(Msg::Pick(1)), Some(Outcome::Run(Entry::Translate)));
-        assert_eq!(m.update(Msg::Pick(9)), None);
+        assert_eq!(m.update(Msg::Pick(19)), None);
     }
 
-    /// The window is as tall as its rows and the separators: 9 rows (Labs off) or 11; "What can I do?"
-    /// and Quit are separated (R-17, the design).
+    /// A-01 (design 2 "Round icons"): the tools, the Touch button switch, What can I do?,
+    /// Settings and Quit, in that order; tools are tall rows with the round icon, the last
+    /// three small ones; separators above the switch and above What can I do?.
     #[test]
-    fn the_window_fits_the_rows() {
+    fn a01_the_tray_menu_has_round_tool_rows_and_the_switch() {
+        use Entry::*;
         let off = Menu::new(&Labs::default(), &Config::default(), false);
-        assert_eq!(off.entries().len(), 9);
-        assert_eq!(off.entries()[6], Entry::WhatCanIDo);
+        let order = [
+            Circle,
+            Translate,
+            Snip,
+            RecordVideo,
+            RecordAudio,
+            Studio,
+            TouchButton,
+            WhatCanIDo,
+            Settings,
+            Quit,
+        ];
+        assert_eq!(off.entries(), order);
+        let rows = off.tray_rows();
+        let heights: Vec<_> = rows.iter().map(|r| r.height()).collect();
+        assert_eq!(heights, [[42.0; 7].as_slice(), &[34.0; 3]].concat());
+        assert_eq!(rows[6].switch, Some(false), "off by default");
+        assert!(
+            rows.iter()
+                .enumerate()
+                .all(|(i, r)| i == 6 || r.switch.is_none())
+        );
+        let seps: Vec<_> = (0..order.len()).filter(|i| off.separated(*i)).collect();
+        assert_eq!(seps, [6, 7]);
         assert_eq!(
             off.size(),
-            Size::new(
-                crate::shared::kit::tokens::widget_e::MENU_W,
-                10.0 + 9.0 * 32.0 + 2.0 * 9.0
-            )
+            Size::new(290.0, 2.0 * 7.0 + 7.0 * 42.0 + 3.0 * 34.0 + 2.0 * 11.0)
         );
-        let on = Menu::new(&all_on(), &Config::default(), false);
-        assert_eq!(on.size().height, 10.0 + 11.0 * 32.0 + 2.0 * 9.0);
+        let mut cfg = Config::default();
+        cfg.general.touch_button = crate::shared::config::TouchButton::On;
+        let on = Menu::new(&all_on(), &cfg, false);
+        assert_eq!(on.entries()[6..9], [Live, Song, TouchButton]);
+        assert_eq!(on.tray_rows()[8].switch, Some(true));
+    }
+
+    /// A-01: a click, Enter or Space on the switch turns it and the menu stays.
+    #[test]
+    fn a01_the_switch_turns_and_the_menu_stays() {
+        let mut m = Menu::new(&Labs::default(), &Config::default(), false);
+        let at = m
+            .entries()
+            .iter()
+            .position(|e| *e == Entry::TouchButton)
+            .unwrap();
+        assert_eq!(m.update(Msg::Pick(at)), Some(Outcome::TouchButton(true)));
+        assert_eq!(m.tray_rows()[at].switch, Some(true));
+        for _ in 0..=at {
+            m.update(Msg::Key(Key::Down));
+        }
+        assert_eq!(
+            m.update(Msg::Key(Key::Enter)),
+            Some(Outcome::TouchButton(false))
+        );
+        assert_eq!(m.tray_rows()[at].switch, Some(false));
+    }
+
+    /// A-01: the menu takes the Widget size like the other widgets.
+    #[test]
+    fn a01_the_tray_menu_grows_with_the_widget_size() {
+        use crate::shared::config::WidgetSize;
+        use crate::shared::widget::scale;
+        let m = Menu::new(&Labs::default(), &Config::default(), false);
+        let at = |size| scale::with(size, || m.size());
+        assert!(at(WidgetSize::S).width < at(WidgetSize::M).width);
+        assert!(at(WidgetSize::M).height < at(WidgetSize::Xl).height);
     }
 
     /// Arabic: the same rows from the table, mirrored (✓ and hints at the left).
@@ -391,7 +510,10 @@ mod tests {
             // an update waits: its row first, a separator under it
             let m = Menu::new(&Labs::default(), &Config::default(), false)
                 .with_update("Restart to update (0.1.5)".into());
-            assert_eq!(m.size().height, 10.0 + 10.0 * 32.0 + 3.0 * 9.0);
+            assert_eq!(
+                m.size().height,
+                2.0 * 7.0 + 8.0 * 42.0 + 3.0 * 34.0 + 3.0 * 11.0
+            );
             let file = format!("tray-menu-update-{}", theme.id);
             failed.extend(golden::check(
                 "screens",

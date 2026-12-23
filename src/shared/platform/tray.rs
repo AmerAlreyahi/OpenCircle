@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
-use tray_icon::menu::{IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
 use super::monitor::Place;
@@ -33,6 +33,8 @@ pub enum Entry {
     Studio,
     Live,
     Song,
+    /// The touch button's switch (Windows and X11: where there can be a button).
+    TouchButton,
     /// "What can I do?": the card of every feature with its key (R-17).
     WhatCanIDo,
     /// Only while a live pin lets clicks pass through (`tray_menu::Menu::with_click_pins`;
@@ -43,7 +45,7 @@ pub enum Entry {
 }
 
 impl Entry {
-    const ALL: [Entry; 12] = [
+    const ALL: [Entry; 13] = [
         Entry::Update,
         Entry::Circle,
         Entry::Translate,
@@ -53,6 +55,7 @@ impl Entry {
         Entry::Studio,
         Entry::Live,
         Entry::Song,
+        Entry::TouchButton,
         Entry::WhatCanIDo,
         Entry::Settings,
         Entry::Quit,
@@ -71,6 +74,7 @@ impl Entry {
             Entry::Studio => t!(tray_studio),
             Entry::Live => t!(lb_live),
             Entry::Song => t!(lb_song),
+            Entry::TouchButton => t!(l_touch),
             Entry::WhatCanIDo => t!(wc_title),
             Entry::ClickPins => t!(tray_click_pins),
             Entry::Settings => t!(tray_settings),
@@ -81,7 +85,7 @@ impl Entry {
     /// A separator goes above it (unless it is the first row: Circle to Search
     /// is separated from the update row above it).
     pub fn separated(self) -> bool {
-        matches!(self, Entry::WhatCanIDo | Entry::Circle | Entry::Quit)
+        matches!(self, Entry::Circle | Entry::TouchButton | Entry::WhatCanIDo)
     }
 
     /// The Labs switch that shows it (`None` = always shown).
@@ -108,6 +112,7 @@ impl Entry {
             Entry::Song => quick("song_search", false, None),
             Entry::Update
             | Entry::Studio
+            | Entry::TouchButton
             | Entry::WhatCanIDo
             | Entry::ClickPins
             | Entry::Settings
@@ -122,6 +127,7 @@ impl Entry {
             Entry::Update
                 | Entry::RecordAudio
                 | Entry::Studio
+                | Entry::TouchButton
                 | Entry::WhatCanIDo
                 | Entry::ClickPins
                 | Entry::Settings
@@ -147,6 +153,7 @@ impl Entry {
             Entry::RecordVideo => run("record-video", None),
             Entry::RecordAudio => run("record-audio", None),
             Entry::Studio => Trigger::OpenStudio(None),
+            Entry::TouchButton => Trigger::TouchButton,
             Entry::WhatCanIDo => Trigger::OpenWhatCard,
             Entry::Live => Trigger::Quick(
                 at,
@@ -176,10 +183,12 @@ pub fn quick_shortcut(
 }
 
 /// The entries shown with these Labs switches: a Labs feature's only while it is
-/// on; the update row only while an update waits (`update`).
-pub fn entries(labs: &Labs, update: bool) -> Vec<Entry> {
+/// on; the update row only while an update waits (`update`); the touch button's switch only
+/// where there can be a button (`button`: not on Wayland).
+pub fn entries(labs: &Labs, update: bool, button: bool) -> Vec<Entry> {
     (Entry::ALL.into_iter())
         .filter(|e| *e != Entry::Update || update)
+        .filter(|e| *e != Entry::TouchButton || button)
         .filter(|e| e.feature().is_none_or(|f| labs.has(f)))
         .collect()
 }
@@ -337,6 +346,8 @@ fn monitor_of(icon: [i32; 4]) -> ([i32; 4], f32) {
 struct Built {
     menu: Menu,
     items: Vec<(Entry, MenuItem)>,
+    /// The touch button's row, a check item (the desktop draws the tick).
+    touch: CheckMenuItem,
     /// Above Circle to Search (under the update row) and above Settings.
     separators: [PredefinedMenuItem; 3],
     /// The menu while a long capture runs (`capturing`).
@@ -522,6 +533,7 @@ fn clear(built: &Built) {
     for item in rows {
         let _ = built.menu.remove(item);
     }
+    let _ = built.menu.remove(&built.touch);
     for s in &built.separators {
         let _ = built.menu.remove(s);
     }
@@ -539,7 +551,8 @@ thread_local! {
 #[cfg(target_os = "linux")]
 fn fill(built: &Built, labs: &Labs, update: Option<&str>) {
     clear(built);
-    let shown = entries(labs, update.is_some());
+    let button = crate::shared::platform::sys::session::can_hide_windows();
+    let shown = entries(labs, update.is_some(), button);
     let mut separators = built.separators.iter();
     let mut first = true;
     for (entry, item) in &built.items {
@@ -554,7 +567,15 @@ fn fill(built: &Built, labs: &Labs, update: Option<&str>) {
                 (Entry::Update, Some(update)) => update,
                 _ => entry.label(),
             });
-            let _ = built.menu.append(item as &dyn IsMenuItem);
+            if *entry == Entry::TouchButton {
+                built.touch.set_text(entry.label());
+                built
+                    .touch
+                    .set_checked(crate::shared::config::touch_button());
+                let _ = built.menu.append(&built.touch as &dyn IsMenuItem);
+            } else {
+                let _ = built.menu.append(item as &dyn IsMenuItem);
+            }
             first = false;
         }
     }
@@ -807,7 +828,13 @@ fn desktop_menu(tx: Triggers) -> Menu {
     let items: Vec<_> = (Entry::ALL.into_iter())
         .map(|e| (e, MenuItem::new(e.label(), true, None)))
         .collect();
-    let ids: Vec<_> = (items.iter()).map(|(e, i)| (*e, i.id().clone())).collect();
+    let touch = CheckMenuItem::new(Entry::TouchButton.label(), true, false, None);
+    let ids: Vec<_> = (items.iter())
+        .map(|(e, i)| match e {
+            Entry::TouchButton => (*e, touch.id().clone()),
+            _ => (*e, i.id().clone()),
+        })
+        .collect();
     let long: Vec<_> = (long_rows().into_iter())
         .map(|(how, label)| (how, MenuItem::new(label, true, None)))
         .collect();
@@ -820,6 +847,7 @@ fn desktop_menu(tx: Triggers) -> Menu {
     let built = Built {
         menu: Menu::new(),
         items,
+        touch,
         separators: [
             PredefinedMenuItem::separator(),
             PredefinedMenuItem::separator(),
@@ -857,6 +885,7 @@ fn desktop_menu(tx: Triggers) -> Menu {
         if !entries(
             &crate::shared::config::current().labs,
             crate::shared::update::offer().is_some(),
+            crate::shared::platform::sys::session::can_hide_windows(),
         )
         .contains(&entry)
         {
@@ -1073,7 +1102,7 @@ mod tests {
         use Entry::*;
         // Snip is out of Labs (N-41): always there
         assert_eq!(
-            entries(&Labs::default(), false),
+            entries(&Labs::default(), false, true),
             [
                 Circle,
                 Translate,
@@ -1081,6 +1110,7 @@ mod tests {
                 RecordVideo,
                 RecordAudio,
                 Studio,
+                TouchButton,
                 WhatCanIDo,
                 Settings,
                 Quit
@@ -1089,7 +1119,7 @@ mod tests {
         let mut on = Labs::default();
         on.set(Feature::Live, true);
         assert_eq!(
-            entries(&on, false),
+            entries(&on, false, true),
             [
                 Circle,
                 Translate,
@@ -1098,6 +1128,7 @@ mod tests {
                 RecordAudio,
                 Studio,
                 Live,
+                TouchButton,
                 WhatCanIDo,
                 Settings,
                 Quit
@@ -1105,7 +1136,7 @@ mod tests {
         );
         on.set(Feature::Song, true);
         assert_eq!(
-            entries(&on, false),
+            entries(&on, false, true),
             [
                 Circle,
                 Translate,
@@ -1115,6 +1146,7 @@ mod tests {
                 Studio,
                 Live,
                 Song,
+                TouchButton,
                 WhatCanIDo,
                 Settings,
                 Quit
@@ -1125,7 +1157,7 @@ mod tests {
                 .iter()
                 .filter(|e| e.separated())
                 .collect::<Vec<_>>(),
-            [&Circle, &WhatCanIDo, &Quit]
+            [&Circle, &TouchButton, &WhatCanIDo]
         );
     }
 
@@ -1135,7 +1167,7 @@ mod tests {
     fn a_waiting_update_is_the_first_row() {
         use Entry::*;
         assert_eq!(
-            entries(&Labs::default(), true),
+            entries(&Labs::default(), true, true),
             [
                 Update,
                 Circle,
@@ -1144,6 +1176,7 @@ mod tests {
                 RecordVideo,
                 RecordAudio,
                 Studio,
+                TouchButton,
                 WhatCanIDo,
                 Settings,
                 Quit
@@ -1336,5 +1369,14 @@ mod tests {
         assert_eq!(y, 20 + 1 + 8, "directly under the click");
         let (_, y) = place(anchor((900, 600)), work, menu, 8);
         assert_eq!(y, 600 - 8 - 200);
+    }
+
+    /// A-01: the touch button's row is there only where there can be a button.
+    #[test]
+    fn a01_no_touch_button_row_on_wayland() {
+        let shown = |button| entries(&Labs::default(), false, button);
+        assert!(shown(true).contains(&Entry::TouchButton));
+        assert!(!shown(false).contains(&Entry::TouchButton));
+        assert_eq!(shown(false).len() + 1, shown(true).len());
     }
 }

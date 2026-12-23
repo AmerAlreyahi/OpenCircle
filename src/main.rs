@@ -25,6 +25,8 @@ pub enum Trigger {
     OpenStudio(Option<std::path::PathBuf>),
     /// Tray "What can I do?" (and F1 in our windows): the card of every feature with its key.
     OpenWhatCard,
+    /// The Linux tray menu's Touch button check item: turn it the other way.
+    TouchButton,
     /// Linux: no tray icon can show (no host, library or GTK): open a window instead (first run: the onboarding).
     NoTray,
     /// Windows, a right-click on the tray icon: open our tray menu at the icon

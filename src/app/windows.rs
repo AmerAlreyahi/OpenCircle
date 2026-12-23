@@ -1297,7 +1297,7 @@ fn tray_menu_events() -> Subscription<Msg> {
             let key = match named {
                 Named::ArrowUp => tray_menu::Key::Up,
                 Named::ArrowDown => tray_menu::Key::Down,
-                Named::Enter => tray_menu::Key::Enter,
+                Named::Enter | Named::Space => tray_menu::Key::Enter,
                 _ => return None,
             };
             Some(Msg::TrayMenu(tray_menu::Msg::Key(key)))
@@ -1868,7 +1868,7 @@ impl Windows {
         if self.pins_through() {
             menu = menu.with_click_pins();
         }
-        let size = spoken(|| menu.size());
+        let size = host::sized(WidgetKind::TrayMenu, || spoken(|| menu.size()));
         let place = platform::tray::menu_place(icon, size);
         crate::log!(
             "[opencircle] tray menu at {:?} (icon {icon:?})",
@@ -1897,7 +1897,9 @@ impl Windows {
                 resizable: false,
                 ..window::Settings::default()
             },
-            tray_menu::RADIUS,
+            host::sized(WidgetKind::TrayMenu, || {
+                shape::radius(half(tray_menu::RADIUS))
+            }),
             how,
         );
         self.tray_menu = Some((id, menu));
@@ -2422,6 +2424,8 @@ impl Windows {
                 return match outcome {
                     Some(tray_menu::Outcome::Run(entry)) => self.leave_tray_menu(Some(entry)),
                     Some(tray_menu::Outcome::Close) => self.leave_tray_menu(None),
+                    // the menu stays, so he sees the switch move
+                    Some(tray_menu::Outcome::TouchButton(on)) => self.touch_set(on),
                     None => Task::none(),
                 };
             }
@@ -2835,11 +2839,7 @@ impl Windows {
         }
         if let Some((_, menu)) = self.tray_menu.as_ref().filter(|(m, _)| *m == window) {
             let view = || spoken(|| tray_menu::view(menu));
-            // the slices are at the Widget size, like their button; the tray's list is not
-            let view = match menu.is_touch() {
-                true => crate::shared::widget::scale::sized_view(view),
-                false => view(),
-            };
+            let view = host::sized_view(WidgetKind::TrayMenu, view);
             return Some(view.map(Msg::TrayMenu));
         }
         if let Some(card) = self.failure_view(window) {

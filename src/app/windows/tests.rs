@@ -1851,7 +1851,7 @@ fn w02_9_a_widgets_window_follows_the_setting_and_resizes_at_once() {
 
 /// W02-16: every other sized widget grows with the setting, S < M < L < XL, and M is today's:
 /// the capture widget, the trim player, the translate pill (and its list), the what card, the
-/// update pill and card, the toast. The tray menu keeps its size.
+/// update pill and card, the toast, the tray menu.
 #[test]
 fn w02_16_every_sized_widget_grows_with_the_setting() {
     use crate::features::snip::screens::{capture_widget, trim_player::TrimPlayer};
@@ -1897,24 +1897,13 @@ fn w02_16_every_sized_widget_grows_with_the_setting() {
             Pill::new(Kind::Updating).size().width
         })
     });
-    // the tray menu is not sized: the same at every setting
-    let menu = |size: WidgetSize| {
-        let mut c = Config::default();
-        c.general.widget_size = size;
-        let mut got = Size::ZERO;
-        config::with_test_config(c, || {
-            got = host::sized(host::WidgetKind::TrayMenu, || {
-                crate::app::screens::tray_menu::Menu::new(
-                    &crate::features::settings::labs::Labs::default(),
-                    &Config::default(),
-                    false,
-                )
-                .size()
-            });
-        });
-        got
-    };
-    assert_eq!(menu(S), menu(Xl));
+    grows("tray menu", &|| {
+        host::sized(host::WidgetKind::TrayMenu, || {
+            use crate::app::screens::tray_menu::Menu;
+            let labs = crate::features::settings::labs::Labs::default();
+            Menu::new(&labs, &Config::default(), false).size().height
+        })
+    });
 }
 
 /// The percent the setting asks for now (the test reads it where `sized` would).

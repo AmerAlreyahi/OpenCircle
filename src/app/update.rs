@@ -125,6 +125,10 @@ impl App {
             Message::Trigger(Trigger::OpenWhatCard) => {
                 self.windows.open_what_card().map(Message::Windows)
             }
+            Message::Trigger(Trigger::TouchButton) => self
+                .windows
+                .touch_set(!crate::shared::config::touch_button())
+                .map(Message::Windows),
             Message::Trigger(Trigger::NoTray) => self.windows.open_main().map(Message::Windows),
             Message::Trigger(Trigger::TrayMenu(icon)) => self
                 .windows

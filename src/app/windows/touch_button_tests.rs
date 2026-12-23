@@ -752,3 +752,22 @@ fn a01_escape_or_a_drop_elsewhere_keeps_the_button() {
         assert_eq!(config::current().general.touch_button, TouchButton::On);
     });
 }
+
+/// A-01: the tray menu's switch turns the setting off and takes the button away at once;
+/// the menu stays.
+#[test]
+fn a01_the_tray_switch_takes_the_button_away_and_keeps_the_menu() {
+    use crate::app::screens::tray_menu as list;
+    with(None, &[MAIN], |w| {
+        let _ = w.tray_menu([0, 0, 24, 24], false);
+        let (_, menu) = w.tray_menu.as_ref().expect("the tray menu");
+        let row = (menu.entries().iter())
+            .position(|e| *e == crate::shared::platform::tray::Entry::TouchButton)
+            .expect("its row");
+        let _ = w.update(Windows_::TrayMenu(list::Msg::Pick(row)));
+        assert_eq!(config::current().general.touch_button, TouchButton::Off);
+        // (what the app does after every message)
+        let _ = w.sync_touch(config::touch_button(), true, false);
+        assert!(w.tray_menu.is_some() && w.touch.shown.is_none());
+    });
+}

@@ -303,6 +303,180 @@ fn current_bar<'a, Message: 'a>() -> Element<'a, Message> {
     .into()
 }
 
+/// The tray menu's rows (owner's design 2 "Round icons", 2026-12-23): a tool's row is 42 px
+/// with a round 32 px icon, the others 34 px with a plain small one; a pill under the pointer
+/// (the round icon then in the accent), the keyboard's soft fill. Mirrored right to left.
+const TRAY_ROW: f32 = 42.0;
+const TRAY_SMALL: f32 = 34.0;
+const TRAY_DISC: f32 = 32.0;
+const TRAY_GAP: f32 = 11.0;
+/// Before a round icon, before a small one (which sits under the discs' centres), at the end.
+const TRAY_START: f32 = 6.0;
+const TRAY_SMALL_START: f32 = 12.0;
+const TRAY_END: f32 = 10.0;
+const TRAY_SMALL_ICON: f32 = 20.0;
+
+/// One row of the tray menu.
+pub struct TrayRow<'a> {
+    pub lead: char,
+    pub label: &'a str,
+    /// A tool (and the switch): the tall row with the round icon.
+    pub tool: bool,
+    pub checked: bool,
+    pub hint: Option<String>,
+    /// The touch button's switch at the row's end, on or off.
+    pub switch: Option<bool>,
+}
+
+impl TrayRow<'_> {
+    pub fn height(&self) -> f32 {
+        len(if self.tool { TRAY_ROW } else { TRAY_SMALL })
+    }
+
+    fn lead_room(&self) -> f32 {
+        match self.tool {
+            true => len(TRAY_START) + len(TRAY_DISC),
+            false => len(TRAY_SMALL_START) + len(TRAY_SMALL_ICON),
+        }
+    }
+
+    /// The width its words, key and switch need.
+    fn width(&self) -> f32 {
+        let (role, small) = (Role::MENU, Role::MENU_HINT);
+        let mut w = self.lead_room() + len(TRAY_GAP) + len(TRAY_END);
+        w += super::text::width(self.label, super::text::size(role), font(role));
+        if self.checked {
+            w += check_room();
+        }
+        if let Some(h) = &self.hint {
+            w += len(TRAY_GAP) + super::text::width(h, super::text::size(small), font(small));
+        }
+        if self.switch.is_some() {
+            w += len(TRAY_GAP) + super::button::TOGGLE.width;
+        }
+        w
+    }
+}
+
+/// The tray menu's width: the design's, more only where a row's words need it.
+pub fn tray_width<'a>(rows: impl IntoIterator<Item = &'a TrayRow<'a>>) -> f32 {
+    let widest = rows.into_iter().map(TrayRow::width).fold(0.0, f32::max);
+    len(widget_e::MENU_W_MORE).max((widest + 2.0 * len(widget_e::MENU_PAD)).ceil())
+}
+
+/// The tray menu's height for `rows` and `separators`.
+pub fn tray_height<'a>(rows: impl IntoIterator<Item = &'a TrayRow<'a>>, separators: usize) -> f32 {
+    let rows: f32 = rows.into_iter().map(TrayRow::height).sum();
+    2.0 * len(widget_e::MENU_PAD) + rows + separators as f32 * len(widget_e::MENU_SEP_H)
+}
+
+/// One row, drawn. `hot`: the pointer is on it. `press` is the row's and its switch's.
+pub fn tray_row<'a, Message: Clone + 'a>(
+    r: TrayRow<'a>,
+    hot: bool,
+    focused: bool,
+    press: Message,
+) -> Element<'a, Message> {
+    let (role, small) = (Role::MENU, Role::MENU_HINT);
+    let lead_ink = match (r.tool, hot) {
+        (true, true) => super::themes::on(c().accent),
+        (true, false) => c().text,
+        (false, _) => c().text_sub,
+    };
+    let (box_side, glyph_side) = match r.tool {
+        true => (len(TRAY_DISC), len(size::ICON)),
+        false => (len(TRAY_SMALL_ICON), len(size::ICON)),
+    };
+    let lead = container(
+        text(r.lead)
+            .font(super::icon::FONT)
+            .size(glyph_side)
+            .color(lead_ink),
+    )
+    .center_x(box_side)
+    .center_y(box_side);
+    let lead = match r.tool {
+        true => lead.style(move |_| container::Style {
+            background: Some(if hot { c().accent } else { tile::chosen() }.into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        }),
+        false => lead,
+    };
+    let room = |w: f32| Space::new().width(len(w));
+    let label = text(r.label)
+        .size(super::text::size(role))
+        .font(font(role))
+        .color(c().text);
+    let check = r.checked.then(|| {
+        container(icon(Icon::Check, CHECK).color(c().text_muted)).padding(super::dir::pad(
+            Padding {
+                left: CHECK_GAP,
+                ..Padding::ZERO
+            },
+        ))
+    });
+    let hint = r.hint.map(|h| {
+        text(h)
+            .size(super::text::size(small))
+            .font(font(small))
+            .color(c().text_muted)
+    });
+    let switch = r
+        .switch
+        .map(|on| super::button::toggle(on, Some(press.clone())));
+    let content = crate::dir_row![]
+        .push(lead)
+        .push(room(TRAY_GAP))
+        .push(label)
+        .push(check)
+        .push(Space::new().width(Fill))
+        .push(hint)
+        .push(switch)
+        .width(Fill)
+        .align_y(Center);
+    let height = if r.tool { TRAY_ROW } else { TRAY_SMALL };
+    let start = if r.tool { TRAY_START } else { TRAY_SMALL_START };
+    let pad = super::dir::pad(Padding {
+        left: len(start),
+        right: len(TRAY_END),
+        ..Padding::ZERO
+    });
+    super::focus::press(
+        button(container(content).center_y(Fill))
+            .width(Fill)
+            .height(len(height))
+            .padding(pad)
+            .style(move |_, status| {
+                let fill = match () {
+                    _ if focused => Some(tile::focus()),
+                    _ if hot || matches!(status, button::Status::Pressed) => Some(tile::hover()),
+                    _ => None,
+                };
+                button::Style {
+                    background: fill.map(Into::into),
+                    text_color: c().text,
+                    border: Border::default().rounded(radius::FULL),
+                    ..button::Style::default()
+                }
+            }),
+        radius::FULL,
+        Some(press),
+    )
+    .into()
+}
+
+/// The tray menu's surface around its `rows` and `floating_separator`s, `width` wide.
+pub fn tray_surface<'a, Message: 'a>(
+    width: f32,
+    rows: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    surface(Material::Widget, half(radius::DROPDOWN), column(rows))
+        .padding(len(widget_e::MENU_PAD))
+        .width(width)
+        .into()
+}
+
 /// A menu (the design's tray menu): `widget_e::MENU_W` wide, its `items` and
 /// `separator`s on the widget surface with `radius::MENU` corners, 4 px in
 /// (`p-1`, inside the 1 px edge). As tall as `menu_height` says.

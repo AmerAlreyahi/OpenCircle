@@ -347,6 +347,8 @@ impl Windows {
     pub fn sync_touch(&mut self, on: bool, placeable: bool, busy: bool) -> Task<Windows_> {
         let on = on && placeable;
         if std::mem::replace(&mut self.touch.on, on) != on {
+            // the desktop's tray menu shows its tick
+            crate::shared::platform::tray::refresh();
             // switched on: look at once (the watch comes every 2 s)
             (self.touch.full, self.touch.monitor) = (None, None);
             if on {
@@ -870,7 +872,8 @@ impl Windows {
             (to.y * s.scale).round() as i32,
         );
         let size = Size::new(s.d, s.d);
-        let (mut to, mut bin, mut near_it) = (to, Task::none(), false);
+        let (mut to, mut bin) = (to, Task::none());
+        let mut near_it = false;
         if let Some(m) = screen::holding_px(&screen::all(), at, size, s.scale) {
             let work = screen::work_area(m);
             let place = bin_place(work, bin_diameter(false));
@@ -884,9 +887,9 @@ impl Windows {
             let near = off <= host::sized(WidgetKind::TouchBin, || len(REACH)) * m.scale;
             if near {
                 to = Point::new((centre.0 - own) / s.scale, (centre.1 - own) / s.scale);
-                near_it = true;
             }
             bin = self.touch_bin(work, near);
+            near_it = near;
         }
         // (X11 sends no Moved for it)
         if let Some(s) = self
@@ -990,7 +993,7 @@ impl Windows {
     }
 
     /// The switch, turned from here: an open Settings window turns with it (and saves it).
-    fn touch_set(&mut self, on: bool) -> Task<Windows_> {
+    pub(crate) fn touch_set(&mut self, on: bool) -> Task<Windows_> {
         crate::shared::config::set_touch_button(on);
         match self.settings.is_some() {
             true => self.update(Windows_::Settings(
