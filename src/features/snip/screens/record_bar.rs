@@ -234,11 +234,10 @@ impl Bar {
                     + option_list::floating_menu_height(items, lines)
                     + len(HEADING) * (lines + 1) as f32
             }
-            // (Arabic's "no microphone" card wraps taller, B-13)
-            (Menu::None, Phase::Error(Fault::Mic)) if crate::shared::kit::dir::rtl() => {
-                len(GAP) + len(170.0)
+            // as tall as its words make it, so its buttons are never squeezed
+            (Menu::None, Phase::Error(fault)) => {
+                len(GAP) + parts::natural_height(self.error(fault))
             }
-            (Menu::None, Phase::Error(_)) => len(GAP) + len(150.0),
             _ if self.shows_silent_card() => len(GAP) + len(128.0),
             _ => 0.0,
         };
@@ -317,10 +316,7 @@ impl Bar {
                 let live = matches!(self.phase, Phase::Recording | Phase::Paused);
                 // Stop and the bin also clear an error card (U-A: nothing may be stuck)
                 let ends = live || matches!(self.phase, Phase::Error(_));
-                let status = vec![
-                    parts::dot(paused),
-                    parts::timer(&clock::format(self.elapsed)),
-                ];
+                let status = vec![parts::status(paused, &clock::format(self.elapsed))];
                 let transport = vec![
                     match self.phase {
                         Phase::Paused => tip(
@@ -755,9 +751,8 @@ mod tests {
                         true => words.map(|(r, _)| r.x).fold(f32::MAX, f32::min),
                     };
                     // tray edge + the bar's end room + the pill's room + the readout's own
-                    // padding (8 as a button, before the start; 10 as words)
-                    let pad = if phase == Phase::Ready { 8.0 } else { 10.0 };
-                    let want = scale::with(size, || len(widget_e::END_PAD + widget_e::ROOM + pad));
+                    // padding (a button or words, the same)
+                    let want = scale::with(size, || len(widget_e::END_PAD + widget_e::ROOM + 8.0));
                     assert!(
                         (end - want).abs() <= 2.0,
                         "{size:?} rtl={rtl} {phase:?}: {end} of {want}"
@@ -1275,6 +1270,77 @@ mod tests {
                 if widths.iter().any(|w| *w != widths[0]) {
                     bad.push(format!("{size}%: {widths:?}"));
                 }
+            }
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// Every group of the bar has its inner height, the readouts too, and the time's slot holds
+    /// hours: the bar is the same in every state (F-04, "one regular look").
+    #[test]
+    fn f04_every_group_of_the_record_bar_has_the_bars_height() {
+        use crate::shared::kit::tokens::widget_e::ROOM;
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            for percent in [85, 100, 115, 130] {
+                crate::shared::kit::scale::scoped(percent, || {
+                    let phases = [
+                        Phase::Ready,
+                        Phase::Recording,
+                        Phase::Paused,
+                        Phase::Saving,
+                        Phase::Error(Fault::Mic),
+                    ];
+                    for (phase, audio) in phases.iter().flat_map(|p| [(*p, false), (*p, true)]) {
+                        let at = bar(phase, audio);
+                        let mut long = bar(phase, audio);
+                        long.elapsed = Duration::from_secs(3600);
+                        let case = format!("{percent}% {phase:?} audio={audio}");
+                        let (w, h) = (at.size().width, len(parts::BAR_H));
+                        if long.size().width != w {
+                            bad.push(format!("{case}: {w} grows to {}", long.size().width));
+                        }
+                        for b in [&at, &long] {
+                            let (groups, low) = shot::low_groups(
+                                b.bar(0.0),
+                                iced::Size::new(b.size().width, h),
+                                len(parts::SIDE) + 2.0 * len(ROOM),
+                            );
+                            if groups < 2 || !low.is_empty() {
+                                bad.push(format!("{case}: {groups} groups {low:?}"));
+                            }
+                        }
+                        // one line, inside its slot
+                        let spots = shot::texts_at(long.bar(0.0), Size::new(w, h));
+                        let time = spots.iter().find(|(_, t)| t == "1:00:00");
+                        if phase != Phase::Ready && time.is_none_or(|(r, _)| r.height > len(24.0)) {
+                            bad.push(format!("{case}: the hour wraps {time:?}"));
+                        }
+                    }
+                });
+            }
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
+    /// The window of an error card is as tall as the card: its buttons are never squeezed low.
+    #[test]
+    fn f04_the_error_cards_buttons_are_never_squeezed() {
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            for percent in [85, 100, 115, 130] {
+                crate::shared::kit::scale::scoped(percent, || {
+                    for fault in [Fault::Mic, Fault::Refused] {
+                        let b = bar(Phase::Error(fault), false);
+                        let room = b.size().height - len(parts::BAR_H) - len(GAP);
+                        let card = parts::natural_height(b.error(fault));
+                        if card > room {
+                            bad.push(format!("{percent}% {fault:?}: {card} in {room}"));
+                        }
+                    }
+                });
             }
             bad
         });

@@ -919,6 +919,21 @@ pub fn containers<Message>(
     find.1
 }
 
+/// The groups of the floating bar `view` (how many), and the heights of those that are not the
+/// bar's inner one (`height`): one look, no low chip in a bar (F-04).
+pub fn low_groups<Message>(
+    view: Element<'_, Message>,
+    size: Size,
+    height: f32,
+) -> (usize, Vec<f32>) {
+    let found = containers(view, size, super::super::surface::GROUP);
+    let low = found.iter().map(|g| g.height);
+    (
+        found.len(),
+        low.filter(|h| (h - height).abs() > 0.5).collect(),
+    )
+}
+
 /// The right edge of the widest container of `view` laid out in `size`: how wide a shrink-wrapped
 /// view (a row) really is.
 pub fn right_edge<Message>(view: Element<'_, Message>, size: Size) -> f32 {

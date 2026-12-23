@@ -151,10 +151,15 @@ pub fn tray<'a, Message: 'a>(
 
 /// Style E raised pill segment (`.gp`) inside a floating tray: `widget` fill,
 /// subtle 1 px edge, round ends, and [`widget_e::ROOM`] round its controls on every side.
+/// The id of every group (`segment`), so a test can measure them.
+pub const GROUP: &str = "group";
+
 pub fn segment<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
-    segment_card(radius::FULL, content).padding(len(widget_e::ROOM))
+    segment_card(radius::FULL, content)
+        .id(GROUP)
+        .padding(len(widget_e::ROOM))
 }
 
 /// Style E raised pill segment holding a direction-aware row of controls.

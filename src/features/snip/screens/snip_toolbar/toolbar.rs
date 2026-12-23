@@ -1799,6 +1799,39 @@ mod tests {
 
     /// F-04: the round ends' 3 px cost width: at XL, in the widest language too, the toolbar, every
     /// tool's row and the main bar still fit a 1280 px screen.
+    /// F-04: every group of the toolbar and of its rows has one height.
+    #[test]
+    fn f04_every_group_of_the_toolbar_and_its_rows_has_one_height() {
+        use crate::shared::kit::testing::shot;
+        use crate::shared::kit::tokens::widget_e::ROOM;
+        let bad = crate::shared::kit::testing::every_language(|| {
+            let mut bad = Vec::new();
+            for percent in [85, 100, 115, 130] {
+                crate::shared::kit::scale::scoped(percent, || {
+                    let want = len(34.0) + 2.0 * len(ROOM);
+                    let e = editor();
+                    let (groups, low) = shot::low_groups(view(&e), size_for(&e), want);
+                    if groups < 3 || !low.is_empty() {
+                        bad.push(format!("{percent}% toolbar: {low:?}"));
+                    }
+                    for t in crate::features::snip::annotate::TOOLS.iter() {
+                        let mut e = editor();
+                        e.update(Message::Tool(t.tool));
+                        if let Some(row) = options_row(&e, 4000.0) {
+                            let at = Size::new(4000.0, row_h());
+                            let (_, low) = shot::low_groups(row, at, want);
+                            if !low.is_empty() {
+                                bad.push(format!("{percent}% {:?}: {low:?}", t.tool));
+                            }
+                        }
+                    }
+                });
+            }
+            bad
+        });
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+
     #[test]
     fn f04_the_toolbar_rows_and_bar_fit_1280_at_xl_in_every_language() {
         use crate::features::circle::screens::bar::geometry::{GAP, bottom_size};

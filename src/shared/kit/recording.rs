@@ -5,14 +5,14 @@
 //! chip. Screens only compose them; nothing here reads the config or a clock.
 use super::scale::{half, len};
 use iced::font::Weight;
-use iced::widget::{Space, button, column, container, image, row, stack};
+use iced::widget::{Row, Space, button, column, container, image, row, stack};
 use iced::{Border, Center, Color, ContentFit, Element, Fill, Length};
 
 use super::button::faded;
 use super::dir;
 use super::focus;
 use super::icon::{FONT, Icon, icon};
-use super::surface::{Join, centred_pad_y, segment_card, segment_row, tray};
+use super::surface::{Join, centred_pad_y, segment, segment_card, tray};
 use super::text;
 use super::themes::{c, current};
 use super::tile;
@@ -63,14 +63,23 @@ pub fn meta_width(words: &str) -> f32 {
 
 /// The width `bar` takes with what it holds: its window is that wide, so no empty tray follows
 /// the last group.
-pub fn natural_width<M>(mut bar: Element<'_, M>) -> f32 {
+pub fn natural_width<M>(bar: Element<'_, M>) -> f32 {
+    natural_size(bar).width.ceil()
+}
+
+/// The height `card` takes with what it holds: a window too low squeezes its buttons.
+pub fn natural_height<M>(card: Element<'_, M>) -> f32 {
+    natural_size(card).height.ceil()
+}
+
+fn natural_size<M>(mut view: Element<'_, M>) -> iced::Size {
     use iced::advanced::{layout::Limits, widget::Tree};
     super::text::load();
     let renderer = iced::Renderer::new(super::text::ui_font(), iced::Pixels(16.0));
-    let mut tree = Tree::new(bar.as_widget());
+    let mut tree = Tree::new(view.as_widget());
     let limits = Limits::new(iced::Size::ZERO, iced::Size::INFINITE);
-    let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
-    node.size().width.ceil()
+    let node = view.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    node.size()
 }
 
 /// The bar: a pill of `items` (in the reading direction), 4 px apart, as wide as they are.
@@ -86,7 +95,9 @@ pub fn bar<'a, M: 'a>(
     }
     for group in segments {
         if !group.is_empty() {
-            parts.push(segment_row(group));
+            // a readout's group is as tall as the buttons' ones: one look (F-04)
+            let row = dir::row(group).spacing(len(widget_e::SEGMENT_GAP));
+            parts.push(segment(row.align_y(Center).height(len(SIDE))).into());
         }
     }
     // the end keeps the room the start has (the grip's): one kit token, both ends
@@ -214,11 +225,25 @@ pub fn dot<'a, M: 'a>(paused: bool) -> Element<'a, M> {
         .into()
 }
 
-/// `00:12` in mono, 56 px wide so the bar does not breathe as it counts.
+/// A readout's room before and after it in its group (as the meta button's).
+const READOUT_PAD: f32 = 8.0;
+
+/// `00:12` in mono.
 pub fn timer<'a, M: 'a>(words: &str) -> Element<'a, M> {
-    container(text::text(mono(14.0, Weight::Semibold), words.to_string()))
-        .width(len(56.0))
+    let role = mono(14.0, Weight::Semibold);
+    container(text::text(role, words.to_string()).wrapping(iced::widget::text::Wrapping::None))
         .padding([0.0, len(6.0)])
+        .into()
+}
+
+/// The time with its dot, centred in a room as wide as they get at `1:00:00`: the bar never
+/// breathes as it counts.
+pub fn status<'a, M: 'a>(paused: bool, words: &str) -> Element<'a, M> {
+    let role = mono(14.0, Weight::Semibold);
+    let widest = text::width("0:00:00", text::size(role), text::font(role)).ceil();
+    let room = len(18.0) + widest + 2.0 * len(6.0) + 2.0 * len(READOUT_PAD);
+    container(dir::row(vec![dot(paused), timer(words)]).align_y(Center))
+        .center_x(room)
         .into()
 }
 
@@ -360,7 +385,7 @@ pub fn device<'a, M: Clone + 'a>(
 }
 
 /// `1920×1080 • 30 fps` (`.meta`): mono, always left to right.
-pub fn meta<'a, M: 'a>(width: u32, height: u32, fps: String) -> Element<'a, M> {
+fn meta_face<'a, M: 'a>(width: u32, height: u32, fps: String) -> Row<'a, M> {
     let part = |s: String| {
         text::text(mono(11.0, Weight::Medium), s)
             .color(c().text_sub)
@@ -375,9 +400,14 @@ pub fn meta<'a, M: 'a>(width: u32, height: u32, fps: String) -> Element<'a, M> {
             ..container::Style::default()
         });
     row![part(format!("{width}×{height}")), sep, part(fps)]
-        .spacing(len(8.0))
+        .spacing(len(6.0))
         .align_y(Center)
-        .padding([0.0, len(10.0)])
+}
+
+/// The size and fps as a readout: the button's look without its chevron and its hover.
+pub fn meta<'a, M: 'a>(width: u32, height: u32, fps: String) -> Element<'a, M> {
+    container(meta_face(width, height, fps))
+        .padding([0.0, len(READOUT_PAD)])
         .into()
 }
 
@@ -1124,31 +1154,12 @@ pub fn meta_button<'a, M: Clone + 'a>(
     let Some(msg) = on_press else {
         return meta(width, height, fps);
     };
-    let part = |s: String| {
-        text::text(mono(11.0, Weight::Medium), s)
-            .color(c().text_sub)
-            .wrapping(iced::widget::text::Wrapping::None)
-    };
-    let sep = container(Space::new())
-        .width(len(3.0))
-        .height(len(3.0))
-        .style(|_| container::Style {
-            background: Some(c().text_muted.into()),
-            border: Border::default().rounded(half(2.0)),
-            ..container::Style::default()
-        });
-    let face = row![
-        part(format!("{width}×{height}")),
-        sep,
-        part(fps),
-        icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub),
-    ]
-    .spacing(len(6.0))
-    .align_y(Center);
+    let chevron = icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub);
+    let face = meta_face(width, height, fps).push(chevron);
     focus::press(
         button(container(face).center_y(Fill))
             .height(len(SIDE))
-            .padding([0.0, len(8.0)])
+            .padding([0.0, len(READOUT_PAD)])
             .style(move |_, status| {
                 tile::plain(
                     tile::State {
