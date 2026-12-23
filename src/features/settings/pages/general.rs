@@ -7,7 +7,7 @@ use iced::widget::{column, container};
 use iced::{Center, Element, Fill};
 
 use super::super::state::{Message, State, UpdateLine, issue};
-use crate::shared::config::DefaultAction;
+use crate::shared::config::{DefaultAction, TouchButton};
 use crate::shared::kit::button::{Kind, button, label, labelled, labelled_width};
 use crate::shared::kit::choice_card::{Choice, Mark, choice_cards};
 use crate::shared::kit::field::field;
@@ -66,13 +66,18 @@ pub fn view(state: &State) -> Element<'_, Message> {
         }),
     );
     let basics = section(Some(t!(gp_basics)), None, || {
-        vec![
+        let mut rows = vec![
             language_row(state),
             widget_size_row(state),
             default,
             start_row(state),
             welcome_row(),
-        ]
+        ];
+        // A-01: Wayland has no button (an app can't place a window there)
+        if !state.wayland {
+            rows.insert(2, touch_button_row(state));
+        }
+        rows
     });
     let updates = section(Some(t!(us_updates)), None, || {
         // the Store copy has no switch: the Store updates it
@@ -149,6 +154,16 @@ fn language_row(state: &State) -> Element<'_, Message> {
         title(t!(g_lang)),
         t!(g_lang_desc),
         crate::shared::kit::dropdown::dropdown(&CHOICES, Some(now), "", Message::AppLanguage),
+    )
+}
+
+/// A-01: the floating touch button, Off | On.
+fn touch_button_row(state: &State) -> Element<'_, Message> {
+    let on = state.draft.general.touch_button == TouchButton::On;
+    setting_row::row(
+        title(t!(l_touch)),
+        t!(l_touch_d),
+        boolean(t!(l_touch), off_on(), on, Message::TouchButton),
     )
 }
 

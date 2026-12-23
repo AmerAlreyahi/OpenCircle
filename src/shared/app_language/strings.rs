@@ -2854,12 +2854,12 @@ strings! {
         | "Bouton tactile"
         | "Touch-Taste"
         | "Botão de toque";
-    l_touch_d: "A small button that opens OpenCircle's tools"
-        | "زر صغير يفتح أدوات OpenCircle"
-        | "Un botón pequeño que abre las herramientas de OpenCircle"
-        | "Un petit bouton qui ouvre les outils d’OpenCircle"
-        | "Eine kleine Taste, die die Werkzeuge von OpenCircle öffnet"
-        | "Um botão pequeno que abre as ferramentas do OpenCircle";
+    l_touch_d: "A floating button for touch screens and tablets that opens OpenCircle's tools"
+        | "زر عائم لشاشات اللمس والأجهزة اللوحية يفتح أدوات OpenCircle"
+        | "Un botón flotante para pantallas táctiles y tabletas que abre las herramientas de OpenCircle"
+        | "Un bouton flottant pour écrans tactiles et tablettes qui ouvre les outils d’OpenCircle"
+        | "Eine schwebende Taste für Touch-Bildschirme und Tablets, die die Werkzeuge von OpenCircle öffnet"
+        | "Um botão flutuante para telas sensíveis ao toque e tablets que abre as ferramentas do OpenCircle";
     l_themes_open_arrow: "Open Appearance →"
         | "فتح «المظهر» ←"
         | "Abrir Apariencia →"

@@ -6,11 +6,10 @@ use iced::Element;
 use iced::widget::column;
 
 use super::super::state::{Message, Section, State};
-use crate::shared::config::{SelectStyle, TouchButton};
+use crate::shared::config::SelectStyle;
 use crate::shared::kit::button::Kind;
 use crate::shared::kit::choice_card::{Choice, Mark, choice_cards};
 use crate::shared::kit::section::section;
-use crate::shared::kit::segmented::boolean;
 use crate::shared::kit::setting_row::{self, title};
 
 pub fn view(state: &State) -> Element<'_, Message> {
@@ -56,25 +55,10 @@ pub(in crate::features::settings) fn page_for(
             Some(Message::Section(Section::Appearance)),
         ),
     );
-    let mut rows = vec![selection, themes];
-    // A-01: Wayland has no button (an app can't place a window there)
-    if !state.wayland {
-        rows.insert(1, touch_button_row(state));
-    }
     column![
-        section(Some(t!(l_sec)), None, || rows),
+        section(Some(t!(l_sec)), None, || vec![selection, themes]),
         super::text_reading::section_for(state, windows),
     ]
     .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
     .into()
-}
-
-/// A-01: the floating touch button, Off | On.
-pub(in crate::features::settings) fn touch_button_row(state: &State) -> Element<'_, Message> {
-    let on = state.draft.general.touch_button == TouchButton::On;
-    setting_row::row(
-        title(t!(l_touch)),
-        t!(l_touch_d),
-        boolean(t!(l_touch), [t!(c_off), t!(c_on)], on, Message::TouchButton),
-    )
 }

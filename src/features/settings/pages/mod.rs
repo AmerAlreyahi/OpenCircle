@@ -14,7 +14,7 @@ mod appearance;
 pub mod capture;
 mod custom;
 mod extensions;
-mod general;
+pub(super) mod general;
 pub(in crate::features::settings) use general::updates_words;
 pub(crate) mod glossaries;
 pub(super) mod history;

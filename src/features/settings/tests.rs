@@ -8372,24 +8372,57 @@ fn f05_about_is_the_last_sidebar_item() {
     }
 }
 
-/// A-01: the Circle to Search page has the Touch button switch (off), which turns it on in
-/// the draft; on Wayland there is no row at all.
+/// A-01: General has the one Touch button switch (off), which turns it on in the draft; the
+/// Circle to Search page has none; on Wayland there is no row at all.
 #[test]
-fn a01_the_touch_button_row_switches_it_and_is_not_shown_on_wayland() {
+fn a01_the_touch_button_row_is_in_general_and_is_not_shown_on_wayland() {
     use crate::shared::app_language::{S, tr};
     use crate::shared::config::TouchButton;
     let (mut s, _) = state(None);
-    update(&mut s, Message::Section(Section::Look));
+    update(&mut s, Message::Section(Section::General));
     s.wayland = false;
-    let shown = |s: &State| {
-        shot::texts(pages::look::view(s))
-            .iter()
-            .any(|t| t == tr(S::l_touch))
-    };
-    assert!(shown(&s));
+    let has =
+        |view: iced::Element<'_, Message>| shot::texts(view).iter().any(|t| t == tr(S::l_touch));
+    let shown = |s: &State| has(pages::general::view(s));
+    assert!(shown(&s) && !has(pages::look::view(&s)));
     assert_eq!(s.draft.general.touch_button, TouchButton::Off);
     update(&mut s, Message::TouchButton(true));
     assert_eq!(s.draft.general.touch_button, TouchButton::On);
     s.wayland = true;
     assert!(!shown(&s));
+}
+
+/// A-01: searching finds the one row, in General, by "touch", "button", "tablet" and
+/// "floating" and by each language's words for them.
+#[test]
+fn a01_the_touch_button_is_found_by_search_in_every_language() {
+    use crate::shared::app_language::{self, Lang, S, tr};
+    let words = [
+        (Lang::En, ["touch", "button", "tablet", "floating"]),
+        (Lang::Ar, ["اللمس", "زر", "اللوحية", "عائم"]),
+        (Lang::Es, ["táctil", "botón", "tableta", "flotante"]),
+        (Lang::Fr, ["tactile", "bouton", "tablette", "flottant"]),
+        (Lang::De, ["touch", "taste", "tablet", "schwebend"]),
+        (Lang::Pt, ["toque", "botão", "tablet", "flutuante"]),
+    ];
+    let mut bad = Vec::new();
+    for (lang, words) in words {
+        app_language::set(lang);
+        let (mut s, _) = state(None);
+        s.wayland = false;
+        app_language::set(lang);
+        update(&mut s, Message::SearchOpen);
+        for word in words {
+            update(&mut s, Message::SearchInput(word.into()));
+            let rows: Vec<_> = (s.search.iter().flat_map(|q| q.all_hits()))
+                .filter(|e| e.title == tr(S::l_touch))
+                .map(|e| e.section)
+                .collect();
+            if rows != [Section::General] {
+                bad.push(format!("{lang:?} {word}: {rows:?}"));
+            }
+        }
+    }
+    app_language::set(Lang::En);
+    assert!(bad.is_empty(), "{bad:#?}");
 }
