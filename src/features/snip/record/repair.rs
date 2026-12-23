@@ -79,6 +79,29 @@ pub fn needed(file: &Path) -> bool {
         && File::open(file).is_ok_and(|mut f| unfinished(&mut f) == Some(true))
 }
 
+/// U-9: an MP4 the crash left before its first index (`mp4mux` writes it 2 s in): no `moov`,
+/// so nothing can open or repair it.
+pub fn no_index(file: &Path) -> bool {
+    let indexless = |f: &mut File| {
+        let end = f.seek(SeekFrom::End(0)).ok()?;
+        let (kind, _, size) = header(f, 0, end)?;
+        let mut at = size;
+        while at < end {
+            // (a box the crash cut off: nothing after it)
+            let Some((kind, _, size)) = header(f, at, end) else {
+                break;
+            };
+            if &kind == b"moov" {
+                return Some(false);
+            }
+            at += size;
+        }
+        Some(&kind == b"ftyp")
+    };
+    file.extension().is_some_and(|e| e == "mp4")
+        && File::open(file).is_ok_and(|mut f| indexless(&mut f) == Some(true))
+}
+
 /// Indexes all of an unfinished recording, in place. A worker's job (it reads every `moof`).
 pub fn run(file: &Path) -> Result<(), String> {
     run_with(file, crate::shared::platform::sys::disk::free_bytes(file))

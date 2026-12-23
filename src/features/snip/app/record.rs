@@ -2050,7 +2050,7 @@ impl App {
         for f in files::leftovers(dir) {
             // a file with nothing in it (younger than the sweep's grace: a recording may still
             // wait at the desktop's dialog) is kept but never offered
-            if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) {
+            if std::fs::metadata(&f).is_ok_and(|m| m.len() == 0) || repair::no_index(&f) {
                 continue;
             }
             // only a session that never ended (a crash) is offered. Everything else (a cleanly
@@ -4093,6 +4093,22 @@ mod tests {
         let mut app = app();
         let _ = app.record_repair_then_offer(temp, None, false);
         assert_eq!(app.rec.file.as_deref(), Some(f.as_path()), "at once");
+    }
+
+    /// U-9: killed before the first index was written: nothing can open it, so it is kept
+    /// and not offered.
+    #[test]
+    fn u9_a_leftover_with_no_index_is_not_offered() {
+        let temp = crate::shared::paths::test_dir("rec-u9");
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).unwrap();
+        let f = temp.join("rec-1.mp4");
+        std::fs::write(&f, b"\0\0\0\x0cftypisom\0\0\0\0mdatframes").unwrap();
+        files::mark_live(&f);
+        let mut app = app();
+        let _ = app.record_repair_then_offer(temp, None, false);
+        assert_eq!(app.rec.file, None);
+        assert!(f.exists(), "kept");
     }
 
     /// B-07: a file the repair refused is offered as it is, and says it may play only a little.
