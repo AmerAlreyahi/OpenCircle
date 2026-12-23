@@ -33,6 +33,8 @@ pub enum WidgetKind {
     LiveController,
     /// A-01: the floating button that opens Circle to Search.
     TouchButton,
+    /// ... and where it is dropped to be put away, while it is dragged.
+    TouchBin,
 }
 
 /// The registry: kind -> behaviours, one line each (values are today's, per the W-01 audit).
@@ -203,11 +205,21 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         WidgetKind::TouchButton,
         B {
             remember: Remember::Saved(memory::TOUCH),
-            dock: Dock::Sides,
             capture: Capture::OutUnpicked,
             keys: Keys::Never,
             sized: true,
             // (DirectComposition cost ~10 MB for one still 52 px window; a cut window ~1 MB)
+            composed: false,
+            ..B::BASE
+        },
+    ),
+    (
+        WidgetKind::TouchBin,
+        B {
+            capture: Capture::OutUnpicked,
+            keys: Keys::Never,
+            sized: true,
+            // (a still circle, as the button: no DirectComposition)
             composed: false,
             ..B::BASE
         },
@@ -278,11 +290,12 @@ mod tests {
             AiChat,
             LiveController,
             TouchButton,
+            TouchBin,
         ] {
             match k {
                 RecordBar | ResultWidget | TrimPlayer | ZoneOutline | AreaBorder | StepsStrip
                 | Pin | Toast | Failure | WhatCard | UpdateCard | UpdatePill | TrayMenu
-                | AiChat | LiveController | TouchButton => v.push(k),
+                | AiChat | LiveController | TouchButton | TouchBin => v.push(k),
             }
         }
         v
@@ -308,7 +321,14 @@ mod tests {
         for k in [WhatCard, UpdateCard, UpdatePill, ResultWidget, TrimPlayer] {
             assert_eq!(behaviours(k).capture, Capture::In, "{k:?}");
         }
-        for k in [StepsStrip, ZoneOutline, Failure, Toast, TouchButton] {
+        for k in [
+            StepsStrip,
+            ZoneOutline,
+            Failure,
+            Toast,
+            TouchButton,
+            TouchBin,
+        ] {
             assert_eq!(behaviours(k).capture, Capture::OutUnpicked, "{k:?}");
         }
     }
@@ -384,7 +404,14 @@ mod tests {
             .filter(|(_, b)| !b.composed)
             .map(|(k, _)| *k)
             .collect();
-        assert_eq!(plain, [WidgetKind::AreaBorder, WidgetKind::TouchButton]);
+        assert_eq!(
+            plain,
+            [
+                WidgetKind::AreaBorder,
+                WidgetKind::TouchButton,
+                WidgetKind::TouchBin
+            ]
+        );
     }
 
     /// W-F2: the choice is per window: the bar and the ring opened in one update (before any of
@@ -483,7 +510,14 @@ mod tests {
         assert!(list(false).contains(&Toast) && list(true).contains(&Toast));
         assert_eq!(
             list(true),
-            [ZoneOutline, StepsStrip, Toast, Failure, TouchButton]
+            [
+                ZoneOutline,
+                StepsStrip,
+                Toast,
+                Failure,
+                TouchButton,
+                TouchBin
+            ]
         );
     }
 }

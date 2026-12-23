@@ -2057,7 +2057,7 @@ impl Windows {
             UpdatePill => one(self.update_pill.as_ref().map(|(id, ..)| *id)),
             // closed for good (a pill, a menu) or not ours (the chat, `App::leave_frame`;
             // the live controller, its step's mask)
-            Toast | TrayMenu | AiChat | LiveController | TouchButton => Vec::new(),
+            Toast | TrayMenu | AiChat | LiveController | TouchButton | TouchBin => Vec::new(),
         }
     }
 

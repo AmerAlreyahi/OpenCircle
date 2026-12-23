@@ -711,7 +711,8 @@ pub fn keep_above<T: Send + 'static>(id: window::Id, owner: window::Id) -> Task<
     .discard()
 }
 
-/// Windows: the window `id` topmost again, without activating it (`sys::open::raise_topmost`).
+/// The window `id` above the other topmost ones again, without activating it (Windows,
+/// `sys::open::raise_topmost`; X11 restacks it).
 pub fn raise<T: Send + 'static>(id: window::Id) -> Task<T> {
     record(Rec::Raised, id, None);
     window::run(id, |w| {
@@ -722,7 +723,11 @@ pub fn raise<T: Send + 'static>(id: window::Id) -> Task<T> {
             crate::shared::platform::sys::open::raise_topmost(h.hwnd.get());
         }
         #[cfg(not(windows))]
-        let _ = w;
+        if let Ok(handle) = w.window_handle()
+            && let Err(e) = super::shape::raise(handle.as_raw())
+        {
+            crate::log!("[opencircle] window raise: {e}");
+        }
     })
     .discard()
 }

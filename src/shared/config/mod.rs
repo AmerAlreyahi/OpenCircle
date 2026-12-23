@@ -26,8 +26,9 @@
 //!                                   # language (...)"), else en | ar | es | fr | de | pt (written only when picked)
 //! widget_size = "m"                 # s | m | l | xl: the size of the floating widgets (written only when not "m")
 //! touch_button = "on"               # A-01: the floating touch button: off | on (written only when on)
-//! touch_button_spot = [0, 0, 1, 5000] # where it was left: [screen x, screen y, side (0 left, 1 right),
-//!                                   # share of the height in 1/10000] (written only once it was dragged)
+//! touch_button_spot = [0, 0, 1, 5000] # where it was left: [screen x, screen y, x, share of the height
+//!                                     # (1/10000); x: 0 left edge, 1 right edge, else 2 + share of the width
+//!                                     # (written only once it was dragged)
 //! shortcuts_taken_shown = []        # the shortcuts another app held when the one-time notice said so
 //!                                   # (written only when not empty)
 //! pin_hint_seen = true              # the one-time "Pinned" hint of the AI chat was shown (written only when true)
@@ -190,8 +191,8 @@ pub use look::PRESETS;
 #[cfg(test)]
 pub use store::with_test_config;
 pub use store::{
-    appearance, current, look, look_config, rebase, set_current, set_widget_size, touch_button,
-    update, update_at, update_in_background, widget_size,
+    appearance, current, look, look_config, rebase, set_current, set_touch_button, set_widget_size,
+    touch_button, update, update_at, update_in_background, widget_size,
 };
 use {look::*, migrate::*, parse::*};
 

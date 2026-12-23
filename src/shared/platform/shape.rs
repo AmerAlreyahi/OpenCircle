@@ -509,6 +509,17 @@ pub fn keep_above(handle: RawWindowHandle, owner: isize) -> Result<(), String> {
     }
 }
 
+/// X11: the window on top of the others (ours have no window manager above them to do it).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn raise(handle: RawWindowHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    if let Some(window) = xid(handle) {
+        return x11::raise(window);
+    }
+    let _ = handle;
+    Ok(())
+}
+
 /// X11: whether the window manager may give this window the keyboard (`WM_HINTS`
 /// input; asked before it is mapped, a window never takes it on the way up). Nothing elsewhere.
 #[cfg(target_os = "linux")]
@@ -1145,6 +1156,15 @@ mod x11 {
             property: x::ATOM_WM_TRANSIENT_FOR,
             r#type: x::ATOM_WINDOW,
             data: &[x::Window::new(parent)],
+        })
+        .map_err(|e| format!("X11: {e:?}"))
+    }
+
+    pub fn raise(window: u32) -> Result<(), String> {
+        let (conn, _) = xcb::Connection::connect(None).map_err(|e| format!("X11: {e:?}"))?;
+        conn.send_and_check_request(&x::ConfigureWindow {
+            window: x::Window::new(window),
+            value_list: &[x::ConfigWindow::StackMode(x::StackMode::Above)],
         })
         .map_err(|e| format!("X11: {e:?}"))
     }

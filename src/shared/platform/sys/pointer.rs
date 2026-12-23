@@ -31,6 +31,32 @@ pub fn probe() -> Option<Probe> {
     })
 }
 
+/// Whether Escape is held down, whichever app has the keyboard (the touch button never does).
+#[cfg_attr(test, allow(dead_code))]
+pub fn escape_down() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_ESCAPE};
+        // SAFETY: no pointers; the high bit is "down now"
+        unsafe { GetAsyncKeyState(VK_ESCAPE.0 as i32) < 0 }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use xcb::x;
+        let ask = || -> Option<bool> {
+            let (conn, _) = xcb::Connection::connect(None).ok()?;
+            let keys = conn
+                .wait_for_reply(conn.send_request(&x::QueryKeymap {}))
+                .ok()?;
+            // keycode 9 is Escape on every evdev keyboard
+            Some(keys.keys()[9 / 8] & (1 << (9 % 8)) != 0)
+        };
+        ask().unwrap_or(false)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    false
+}
+
 /// The virtual key of the primary mouse button: the left one, the right one when the buttons are
 /// swapped (left-handed setting).
 #[cfg(any(windows, test))]

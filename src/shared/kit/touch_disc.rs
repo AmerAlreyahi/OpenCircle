@@ -4,7 +4,9 @@
 use iced::widget::{button::Status, container, image, mouse_area};
 use iced::{Element, mouse};
 
+use super::icon::{Icon, icon};
 use super::logo::logo;
+use super::themes::c;
 use super::tile;
 
 /// `d` logical px square; `status` as a button's: resting, `Hovered` or `Pressed`.
@@ -19,6 +21,22 @@ pub fn touch_disc<'a, Message: Clone + 'a>(d: f32, status: Status) -> Element<'a
 pub fn face<'a, Message: 'a>(d: f32, status: Status) -> Element<'a, Message> {
     let mark = (d * 0.54).round();
     container(image(logo(mark as u32)).width(mark).height(mark))
+        .center_x(d)
+        .center_y(d)
+        .style(move |_| tile::disc(status, d / 2.0))
+        .into()
+}
+
+/// The place a dragged button is dropped on to be put away (a phone's): the same disc with a
+/// cross; `near`, with the button drawn to it, it takes the pressed tile.
+pub fn bin_disc<'a, Message: 'a>(d: f32, near: bool) -> Element<'a, Message> {
+    let status = if near {
+        Status::Pressed
+    } else {
+        Status::Active
+    };
+    let cross = icon(Icon::Close, (d * 0.4).round()).color(c().text);
+    container(cross)
         .center_x(d)
         .center_y(d)
         .style(move |_| tile::disc(status, d / 2.0))

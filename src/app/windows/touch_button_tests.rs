@@ -5,14 +5,16 @@ use iced::{Event, Point, mouse, window};
 
 use super::super::Msg as Windows_;
 use super::*;
+use crate::shared::kit::slices::Span;
 
 thread_local! {
     pub(super) static FRONT: std::cell::Cell<Option<isize>> = const { std::cell::Cell::new(None) };
+    pub(super) static ESCAPE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(super) static GIVEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 use crate::shared::config::{self, Config, TouchButton, WidgetSize};
 use crate::shared::platform::monitor::PLACED;
-use crate::shared::platform::windows::NO_ACTIVATED;
+use crate::shared::platform::windows::{NO_ACTIVATED, RAISED};
 
 const MAIN: Place = Place {
     origin: (0, 0),
@@ -342,14 +344,14 @@ fn a01_the_mouse_taps_and_drags() {
         moved_to(w, 300.0, 500.0);
         event(w, Event::Mouse(mouse::Event::ButtonReleased(left)));
         assert_eq!(w.take_tap(), None);
-        assert_eq!(shown(w).at.origin.0, expected(MAIN, (LEFT, 0)).origin.0);
+        assert_eq!(shown(w).at.origin, (300, 500));
     });
 }
 
-/// A-01: let go, it goes to the nearer side at that share of the height, on the screen it
-/// was left on, and that is written.
+/// A-01: let go, it stays where it was dropped, on the screen it was left on, and that is
+/// written.
 #[test]
-fn a01_a_drag_ends_on_the_nearer_side_and_is_remembered() {
+fn a01_a_drag_stays_where_it_is_dropped_and_is_remembered() {
     with(None, &[MAIN, SECOND], |w| {
         down(w, 1, 26.0, 26.0);
         to(w, 1, -300.0, 26.0);
@@ -360,11 +362,11 @@ fn a01_a_drag_ends_on_the_nearer_side_and_is_remembered() {
         lift(w, 1);
         assert_eq!(w.take_tap(), None);
         let at = shown(w).at;
-        assert_eq!(at.origin.0, expected(SECOND, (RIGHT, 0)).origin.0);
-        assert!((at.origin.1 - 200).abs() <= 1, "{at:?}");
+        assert_eq!(at.origin, (4000, 200), "{at:?}");
         assert_eq!(PLACED.with(|p| p.borrow().last().map(|l| l.1)), Some(at));
         let spot = config::current().general.touch_button_spot.unwrap();
-        assert_eq!(&spot[..3], &[1920, 0, RIGHT]);
+        assert_eq!(&spot[..2], &[1920, 0]);
+        assert_eq!(expected(SECOND, (spot[2], spot[3])), at);
     });
 }
 
@@ -585,5 +587,155 @@ fn a01_a_lost_release_drops_the_press() {
         event(w, Event::Mouse(mouse::Event::ButtonPressed(left)));
         event(w, Event::Mouse(mouse::Event::ButtonReleased(left)));
         assert!(menu(w).is_some());
+    });
+}
+
+/// A-01 (free placement): a button left anywhere is put back exactly there, one dragged past
+/// the work area is kept inside it, and a spot saved before (a side) still reads.
+#[test]
+fn a01_every_dropped_place_is_kept_to_the_pixel_inside_the_work_area() {
+    let work = Place {
+        origin: (-2880, 40),
+        px: (2880, 1716),
+        scale: 2.0,
+    };
+    for x in (0..=2776).step_by(7) {
+        for y in [0, 1, 333, 806, 1611, 1612] {
+            let at = (work.origin.0 + x, work.origin.1 + y);
+            assert_eq!(put(work, spot_of(work, at, 104), SIZE).origin, at);
+        }
+    }
+    let past = spot_of(work, (-9000, 9000), 104);
+    assert_eq!(put(work, past, SIZE).origin, (-2880, 40 + 1716 - 104));
+    assert_eq!(put(work, (LEFT, 0), SIZE).origin, (-2864, 40));
+    assert_eq!(put(work, (RIGHT, 0), SIZE).origin, (-120, 40));
+}
+
+/// A-01 (free placement): from anywhere on the screen the slices open towards the side with
+/// more room, a half where it fits, a quarter near the top or bottom, never off the screen.
+#[test]
+fn a01_the_slices_never_leave_the_screen_from_anywhere() {
+    for percent in [85, 100, 130] {
+        crate::shared::kit::scale::scoped(percent, || {
+            for work in [MAIN, SECOND] {
+                for x in (0..=WHOLE).step_by(250) {
+                    for y in (0..=WHOLE).step_by(250) {
+                        let button = put(work, (ACROSS + x, y), diameter());
+                        let (fan, m) = fan_place(button, work);
+                        let case = format!("{percent} {x} {y}: {fan:?} {m:?}");
+                        let middle = work.origin.0 + work.px.0 as i32 / 2;
+                        let centre = button.origin.0 + button.px.0 as i32 / 2;
+                        assert_eq!(fan.left, centre < middle, "{case}");
+                        let end = |o: i32, len: u32| o + len as i32;
+                        assert!(
+                            m.origin.0 >= work.origin.0 - 1
+                                && m.origin.1 >= work.origin.1 - 1
+                                && end(m.origin.0, m.px.0) <= end(work.origin.0, work.px.0) + 1
+                                && end(m.origin.1, m.px.1) <= end(work.origin.1, work.px.1) + 1,
+                            "{case}"
+                        );
+                        let reach = ((197.5 + MARGIN) * percent as f32 / 100.0 * work.scale) as i32;
+                        let cy = button.origin.1 + button.px.1 as i32 / 2;
+                        let fits = cy - reach >= work.origin.1
+                            && cy + reach <= end(work.origin.1, work.px.1);
+                        assert_eq!(fan.span == Span::Half, fits, "{case}");
+                    }
+                }
+            }
+        });
+    }
+}
+
+/// The button on `MAIN` (at its right side) held with a finger and taken to `centre` (px).
+fn carry(w: &mut Windows, centre: (f32, f32)) {
+    let at = shown(w).origin;
+    down(w, 1, 26.0, 26.0);
+    to(w, 1, centre.0 - at.x, centre.1 - at.y);
+}
+
+/// The top centre target of `MAIN`: 76 px when drawn to, 16 px under the top.
+const TARGET: (f32, f32) = (960.0, 54.0);
+
+fn said(w: &Windows) -> Vec<String> {
+    w.toasts().into_iter().map(|t| t.0).collect()
+}
+
+/// A-01 (put away): a drag shows a target at the top centre of the screen, out of captures and
+/// never taking the keyboard, with the button on top; near it the button is drawn onto it and
+/// it grows; away again it lets go.
+#[test]
+fn a01_a_drag_shows_the_target_which_draws_the_button_to_it() {
+    with(None, &[MAIN], |w| {
+        assert!(w.touch.bin.is_none());
+        PLACED.with(|p| p.borrow_mut().clear());
+        carry(w, (600.0, 500.0));
+        let bin = w.touch.bin.expect("the target");
+        assert!(!bin.near);
+        assert!(NO_ACTIVATED.with(|n| n.borrow().contains(&bin.id)));
+        assert!(RAISED.with(|r| r.borrow().contains(&shown(w).id)));
+        let view = w.view(bin.id).expect("drawn");
+        drop(view);
+        moved_to(w, 574.0, 474.0);
+        // 40 px off the target's centre: drawn onto it
+        to(w, 1, TARGET.0 + 40.0 - 574.0, TARGET.1 - 474.0);
+        assert!(w.touch.bin.is_some_and(|b| b.near), "drawn");
+        let grown = PLACED.with(|p| p.borrow().iter().rfind(|l| l.0 == bin.id).map(|l| l.1));
+        assert_eq!(grown.map(|g| (g.origin, g.px)), Some(((922, 16), (76, 76))));
+        moved_to(w, 934.0, 28.0);
+        to(w, 1, 500.0, 26.0);
+        assert!(w.touch.bin.is_some_and(|b| !b.near), "let go");
+    });
+}
+
+/// A-01 (put away): dropped on the target the button goes, the setting is off and the pill
+/// says so with Undo, which brings it back where it was.
+#[test]
+fn a01_dropped_on_the_target_it_is_switched_off_with_undo() {
+    with(None, &[MAIN], |w| {
+        let was = shown(w).at;
+        carry(w, TARGET);
+        assert!(w.touch.bin.is_some_and(|b| b.near));
+        lift(w, 1);
+        assert_eq!((w.touch_window(), w.touch.bin.map(|b| b.id)), (None, None));
+        assert_eq!(config::current().general.touch_button, TouchButton::Off);
+        assert_eq!(
+            config::current().general.touch_button_spot,
+            None,
+            "not moved"
+        );
+        assert_eq!(
+            said(w),
+            ["Touch button is off. Turn it on again in Settings > General"]
+        );
+        assert!(w.touch_undo_pending());
+        let _ = w.touch_undo();
+        assert_eq!(config::current().general.touch_button, TouchButton::On);
+        assert!(!w.touch_undo_pending() && said(w).is_empty());
+        let _ = w.sync_touch(true, true, false);
+        assert_eq!(shown(w).at, was);
+    });
+}
+
+/// A-01 (put away): Escape, a drop elsewhere and a contact the system took back leave it on.
+#[test]
+fn a01_escape_or_a_drop_elsewhere_keeps_the_button() {
+    with(None, &[MAIN], |w| {
+        let was = shown(w).at;
+        carry(w, TARGET);
+        ESCAPE.set(true);
+        let _ = w.touch_message(Msg::DragTick);
+        ESCAPE.set(false);
+        assert!(w.touch.bin.is_none() && w.touch.press.is_none());
+        lift(w, 1);
+        assert_eq!((shown(w).at, menu(w)), (was, None), "nothing happens");
+        carry(w, TARGET);
+        lost(w, 1);
+        assert_eq!(shown(w).at, was, "taken back");
+        carry(w, (600.0, 500.0));
+        moved_to(w, 574.0, 474.0);
+        lift(w, 1);
+        assert!(w.touch.bin.is_none() && said(w).is_empty());
+        assert_eq!(shown(w).at.origin, (574, 474));
+        assert_eq!(config::current().general.touch_button, TouchButton::On);
     });
 }

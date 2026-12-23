@@ -1,6 +1,8 @@
 //! A-01: the floating touch button. A tap opens six slices around it, a long
-//! press Circle to Search on the button's screen; a drag moves it with the finger (or the mouse) and lets it go to the nearer side, at that
-//! share of the height. It is a window only while it may show: not during a capture or
+//! press Circle to Search on the button's screen; a drag moves it with the finger (or the mouse)
+//! and it stays where it is dropped, inside that screen's work area. While it is dragged a round
+//! target waits at the screen's top centre: dropped there the button is switched off (with Undo).
+//! It is a window only while it may show: not during a capture or
 //! over a full-screen app. Off: no window, no timer, no event watched.
 //!
 //! The drag is ours, from the contact's own events, never the system's window drag (which
@@ -9,7 +11,7 @@
 use std::time::{Duration, Instant};
 
 use iced::widget::button::Status;
-use iced::{Element, Point, Rectangle, Size, Subscription, Task, Vector, mouse, touch, window};
+use iced::{Element, Point, Size, Subscription, Task, Vector, mouse, touch, window};
 
 use super::host::{self, WidgetKind};
 use super::{Msg as Windows_, Windows};
@@ -18,7 +20,7 @@ use crate::app::screens::tray_menu;
 use crate::shared::kit::motion;
 use crate::shared::kit::scale::len;
 use crate::shared::kit::slices::{Fan, Span};
-use crate::shared::kit::touch_disc::touch_disc;
+use crate::shared::kit::touch_disc::{bin_disc, touch_disc};
 use crate::shared::platform::monitor::{Place, place_window};
 use crate::shared::platform::windows::{self as os, POPUP};
 use crate::shared::platform::{
@@ -26,7 +28,8 @@ use crate::shared::platform::{
     shape,
 };
 use crate::shared::widget::scale as widget_scale;
-use crate::shared::widget::{Remember, dock, focus, memory, screen, spawn};
+use crate::shared::widget::{Remember, focus, memory, screen, spawn};
+use crate::t;
 
 /// The disc's diameter at Widget size M (logical px).
 const SIZE: f32 = 52.0;
@@ -46,8 +49,18 @@ const ON_TAP: Action = Action::Menu;
 const ON_HOLD: Action = Action::Circle;
 /// A share of the height, in 1/10000.
 const WHOLE: i32 = 10_000;
+/// A spot's x: at the left edge, at the right one (the first place, and every spot saved
+/// before free placement), else `ACROSS` + its share of the width.
 const LEFT: i32 = 0;
 const RIGHT: i32 = 1;
+const ACROSS: i32 = 2;
+/// The put-away target's diameter (logical px), and with the button drawn to it.
+const BIN: f32 = 60.0;
+const BIN_NEAR: f32 = 76.0;
+/// Its room to the screen's top.
+const BIN_TOP: f32 = 16.0;
+/// This close (centre to centre, logical px) the button is drawn to the target.
+const REACH: f32 = 72.0;
 /// The first place: the right side, half way down.
 const FIRST: (i32, i32) = (RIGHT, WHOLE / 2);
 
@@ -65,6 +78,8 @@ pub enum Msg {
     Event(iced::Event),
     /// The slow look around (`motion::watch`).
     Watch,
+    /// A frame while it is dragged: Escape gives the drag up.
+    DragTick,
     /// Left alone since the `n`th touch.
     Idle(u32),
     /// The `n`th press is `HOLD` old.
@@ -142,9 +157,22 @@ struct Shown {
     at: Place,
 }
 
+/// The put-away target while the button is dragged.
+#[derive(Debug, Clone, Copy)]
+struct Bin {
+    id: window::Id,
+    /// Its screen.
+    screen: Place,
+    /// The button is drawn to it.
+    near: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct Button {
     shown: Option<Shown>,
+    bin: Option<Bin>,
+    /// The "is off" toast whose Undo switches it on again.
+    undo: Option<window::Id>,
     /// Switched on where there can be a button (not on Wayland).
     on: bool,
     press: Option<Press>,
@@ -202,38 +230,63 @@ fn screen_of(places: &[Place], wanted: Option<(i32, i32)>) -> Option<Place> {
     (places.iter().find(|p| Some(p.origin) == wanted).copied()).or_else(primary)
 }
 
-/// The window (physical px) for `(side, share)` on the work area `work`, `d` logical px wide.
-fn put(work: Place, (side, share): (i32, i32), d: f32) -> Place {
+/// The window (physical px) for the spot `(x, share of the height)` on the work area `work`,
+/// `d` logical px wide.
+fn put(work: Place, (x, share): (i32, i32), d: f32) -> Place {
     let px = |v: f32| (v * work.scale).round() as i32;
     let (d, margin) = (px(d), px(MARGIN));
-    let x = match side {
-        LEFT => work.origin.0 + margin,
-        _ => work.origin.0 + work.px.0 as i32 - d - margin,
+    // that share of the room, to the nearest px (so a drop stays where it was)
+    let at = |len: u32, share: i32| {
+        let room = i64::from((len as i32 - d).max(0));
+        let share = i64::from(share.clamp(0, WHOLE));
+        ((room * share + i64::from(WHOLE) / 2) / i64::from(WHOLE)) as i32
     };
-    let room = (work.px.1 as i32 - d).max(0);
-    let y = work.origin.1
-        + (i64::from(room) * i64::from(share.clamp(0, WHOLE)) / i64::from(WHOLE)) as i32;
+    let left = match x {
+        LEFT => margin,
+        RIGHT => work.px.0 as i32 - d - margin,
+        _ => at(work.px.0, x - ACROSS),
+    };
     Place {
-        origin: (x, y),
+        origin: (work.origin.0 + left, work.origin.1 + at(work.px.1, share)),
         px: (d as u32, d as u32),
         scale: work.scale,
     }
 }
 
-/// The side and share of the height of a window `d` physical px wide left at `at` on `work`.
+/// The spot of a window `d` physical px wide left at `at` on `work`, brought inside it.
 fn spot_of(work: Place, at: (i32, i32), d: u32) -> (i32, i32) {
-    let off = |v: i32, from: i32| (v - from) as f32;
-    let r = Rectangle::new(
-        Point::new(off(at.0, work.origin.0), off(at.1, work.origin.1)),
-        Size::new(d as f32, d as f32),
-    );
-    let side = match dock::nearest_side(r, work.px.0 as f32) {
-        true => LEFT,
-        false => RIGHT,
+    let share = |v: i32, from: i32, len: u32| {
+        let room = len.saturating_sub(d).max(1) as f32;
+        (((v - from) as f32 / room * WHOLE as f32).round() as i32).clamp(0, WHOLE)
     };
-    let room = work.px.1.saturating_sub(d).max(1) as f32;
-    let share = (r.y / room * WHOLE as f32).round() as i32;
-    (side, share.clamp(0, WHOLE))
+    (
+        ACROSS + share(at.0, work.origin.0, work.px.0),
+        share(at.1, work.origin.1, work.px.1),
+    )
+}
+
+/// The put-away target's window (physical px), `d` logical px wide: at the top centre of
+/// `work`, growing about its own centre.
+fn bin_place(work: Place, d: f32) -> Place {
+    let px = |v: f32| (v * work.scale).round() as i32;
+    let (big, top) = host::sized(WidgetKind::TouchBin, || (len(BIN_NEAR), len(BIN_TOP)));
+    let (big, d) = (px(big), px(d));
+    let centre = (
+        work.origin.0 + work.px.0 as i32 / 2,
+        work.origin.1 + px(top) + big / 2,
+    );
+    Place {
+        origin: (centre.0 - d / 2, centre.1 - d / 2),
+        px: (d as u32, d as u32),
+        scale: work.scale,
+    }
+}
+
+/// The target's diameter (logical px at the Widget size).
+fn bin_diameter(near: bool) -> f32 {
+    host::sized(WidgetKind::TouchBin, || {
+        len(if near { BIN_NEAR } else { BIN })
+    })
 }
 
 /// The slices around the button at `button` on `work` (physical px), and their window: a half
@@ -446,20 +499,23 @@ impl Windows {
     /// The button's window goes.
     fn close_touch(&mut self) -> Task<Windows_> {
         self.touch.press = None;
-        match self.touch.shown.take() {
+        let bin = (self.touch.bin.take()).map_or(Task::none(), |b| super::gone_now(b.id));
+        let button = match self.touch.shown.take() {
             Some(s) => super::gone_now(s.id),
             None => Task::none(),
-        }
+        };
+        Task::batch([bin, button])
     }
 
     /// The window is being closed by the caller (`leave_frame`).
     pub(super) fn forget_touch(&mut self) {
-        (self.touch.shown, self.touch.press) = (None, None);
+        (self.touch.shown, self.touch.press, self.touch.bin) = (None, None, None);
     }
 
     /// The button and its slices leave the screen (the caller closes the windows).
     pub(super) fn take_touch(&mut self) -> Vec<window::Id> {
         let mut ids: Vec<_> = self.touch_window().into_iter().collect();
+        ids.extend(self.touch.bin.map(|b| b.id));
         self.forget_touch();
         if self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
             ids.extend(self.tray_menu.take().map(|(id, _)| id));
@@ -469,6 +525,9 @@ impl Windows {
 
     /// The window `id` is gone by another hand.
     pub(super) fn touch_closed(&mut self, id: window::Id) {
+        if self.touch.bin.is_some_and(|b| b.id == id) {
+            self.touch.bin = None;
+        }
         if self.touch.shown.is_some_and(|s| s.id == id) {
             (self.touch.shown, self.touch.press) = (None, None);
         }
@@ -499,10 +558,17 @@ impl Windows {
                 Some(id) => events(id),
                 None => Subscription::none(),
             },
+            match self.touch.press.is_some_and(|p| p.dragging) {
+                true => motion::frames().map(|_| Msg::DragTick),
+                false => Subscription::none(),
+            },
         ])
     }
 
     pub(super) fn touch_view(&self, window: window::Id) -> Option<Element<'_, Windows_>> {
+        if let Some(b) = self.touch.bin.filter(|b| b.id == window) {
+            return Some(bin_disc(bin_diameter(b.near), b.near));
+        }
         let s = self.touch.shown.filter(|s| s.id == window)?;
         Some(touch_disc(s.d, self.touch_status()))
     }
@@ -625,6 +691,10 @@ impl Windows {
     pub(super) fn touch_message(&mut self, msg: Msg) -> Task<Windows_> {
         match msg {
             Msg::Event(event) => self.touch_event(event),
+            Msg::DragTick => match escape() {
+                true => self.touch_give_up(),
+                false => Task::none(),
+            },
             Msg::Idle(n) => match self.touch_window() {
                 Some(id) if n == self.touch.idle && self.touch.press.is_none() => {
                     self.touch.dim = true;
@@ -661,7 +731,7 @@ impl Windows {
         let Some(shown) = t.shown.as_mut() else {
             return Task::none();
         };
-        let (id, origin, scale) = (shown.id, shown.origin, shown.scale);
+        let (origin, scale) = (shown.origin, shown.scale);
         // the contact's new place, or its end (cancelled or not); others are ignored
         let (at, end) = match event {
             Event::Window(window::Event::Moved(to)) => {
@@ -719,15 +789,15 @@ impl Windows {
             let Some(to) = press.moved(on_screen(origin, at, scale)) else {
                 return Task::none();
             };
-            // (X11 sends no Moved for it)
-            if cfg!(target_os = "linux") {
-                shown.origin = to;
+            if escape() {
+                return self.touch_give_up();
             }
             let menu = match self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch()) {
                 true => self.leave_tray_menu(None),
                 false => Task::none(),
             };
-            return Task::batch([menu, window::move_to(id, to)]);
+            let drawn = self.touch_drag(to);
+            return Task::batch([menu, drawn]);
         }
         match end {
             Some((by, cancelled)) => match t.press.filter(|p| p.by == by) {
@@ -741,7 +811,8 @@ impl Windows {
         }
     }
 
-    /// The contact is up: a drag goes to the nearer side; a tap does `ON_TAP`.
+    /// The contact is up: a drag stays where it is (on the target: switched off); a tap does
+    /// `ON_TAP`.
     fn touch_up(&mut self, dragged: bool, cancelled: bool) -> Task<Windows_> {
         let Some(s) = self.touch.shown else {
             return Task::none();
@@ -752,6 +823,15 @@ impl Windows {
                 return idle;
             }
             return Task::batch([idle, self.touch_act(ON_TAP)]);
+        }
+        let bin = self.touch.bin.take();
+        let gone = bin.map_or(Task::none(), |b| super::close(b.id));
+        if bin.is_some_and(|b| b.near) {
+            // (taken back by the system: as if it had not been dragged)
+            return match cancelled {
+                true => Task::batch([gone, self.touch_back_to_place()]),
+                false => Task::batch([gone, self.touch_dismiss()]),
+            };
         }
         let px = |v: f32| (v * s.scale).round() as i32;
         let at = (px(s.origin.x), px(s.origin.y));
@@ -773,8 +853,168 @@ impl Windows {
         if let Some(s) = self.touch.shown.as_mut() {
             (s.at, s.origin, s.scale) = (place, place.logical_origin(), place.scale);
         }
-        Task::batch([place_window(s.id, place), self.touch_idle()])
+        Task::batch([gone, place_window(s.id, place), self.touch_idle()])
     }
+
+    /// The dragged button goes to `to` (its origin, logical px), or is drawn to the target at
+    /// the top of the screen it is on, which opens, follows and grows with it.
+    fn touch_drag(&mut self, to: Point) -> Task<Windows_> {
+        let Some(s) = self.touch.shown else {
+            return Task::none();
+        };
+        let at = (
+            (to.x * s.scale).round() as i32,
+            (to.y * s.scale).round() as i32,
+        );
+        let size = Size::new(s.d, s.d);
+        let (mut to, mut bin, mut near_it) = (to, Task::none(), false);
+        if let Some(m) = screen::holding_px(&screen::all(), at, size, s.scale) {
+            let work = screen::work_area(m);
+            let place = bin_place(work, bin_diameter(false));
+            let half = |len: u32| len as f32 / 2.0;
+            let centre = (
+                place.origin.0 as f32 + half(place.px.0),
+                place.origin.1 as f32 + half(place.px.1),
+            );
+            let own = s.d * s.scale / 2.0;
+            let off = (at.0 as f32 + own - centre.0).hypot(at.1 as f32 + own - centre.1);
+            let near = off <= host::sized(WidgetKind::TouchBin, || len(REACH)) * m.scale;
+            if near {
+                to = Point::new((centre.0 - own) / s.scale, (centre.1 - own) / s.scale);
+                near_it = true;
+            }
+            bin = self.touch_bin(work, near);
+        }
+        // (X11 sends no Moved for it)
+        if let Some(s) = self
+            .touch
+            .shown
+            .as_mut()
+            .filter(|_| cfg!(target_os = "linux"))
+        {
+            s.origin = to;
+        }
+        let mut moved = window::move_to(s.id, to);
+        if near_it {
+            // on the target, not under it (it may have been opened or grown over the button)
+            moved = moved.chain(os::raise(s.id));
+        }
+        Task::batch([bin, moved])
+    }
+
+    /// The target on `work`, `near` or not: opened, moved or drawn again as needed.
+    fn touch_bin(&mut self, work: Place, near: bool) -> Task<Windows_> {
+        let d = bin_diameter(near);
+        let place = bin_place(work, d);
+        let px = place.px.0;
+        let face = || crate::app::offscreen::alone(bin_disc::<()>(d, near), (px, px), work.scale);
+        let painted = cfg!(windows) || cfg!(test);
+        if let Some(b) = self.touch.bin.as_mut() {
+            if (b.screen, b.near) == (work, near) {
+                return Task::none();
+            }
+            (b.screen, b.near) = (work, near);
+            let id = b.id;
+            let paint = match painted {
+                true => os::picture(id, (px, px), face()),
+                false => Task::none(),
+            };
+            return Task::batch([place_window(id, place), paint]);
+        }
+        #[allow(unused_mut)]
+        let mut settings = window::Settings {
+            size: Size::new(d, d),
+            resizable: false,
+            position: spawn::position(Some(place), window::Position::Default),
+            visible: false,
+            ..window::Settings::default()
+        };
+        #[cfg(target_os = "linux")]
+        {
+            settings.platform_specific.override_redirect = true;
+        }
+        let radius = shape::radius(bin_diameter(true) / 2.0);
+        let (id, open) = host::open(WidgetKind::TouchBin, settings, radius, POPUP);
+        self.touch.bin = Some(Bin {
+            id,
+            screen: work,
+            near,
+        });
+        let open = match painted {
+            true => {
+                let face = face();
+                open.then(move |id| os::picture(id, (px, px), face.clone()).chain(Task::done(id)))
+            }
+            false => open,
+        };
+        // the button stays on top of it
+        let button = (self.touch_window()).map_or(Task::none(), os::raise);
+        spawn::placed(id, open, Some(place), POPUP)
+            .chain(focus::lock(id))
+            .chain(button)
+    }
+
+    /// Back where it was before this drag.
+    fn touch_back_to_place(&mut self) -> Task<Windows_> {
+        let Some(s) = self.touch.shown.as_mut() else {
+            return Task::none();
+        };
+        s.origin = s.at.logical_origin();
+        let (id, at) = (s.id, s.at);
+        Task::batch([place_window(id, at), self.touch_idle()])
+    }
+
+    /// Escape during a drag: nothing happens (the contact's lift is then nobody's).
+    fn touch_give_up(&mut self) -> Task<Windows_> {
+        self.touch.press = None;
+        let gone = (self.touch.bin.take()).map_or(Task::none(), |b| super::close(b.id));
+        Task::batch([gone, self.touch_back_to_place()])
+    }
+
+    /// Dropped on the target: the button goes and its setting is off; the pill offers Undo.
+    fn touch_dismiss(&mut self) -> Task<Windows_> {
+        let off = self.touch_set(false);
+        let gone = self.close_touch();
+        let pill = self.toast_with(
+            t!(l_touch_off),
+            true,
+            None,
+            super::NOTICE_MS,
+            Some(t!(sn_undo)),
+        );
+        self.touch.undo = self.toasts.last().map(|t| t.0);
+        Task::batch([off, gone, pill])
+    }
+
+    /// The switch, turned from here: an open Settings window turns with it (and saves it).
+    fn touch_set(&mut self, on: bool) -> Task<Windows_> {
+        crate::shared::config::set_touch_button(on);
+        match self.settings.is_some() {
+            true => self.update(Windows_::Settings(
+                crate::features::settings::Message::TouchButton(on),
+            )),
+            false => Task::none(),
+        }
+    }
+
+    /// The "is off" pill is up: a toast's action is its Undo.
+    pub(crate) fn touch_undo_pending(&self) -> bool {
+        (self.touch.undo).is_some_and(|id| self.toasts.iter().any(|t| t.0 == id))
+    }
+
+    pub(crate) fn touch_undo(&mut self) -> Task<Windows_> {
+        self.touch.undo = None;
+        let on = self.touch_set(true);
+        Task::batch([on, self.close_action_toasts()])
+    }
+}
+
+/// Escape held (tests say so themselves).
+fn escape() -> bool {
+    #[cfg(test)]
+    return tests::ESCAPE.get();
+    #[cfg(not(test))]
+    crate::shared::platform::sys::pointer::escape_down()
 }
 
 #[cfg(test)]

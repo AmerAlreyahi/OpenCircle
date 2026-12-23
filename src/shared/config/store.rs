@@ -63,6 +63,21 @@ pub fn touch_button() -> bool {
     }
 }
 
+/// The touch button switched by the button itself (dropped to put it away, or its Undo): the
+/// running config at once, the file in the background.
+pub fn set_touch_button(on: bool) {
+    let value = if on {
+        TouchButton::On
+    } else {
+        TouchButton::Off
+    };
+    // (before the first read, `current` loads the file)
+    let mut running = current();
+    running.general.touch_button = value;
+    set_current(running);
+    update_in_background(move |c| c.general.touch_button = value);
+}
+
 /// The stored look choice (which design look, and the user's own).
 pub fn look_config() -> LookConfig {
     if let Some(c) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {

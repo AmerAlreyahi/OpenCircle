@@ -161,6 +161,9 @@ impl App {
                     None => shown,
                 }
             }
+            Message::Windows(windows::Msg::ToastAction) if self.windows.touch_undo_pending() => {
+                self.windows.touch_undo().map(Message::Windows)
+            }
             Message::Windows(windows::Msg::ToastAction) if self.rec_discard_pending() => {
                 self.record_discard_undo()
             }

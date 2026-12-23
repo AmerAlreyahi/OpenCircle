@@ -2860,6 +2860,12 @@ strings! {
         | "Un bouton flottant pour écrans tactiles et tablettes qui ouvre les outils d’OpenCircle"
         | "Eine schwebende Taste für Touch-Bildschirme und Tablets, die die Werkzeuge von OpenCircle öffnet"
         | "Um botão flutuante para telas sensíveis ao toque e tablets que abre as ferramentas do OpenCircle";
+    l_touch_off: "Touch button is off. Turn it on again in Settings > General"
+        | "زر اللمس متوقف. فعّله من جديد في الإعدادات > عام"
+        | "El botón táctil está desactivado. Actívalo de nuevo en Ajustes > General"
+        | "Bouton tactile désactivé. Réactivez-le dans Paramètres > Général"
+        | "Touch-Taste ist aus. Wieder einschalten unter Einstellungen > Allgemein"
+        | "Botão de toque desativado. Ative de novo em Configurações > Geral";
     l_themes_open_arrow: "Open Appearance →"
         | "فتح «المظهر» ←"
         | "Abrir Apariencia →"
