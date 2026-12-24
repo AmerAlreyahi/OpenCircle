@@ -2352,3 +2352,11 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   others, each preview clip's credit and licence, the Google non-affiliation line verbatim).
   About has no "Something not working? / Copy diagnostics / Report a problem" row (owner, 2026-12-16): reporting lives in
   the Settings sidebar's "Report a problem" only.
+- 1.0.2 fix release (owner, 2026-12-24): fixes for new users, before 1.1.0 "Glass and motion". Snip: ONE Ctrl+C over the outlined
+  area copies and closes (a click still opens the toolbar), also when the mouse has not moved since Snip opened. Translating a language into itself is a quiet line beside the pill, never the
+  error card. OpenRouter: "Start again" keeps the first tab valid; "Paste a code instead" finishes without the callback. The Windows app
+  carries its C runtime, and Microsoft's redistributable C++ DLLs for ONNX Runtime (SUPERSEDES "never bundled"); https trusts what
+  Windows trusts; the OCR files have a second source (OpenCircle-models `ocr-1`).
+- No GPUI (owner, 2026-12-24): OpenCircle stays on iced; rustyfiles' glass is taken as a technique (a Windows trial in 1.1.0). If glass
+  and motion are not smooth enough, iced's own GPU renderer is tried first.
+- Long capture both ways (owner, 2026-12-24, for 1.1.0; SUPERSEDES "scrolling back up: ignore"): rows above the start are added too.
