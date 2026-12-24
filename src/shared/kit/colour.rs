@@ -106,7 +106,10 @@ fn swatch_face<'a, Message: Clone + 'a>(
                         c().elevated_border,
                     )
                 };
-                let edge = if open { c().accent } else { edge };
+                // (no rings on glass: open, it stays filled)
+                let glass = super::glass::on();
+                let rest = if glass && open { Some(fill) } else { rest };
+                let edge = if open && !glass { c().accent } else { edge };
                 button::Style {
                     background: if hot { Some(fill) } else { rest }.map(Into::into),
                     border: Border::default().rounded(corner).width(1).color(edge),

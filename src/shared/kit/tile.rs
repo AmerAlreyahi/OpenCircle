@@ -141,7 +141,7 @@ pub fn plain(state: State, radius: f32, ink: Color, status: Status) -> button::S
             a: ink.a * 0.38,
             ..ink
         },
-        _ if state.on => super::glass::accent(),
+        _ if state.on => c().accent,
         _ if state.chosen || state.open || state.focused || hot => c().text,
         _ => ink,
     };

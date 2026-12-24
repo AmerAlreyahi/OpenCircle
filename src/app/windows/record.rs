@@ -524,7 +524,7 @@ impl Windows {
         self.thumb_at = Some(place.rect());
         let open = match platform::sys::effects::system_blur() {
             true => {
-                glass::set(Some(glass::Strength::DEFAULT));
+                glass::set(Some(glass::Pieces::Groups));
                 let dark = !crate::shared::kit::themes::current().light;
                 open.then(move |id| platform::windows::acrylic(id, dark).chain(Task::done(id)))
             }

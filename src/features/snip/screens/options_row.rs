@@ -383,6 +383,8 @@ pub(crate) fn own_groups_with<'a>(
 /// Between the floating row's groups: the room they keep to its tray's edge (the row then fits a
 /// 1280 px screen at XL in German).
 const ROW_SPACING: f32 = crate::shared::kit::tokens::widget_e::TRAY_PAD_Y;
+/// ... and what is left of it when the row is one piece of glass.
+const ROW_CLOSED: f32 = 4.0;
 
 /// Snip's options row (UX C4): the active tool's options, at once under its
 /// toolbar, built from this bar's own groups (and the shared blur lists) so
@@ -595,7 +597,13 @@ pub(crate) fn row_of(e: &Annotator) -> Option<El<'_>> {
         hairline(),
     ]);
     items.append(&mut g);
-    Some(dir::row(items).spacing(ROW_SPACING).align_y(Center).into())
+    Some(
+        dir::row(items)
+            // (in one piece a word still keeps off the chosen circle beside it)
+            .spacing(crate::shared::kit::glass::gap(ROW_SPACING).max(len(ROW_CLOSED)))
+            .align_y(Center)
+            .into(),
+    )
 }
 
 /// `annotate::style_swatches` with the picture cell's round corners (the CPU renderer does not

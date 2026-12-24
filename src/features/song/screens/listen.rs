@@ -19,7 +19,7 @@ use crate::shared::kit::button::{Kind, button, label};
 use crate::shared::kit::chip;
 use crate::shared::kit::icon::FONT;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::kit::surface::{Material, surface};
+use crate::shared::kit::surface::{Material, hanging, surface};
 use crate::shared::kit::text::{accent, error, sub, text as line};
 use crate::shared::kit::tokens::{Role, radius, size, space};
 
@@ -275,7 +275,7 @@ fn status<'a>(text_line: String) -> Element<'a, Msg> {
     let content = row![glyph, line(Role::NOTE, text_line).width(PILL_LINE), cancel]
         .spacing(PILL_GAP)
         .align_y(Center);
-    surface(Material::Tray, radius::FULL, content)
+    hanging(Material::Tray, radius::FULL, content)
         .padding(PILL_PAD)
         .into()
 }

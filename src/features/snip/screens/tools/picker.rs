@@ -17,7 +17,7 @@ use crate::shared::kit::divider;
 use crate::shared::kit::icon_button::{self, State};
 use crate::shared::kit::key_hint::Group;
 use crate::shared::kit::loupe::Loupe;
-use crate::shared::kit::surface::{Material, surface};
+use crate::shared::kit::surface::{Material, hanging};
 use crate::shared::kit::text::sub;
 use crate::shared::kit::tokens::{Role, radius, space};
 use crate::shared::kit::tooltip::{Why, hint};
@@ -118,7 +118,7 @@ pub fn toolbar<'a>(under: Option<[u8; 3]>, recent: &[[u8; 3]]) -> Element<'a, Ms
         .spacing(space::GAP)
         .padding([0.0, space::GAP])
         .align_y(iced::Center);
-    surface(
+    hanging(
         Material::Tray,
         radius::FULL,
         crate::shared::kit::surface::segment(row![line]),

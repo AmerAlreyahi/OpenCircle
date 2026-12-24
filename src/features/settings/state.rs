@@ -914,6 +914,9 @@ pub enum Message {
     /// What was typed in the live-interval field.
     LiveInterval(String),
     SelectStyle(SelectStyle),
+    /// Appearance: the widgets over the frozen screen are glass, and its button groups (G-02).
+    Glass(bool),
+    ButtonGroups(crate::shared::config::ButtonGroups),
     TouchButton(bool),
     /// ... and its size (A-02), `None` = Auto.
     TouchButtonSize(Option<crate::shared::config::WidgetSize>),
@@ -2301,6 +2304,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::WidgetSize(size) => state.draft.general.widget_size = size,
         Message::SelectStyle(v) => state.draft.selection.style = v,
+        Message::Glass(on) => state.draft.glass_effect = on,
+        Message::ButtonGroups(groups) => state.draft.appearance.button_groups = groups,
         Message::TouchButtonSize(size) => state.draft.general.touch_button_size = size,
         Message::TouchButton(on) => {
             state.draft.general.touch_button = match on {

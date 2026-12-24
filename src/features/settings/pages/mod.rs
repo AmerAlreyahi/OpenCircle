@@ -10,7 +10,7 @@ use crate::shared::app_language::S;
 
 pub mod about;
 pub(super) mod ai;
-mod appearance;
+pub(super) mod appearance;
 pub mod capture;
 mod custom;
 mod extensions;

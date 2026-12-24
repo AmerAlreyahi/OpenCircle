@@ -6,7 +6,7 @@ use iced::widget::{container, row};
 use iced::{Center, Element};
 
 use super::chip::dot;
-use super::surface::{Material, surface};
+use super::surface::Material;
 use super::text::{self as kit_text, font};
 use super::themes::c;
 use super::tokens::{Role, radius};
@@ -44,7 +44,7 @@ pub fn key_hint<'a, Message: 'a>(groups: &[Group<'a>]) -> Element<'a, Message> {
         };
         items.push(group);
     }
-    surface(
+    super::surface::hanging(
         Material::Tray,
         radius::FULL,
         row(items).spacing(8).align_y(Center),

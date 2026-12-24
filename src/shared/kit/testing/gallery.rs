@@ -197,14 +197,14 @@ fn surface_sheet() {
     sheet("surface", Size::new(240.0, 72.0), &rows);
 }
 
-/// Trays over a picture of ours, at both strengths (`off`: the solid tray).
+/// Trays over a picture of ours, their groups on veils and in one piece (`off`: the solid tray).
 #[test]
 fn glass_sheet() {
-    use super::super::glass::{self, Strength};
+    use super::super::glass::{self, Pieces};
     use iced::widget::{image, stack};
     use surface::{Join, segment, tray};
-    let size = Size::new(240.0, 72.0);
-    let bars: Vec<u8> = (0..240 * 72)
+    let size = Size::new(240.0, 96.0);
+    let bars: Vec<u8> = (0..240 * 96)
         .flat_map(|i| match (i % 240) / 40 {
             0 => [250, 250, 250, 255],
             1 => [20, 20, 24, 255],
@@ -214,40 +214,36 @@ fn glass_sheet() {
             _ => [50, 90, 220, 255],
         })
         .collect();
-    let picture = image::Handle::from_rgba(240, 72, bars);
+    let picture = image::Handle::from_rgba(240, 96, bars);
     let rows: Vec<_> = [
         ("off", None),
-        ("light", Some(Strength::Light)),
-        ("strong", Some(Strength::Strong)),
+        ("groups", Some(Pieces::Groups)),
+        ("one piece", Some(Pieces::One)),
     ]
     .into_iter()
-    .map(|(state, strength)| {
+    .map(|(state, pieces)| {
         let picture = picture.clone();
         row(state, Act::Rest, move |ar| {
-            glass::set(strength);
-            let line = super::super::text::text(Role::CONTROL, s(ar, "Copy text", "نسخ النص"));
-            let bar = tray(
-                false,
-                radius::FULL,
-                Join::None,
-                segment(container(line).padding([6, 14])),
-            )
-            .padding(6);
+            glass::set(pieces);
+            let word = |en, a| super::super::text::text(Role::CONTROL, s(ar, en, a));
+            let bar = || {
+                let words = [word("Copy text", "نسخ النص"), word("Save", "حفظ")];
+                let groups = words.map(|w| segment(container(w).padding([6, 12])).into());
+                let line = super::super::dir::row(groups).spacing(glass::gap(6.0));
+                tray(false, radius::FULL, Join::None, line).padding(6)
+            };
             let under = glass::Backdrop {
                 window: iced::window::Id::unique(),
-                picture: picture.clone(),
-                at: iced::Rectangle::with_size(size),
+                pictures: vec![(picture.clone(), iced::Rectangle::with_size(size))],
                 scale: 1.0,
                 dim: 0.0,
                 clear: None,
+                glow: None,
             };
-            let bar = container(bar).center(Fill);
             // (the cell has a 16 px margin: over it, the picture starts where the cell does)
-            let shown = image(picture.clone()).width(240).height(72);
-            let view = stack![
-                iced::widget::pin(shown).position(Point::new(-16.0, 0.0)),
-                bar
-            ];
+            let shown = image(picture.clone()).width(240).height(96);
+            let shown = iced::widget::pin(shown).position(Point::new(-16.0, 0.0));
+            let view = glass::build(|| stack![shown, container(bar()).center(Fill)]);
             glass::behind(under, view.width(Fill).height(Fill).into())
         })
     })

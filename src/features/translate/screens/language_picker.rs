@@ -22,6 +22,7 @@ use crate::shared::app_language::{Lang, RLM, S, tr};
 use crate::shared::kit::dir;
 use crate::shared::kit::divider::divider;
 use crate::shared::kit::field;
+use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::{Icon, icon};
 use crate::shared::kit::option_list::{self, Look, choice, group, keyed, needs_ai, opener};
 use crate::shared::kit::scroll;
@@ -78,7 +79,7 @@ pub mod scaled {
     }
     pub fn pill() -> Size {
         Size::new(
-            2.0 * pad() + seg_extra() + width() + len(space::GAP) + slot(),
+            2.0 * pad() + seg_extra() + width() + gap(len(space::GAP)) + slot(),
             chip().height + 2.0 * len(widget_e::ROOM) + 2.0 * pad(),
         )
     }
@@ -520,7 +521,7 @@ impl Picker {
         let chips: Element<'a, M> =
             crate::shared::kit::surface::segment(self.chips().map(map)).into();
         let line = dir::row([chips, tail])
-            .spacing(len(space::GAP))
+            .spacing(gap(len(space::GAP)))
             .align_y(Center);
         tray(false, radius::FULL, Join::None, line)
             .padding(scaled::pad())
@@ -535,7 +536,7 @@ impl Picker {
         let rtl = dir::rtl();
         let (start, end) = match rtl {
             true => (
-                scaled::pad() + scaled::slot() + len(space::GAP),
+                scaled::pad() + scaled::slot() + gap(len(space::GAP)),
                 scaled::pill().width - scaled::pad(),
             ),
             false => (scaled::pad(), scaled::pad() + CHIPS_SEG),

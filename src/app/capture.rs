@@ -374,7 +374,7 @@ impl App {
         self.o.bar_now = None;
         self.o.bar_glide = None;
         motion::refresh();
-        glass::set(glass_wanted(cfg.glass_effect));
+        crate::shared::theme::apply_glass(&cfg);
         self.o.behaviour = cfg.selection;
         self.o.bar_keys = BarKeys::of(&cfg);
         self.o.labs = cfg.labs;
@@ -730,16 +730,6 @@ impl App {
         crate::shared::platform::sys::mem::trim_heap_soon();
         chat.chain(window::close(self.overlay))
     }
-}
-
-/// The glass the overlay's widgets are drawn with (`None`: solid): the config's switch, unless the
-/// system asks for plain surfaces.
-fn glass_wanted(on: bool) -> Option<glass::Strength> {
-    use crate::shared::platform::sys::effects;
-    (on && !effects::plain()).then(|| match effects::light_glass() {
-        true => glass::Strength::Light,
-        false => glass::Strength::DEFAULT,
-    })
 }
 
 /// How long a grab waits for the screen to redraw without our windows: the

@@ -18,7 +18,7 @@ use crate::shared::kit::dir;
 use crate::shared::kit::icon_button::{State, pill_icon, quiet_close};
 use crate::shared::kit::markdown;
 use crate::shared::kit::panel_frame::{self as frame, Header};
-use crate::shared::kit::surface::{Material, segment_row, surface};
+use crate::shared::kit::surface::{Material, hanging, segment_row};
 use crate::shared::kit::text::{self, muted, text as label};
 use crate::shared::kit::themes::c;
 use crate::shared::kit::tokens::{Role, radius};
@@ -302,7 +302,7 @@ impl Session {
             stack![pin(opaque(self.picker.pill(Msg::Picker, self.tail()))).position(at)];
         if status.is_some() || then.is_some() {
             let line = dir::row([status.map(|s| note(s).into()), then].into_iter().flatten());
-            let tag = surface(
+            let tag = hanging(
                 Material::Widget,
                 half(radius::FULL),
                 line.spacing(len(TAG_SPACING)).align_y(Center),

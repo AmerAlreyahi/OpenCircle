@@ -32,6 +32,8 @@ pub enum Material {
     Stage,
     /// The Studio's canvas behind the picture (`themes::canvas`, divider edge).
     Canvas,
+    /// An open list or menu (`dropdown`, rim edge).
+    Menu,
     /// Style E floating-widget recessed outer tray (`track`, rim edge).
     Tray,
     /// A quiet chip on a window (the Studio rail's group tiles): the faint `track_glass` tint, no edge.
@@ -42,6 +44,9 @@ pub enum Material {
 
 /// Subtle edge around a raised segment on a recessed tray (no CSS shadow on the CPU renderer).
 pub(crate) fn segment_edge() -> Color {
+    if glass::on() {
+        return Color::TRANSPARENT; // (glass has no edges)
+    }
     match themes::current().light {
         true => c().elevated_border,
         false => c().divider,
@@ -81,6 +86,7 @@ fn corners<'a, Message: 'a>(
             Material::Stage => (c().canvas_dark, c().divider),
             Material::Canvas => (themes::canvas(), c().divider),
             Material::Widget => (c().widget, c().rim),
+            Material::Menu => (c().dropdown, c().rim),
             Material::Tile => (tile::veil(), c().rim),
             Material::Held => (c().widget, c().accent),
             Material::Tray => (c().track, c().rim),
@@ -89,7 +95,9 @@ fn corners<'a, Message: 'a>(
         };
         // (a tray that may be glass, `Tray`)
         let (fill, edge) = match material {
-            Material::Tray | Material::TrayHeld => glass::tray_fill(fill, edge),
+            Material::Tray | Material::TrayHeld | Material::Widget | Material::Menu => {
+                glass::tray_look(fill, edge)
+            }
             _ => (fill, edge),
         };
         container::Style {
@@ -138,7 +146,6 @@ pub fn centred_pad_y(bar_h: f32, inner: f32) -> f32 {
 pub struct Tray<'a, Message> {
     body: Container<'a, Message>,
     corners: [f32; 4],
-    held: bool,
 }
 
 impl<'a, Message: 'a> Tray<'a, Message> {
@@ -168,8 +175,18 @@ impl<'a, Message: 'a> Tray<'a, Message> {
         self
     }
 
+    pub fn max_height(mut self, height: f32) -> Self {
+        self.body = self.body.max_height(height);
+        self
+    }
+
     pub fn max_width(mut self, width: f32) -> Self {
         self.body = self.body.max_width(width);
+        self
+    }
+
+    pub fn align_x(mut self, align: impl Into<iced::alignment::Horizontal>) -> Self {
+        self.body = self.body.align_x(align);
         self
     }
 
@@ -181,11 +198,7 @@ impl<'a, Message: 'a> Tray<'a, Message> {
 
 impl<'a, Message: 'a> From<Tray<'a, Message>> for Element<'a, Message> {
     fn from(tray: Tray<'a, Message>) -> Self {
-        let edge = match tray.held {
-            true => || c().accent,
-            false => || c().rim,
-        };
-        glass::tray(tray.body.into(), rounded(tray.corners), edge)
+        glass::tray(tray.body.into(), rounded(tray.corners))
     }
 }
 
@@ -210,7 +223,19 @@ pub fn tray<'a, Message: 'a>(
     Tray {
         body: corners(material, c, content),
         corners: c,
-        held,
+    }
+}
+
+/// A menu, a card or a pill on `material` (`Tray`, `Widget` or `Menu`) that hangs over our own picture:
+/// glass there like a `tray`, solid elsewhere.
+pub fn hanging<'a, Message: 'a>(
+    material: Material,
+    radius: f32,
+    content: impl Into<Element<'a, Message>>,
+) -> Tray<'a, Message> {
+    Tray {
+        body: surface(material, radius, content),
+        corners: [radius; 4],
     }
 }
 
@@ -246,7 +271,7 @@ pub fn segment_card<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Container<'a, Message> {
     container(content).style(move |_| container::Style {
-        background: Some(glass::group_fill(c().widget).into()),
+        background: Some(c().widget.into()),
         border: Border::default()
             .rounded(half(corner))
             .width(len(1.0))
@@ -300,11 +325,9 @@ pub fn pin_frame<'a, Message: 'a>(
 
 /// A tooltip's pill (`tooltip::hint`, `tooltip::cut`): the solid `widget` pill
 /// every window's tooltip keeps (Settings, the Studio), not the style E tray.
-pub(crate) fn tooltip_pill<'a, Message: 'a>(
-    label: impl IntoFragment<'a>,
-) -> Container<'a, Message> {
+pub(crate) fn tooltip_pill<'a, Message: 'a>(label: impl IntoFragment<'a>) -> Tray<'a, Message> {
     let line = super::text::text(Role::NOTE, label);
-    surface(Material::Widget, radius::FULL, line).padding(hint_pad())
+    hanging(Material::Widget, radius::FULL, line).padding(hint_pad())
 }
 
 #[cfg(test)]

@@ -32,9 +32,9 @@ pub(crate) mod capture;
 /// Frames as the window draws them (damage), and the animations' timing.
 #[cfg(test)]
 pub(crate) mod frame_times;
-/// Glass (G-02): what a dragged widget draws, the owner's sheets and the timings.
+/// Glass over the overlay (G-02): its golden images, a drag, the sheets and the timings.
 #[cfg(test)]
-mod glass_trial;
+mod glass_tests;
 pub(crate) mod monitors;
 pub(crate) mod offscreen;
 pub(crate) mod screens;

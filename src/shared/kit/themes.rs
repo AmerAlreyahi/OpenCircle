@@ -8,6 +8,9 @@ use std::cell::Cell;
 
 use iced::Color;
 
+use super::colour::mix;
+use super::glass::{Pieces, least, over};
+
 pub struct Theme {
     pub id: &'static str,
     pub name: &'static str,
@@ -74,6 +77,18 @@ pub fn set(theme: &'static Theme) {
     CURRENT.set(theme);
 }
 
+/// `f` with `theme` in use, then the one before (also after a panic).
+pub fn scoped<T>(theme: &'static Theme, f: impl FnOnce() -> T) -> T {
+    struct Back(&'static Theme);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            CURRENT.set(self.0);
+        }
+    }
+    let _back = Back(CURRENT.replace(theme));
+    f()
+}
+
 /// The colours of the theme in use (what the components draw with).
 pub fn c() -> &'static Colours {
     &current().c
@@ -131,6 +146,162 @@ pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static T
         .into_iter()
         .find(|t| t.id == id && t.light == light_mode)
         .unwrap_or(fallback)
+}
+
+// ---- a theme's glass colours (`kit::glass`) ----
+
+/// The contrast of the text on a glass theme's chosen fill: deep enough to stand out from the brightest glass, too.
+const CHOSEN_READS: f32 = 5.6;
+/// The tint of `theme`'s glass: its own surface tone turned up until it shows (a dark theme's
+/// widget colour brighter, a light one's stronger), with a breath of its accent. Every theme's is
+/// told from every other's, also over black and white (a test).
+pub(super) fn tint_of(theme: &Theme) -> Color {
+    let c = &theme.c;
+    let to = |f: &dyn Fn(f32) -> f32, c: Color| {
+        let f = |v: f32| f(v).clamp(0.0, 1.0);
+        Color::from_rgb(f(c.r), f(c.g), f(c.b))
+    };
+    match theme.light {
+        true => {
+            let base = mix(c.track, c.widget, 0.5);
+            let grey = grey_of(base);
+            mix(to(&|v| grey + (v - grey) * 3.0, base), c.accent, 0.024)
+        }
+        false => {
+            let spread = |c: Color| c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b);
+            let tone = to(&|v| v * 2.8, c.widget);
+            // (the greyer the surface, the more of the accent: Titanium's gold, Graphite's slate)
+            let grey = (1.0 - spread(tone) / 0.3).max(0.0);
+            let tone = mix(tone, c.accent, 0.05 + 0.12 * grey);
+            // how colourful it is, evened: a loud tone (Sapphire's) calmer, so charcoal, slate
+            // and blue stay three things
+            let own = spread(tone).max(0.001);
+            let even = (0.39 * (1.0 - (-(own / 0.30).powi(2)).exp())).max(own * 0.75);
+            let even = even.min(0.36);
+            let grey = grey_of(tone);
+            to(&|v| grey + (v - grey) * even / own, tone)
+        }
+    }
+}
+
+pub(super) fn grey_of(c: Color) -> f32 {
+    0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+}
+
+/// The tone that makes text read on `theme`'s glass: a dark theme's deepest, a light one's lightest.
+pub(super) fn deep(theme: &Theme) -> Color {
+    let own = THEMES.into_iter().find(|t| t.id == theme.id);
+    own.map_or(
+        theme.c.track,
+        |t| if t.light { t.c.widget } else { t.c.track },
+    )
+}
+
+pub(super) fn glass_of(theme: &Theme, pieces: Pieces) -> Theme {
+    let c = &theme.c;
+    let light = theme.light;
+    let well = match light {
+        true => Color {
+            a: 0.42,
+            ..c.widget
+        },
+        false => Color {
+            a: 0.085,
+            ..mix(tint_of(theme), Color::WHITE, 0.7)
+        },
+    };
+    let veil = match pieces {
+        Pieces::Groups => well,
+        Pieces::One => Color::TRANSPARENT,
+    };
+    let text = match light {
+        true => c.text,
+        false => mix(c.text, Color::WHITE, 0.6),
+    };
+    let quiet = match light {
+        true => mix(c.text, c.widget, 0.10),
+        false => mix(c.text, Color::WHITE, 0.4),
+    };
+    // the chosen fill: the theme's raised tone turned up, with some of its accent; as deep as the
+    // text on it needs
+    let chosen = match light {
+        true => mix(c.widget, c.accent, 0.27),
+        false => {
+            let top = c.elevated.r.max(c.elevated.g).max(c.elevated.b);
+            let k = (190.0 / 255.0) / top.max(0.01);
+            let up = |v: f32| (v * k).min(1.0);
+            let raised = Color::from_rgb(up(c.elevated.r), up(c.elevated.g), up(c.elevated.b));
+            // (a grey theme's raised tone says nothing: there the accent does)
+            let low = raised.r.min(raised.g).min(raised.b) / (190.0 / 255.0);
+            let chosen = mix(raised, mix(c.accent, c.elevated, 0.5), low);
+            // (slate on slate would not say "chosen": at least this colourful)
+            let top = chosen.r.max(chosen.g).max(chosen.b);
+            let spread = (top - chosen.r.min(chosen.g).min(chosen.b)).max(0.001);
+            let (grey, k) = (grey_of(chosen), (0.27 / spread).max(1.0));
+            let vivid = |v: f32| (grey + (v - grey) * k).clamp(0.0, 1.0);
+            let chosen = Color::from_rgb(vivid(chosen.r), vivid(chosen.g), vivid(chosen.b));
+            // (over the brightest glass there is, a little of it showing through)
+            let brightest = Color::from_rgb(0.47, 0.47, 0.47);
+            let dark = |a: f32| Color {
+                a: 0.90,
+                ..mix(chosen, Color::BLACK, a)
+            };
+            let a = least(|a| contrast(text, over(dark(a), brightest)) >= CHOSEN_READS);
+            dark(a)
+        }
+    };
+    let chosen = Color {
+        a: if light { 0.95 } else { 0.90 },
+        ..chosen
+    };
+    let accent = match light {
+        true => mix(c.accent, c.text, 0.10),
+        false => c.accent,
+    };
+    let ink = |a: f32| Color { a, ..text };
+    Theme {
+        id: theme.id,
+        name: theme.name,
+        desc: theme.desc,
+        // (see `light_mode`)
+        light: false,
+        swatch: theme.swatch,
+        c: Colours {
+            widget: veil,
+            dropdown: Color::TRANSPARENT,
+            // rails and wells on glass
+            track: ink(0.14),
+            // (a field's well: there in one piece, too)
+            track_glass: well,
+            elevated: chosen,
+            elevated_hover: Color { a: 1.0, ..chosen },
+            elevated_hi: Color::TRANSPARENT,
+            elevated_border: Color::TRANSPARENT,
+            card_ring: None,
+            rim: Color::TRANSPARENT,
+            divider: ink(0.14),
+            // (the kit doubles it under the pointer; as bright as the glass it lies on)
+            hover: Color {
+                a: if light { 0.30 } else { 0.22 },
+                ..chosen
+            },
+            keycap: ink(0.12),
+            keycap_border: Color::TRANSPARENT,
+            text,
+            text_sub: quiet,
+            text_muted: quiet,
+            accent,
+            // "on" lies in a well, so its accent ink reads
+            accent_soft: match light {
+                true => Color {
+                    a: 0.60,
+                    ..c.widget
+                },
+                false => Color { a: 0.45, ..c.track },
+            },
+            ..*c
+        },
+    }
 }
 
 pub const OBSIDIAN: Theme = Theme {

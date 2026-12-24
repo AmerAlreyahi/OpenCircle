@@ -235,6 +235,23 @@ impl SnipToolbar {
         )
     }
 
+    /// The area's pictures as the canvas lays them over the frozen frame (its marks are in them),
+    /// and where, logical px; none while nothing is on it.
+    pub fn marked_pictures(&self) -> Vec<(iced::widget::image::Handle, Rectangle)> {
+        let e = &self.annotator;
+        if e.bare() || e.capturing {
+            return Vec::new();
+        }
+        let (area, view) = (self.canvas_rect(), e.doc.view());
+        let edits = e.base_deltas.iter().map(|(r, picture)| {
+            let at = area.position() + iced::Vector::new(r.x - view.x, r.y - view.y) * e.zoom;
+            (picture.clone(), Rectangle::new(at, r.size() * e.zoom))
+        });
+        std::iter::once((e.base.clone(), area))
+            .chain(edits)
+            .collect()
+    }
+
     /// The toolbar's size (the same in every state)...
     pub fn toolbar_size() -> Size {
         toolbar::size()

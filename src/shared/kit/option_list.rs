@@ -13,14 +13,14 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Shell, mouse};
 use iced::keyboard::key::Named;
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Border, Center, Element, Fill, Padding};
+use iced::{Border, Center, Color, Element, Fill, Padding};
 
 use super::button::faded;
 use super::chip::badge as tag;
 use super::divider::divider;
 use super::glass;
 use super::icon::{Icon, icon};
-use super::surface::{Material, surface};
+use super::surface::{Material, Tray, hanging, surface};
 use super::text::font;
 use super::themes::c;
 use super::tokens::{Role, radius, size, space, widget_e};
@@ -80,12 +80,16 @@ pub fn opener<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = open || tile::hot(status);
                 let (fill, colour) = match (accent, hot) {
-                    (true, false) => (tile::tint(), glass::accent()),
-                    (true, true) => (tile::tint_hover(), glass::accent()),
+                    // (glass: the target is the chosen one, the other bare on its group)
+                    (true, false) if glass::on() => (tile::chosen(), c().text),
+                    (true, true) if glass::on() => (tile::chosen_hover(), c().text),
+                    (true, false) => (tile::tint(), c().accent),
+                    (true, true) => (tile::tint_hover(), c().accent),
+                    (false, false) if glass::on() => (Color::TRANSPARENT, c().text),
                     (false, false) => (tile::veil(), c().text),
                     (false, true) => (tile::hover(), c().text),
                 };
-                let ring = match open {
+                let ring = match open && !glass::on() {
                     true => Border::default()
                         .rounded(half(radius::FULL))
                         .width(len(1.5))
@@ -107,17 +111,8 @@ pub fn opener<'a, Message: Clone + 'a>(
 
 /// An open list's frame (the dropdown's menu, the language lists): the
 /// `dropdown` material, a `rim` edge, radius 14.
-pub fn frame<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-) -> iced::widget::Container<'a, Message> {
-    container(content).style(|_| container::Style {
-        background: Some(c().dropdown.into()),
-        border: Border::default()
-            .rounded(half(radius::DROPDOWN))
-            .width(len(1.0))
-            .color(c().rim),
-        ..container::Style::default()
-    })
+pub fn frame<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Tray<'a, Message> {
+    hanging(Material::Menu, radius::DROPDOWN, content)
 }
 
 /// How a `choice` row shows.
@@ -495,7 +490,7 @@ pub fn menu_width<'a, Message: 'a>(
     width: f32,
     items: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    surface(Material::Widget, radius::MENU, column(items))
+    hanging(Material::Widget, radius::MENU, column(items))
         .padding(MENU_PAD)
         .width(width)
         .into()

@@ -35,13 +35,13 @@ pub fn input<'a, Message: Clone + 'a>(
         .line_height(1.5)
         .padding([len(6.0), len(11.0)])
         .style(move |_, status| text_input::Style {
-            background: c().track.into(),
+            background: super::glass::well(c().track).into(),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
                 .color(match status {
                     _ if invalid => fixed::DANGER,
-                    text_input::Status::Focused { .. } => c().accent,
+                    text_input::Status::Focused { .. } if !super::glass::on() => c().accent,
                     _ => c().rim,
                 }),
             icon: c().text_sub,
@@ -94,12 +94,12 @@ pub fn field<'a, Message: Clone + 'a>(
         .padding([len(4.0), len(8.0)])
         .on_submit(on_submit)
         .style(|_, status| text_input::Style {
-            background: c().track.into(),
+            background: super::glass::well(c().track).into(),
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
                 .color(match status {
-                    text_input::Status::Focused { .. } => c().accent,
+                    text_input::Status::Focused { .. } if !super::glass::on() => c().accent,
                     _ => c().rim,
                 }),
             icon: c().text_sub,
@@ -164,13 +164,17 @@ pub fn slots<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let on = focused || matches!(status, text_input::Status::Focused { .. });
             text_input::Style {
-                background: super::glass::group_fill(c().widget).into(),
+                background: c().widget.into(),
                 border: Border::default()
                     .rounded(half(radius::FULL))
                     .width(len(1.0))
-                    .color(if on { c().accent } else { c().rim }),
+                    // (no edges on glass: the caret says it is on)
+                    .color(match on && !super::glass::on() {
+                        true => c().accent,
+                        false => c().rim,
+                    }),
                 icon: c().text_sub,
-                placeholder: super::glass::muted(),
+                placeholder: c().text_muted,
                 value: c().text,
                 selection: tile::tint(),
             }

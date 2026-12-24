@@ -6,8 +6,8 @@
 use std::cell::Cell;
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree};
-use iced::advanced::{Clipboard, Overlay, Shell, overlay, renderer};
+use iced::advanced::widget::Tree;
+use iced::advanced::{Clipboard, Shell, overlay, renderer};
 use iced::{Element, mouse};
 
 use super::wrap;
@@ -64,6 +64,9 @@ pub fn drawn<'a, M: 'a>(percent: u32, content: Element<'a, M>) -> Element<'a, M>
 }
 
 struct Scaled(u32);
+
+#[derive(Clone)]
+struct Percent(u32);
 
 impl<M> wrap::Hook<M> for Scaled {
     fn layout(
@@ -134,77 +137,13 @@ impl<M> wrap::Hook<M> for Scaled {
     where
         M: 'b,
     {
-        overlay::Element::new(Box::new(ScaledOverlay(self.0, overlay)))
+        wrap::overlay_in(Percent(self.0), overlay)
     }
 }
 
-/// An overlay drawn in the widget's scale (iced draws overlays apart from their widget).
-struct ScaledOverlay<'b, M>(u32, overlay::Element<'b, M, iced::Theme, iced::Renderer>);
-
-impl<'b, M: 'b> Overlay<M, iced::Theme, iced::Renderer> for ScaledOverlay<'b, M> {
-    fn layout(&mut self, renderer: &iced::Renderer, bounds: iced::Size) -> layout::Node {
-        scoped(self.0, || self.1.as_overlay_mut().layout(renderer, bounds))
-    }
-    fn draw(
-        &self,
-        renderer: &mut iced::Renderer,
-        theme: &iced::Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-    ) {
-        scoped(self.0, || {
-            self.1
-                .as_overlay()
-                .draw(renderer, theme, style, layout, cursor)
-        });
-    }
-    fn operate(
-        &mut self,
-        layout: Layout<'_>,
-        renderer: &iced::Renderer,
-        operation: &mut dyn Operation,
-    ) {
-        self.1.as_overlay_mut().operate(layout, renderer, operation);
-    }
-    fn update(
-        &mut self,
-        event: &iced::Event,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-        clipboard: &mut dyn Clipboard,
-        shell: &mut Shell<'_, M>,
-    ) {
-        scoped(self.0, || {
-            self.1
-                .as_overlay_mut()
-                .update(event, layout, cursor, renderer, clipboard, shell)
-        });
-    }
-    fn mouse_interaction(
-        &self,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        renderer: &iced::Renderer,
-    ) -> mouse::Interaction {
-        self.1
-            .as_overlay()
-            .mouse_interaction(layout, cursor, renderer)
-    }
-    fn overlay<'a>(
-        &'a mut self,
-        layout: Layout<'a>,
-        renderer: &iced::Renderer,
-    ) -> Option<overlay::Element<'a, M, iced::Theme, iced::Renderer>> {
-        let percent = self.0;
-        let nested = self.1.as_overlay_mut().overlay(layout, renderer)?;
-        Some(overlay::Element::new(Box::new(ScaledOverlay(
-            percent, nested,
-        ))))
-    }
-    fn index(&self) -> f32 {
-        self.1.as_overlay().index()
+impl wrap::Scope for Percent {
+    fn run<T>(&self, f: impl FnOnce() -> T) -> T {
+        scoped(self.0, f)
     }
 }
 

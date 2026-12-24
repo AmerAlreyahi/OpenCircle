@@ -10,6 +10,7 @@ use crate::features::settings::labs::BarButton;
 use crate::features::{text_reading::text, translate};
 use crate::shared::app_language::{self, Lang, tr};
 use crate::shared::config::BarAnchor;
+use crate::shared::kit::glass::gap;
 use crate::shared::kit::scale::len;
 use crate::shared::kit::tokens::{Role, size, space, widget_e};
 use crate::shared::kit::{field, grip, text as kit_text};
@@ -123,7 +124,7 @@ fn fixed(pills: [f32; 3], bubbles: f32) -> f32 {
     let seg = 2.0 * len(widget_e::ROOM);
     let pills = seg + pills.iter().sum::<f32>() + 2.0 * len(PILL_GAP);
     let icons = seg + bubbles * len(BUBBLE) + len(widget_e::QUIET_X) + bubbles * len(PILL_GAP);
-    2.0 * len(PAD) + len(HANDLE) + 3.0 * len(SPACING) + pills + icons
+    2.0 * len(PAD) + len(HANDLE) + 3.0 * gap(len(SPACING)) + pills + icons
 }
 
 /// The pills' widths when labelled, at the Widget size: `PILLS`, or as wide as the language's

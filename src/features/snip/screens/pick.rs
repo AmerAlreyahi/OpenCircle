@@ -28,7 +28,7 @@ use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button::{self, State, icon_button};
 use crate::shared::kit::key_hint::{self, key_hint};
 use crate::shared::kit::loupe::Loupe;
-use crate::shared::kit::surface::{self, Material, surface};
+use crate::shared::kit::surface::{self, Material};
 use crate::shared::kit::text::{sub, text};
 use crate::shared::kit::tokens::{Role, radius, space};
 use crate::shared::kit::tooltip::tip;
@@ -939,7 +939,7 @@ impl Snip {
             .padding([0.0, space::GAP])
             .align_y(Center);
             top = top.push(
-                surface(
+                surface::hanging(
                     Material::Tray,
                     radius::FULL,
                     crate::shared::kit::surface::segment(strip),
@@ -989,7 +989,7 @@ impl Snip {
             .align_y(Center);
         // Exactly the window's size when it is only this pill (`windows::cut` shapes the
         // window to it); over the frame (Wayland) it is the same flat pill, centred.
-        let pill = surface(Material::Tray, PILL_RADIUS, bar)
+        let pill = surface::hanging(Material::Tray, PILL_RADIUS, bar)
             .width(PILL.width)
             .height(PILL.height)
             .align_x(Center)

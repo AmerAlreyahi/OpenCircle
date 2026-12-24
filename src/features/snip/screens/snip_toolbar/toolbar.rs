@@ -21,6 +21,7 @@ use crate::features::snip::screens::long_capture;
 use crate::features::snip::snip_more::{self, Read, Row};
 use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::dir;
+use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button::{self, State};
 use crate::shared::kit::surface::{self, Join, segment_row, tray};
@@ -108,7 +109,7 @@ pub fn size_for(e: &Annotator) -> Size {
 fn sized(primary: bool) -> Size {
     let groups = group_widths(primary);
     let line = groups.iter().map(|g| seg_width(g)).sum::<f32>()
-        + len(space::GAP) * (groups.len() - 1) as f32;
+        + gap(len(space::GAP)) * (groups.len() - 1) as f32;
     Size::new(
         line + 2.0 * len(widget_e::TRAY_PAD_X),
         len(bar::SNIP_HEIGHT),
@@ -511,16 +512,14 @@ pub fn view_at(
     let above = side == tooltip::Position::Top;
     let panel = panel.map(|(panel, left)| {
         let panel = scale::drawn(panel);
-        iced::widget::float(panel)
-            .translate(move |laid, screen| {
-                let y = match above {
-                    true => bar.y - len(POPOVER_GAP) - laid.height,
-                    false => bar.y + bar.height + len(POPOVER_GAP),
-                };
-                let at = Rectangle::new(Point::new(bar.x + left, y), laid.size());
-                at.position() - laid.position() + place_popover(at, bar.height, screen)
-            })
-            .into()
+        crate::shared::kit::glass::moved(panel, move |laid, screen| {
+            let y = match above {
+                true => bar.y - len(POPOVER_GAP) - laid.height,
+                false => bar.y + bar.height + len(POPOVER_GAP),
+            };
+            let at = Rectangle::new(Point::new(bar.x + left, y), laid.size());
+            at.position() - laid.position() + place_popover(at, bar.height, screen)
+        })
     });
     (toolbar, panel)
 }
@@ -724,7 +723,7 @@ fn build(
     ]);
 
     let segments = dir::row([seg_lead, seg_tools, seg_more, seg_actions])
-        .spacing(len(space::GAP))
+        .spacing(gap(len(space::GAP)))
         .align_y(iced::Center);
     let toolbar = tray(e.held, radius::FULL, join, segments)
         .padding([
@@ -784,7 +783,7 @@ fn centred_on(e: &Annotator, (seg, item): (usize, usize), width: f32) -> (f32, f
     let groups = group_widths(steps_on(e));
     let mut x = len(widget_e::TRAY_PAD_X);
     for g in &groups[..seg] {
-        x += seg_width(g) + len(space::GAP);
+        x += seg_width(g) + gap(len(space::GAP));
     }
     x += len(widget_e::ROOM);
     let items = &groups[seg];

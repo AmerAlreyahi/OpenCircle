@@ -16,6 +16,7 @@ use crate::features::{
     text_reading::text,
 };
 use crate::shared::app_language::{S, fmt, tr};
+use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button::{self, pill_icon, quiet_close};
 use crate::shared::kit::scale::len;
@@ -207,7 +208,7 @@ impl App {
         ));
         let icons = segment_row(icons);
         let row = crate::dir_row![grip::grip(Message::BarGrab), field, pills, icons]
-            .spacing(len(bar::SPACING))
+            .spacing(gap(len(bar::SPACING)))
             .align_y(iced::Center);
         let shape = tray(self.o.bar_drag.is_some(), radius::FULL, Join::None, row)
             .padding([
