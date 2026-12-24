@@ -88,30 +88,30 @@ fn button_stop<'a, Message: Clone + 'a>(
     use iced_button::Status;
     let hot = |status| matches!(status, Status::Hovered | Status::Pressed);
     let enabled = on_press.is_some();
-    let b = match kind.fill() {
-        // `brightness(1.1)` on hover; `scale(.99)` while pressed, drawn as a 2 px
-        // edge of the window's colour taking the fill in (.99 of 370 px)
-        Some(fill) => iced_button(container(content).center(Fill))
-            .width(Fill)
-            .height(size::CTA_H)
-            .padding(0)
-            .style(move |_, status| iced_button::Style {
-                // dimmed when off (the design has none); a status not yet
-                // known (before the first redraw) counts as at rest
-                background: Some(Background::Color(match status {
-                    _ if !enabled => faded(fill, 0.45),
-                    Status::Hovered | Status::Pressed => brighter(fill),
-                    _ => fill,
-                })),
-                text_color: super::themes::on(fill),
-                border: Border::default()
-                    .rounded(radius::CARD)
-                    .width(if status == Status::Pressed { 2 } else { 0 })
-                    .color(c().bg),
-                ..iced_button::Style::default()
-            }),
-        None if kind == Kind::Elevated => {
-            iced_button(content)
+    let b =
+        match kind.fill() {
+            // `brightness(1.1)` on hover; `scale(.99)` while pressed, drawn as a 2 px
+            // edge of the window's colour taking the fill in (.99 of 370 px)
+            Some(fill) => super::tile::button(container(content).center(Fill))
+                .width(Fill)
+                .height(size::CTA_H)
+                .padding(0)
+                .style(move |_, status| iced_button::Style {
+                    // dimmed when off (the design has none); a status not yet
+                    // known (before the first redraw) counts as at rest
+                    background: Some(Background::Color(match status {
+                        _ if !enabled => faded(fill, 0.45),
+                        Status::Hovered | Status::Pressed => brighter(fill),
+                        _ => fill,
+                    })),
+                    text_color: super::themes::on(fill),
+                    border: Border::default()
+                        .rounded(radius::CARD)
+                        .width(if status == Status::Pressed { 2 } else { 0 })
+                        .color(c().bg),
+                    ..iced_button::Style::default()
+                }),
+            None if kind == Kind::Elevated => super::tile::button(content)
                 .padding([4.0, 8.0])
                 .style(move |_, status| {
                     let (bg, fg) = elevated_colours(hot(status), enabled);
@@ -121,20 +121,19 @@ fn button_stop<'a, Message: Clone + 'a>(
                         border: Border::default().rounded(corner),
                         ..iced_button::Style::default()
                     }
-                })
-        }
-        None => iced_button(content)
-            .padding(0)
-            .style(move |_, status| iced_button::Style {
-                text_color: match status {
-                    _ if !enabled => c().text_muted,
-                    Status::Hovered | Status::Pressed if kind == Kind::Remove => fixed::DANGER,
-                    Status::Hovered | Status::Pressed => c().text,
-                    _ => c().text_sub,
-                },
-                ..iced_button::Style::default()
-            }),
-    };
+                }),
+            None => super::tile::button(content)
+                .padding(0)
+                .style(move |_, status| iced_button::Style {
+                    text_color: match status {
+                        _ if !enabled => c().text_muted,
+                        Status::Hovered | Status::Pressed if kind == Kind::Remove => fixed::DANGER,
+                        Status::Hovered | Status::Pressed => c().text,
+                        _ => c().text_sub,
+                    },
+                    ..iced_button::Style::default()
+                }),
+        };
     match kind.fill() {
         Some(fill) => super::focus::press(b, radius::CARD, on_press).on_fill(fill),
         None => super::focus::press(b, corner, on_press),
@@ -150,7 +149,7 @@ pub fn fill<'a, Message: Clone + 'a>(
     use iced_button::Status;
     let enabled = on_press.is_some();
     super::focus::press(
-        iced_button(container(content).center_x(Fill))
+        super::tile::button(container(content).center_x(Fill))
             .width(Fill)
             .padding([8.0, 13.0])
             .style(move |_, status| iced_button::Style {
@@ -193,7 +192,7 @@ pub fn control_stop<'a, Message: Clone + 'a>(
 ) -> super::focus::Stop<'a, Message> {
     let enabled = on_press.is_some();
     super::focus::press(
-        iced_button(container(content).center(Fill))
+        super::tile::button(container(content).center(Fill))
             .width(Fill)
             .height(height)
             .padding([0.0, 8.0])
@@ -305,13 +304,13 @@ fn regular_at<'a, Message: Clone + 'a>(
     // a floating bar's pill is as tall as the round buttons beside it
     let b = match corner == radius::FULL {
         true => match width {
-            Some(w) => iced_button(container(words).center(Fill))
+            Some(w) => super::tile::button(container(words).center(Fill))
                 .width(w)
                 .padding(0),
-            None => iced_button(container(words).center_y(Fill)).padding([0.0, 13.0]),
+            None => super::tile::button(container(words).center_y(Fill)).padding([0.0, 13.0]),
         }
         .height(super::scale::len(size::ICON_BUTTON)),
-        false => iced_button(words).padding([6.0, 13.0]),
+        false => super::tile::button(words).padding([6.0, 13.0]),
     };
     super::focus::press(
         b.style(move |_, status| {
@@ -367,22 +366,24 @@ pub fn switch<'a, Message: Clone + 'a>(
     .spacing(space::GAP)
     .align_y(Center);
     super::focus::press(
-        iced_button(line).padding([4.0, 10.0]).style(|_, status| {
-            let (fill, width, edge) = match status {
-                Status::Pressed => (tile::raised_hover(), 1.0, c().rim),
-                Status::Hovered => (tile::raised_hover(), 1.0, c().divider),
-                _ => (tile::veil(), 1.0, c().divider),
-            };
-            iced_button::Style {
-                background: Some(fill.into()),
-                text_color: c().text,
-                border: Border::default()
-                    .rounded(radius::FULL)
-                    .width(width)
-                    .color(edge),
-                ..iced_button::Style::default()
-            }
-        }),
+        super::tile::button(line)
+            .padding([4.0, 10.0])
+            .style(|_, status| {
+                let (fill, width, edge) = match status {
+                    Status::Pressed => (tile::raised_hover(), 1.0, c().rim),
+                    Status::Hovered => (tile::raised_hover(), 1.0, c().divider),
+                    _ => (tile::veil(), 1.0, c().divider),
+                };
+                iced_button::Style {
+                    background: Some(fill.into()),
+                    text_color: c().text,
+                    border: Border::default()
+                        .rounded(radius::FULL)
+                        .width(width)
+                        .color(edge),
+                    ..iced_button::Style::default()
+                }
+            }),
         radius::FULL,
         Some(on_press),
     )
@@ -422,7 +423,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
         Horizontal::Left
     };
     super::focus::press(
-        iced_button(container(knob).align_x(side).center_y(Fill).width(Fill))
+        super::tile::button(container(knob).align_x(side).center_y(Fill).width(Fill))
             .width(TOGGLE.width)
             .height(TOGGLE.height)
             .padding(3)
@@ -466,7 +467,7 @@ const TOGGLE_KNOB: f32 = 12.0;
 pub fn dot<'a, Message: Clone + 'a>(side: f32, on_press: Message) -> Element<'a, Message> {
     use iced_button::Status;
     super::focus::press(
-        iced_button(iced::widget::Space::new())
+        super::tile::button(iced::widget::Space::new())
             .width(side)
             .height(side)
             .padding(0)
@@ -551,7 +552,7 @@ pub fn compact_round<'a, Message: Clone + 'a>(
         .font(super::icon::FONT)
         .size(super::scale::len(size::ICON_SMALL));
     super::focus::press(
-        iced_button(container(glyph).center(Fill))
+        super::tile::button(container(glyph).center(Fill))
             .width(side)
             .height(side)
             .padding(0)
@@ -610,7 +611,7 @@ fn compact_with<'a, Message: Clone + 'a>(
         .spacing(len(space::GAP))
         .align_y(Center);
     super::focus::press(
-        iced_button(container(content).center(Fill))
+        super::tile::button(container(content).center(Fill))
             .width(width)
             .height(height)
             .padding(0)
@@ -824,7 +825,7 @@ pub fn fold<'a, Message: Clone + 'a>(
         .width(Fill)
         .align_x(super::dir::start());
     super::focus::press(
-        iced_button(content)
+        super::tile::button(content)
             .width(Fill)
             .height(FOLD_H)
             .padding([0.0, 10.0])
@@ -890,7 +891,7 @@ fn tooled_box<'a, Message: Clone + 'a>(
     use iced_button::Status;
     let live = on_press.is_some();
     let stop = super::focus::press(
-        iced_button(container(content).center(Fill))
+        super::tile::button(container(content).center(Fill))
             .width(width)
             .height(height)
             .padding(0)
@@ -965,7 +966,7 @@ pub fn compact_accent<'a, Message: Clone + 'a>(
     .spacing(super::tokens::space::GAP)
     .align_y(Center);
     super::focus::press(
-        iced_button(container(inner).center_y(Fill))
+        super::tile::button(container(inner).center_y(Fill))
             .height(tok::COMPACT_ACCENT_H)
             .padding([0.0, tok::COMPACT_ACCENT_PAD_X])
             .style(move |_, status| {
@@ -999,7 +1000,7 @@ pub fn compact_elevated<'a, Message: Clone + 'a>(
     use iced_button::Status;
     let enabled = on_press.is_some();
     super::focus::press(
-        iced_button(container(label(txt)).center_y(Fill))
+        super::tile::button(container(label(txt)).center_y(Fill))
             .height(tok::COMPACT_ELEVATED_H)
             .padding([0.0, tok::COMPACT_ELEVATED_PAD_X])
             .style(move |_, status| {
@@ -1030,7 +1031,7 @@ pub fn danger_pill<'a, Message: Clone + 'a>(
     use super::tokens::button as tok;
     use iced_button::Status;
     super::focus::press(
-        iced_button(
+        super::tile::button(
             container(
                 text(txt)
                     .size(super::text::size(Role::CONTROL))

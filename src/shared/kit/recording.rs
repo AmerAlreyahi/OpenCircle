@@ -251,7 +251,7 @@ pub fn status<'a, M: 'a>(paused: bool, words: &str) -> Element<'a, M> {
 pub fn stop<'a, M: Clone + 'a>(on_press: Option<M>) -> Element<'a, M> {
     let face = container(icon(Icon::Stop, 14.0).color(Color::WHITE)).center(Fill);
     focus::press(
-        button(face)
+        super::tile::button(face)
             .width(len(SIDE))
             .height(len(SIDE))
             .padding(0)
@@ -298,7 +298,7 @@ pub fn record_button<'a, M: Clone + 'a>(
     )
     .center(Fill);
     focus::press(
-        button(face)
+        super::tile::button(face)
             .width(len(2.0 * 14.0 + 8.0 + 7.0) + slot.ceil())
             .height(len(SIDE))
             .padding([0.0, len(14.0)])
@@ -364,7 +364,7 @@ pub fn device<'a, M: Clone + 'a>(
     .align_y(Center);
     // (a button puts its content at the top: centred in the 34 px, like every other item)
     focus::press(
-        button(container(face).center_y(Fill))
+        super::tile::button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(10.0)])
             .style(move |_, status| {
@@ -640,7 +640,7 @@ fn action_as<'a, M: Clone + 'a>(
     )
     .center(Fill);
     focus::press(
-        button(face)
+        super::tile::button(face)
             .width(len(30.0))
             .height(len(30.0))
             .padding(0)
@@ -709,7 +709,7 @@ pub fn corner_tools<'a, M: Clone + 'a>(grab: M, close: M) -> Element<'a, M> {
         .on_press(grab) // mouse only: drags the widget
         .interaction(iced::mouse::Interaction::Grab);
     let x = focus::press(
-        button(glass(
+        super::tile::button(glass(
             iced::widget::text(Icon::Close.glyph())
                 .font(FONT)
                 .size(len(14.0))
@@ -733,7 +733,7 @@ pub fn play_circle<'a, M: Clone + 'a>(hover: bool, on_press: M) -> Element<'a, M
     let face = container(icon(Icon::Play, if hover { 26.0 } else { 22.0 }).color(Color::WHITE))
         .center(Fill);
     let disc = focus::press(
-        button(face)
+        super::tile::button(face)
             .width(d)
             .height(d)
             .padding(0)
@@ -766,7 +766,7 @@ pub fn play_round<'a, M: Clone + 'a>(glyph: char, on_press: M) -> Element<'a, M>
     )
     .center(Fill);
     focus::press(
-        button(face)
+        super::tile::button(face)
             .width(len(48.0))
             .height(len(48.0))
             .padding(0)
@@ -809,7 +809,7 @@ pub fn result_link<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'a,
         .align_y(Center)
     };
     focus::press(
-        button(face(c().text_sub))
+        super::tile::button(face(c().text_sub))
             .padding([len(2.0), len(4.0)])
             .style(|_, status| button::Style {
                 background: None,
@@ -834,7 +834,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
         None => (None, label),
     };
     let save = focus::press(
-        button(
+        super::tile::button(
             text::text(Role::NOTE, save)
                 .color(c().accent)
                 .font(text::font(Role::NOTE))
@@ -1031,7 +1031,7 @@ pub fn mic_control<'a, M: Clone + 'a>(
     let glyph = if muted { Icon::MicOff } else { Icon::Mic };
     let ink = if muted { fixed::DANGER } else { c().text };
     let toggle = focus::press(
-        button(container(icon(glyph, size::ICON_SMALL).color(ink)).center(Fill))
+        super::tile::button(container(icon(glyph, size::ICON_SMALL).color(ink)).center(Fill))
             .width(len(SIDE))
             .height(len(SIDE))
             .padding(0)
@@ -1052,7 +1052,7 @@ pub fn mic_control<'a, M: Clone + 'a>(
     .spacing(len(4.0))
     .align_y(Center);
     let pick = focus::press(
-        button(container(pick_face).center_y(Fill))
+        super::tile::button(container(pick_face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(6.0)])
             .style(move |_, status| {
@@ -1086,7 +1086,7 @@ pub fn sound_control<'a, M: Clone + 'a>(on: bool, level: f32, on_toggle: M) -> E
     .spacing(len(5.0))
     .align_y(Center);
     focus::press(
-        button(container(face).center_y(Fill))
+        super::tile::button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(8.0)])
             .style(move |_, status| {
@@ -1123,7 +1123,7 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
         .spacing(len(HIDE_COUNT_GAP))
         .align_y(Center);
     focus::press(
-        button(container(face).center_y(Fill))
+        super::tile::button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(8.0)])
             .style(move |_, status| {
@@ -1157,7 +1157,7 @@ pub fn meta_button<'a, M: Clone + 'a>(
     let chevron = icon(Icon::ChevronDown, size::ICON_SMALL - 2.0).color(c().text_sub);
     let face = meta_face(width, height, fps).push(chevron);
     focus::press(
-        button(container(face).center_y(Fill))
+        super::tile::button(container(face).center_y(Fill))
             .height(len(SIDE))
             .padding([0.0, len(READOUT_PAD)])
             .style(move |_, status| {
@@ -1273,29 +1273,31 @@ pub fn trim_header<'a, M: Clone + 'a>(
     .align_x(dir::start());
 
     let close_btn = focus::press(
-        button(container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill))
-            .width(len(34.0))
-            .height(len(34.0))
-            .padding(0)
-            .style(|_, status| {
-                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: Some(
-                        if hot {
-                            fixed::TRIM_LINE
-                        } else {
-                            Color::TRANSPARENT
-                        }
-                        .into(),
-                    ),
-                    text_color: fixed::TRIM_TEXT,
-                    border: Border::default()
-                        .rounded(half(17.0))
-                        .width(len(1.0))
-                        .color(fixed::TRIM_RING),
-                    ..button::Style::default()
-                }
-            }),
+        super::tile::button(
+            container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill),
+        )
+        .width(len(34.0))
+        .height(len(34.0))
+        .padding(0)
+        .style(|_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(
+                    if hot {
+                        fixed::TRIM_LINE
+                    } else {
+                        Color::TRANSPARENT
+                    }
+                    .into(),
+                ),
+                text_color: fixed::TRIM_TEXT,
+                border: Border::default()
+                    .rounded(half(17.0))
+                    .width(len(1.0))
+                    .color(fixed::TRIM_RING),
+                ..button::Style::default()
+            }
+        }),
         17.0,
         Some(on_close),
     );
@@ -1353,7 +1355,7 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
     let content: Element<'a, M> = if !playing {
         let alpha = if locked { 0.4 } else { 1.0 };
         let big_play = focus::press(
-            button(
+            super::tile::button(
                 container(icon(Icon::Play, 28.0).color(Color::WHITE.scale_alpha(alpha)))
                     .center(Fill),
             )
@@ -1403,7 +1405,7 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
     let alpha = if locked { 0.4 } else { 1.0 };
     let glyph = if playing { Icon::Pause } else { Icon::Play };
     focus::press(
-        button(container(icon(glyph, 20.0).color(fixed::TRIM_PLAY_INK)).center(Fill))
+        super::tile::button(container(icon(glyph, 20.0).color(fixed::TRIM_PLAY_INK)).center(Fill))
             .width(len(44.0))
             .height(len(44.0))
             .padding(0)
@@ -1804,7 +1806,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
         .align_y(Center);
         // (centred in the chip, as the design: the content is not left at the chip's top)
         focus::press(
-            button(container(inner).center_y(Fill))
+            super::tile::button(container(inner).center_y(Fill))
                 .height(len(32.0))
                 .padding([0.0, len(12.0)])
                 .style(move |_, status| {
@@ -1884,7 +1886,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let enabled = on_save.is_some();
     let cancel = focus::press(
-        button(
+        super::tile::button(
             container(
                 iced::widget::text(cancel_label)
                     .size(half(13.0))
@@ -1917,7 +1919,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
 
     let copy = copy.map(|(copy_label, on_copy)| {
         focus::press(
-            button(
+            super::tile::button(
                 container(
                     dir::row(vec![
                         iced::widget::text('\u{e0a2}')
@@ -1961,7 +1963,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
 
     let ink = fixed::TRIM_ACCENT_TEXT.scale_alpha(if enabled { 1.0 } else { 0.4 });
     let save = focus::press(
-        button(
+        super::tile::button(
             container(
                 dir::row(vec![
                     icon(Icon::Check, 16.0).color(ink).into(),
@@ -2011,7 +2013,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     items.push(save.into());
     items.extend(more.map(|on_more| {
         let chevron: Element<'a, M> = focus::press(
-            button(
+            super::tile::button(
                 container(icon(Icon::ChevronDown, 16.0).color(fixed::TRIM_TEXT))
                     .center_x(Fill)
                     .center_y(Fill),
@@ -2087,7 +2089,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
     let prog_col = column![top, bar].spacing(len(7.0)).width(Fill);
 
     let stop = focus::press(
-        button(
+        super::tile::button(
             container(
                 iced::widget::text(stop_label)
                     .size(half(13.0))

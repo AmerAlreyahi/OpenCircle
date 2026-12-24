@@ -6,10 +6,20 @@
 //! Keyboard focus is a soft accent fill ([`focus`]) in the control's shape, never a ring or a
 //! border (owner's rule): stronger than chosen and "on", and it wins over chosen, "on" and
 //! hover. A control that is "on" keeps its accent ink, so it is told from a focused one.
+use std::cell::Cell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::widget::button::{self, Status};
-use iced::{Border, Color};
+use iced::{
+    Background, Border, Color, Element, Event, Length, Padding, Rectangle, Size, Vector, window,
+};
 
 use super::colour::mix;
+use super::motion::{Curve, FRAME, Pace, Shown};
 use super::scale::len;
 use super::themes::{c, current};
 use super::tokens::widget_e::ROOM;
@@ -190,6 +200,269 @@ pub fn disc(status: Status, radius: f32) -> iced::widget::container::Style {
         background: Some(fill.into()),
         border: Border::default().rounded(radius).width(1.0).color(edge),
         ..Default::default()
+    }
+}
+
+// ---- the hover fade ----
+
+/// A hover comes in over 80 ms and leaves over 120 (M-01); press follows at once.
+pub const HOVER_PACE: Pace = Pace {
+    open: (Duration::from_millis(80), Curve::Ease),
+    close: (Duration::from_millis(120), Curve::Ease),
+};
+
+/// The kit's button: iced's, its hover look fading in and out. Every focus stop is one
+/// (`focus::press` takes no other), so no control fades by code of its own.
+pub struct Button<'a, Message> {
+    inner: iced::widget::Button<'a, Message>,
+    /// How far in the hover look is (0..1), read by the style while drawing.
+    heat: Rc<Cell<f32>>,
+    live: bool,
+}
+
+pub fn button<'a, Message: Clone>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
+    Button {
+        inner: iced::widget::button(content),
+        heat: Rc::new(Cell::new(1.0)),
+        live: false,
+    }
+}
+
+impl<'a, Message: Clone + 'a> Button<'a, Message> {
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.inner = self.inner.width(width);
+        self
+    }
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.inner = self.inner.height(height);
+        self
+    }
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.inner = self.inner.padding(padding);
+        self
+    }
+    pub fn on_press(self, message: Message) -> Self {
+        self.on_press_maybe(Some(message)) // mouse only: the builder; its callers are checked
+    }
+    pub fn on_press_maybe(mut self, message: Option<Message>) -> Self {
+        self.live = message.is_some();
+        self.inner = self.inner.on_press_maybe(message); // mouse only: the builder
+        self
+    }
+    /// `style` as for iced's button; under the pointer it is blended from the resting look.
+    pub fn style(mut self, style: impl Fn(&iced::Theme, Status) -> button::Style + 'a) -> Self {
+        let heat = self.heat.clone();
+        self.inner = self.inner.style(move |theme, status| match status {
+            Status::Active | Status::Hovered => blend(
+                style(theme, Status::Active),
+                style(theme, Status::Hovered),
+                heat.get(),
+            ),
+            other => style(theme, other),
+        });
+        self
+    }
+}
+
+/// `rest` turned `t` of the way into `hot`. A fill or edge only one of them has fades from
+/// clear, and both ends draw the same quad, so a fading tile repaints only itself.
+fn blend(rest: button::Style, hot: button::Style, t: f32) -> button::Style {
+    // by the alpha it covers: a fade from clear keeps the colour it fades to
+    let over = |a: Color, b: Color| {
+        let alpha = a.a + (b.a - a.a) * t;
+        let part = if alpha > 0.0 { b.a * t / alpha } else { t };
+        Color {
+            a: alpha,
+            ..mix(a, b, part)
+        }
+    };
+    let clear = |c: Color| Color { a: 0.0, ..c };
+    let fill = |s: &button::Style| match s.background {
+        Some(Background::Color(c)) => Some(c),
+        _ => None,
+    };
+    let background = match (fill(&rest), fill(&hot)) {
+        (Some(a), Some(b)) => Some(over(a, b).into()),
+        (Some(a), None) if hot.background.is_none() => Some(over(a, clear(a)).into()),
+        (None, Some(b)) if rest.background.is_none() => Some(over(clear(b), b).into()),
+        // (a gradient switches at once)
+        _ if t < 0.5 => rest.background,
+        _ => hot.background,
+    };
+    let edge = |s: &button::Style, other: &button::Style| match s.border.width > 0.0 {
+        true => s.border.color,
+        false => clear(other.border.color),
+    };
+    let border = Border {
+        color: over(edge(&rest, &hot), edge(&hot, &rest)),
+        width: rest.border.width.max(hot.border.width),
+        ..hot.border
+    };
+    button::Style {
+        background,
+        text_color: over(rest.text_color, hot.text_color),
+        border,
+        shadow: if t > 0.0 { hot.shadow } else { rest.shadow },
+        ..hot
+    }
+}
+
+/// Where a button's hover fade is.
+#[derive(Default)]
+struct Hover(Option<Shown>);
+
+struct Faded<'a, Message> {
+    content: Element<'a, Message>,
+    heat: Rc<Cell<f32>>,
+    live: bool,
+}
+
+impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
+    fn from(b: Button<'a, Message>) -> Self {
+        Element::new(Faded {
+            content: b.inner.into(),
+            heat: b.heat,
+            live: b.live,
+        })
+    }
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Faded<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<(Hover, f32)>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new((Hover::default(), 1.0f32))
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.content.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        (self.content.as_widget_mut()).update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let over = self.live && cursor.is_over(layout.bounds());
+        let (Hover(shown), heat) = tree.state.downcast_mut::<(Hover, f32)>();
+        let turned = shown.is_some_and(|s| s.is_open() != over);
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            if turned {
+                shell.request_redraw();
+            }
+            return;
+        };
+        let shown = shown.get_or_insert_with(|| {
+            // first seen (a widget appearing under a still pointer): no motion
+            let before = *now - Duration::from_secs(1);
+            match over {
+                true => Shown::opening(HOVER_PACE, before),
+                false => Shown::closing(HOVER_PACE, before),
+            }
+        });
+        match over {
+            true => shown.open(*now),
+            false => shown.close(*now),
+        }
+        *heat = shown.at(*now);
+        if shown.moving(*now) {
+            shell.request_redraw_at(*now + FRAME);
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        self.heat.set(tree.state.downcast_ref::<(Hover, f32)>().1);
+        (self.content.as_widget()).draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        self.heat.set(1.0);
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        (self.content.as_widget()).mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        (self.content.as_widget_mut()).overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 
@@ -417,6 +690,78 @@ mod tests {
             assert!(chosen_edge().a > 0.0, "{}", theme.id);
         }
         themes::set(&SAPPHIRE);
+    }
+
+    /// Two icon buttons in a row; the pointer on the first is `ON`, away from both `AWAY`.
+    fn two() -> Element<'static, ()> {
+        let one = || icon_button('\u{e0a2}', Button::default(), Some(()));
+        iced::widget::row![one(), one()].spacing(40).into()
+    }
+    const ON: Option<iced::Point> = Some(iced::Point::new(17.0, 17.0));
+    const AWAY: Option<iced::Point> = Some(iced::Point::new(17.0, 80.0));
+    /// A pixel inside the first tile, off its glyph.
+    fn fill_at(px: &[u8]) -> [u8; 4] {
+        let at = (17 * 200 + 5) * 4;
+        [px[at], px[at + 1], px[at + 2], px[at + 3]]
+    }
+
+    /// M-01: hover fades in over 80 ms and out over 120, turns back from where it is, repaints
+    /// its own tile only, and no frame is asked for once it is still.
+    #[test]
+    fn m01_hover_fades_in_and_out_and_the_clock_stops() {
+        use crate::shared::kit::testing::shot::Window;
+        let mut w = Window::new(Size::new(200.0, 100.0), 1.0);
+        let rest = w.frame(two(), 0, AWAY, &[]);
+        assert!(!rest.moving, "nothing moves by itself");
+        let start = w.frame(two(), 1000, ON, &[]);
+        assert!(start.moving);
+        assert_eq!(fill_at(&start.px), fill_at(&rest.px), "starts from rest");
+        let mid = w.frame(two(), 1040, ON, &[]);
+        let end = w.frame(two(), 1080, ON, &[]);
+        assert!(mid.moving && !end.moving, "80 ms, then still");
+        let (r, m, e) = (fill_at(&rest.px), fill_at(&mid.px), fill_at(&end.px));
+        assert!(r != m && m != e && r != e, "{r:?} {m:?} {e:?}");
+        assert!(
+            mid.damage.iter().all(|d| d.x + d.width < 40.0),
+            "only the hovered tile: {:?}",
+            mid.damage
+        );
+        // out: 120 ms
+        let out = w.frame(two(), 2000, AWAY, &[]);
+        assert_eq!(fill_at(&out.px), e, "leaves from where it is");
+        assert!(w.frame(two(), 2080, AWAY, &[]).moving);
+        let gone = w.frame(two(), 2120, AWAY, &[]);
+        assert!(!gone.moving);
+        assert_eq!(gone.px, rest.px, "as never hovered");
+        // interrupted half-way in: back from there, no jump
+        w.frame(two(), 3000, ON, &[]);
+        let half = fill_at(&w.frame(two(), 3040, ON, &[]).px);
+        let turned = w.frame(two(), 3040, AWAY, &[]);
+        assert_eq!(fill_at(&turned.px), half);
+        assert_eq!(w.frame(two(), 3200, AWAY, &[]).px, rest.px);
+    }
+
+    /// M-01: with the system's reduced motion the hover is there at once.
+    #[test]
+    fn m01_reduced_motion_hover_is_instant() {
+        use crate::shared::kit::testing::shot::Window;
+        let mut w = Window::new(Size::new(200.0, 100.0), 1.0);
+        crate::shared::kit::motion::set_reduced(true);
+        let rest = w.frame(two(), 0, AWAY, &[]);
+        let on = w.frame(two(), 10, ON, &[]);
+        let later = w.frame(two(), 500, ON, &[]);
+        crate::shared::kit::motion::set_reduced(false);
+        assert!(!on.moving && on.px == later.px && on.px != rest.px);
+    }
+
+    /// M-01: a button that appears under a still pointer is simply hovered.
+    #[test]
+    fn m01_a_button_appearing_under_the_pointer_does_not_move() {
+        use crate::shared::kit::testing::shot::Window;
+        let mut w = Window::new(Size::new(200.0, 100.0), 1.0);
+        let first = w.frame(two(), 0, ON, &[]);
+        assert!(!first.moving);
+        assert_eq!(w.frame(two(), 500, ON, &[]).px, first.px);
     }
 
     /// The keyboard's fill stands a visible step (`STEP` of 255 in some channel, on the group's

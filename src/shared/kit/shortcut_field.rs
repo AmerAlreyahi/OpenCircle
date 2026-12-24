@@ -51,7 +51,7 @@ pub fn shortcut_field<'a, Message: Clone + 'a>(
         _ => row(keys.into_iter().map(keycap)).spacing(GAP).into(),
     };
     super::focus::press(
-        button(container(inner).center_y(Fill))
+        super::tile::button(container(inner).center_y(Fill))
             .width(size::SHORTCUT.width)
             .height(size::SHORTCUT.height)
             .padding([0.0, PAD])

@@ -72,7 +72,7 @@ pub fn opener<'a, Message: Clone + 'a>(
     .spacing(len(space::GAP))
     .align_y(Center);
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(width)
             .height(height)
             .padding([0.0, OPENER_PAD])
@@ -215,7 +215,7 @@ pub fn choice<'a, Message: Clone + 'a>(
     }
     let content = row(parts).spacing(len(space::GAP) + 2.0).align_y(Center);
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(width)
             .height(CHOICE_H)
             .padding([0.0, OPENER_PAD])
@@ -448,7 +448,7 @@ pub fn tray_row<'a, Message: Clone + 'a>(
         ..Padding::ZERO
     });
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(Fill)
             .height(height)
             .padding(pad)
@@ -759,7 +759,7 @@ fn menu_row<'a, Message: Clone + 'a>(
         .align_y(Center);
     let corner = row.corner;
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(Fill)
             .height(row.height)
             .padding([0.0, row.pad])
@@ -912,7 +912,7 @@ fn pick_row<'a, Message: Clone + 'a>(
     use button::Status;
     let live = press.is_some();
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(Fill)
             .height(height)
             .padding([len(ACTION_PAD[0]), len(ACTION_PAD[1])])
@@ -1087,7 +1087,7 @@ pub fn tinted<'a, Message: Clone + 'a>(
         .spacing(len(space::GAP))
         .align_y(Center);
     super::focus::press(
-        button(container(content).center_y(Fill))
+        super::tile::button(container(content).center_y(Fill))
             .width(width)
             .height(height)
             .padding(ROW_PAD)

@@ -272,7 +272,7 @@ fn half<'a, Message: 'a>(colour: Color, first: bool) -> Element<'a, Message> {
 /// A swatch: a small dot, ringed in `text` when it is the colour now.
 fn chip<'a, Message: Clone + 'a>(colour: Color, chosen: bool, on: Message) -> Element<'a, Message> {
     focus::press(
-        iced::widget::button(
+        super::tile::button(
             container(iced::widget::Space::new().width(DOT).height(DOT)).style(move |_| {
                 container::Style {
                     background: Some(colour.into()),

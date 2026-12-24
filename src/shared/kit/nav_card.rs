@@ -106,7 +106,7 @@ fn item<'a, Message: Clone + 'a>(
             .align_y(Center)
             .into()
     };
-    let body = button(line)
+    let body = super::tile::button(line)
         .width(Fill)
         .height(ITEM)
         .padding(super::dir::pad(Padding {

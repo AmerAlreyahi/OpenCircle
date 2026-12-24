@@ -188,7 +188,6 @@ impl Shown {
     }
 
     /// Still moving at `now` (a window's fade steps on until it isn't).
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     pub fn moving(&self, now: Instant) -> bool {
         let to = if self.open { 1.0 } else { 0.0 };
         self.at(now) != to

@@ -252,7 +252,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 }
                 None => words.into(),
             };
-            let pill = button(container(face).center_x(Fill))
+            let pill = super::tile::button(container(face).center_x(Fill))
                 .width(w)
                 .padding([len(6.0), 0.0])
                 .height(len(h))
@@ -349,7 +349,7 @@ pub fn presets<'a, Message: Clone + 'a>(
                 })
                 .into(),
         };
-        button(container(mark).center(Fill))
+        super::tile::button(container(mark).center(Fill))
             .width(CELL.width)
             .height(CELL.height)
             .padding(0.0)

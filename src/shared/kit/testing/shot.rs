@@ -369,6 +369,117 @@ pub fn damage<'a, Message: 'a>(
     out
 }
 
+/// A window kept open over time, as the app runs it: the widget states live on, each frame gets
+/// its `RedrawRequested` at its own time, and only the damaged part is rastered. For motion.
+pub struct Window {
+    renderer: iced::Renderer,
+    cache: Cache,
+    last: Option<Vec<iced_tiny_skia::Layer>>,
+    pixmap: tiny_skia::Pixmap,
+    mask: tiny_skia::Mask,
+    size: Size,
+    scale: f32,
+    start: std::time::Instant,
+}
+
+/// One frame of a [`Window`].
+pub struct Moment {
+    /// Its widgets asked for another frame: a clock still runs.
+    pub moving: bool,
+    pub damage: Vec<Rectangle>,
+    /// The whole window after it (RGBA).
+    pub px: Vec<u8>,
+}
+
+impl Window {
+    pub fn new(size: Size, scale: f32) -> Window {
+        let (w, h) = (
+            (size.width * scale).round() as u32,
+            (size.height * scale).round() as u32,
+        );
+        Window {
+            renderer: renderer(),
+            cache: Cache::default(),
+            last: None,
+            pixmap: tiny_skia::Pixmap::new(w, h).unwrap(),
+            mask: tiny_skia::Mask::new(w, h).unwrap(),
+            size,
+            scale,
+            start: std::time::Instant::now(),
+        }
+    }
+
+    /// The frame `ms` after the window opened: the pointer at `at`, after `events`.
+    pub fn frame<Message>(
+        &mut self,
+        view: Element<'_, Message>,
+        ms: u64,
+        at: Option<iced::Point>,
+        events: &[iced::Event],
+    ) -> Moment {
+        use iced::advanced::graphics::damage;
+        let cursor = at.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
+        let mut ui = UserInterface::build(
+            view,
+            self.size,
+            std::mem::take(&mut self.cache),
+            &mut self.renderer,
+        );
+        let now = self.start + std::time::Duration::from_millis(ms);
+        let mut events = events.to_vec();
+        events.push(iced::Event::Window(iced::window::Event::RedrawRequested(
+            now,
+        )));
+        let mut clipboard = iced::advanced::clipboard::Null;
+        let (state, _) = ui.update(
+            &events,
+            cursor,
+            &mut self.renderer,
+            &mut clipboard,
+            &mut Vec::new(),
+        );
+        let moving = !matches!(
+            state,
+            iced_runtime::user_interface::State::Updated {
+                redraw_request: iced::window::RedrawRequest::Wait,
+                ..
+            }
+        );
+        let style = renderer::Style {
+            text_color: Color::WHITE,
+        };
+        ui.draw(&mut self.renderer, &Theme::Dark, &style, cursor);
+        self.cache = ui.into_cache();
+        let layers = self.renderer.layers().to_vec();
+        let all = Rectangle::with_size(self.size);
+        let changed = match &self.last {
+            Some(last) => iced_tiny_skia::Layer::frame_damage(last, &layers),
+            None => vec![all],
+        };
+        let changed = damage::group(changed, all);
+        if !changed.is_empty() {
+            let (w, h) = (self.pixmap.width(), self.pixmap.height());
+            let viewport = Viewport::with_physical_size(Size::new(w, h), self.scale);
+            self.renderer.draw(
+                &mut self.pixmap.as_mut(),
+                &mut self.mask,
+                &viewport,
+                &changed,
+                crate::shared::kit::themes::c().bg,
+            );
+        }
+        self.last = Some(layers);
+        Moment {
+            moving,
+            damage: changed,
+            // iced draws B, G, R, A
+            px: (self.pixmap.data().as_chunks::<4>().0.iter())
+                .flat_map(|p| [p[2], p[1], p[0], p[3]])
+                .collect(),
+        }
+    }
+}
+
 /// The messages one left click at `at` produces (press then release) in `view`.
 pub fn click<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -> Vec<Message> {
     use iced::advanced::clipboard;

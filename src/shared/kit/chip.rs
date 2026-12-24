@@ -265,7 +265,7 @@ pub fn emblem<'a, Message: 'a>(icon: super::icon::Icon) -> Element<'a, Message> 
 pub fn action<'a, Message: Clone + 'a>(label: String, on_press: Message) -> Element<'a, Message> {
     use iced::widget::button;
     super::focus::press(
-        button(text(label).size(12).font(weight(Weight::Normal)))
+        super::tile::button(text(label).size(12).font(weight(Weight::Normal)))
             .padding([6, 12])
             .style(|_, status| button::Style {
                 background: Some(
@@ -299,24 +299,26 @@ pub fn floating<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use iced::widget::button;
     super::focus::press(
-        button(container(text(label).size(12).font(weight(Weight::Normal))).center_y(iced::Fill))
-            .height(height)
-            .padding([0.0, pad])
-            .style(|_, status| button::Style {
-                background: Some(
-                    match status {
-                        button::Status::Hovered | button::Status::Pressed => c().widget,
-                        _ => c().track,
-                    }
-                    .into(),
-                ),
-                text_color: c().text,
-                border: Border::default()
-                    .rounded(radius::FULL)
-                    .width(1)
-                    .color(c().rim),
-                ..button::Style::default()
-            }),
+        super::tile::button(
+            container(text(label).size(12).font(weight(Weight::Normal))).center_y(iced::Fill),
+        )
+        .height(height)
+        .padding([0.0, pad])
+        .style(|_, status| button::Style {
+            background: Some(
+                match status {
+                    button::Status::Hovered | button::Status::Pressed => c().widget,
+                    _ => c().track,
+                }
+                .into(),
+            ),
+            text_color: c().text,
+            border: Border::default()
+                .rounded(radius::FULL)
+                .width(1)
+                .color(c().rim),
+            ..button::Style::default()
+        }),
         radius::FULL,
         Some(on_press),
     )

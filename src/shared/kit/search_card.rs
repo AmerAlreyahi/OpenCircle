@@ -68,7 +68,7 @@ fn row<'a, Message: Clone + 'a>(hit: Hit<Message>) -> Element<'a, Message> {
     let selected = hit.selected;
     let on_press = hit.on_press;
     super::focus::press(
-        button(super::dir::row(parts).spacing(10).align_y(Center))
+        super::tile::button(super::dir::row(parts).spacing(10).align_y(Center))
             .width(Fill)
             .padding([6.0, 10.0])
             .style(move |_, status| {

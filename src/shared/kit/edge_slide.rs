@@ -43,7 +43,7 @@ pub fn handle<'a, Message: Clone + 'a>(
             ..Default::default()
         },
     };
-    let tab = button(container(body).center(Length::Fill))
+    let tab = super::tile::button(container(body).center(Length::Fill))
         .width(size::HANDLE.0)
         .height(size::HANDLE.1)
         .padding(0)

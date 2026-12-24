@@ -178,7 +178,7 @@ fn made<'a, Message: Clone + 'a>(
     let live = on_press.is_some();
     let corner = half(look.corner);
     super::focus::press(
-        button(container(content).center(Fill))
+        super::tile::button(container(content).center(Fill))
             .width(len(look.side))
             .height(len(look.side))
             .padding(0)

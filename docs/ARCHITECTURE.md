@@ -220,7 +220,10 @@ control lands with its first user and gets a gallery sheet in `kit/testing/galle
 (states as rows, Latin + Arabic, Sapphire + Daylight; `tests/fixtures/kit/`,
 `arch_tests::every_kit_component_has_a_gallery_sheet`).
 `arch_tests::screens_never_style` fails on any screen that styles in place.
-A control a press reaches is a keyboard focus stop: build its button with
+A button is `kit::tile::button` (iced's, its hover look fading in over 80 ms and out over
+120 by itself: `tile.rs` blends the style's resting and hovered looks, so a `style` closure
+needs no code for it; never `iced::widget::button` in the kit). A control a press reaches is a
+keyboard focus stop: wrap that button in
 `focus::press(button, radius, on_press)` (or `focus::stop(..).steps(..)` for a
 value the arrows step); a press that is mouse-only by nature (a drag, a resize
 edge, a caption button) carries `// mouse only: <why>`
