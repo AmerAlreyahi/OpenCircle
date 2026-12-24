@@ -12,7 +12,6 @@ use crate::shared::app_language::{S, fmt, tr};
 use crate::t;
 use std::fmt;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use iced::widget::{Space, column, container};
 use iced::{Center, Element, Fill, Padding, Size, Subscription};
@@ -25,7 +24,6 @@ use crate::shared::config::{AiConfig, Config, Engine};
 use crate::shared::kit::button::{Kind, button, label};
 use crate::shared::kit::divider::divider;
 use crate::shared::kit::header::{Caption, regular};
-use crate::shared::kit::motion::{self, Curve};
 use crate::shared::kit::segmented::spread;
 use crate::shared::kit::surface::{Material, surface};
 use crate::shared::kit::text::error;
@@ -141,8 +139,6 @@ pub struct State {
     /// The Language step's list (always open on the target side).
     pub(super) picker: Picker,
     pub(super) error: Option<String>,
-    /// The last step change (the step it left, and when): the thumb glides.
-    moved: Option<(Step, Instant)>,
     /// The Try it rows whose key was pressed.
     tried: [bool; 3],
     /// The track's labels, numbered ("1. Welcome"), in the app's language.
@@ -179,7 +175,6 @@ pub enum Message {
     Settings(settings::Message),
     /// The header: drag, minimise, close (the shell does them).
     Caption(Caption),
-    Tick,
 }
 
 // One short-lived value per message: a boxed Config would buy nothing.
@@ -231,7 +226,6 @@ impl State {
             access: Access::Unasked,
             picker,
             error: None,
-            moved: None,
             tried: [false; 3],
             labels: Vec::new(),
         };
@@ -312,27 +306,13 @@ impl State {
 
     fn go_to(&mut self, step: Step) {
         if step != self.step {
-            self.moved = Some((self.step, Instant::now()));
             self.step = step;
         }
-    }
-
-    /// A step change under way: (the step it left, the glide's progress);
-    /// `None` at rest.
-    fn moving(&self) -> Option<(Step, f32)> {
-        let (from, t) = self.moved?;
-        Some((
-            from,
-            motion::progress(t, Instant::now(), motion::GLIDE, Curve::Standard),
-        ))
     }
 }
 
 pub fn update(state: &mut State, message: Message) -> Outcome {
-    if !matches!(
-        message,
-        Message::Tick | Message::Settings(settings::Message::Tick)
-    ) {
+    if !matches!(message, Message::Settings(settings::Message::Tick)) {
         state.error = None;
     }
     match message {
@@ -370,14 +350,6 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             }
         }
         Message::Caption(_) => {}
-        Message::Tick => {
-            if state
-                .moved
-                .is_some_and(|(_, t)| t.elapsed() >= motion::GLIDE)
-            {
-                state.moved = None;
-            }
-        }
         Message::Finish => return finish(state),
         Message::Allow | Message::Allowed(_) => return ask(&mut state.access, message),
     }
@@ -408,12 +380,8 @@ fn finish(state: &mut State) -> Outcome {
     }
 }
 
-/// The frame clock while the track glides (or a row's thumb does).
+/// The page's keys and Settings' own clock (the track's thumb glides by itself).
 pub fn subscription(state: &State) -> Subscription<Message> {
-    let own = match state.moved {
-        Some(_) => motion::frames().map(|_| Message::Tick),
-        None => Subscription::none(),
-    };
     // Try it: the keys pressed in this window
     let keys = match state.trying() {
         true => {
@@ -422,7 +390,6 @@ pub fn subscription(state: &State) -> Subscription<Message> {
         false => Subscription::none(),
     };
     Subscription::batch([
-        own,
         keys,
         settings::subscription(&state.settings).map(Message::Settings),
     ])
@@ -446,15 +413,11 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let _dir = crate::shared::kit::dir::scope(crate::shared::app_language::rtl());
     let logo = crate::shared::kit::logo::logo(16);
     let header = regular(logo, t!(o_title), Space::new(), None, Message::Caption);
-    let (from, glide) = match state.moving() {
-        Some((from, glide)) => (from, glide),
-        None => (state.step, 1.0),
-    };
     let options: Vec<(Step, &str)> = (state.labels.iter())
         .map(|(s, l)| (*s, l.as_str()))
         .collect();
     let across = tabs_width();
-    let track = spread(across, &options, state.step, from, glide, Message::Go);
+    let track = spread(across, &options, state.step, Message::Go);
     let page = STEPS
         .iter()
         .find(|p| p.id == state.step)

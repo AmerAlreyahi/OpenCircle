@@ -8,18 +8,19 @@
 //! hover. A control that is "on" keeps its accent ink, so it is told from a focused one.
 use std::cell::Cell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::widget::{Id, Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::widget::button::{self, Status};
 use iced::{
-    Background, Border, Color, Element, Event, Length, Padding, Rectangle, Size, Vector, window,
+    Background, Border, Color, Element, Event, Length, Padding, Point, Rectangle, Size, Vector,
+    window,
 };
 
 use super::colour::mix;
-use super::motion::{Curve, FRAME, Pace, Shown};
+use super::motion::{self, Curve, FRAME, Pace, Shown};
 use super::scale::len;
 use super::themes::{c, current};
 use super::tokens::widget_e::ROOM;
@@ -218,6 +219,14 @@ pub struct Button<'a, Message> {
     /// How far in the hover look is (0..1), read by the style while drawing.
     heat: Rc<Cell<f32>>,
     live: bool,
+    /// The one chosen of its group: what a [`glide`] round the group moves to.
+    chosen: Rc<Cell<bool>>,
+}
+
+thread_local! {
+    /// A [`glide`] is drawing its group and the chosen shape is on the way: the chosen button
+    /// paints none of its own.
+    static GLIDING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub fn button<'a, Message: Clone>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
@@ -225,6 +234,7 @@ pub fn button<'a, Message: Clone>(content: impl Into<Element<'a, Message>>) -> B
         inner: iced::widget::button(content),
         heat: Rc::new(Cell::new(1.0)),
         live: false,
+        chosen: Rc::default(),
     }
 }
 
@@ -249,16 +259,29 @@ impl<'a, Message: Clone + 'a> Button<'a, Message> {
         self.inner = self.inner.on_press_maybe(message); // mouse only: the builder
         self
     }
+    /// Marks the one chosen of its group.
+    pub fn chosen(self, chosen: bool) -> Self {
+        self.chosen.set(chosen);
+        self
+    }
     /// `style` as for iced's button; under the pointer it is blended from the resting look.
     pub fn style(mut self, style: impl Fn(&iced::Theme, Status) -> button::Style + 'a) -> Self {
-        let heat = self.heat.clone();
-        self.inner = self.inner.style(move |theme, status| match status {
-            Status::Active | Status::Hovered => blend(
-                style(theme, Status::Active),
-                style(theme, Status::Hovered),
-                heat.get(),
-            ),
-            other => style(theme, other),
+        let (heat, chosen) = (self.heat.clone(), self.chosen.clone());
+        self.inner = self.inner.style(move |theme, status| {
+            let mut drawn = match status {
+                Status::Active | Status::Hovered => blend(
+                    style(theme, Status::Active),
+                    style(theme, Status::Hovered),
+                    heat.get(),
+                ),
+                other => style(theme, other),
+            };
+            if chosen.get() && GLIDING.get() {
+                // (clear, not gone: as many quads, so only the moving shape repaints)
+                drawn.background = drawn.background.map(|_| Color::TRANSPARENT.into());
+                drawn.border.color = Color::TRANSPARENT;
+            }
+            drawn
         });
         self
     }
@@ -315,6 +338,7 @@ struct Faded<'a, Message> {
     content: Element<'a, Message>,
     heat: Rc<Cell<f32>>,
     live: bool,
+    chosen: Rc<Cell<bool>>,
 }
 
 impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message> {
@@ -323,6 +347,7 @@ impl<'a, Message: Clone + 'a> From<Button<'a, Message>> for Element<'a, Message>
             content: b.inner.into(),
             heat: b.heat,
             live: b.live,
+            chosen: b.chosen,
         })
     }
 }
@@ -361,6 +386,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Faded<'_, Message
         renderer: &iced::Renderer,
         operation: &mut dyn Operation,
     ) {
+        if self.chosen.get() {
+            operation.custom(None, layout.bounds(), &mut Mark);
+        }
         (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
     }
     fn update(
@@ -431,6 +459,275 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Faded<'_, Message
             viewport,
         );
         self.heat.set(1.0);
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        (self.content.as_widget()).mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        (self.content.as_widget_mut()).overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+// ---- the chosen shape's glide ----
+
+/// How long the chosen shape takes to reach the new choice (M-01).
+pub const SELECT: Duration = Duration::from_millis(160);
+
+/// The shape that travels: the chosen control's own at rest.
+#[derive(Debug, Clone, Copy)]
+pub struct Pill {
+    pub fill: Color,
+    pub edge: Color,
+    pub radius: f32,
+    /// The sidebar's accent bar at the row's start.
+    pub bar: Option<Bar>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Bar {
+    pub colour: Color,
+    pub size: Size,
+    pub inset: f32,
+    pub rtl: bool,
+}
+
+impl Pill {
+    /// The tile's chosen shape ([`plain`]).
+    pub fn tile(radius: f32) -> Pill {
+        Pill {
+            fill: chosen(),
+            edge: chosen_edge(),
+            radius,
+            bar: None,
+        }
+    }
+}
+
+/// A group whose chosen shape glides to the new choice: `content`'s button marked
+/// [`Button::chosen`] is the `key`th choice; when `key` changes the shape travels there
+/// from wherever it is. A group that only moved or resized takes its shape along at once.
+/// At rest the chosen button draws itself.
+pub fn glide<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: Option<usize>,
+    pill: Pill,
+) -> Element<'a, Message> {
+    Element::new(Glide {
+        content: content.into(),
+        key,
+        pill,
+    })
+}
+
+/// What a chosen button tells the group's `operate` walk.
+struct Mark;
+
+#[derive(Default)]
+struct Find(Option<Rectangle>);
+
+impl Operation for Find {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+        operate(self);
+    }
+    fn custom(&mut self, _: Option<&Id>, bounds: Rectangle, state: &mut dyn std::any::Any) {
+        if self.0.is_none() && state.is::<Mark>() {
+            self.0 = Some(bounds);
+        }
+    }
+}
+
+/// Where the shape is, from the group's corner.
+#[derive(Default)]
+struct Travel {
+    key: Option<usize>,
+    from: Rectangle,
+    to: Rectangle,
+    start: Option<Instant>,
+    /// Of the way, at the last frame (eased).
+    at: f32,
+}
+
+impl Travel {
+    fn now(&self) -> Rectangle {
+        let (a, b, t) = (self.from, self.to, self.at);
+        let l = |a: f32, b: f32| a + (b - a) * t;
+        Rectangle {
+            x: l(a.x, b.x),
+            y: l(a.y, b.y),
+            width: l(a.width, b.width),
+            height: l(a.height, b.height),
+        }
+    }
+}
+
+struct Glide<'a, Message> {
+    content: Element<'a, Message>,
+    key: Option<usize>,
+    pill: Pill,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Glide<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Travel>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(Travel::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+    fn size_hint(&self) -> Size<Length> {
+        self.content.as_widget().size_hint()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.content.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        (self.content.as_widget_mut()).update(
+            &mut tree.children[0],
+            event,
+            layout,
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        let mut find = Find::default();
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, &mut find);
+        let travel = tree.state.downcast_mut::<Travel>();
+        let origin = layout.position();
+        let to = (find.0).map(|r| r - Vector::new(origin.x, origin.y));
+        if travel.key != self.key {
+            let from = travel.now();
+            let both = travel.key.is_some() && self.key.is_some() && to.is_some();
+            travel.start = (both && !motion::reduced()).then_some(*now);
+            travel.from = from;
+            travel.key = self.key;
+        }
+        travel.to = to.unwrap_or_default();
+        travel.at = 1.0;
+        if let Some(start) = travel.start {
+            travel.at = motion::progress(start, *now, SELECT, Curve::Standard);
+            match motion::done(start, *now, SELECT) < 1.0 {
+                true => shell.request_redraw_at(*now + FRAME),
+                false => travel.start = None,
+            }
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let travel = tree.state.downcast_ref::<Travel>();
+        let moving = travel.start.is_some();
+        let before = GLIDING.replace(moving);
+        (self.content.as_widget()).draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+        GLIDING.set(before);
+        if !moving {
+            return;
+        }
+        // (over the group's own fills; the glyphs and words are drawn over every quad)
+        use iced::advanced::Renderer as _;
+        let origin = layout.position();
+        let r = travel.now() + Vector::new(origin.x, origin.y);
+        let quad = |bounds: Rectangle, radius: f32, edge: Color| renderer::Quad {
+            bounds,
+            border: Border::default()
+                .rounded(radius)
+                .width(len(1.0))
+                .color(edge),
+            ..renderer::Quad::default()
+        };
+        renderer.fill_quad(quad(r, self.pill.radius, self.pill.edge), self.pill.fill);
+        if let Some(bar) = self.pill.bar {
+            let x = match bar.rtl {
+                true => r.x + r.width - bar.inset - bar.size.width,
+                false => r.x + bar.inset,
+            };
+            let y = r.y + (r.height - bar.size.height) / 2.0;
+            renderer.fill_quad(
+                quad(
+                    Rectangle::new(Point::new(x, y), bar.size),
+                    bar.size.width,
+                    Color::TRANSPARENT,
+                ),
+                bar.colour,
+            );
+        }
     }
     fn mouse_interaction(
         &self,

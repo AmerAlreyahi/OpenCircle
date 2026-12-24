@@ -27,7 +27,7 @@ use crate::shared::kit::text::{muted, sub};
 use crate::shared::kit::tokens::{Role, radius, space};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::kit::wrap::{Hook, wrap};
-use crate::shared::kit::{colour, dir, divider, popover, scroll, segmented, slider, thumb};
+use crate::shared::kit::{colour, dir, divider, popover, scroll, segmented, slider, thumb, tile};
 use crate::t;
 
 /// lucide "folder-open"
@@ -404,7 +404,13 @@ fn rail(e: &Annotator, tip_at: Position) -> Element<'_, Msg> {
             ),
         ],
     );
-    let tiles = scroll::quiet(column(tiles).spacing(super::TILE_GAP).align_x(Center)).height(Fill);
+    // the chosen tool's square glides to the next one
+    let at = (Group::ALL.into_iter())
+        .flat_map(|g| g.tools())
+        .position(|t| t.tool == base);
+    let pill = tile::Pill::tile(tile::inner(radius::CARD));
+    let column = column(tiles).spacing(super::TILE_GAP).align_x(Center);
+    let tiles = scroll::quiet(tile::glide(column, at.or(Some(usize::MAX)), pill)).height(Fill);
     container(
         column![tiles, foot]
             .spacing(space::GAP + 2.0)
@@ -493,8 +499,6 @@ fn cut_panel<'a>(before: bool) -> Element<'a, Msg> {
     let seg = crate::shared::kit::segmented::inline(
         &[(true, t!(st_cut_before)), (false, t!(st_cut_after))],
         before,
-        before,
-        1.0,
         Msg::CutView,
     );
     column![seg, muted(Role::ROW_DESC, t!(st_cut_note))]
@@ -649,7 +653,7 @@ impl Hook<Msg> for CtrlWheel {
 /// that it is made on this PC, Cancel and Export.
 fn export_sheet<'a>(s: &'a Studio, steps: &'a [Arc<Step>]) -> Element<'a, Msg> {
     let tabs = [(false, t!(st_export_pic)), (true, t!(st_export_walk))];
-    let head = segmented::inline(&tabs, s.walk_tab, s.walk_tab, 1.0, Msg::ExportTab);
+    let head = segmented::inline(&tabs, s.walk_tab, Msg::ExportTab);
     let (body, go, busy) = match s.walk_tab {
         true => walk_tab(s, s.walk, steps),
         false => picture_tab(s),
@@ -706,7 +710,7 @@ pub(super) fn sizes<'a>(
             _ => (px, "640"),
         })
         .collect();
-    segmented::inline(&list, chosen, chosen, 1.0, pick)
+    segmented::inline(&list, chosen, pick)
 }
 
 /// The Picture tab: Format, Quality (JPG), Size, and what the file will be.
@@ -717,7 +721,7 @@ fn picture_tab(s: &Studio) -> (Element<'_, Msg>, Option<Msg>, Option<(usize, usi
         .collect();
     let mut items = vec![field(
         t!(st_walk_format),
-        segmented::inline(&formats, how.format, how.format, 1.0, Msg::ExportFormat),
+        segmented::inline(&formats, how.format, Msg::ExportFormat),
     )];
     if how.format.has_quality() {
         let quality = crate::dir_row![
@@ -774,7 +778,7 @@ fn walk_tab<'a>(
     } else {
         sources[..1].to_vec()
     };
-    let from = segmented::inline(&sources, w.edits, w.edits, 1.0, Msg::WalkEdits);
+    let from = segmented::inline(&sources, w.edits, Msg::WalkEdits);
     // the frames, with each one's time (at most six shown)
     let secs = crate::shared::app_language::decimal(f64::from(w.tenths) / 10.0);
     let secs = format!("{secs} {}", t!(st_walk_s));
@@ -806,7 +810,7 @@ fn walk_tab<'a>(
     let movies: Vec<_> = (export::Movie::ALL.iter())
         .map(|&m| (m, m.name()))
         .collect();
-    let format = segmented::inline(&movies, w.how.movie, w.how.movie, 1.0, Msg::WalkFormat);
+    let format = segmented::inline(&movies, w.how.movie, Msg::WalkFormat);
     let size = sizes(&[0, 1280, 960, 640], w.how.max_edge, Msg::WalkSize);
     let grid = crate::dir_row![
         field(t!(st_walk_format), format),
@@ -828,25 +832,13 @@ fn walk_tab<'a>(
     let lengths = transition::LENGTHS;
     let mut change = column![field(
         t!(mv_transition),
-        segmented::inline(
-            &kinds,
-            w.how.transition,
-            w.how.transition,
-            1.0,
-            Msg::WalkTransition
-        ),
+        segmented::inline(&kinds, w.how.transition, Msg::WalkTransition),
     )]
     .spacing(space::GAP);
     if w.how.transition != Transition::Cut {
         change = change.push(field(
             t!(mv_duration),
-            segmented::inline(
-                &lengths,
-                w.how.transition_ms,
-                w.how.transition_ms,
-                1.0,
-                Msg::WalkTransitionMs,
-            ),
+            segmented::inline(&lengths, w.how.transition_ms, Msg::WalkTransitionMs),
         ));
     }
     // a video plays once or loops as its player decides: Loop is the GIF's

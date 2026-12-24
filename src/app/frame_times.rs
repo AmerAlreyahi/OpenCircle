@@ -856,15 +856,13 @@ fn onboarding_view(s: &onboarding::State) -> Element<'_, onboarding::Message> {
     onboarding::view(s)
 }
 
-/// The frames after Next on the first step (drawn in real time).
+/// The frames after Next on the first step.
 fn next_frames(k: f32, pixels: bool, frames: u32) -> Vec<Drawn> {
     let mut s = onboarding::State::new(
         crate::shared::config::Config::default(),
         None,
         Box::new(crate::shared::secrets::MemoryStore::default()),
     );
-    std::thread::sleep(Duration::from_millis(250));
-    let _ = onboarding::update(&mut s, onboarding::Message::Tick);
     let still = |_| (iced::mouse::Cursor::Unavailable, Vec::new());
     drawn(
         &mut s,
@@ -877,8 +875,6 @@ fn next_frames(k: f32, pixels: bool, frames: u32) -> Vec<Drawn> {
             if i == 1 {
                 let _ = onboarding::update(s, onboarding::Message::Next);
             }
-            std::thread::sleep(Duration::from_millis(16)); // the motion runs on the real clock
-            let _ = onboarding::update(s, onboarding::Message::Tick);
         },
         still,
     )

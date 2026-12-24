@@ -32,7 +32,7 @@ use crate::shared::secrets::MemoryStore;
 /// and its motion over (the shots show the window at rest).
 fn update(state: &mut State, message: Message) -> Outcome {
     let out = moving_update(state, message);
-    (state.moved, state.picked, state.played) = (None, None, None);
+    (state.moved, state.played) = (None, None);
     out
 }
 
@@ -2180,7 +2180,7 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-/// A page change keeps the frame clock for one glide, then it stops; a pick glides its thumb.
+/// A page change keeps the frame clock for one glide, then it stops.
 #[test]
 fn a_page_change_runs_the_clock_once_then_it_stops() {
     let (mut s, _) = state(None);
@@ -2190,13 +2190,6 @@ fn a_page_change_runs_the_clock_once_then_it_stops() {
     s.moved = Some((Section::General, Instant::now() - motion::GLIDE));
     super::update(&mut s, Message::Tick);
     assert!(s.moved.is_none());
-    // a pick glides its thumb from the old value
-    super::update(&mut s, Message::Autostart(false));
-    let (from, glide) = s.thumb(false, |p| match p {
-        Pick::Autostart(v) => Some(v),
-        _ => None,
-    });
-    assert!(from && glide < 1.0, "{from} {glide}");
 }
 
 /// The header's buttons are the window's: they never reach the settings logic.
@@ -2661,7 +2654,7 @@ fn a_preview_without_a_clip_shows_only_its_heading() {
     let (mut s, _) = state(None);
     s.draft.labs.song = true;
     moving_update(&mut s, Message::Section(Section::Song));
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     assert!(s.players.is_empty() && !s.animating(), "nothing plays");
     let texts = shot::texts(view(&s));
     assert!(texts.iter().any(|t| t == "Song search"), "{texts:?}");
@@ -6744,7 +6737,7 @@ fn preview_pause_freezes_the_clock_and_resume_continues_from_the_same_frame() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     with_clip(&mut s);
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     assert!(s.animating(), "a clip is playing: it ticks");
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     let before = s.played.unwrap().elapsed();
@@ -7960,7 +7953,7 @@ fn u07_a_paused_seek_shows_the_new_picture_and_stays_paused() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     s.play_clip(&[TINY_A], Duration::ZERO);
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     moving_update(&mut s, Message::PreviewPause);
     assert!(!s.animating(), "paused: no ticks");

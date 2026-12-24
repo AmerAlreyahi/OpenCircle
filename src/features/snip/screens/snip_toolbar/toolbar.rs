@@ -28,7 +28,7 @@ use crate::shared::kit::text::{muted, sub, text as caption};
 use crate::shared::kit::tokens::{Role, radius, size, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::kit::{
-    button, chip, colour, colour_picker, grip, option_list, segmented, slider,
+    button, chip, colour, colour_picker, grip, option_list, segmented, slider, tile,
 };
 use crate::t;
 
@@ -648,7 +648,11 @@ fn build(
         t!(sn_undo),
         Why::Keys("Ctrl+Z"),
     ));
+    // the chosen tool's circle glides to the next one
+    let group = Group::ALL.into_iter().position(|g| g == current);
     let seg_tools = segment_row(tools);
+    let pill = tile::Pill::tile(radius::FULL);
+    let seg_tools = tile::glide(seg_tools, group.filter(|_| idle), pill);
 
     // Segment 2: Pin (one button: click = pin; where Live pin is offered a click opens the Pin
     // drop-down and its choice pins, nothing before it), Long capture, More

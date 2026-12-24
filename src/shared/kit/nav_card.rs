@@ -107,6 +107,7 @@ fn item<'a, Message: Clone + 'a>(
             .into()
     };
     let body = super::tile::button(line)
+        .chosen(active)
         .width(Fill)
         .height(ITEM)
         .padding(super::dir::pad(Padding {
@@ -174,7 +175,22 @@ pub fn nav_card<'a, Message: Clone + 'a>(
     report: Foot<'a, Message>,
     collapse: Foot<'a, Message>,
 ) -> Element<'a, Message> {
-    let list = entry_list(entries, active, collapsed, on);
+    let pill = tile::Pill {
+        fill: tile::tint(),
+        edge: iced::Color::TRANSPARENT,
+        radius: radius::TRACK,
+        bar: (!collapsed).then_some(tile::Bar {
+            colour: c().accent,
+            size: iced::Size::new(BAR_W, BAR_H),
+            inset: PAD - 4.0,
+            rtl: super::dir::rtl(),
+        }),
+    };
+    let list = tile::glide(
+        entry_list(entries, active, collapsed, on),
+        Some(active),
+        pill,
+    );
     let foot =
         |f: Foot<'a, Message>| item(f.glyph, f.label, None, f.keys, false, collapsed, f.on_press);
     let body = column![
@@ -189,4 +205,39 @@ pub fn nav_card<'a, Message: Clone + 'a>(
         .width(if collapsed { NAV_THIN } else { NAV })
         .height(Fill)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shared::kit::testing::shot::Window;
+
+    /// M-01: the sidebar's chosen row glides to the new page and the clock stops there.
+    #[test]
+    fn m01_the_sidebar_highlight_glides() {
+        let entry = |label| Entry {
+            label,
+            glyph: '\u{e0a2}',
+            tail: None,
+            group: 0,
+        };
+        let view = |active| {
+            let entries = [entry("One"), entry("Two"), entry("Three")];
+            let foot = || Foot {
+                label: "Foot",
+                glyph: '\u{e0a2}',
+                keys: &[],
+                on_press: (),
+            };
+            nav_card(&entries, active, false, |_| (), foot(), foot())
+        };
+        let mut w = Window::new(iced::Size::new(260.0, 260.0), 1.0);
+        let mut at = |active, ms| w.frame(view(active), ms, None, &[]);
+        assert!(!at(0, 0).moving);
+        let start = at(2, 1000);
+        let mid = at(2, 1060);
+        let end = at(2, 1160);
+        assert!(start.moving && mid.moving && !end.moving);
+        assert!(start.px != mid.px && mid.px != end.px);
+    }
 }

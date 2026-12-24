@@ -12,8 +12,8 @@ use iced::widget::{Space, column};
 use iced::{Element, Fill};
 
 use super::super::state::{
-    Busy, ChatZoom, KEY_MASK, KeyField, KeyMessage, KeyStatus, Message, PRESETS, Pick, Preset,
-    State, issue,
+    Busy, ChatZoom, KEY_MASK, KeyField, KeyMessage, KeyStatus, Message, PRESETS, Preset, State,
+    issue,
 };
 use crate::features::ask_ai::screens::model_list;
 use crate::shared::config::{Provider, StaysOpen};
@@ -41,10 +41,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
 /// The AI chat's rows, for every provider (the chat's drawer has the first too).
 fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
     let chat = &state.draft.chat;
-    let (from, t) = state.thumb(chat.stays_open, |p| match p {
-        Pick::ChatStays(v) => Some(v),
-        _ => None,
-    });
     let stays = setting_row::row(
         title(t!(ai_stays)),
         t!(ai_stays_desc),
@@ -54,8 +50,6 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
                 (StaysOpen::Always, t!(ai_stays_always)),
             ],
             chat.stays_open,
-            from,
-            t,
             Message::ChatStays,
         ),
     );
@@ -336,7 +330,7 @@ pub fn provider_row(state: &State) -> Element<'_, Message> {
         Choice::Ai => Message::Provider(ai.provider.clone()),
         _ => Message::Preset(PRESETS[0]),
     };
-    let mut provider = column![segmented(&options, now, now, 1.0, move |c: Choice| {
+    let mut provider = column![segmented(&options, now, move |c: Choice| {
         match c {
             Choice::Ai => ai_pick.clone(),
             Choice::Browser | Choice::None => Message::Provider(Provider::Browser),

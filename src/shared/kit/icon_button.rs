@@ -182,6 +182,7 @@ fn made<'a, Message: Clone + 'a>(
             .width(len(look.side))
             .height(len(look.side))
             .padding(0)
+            .chosen(state.active && !look.accent)
             .style(move |_, status| made_style(look, state, live, status)),
         corner,
         on_press,

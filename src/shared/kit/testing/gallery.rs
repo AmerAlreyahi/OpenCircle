@@ -266,7 +266,7 @@ fn segmented_sheet() {
             (1, s(ar, "Light", "فاتح")),
             (2, s(ar, "Dark", "داكن")),
         ];
-        segmented(&options, 0, 0, 1.0, |_| ())
+        segmented(&options, 0, |_| ())
     };
     let rows = vec![
         row("3, hover", Act::Hover, three),

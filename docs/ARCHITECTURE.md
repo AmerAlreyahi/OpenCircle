@@ -222,7 +222,10 @@ control lands with its first user and gets a gallery sheet in `kit/testing/galle
 `arch_tests::screens_never_style` fails on any screen that styles in place.
 A button is `kit::tile::button` (iced's, its hover look fading in over 80 ms and out over
 120 by itself: `tile.rs` blends the style's resting and hovered looks, so a `style` closure
-needs no code for it; never `iced::widget::button` in the kit). A control a press reaches is a
+needs no code for it; never `iced::widget::button` in the kit). A group with one chosen
+item (segmented track, sidebar, a toolbar's tools) marks it `.chosen(true)` and sits in
+`tile::glide(group, index, pill)`: the chosen shape travels to a new choice over 160 ms by
+itself (no app state, no clock of its own). A control a press reaches is a
 keyboard focus stop: wrap that button in
 `focus::press(button, radius, on_press)` (or `focus::stop(..).steps(..)` for a
 value the arrows step); a press that is mouse-only by nature (a drag, a resize

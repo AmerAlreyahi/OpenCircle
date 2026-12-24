@@ -34,7 +34,7 @@ use crate::shared::config::{
 };
 use crate::shared::history::{Counts, Kind};
 use crate::shared::kit::header::Caption;
-use crate::shared::kit::motion::{self, Curve};
+use crate::shared::kit::motion;
 use crate::shared::kit::nav_card;
 use crate::shared::kit::themes::THEMES;
 use crate::shared::kit::tokens::settings;
@@ -717,9 +717,6 @@ pub struct State {
     /// The last page change (the page it left, and when): the sidebar's
     /// highlight glides and the page rises.
     pub(super) moved: Option<(Section, Instant)>,
-    /// The last pick in a ported segmented control (its old value, and when):
-    /// its thumb glides.
-    pub(super) picked: Option<(Pick, Instant)>,
     /// When the page's preview clips began playing (`previews`); `None` =
     /// at rest (each on its last frame, or its first with reduced motion).
     pub(super) played: Option<Instant>,
@@ -769,22 +766,6 @@ pub struct State {
     pub(super) models: super::pages::translate::Models,
     /// Translate's Glossary row and the editor behind its Edit button.
     pub(super) glossaries: super::pages::glossaries::Page,
-}
-
-/// A segmented control's value before a pick (`State::thumb`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pick {
-    Default(DefaultAction),
-    Autostart(bool),
-    Update(bool),
-    Lab(Feature, bool),
-    Engine(Engine),
-    SongSource(SongSource),
-    SongHistory(bool),
-    ChatStays(StaysOpen),
-    KeepChats(bool),
-    Select(SelectStyle),
-    Reader(TextReader),
 }
 
 impl fmt::Debug for State {
@@ -1429,7 +1410,6 @@ impl State {
             queued_labs: Vec::new(),
             closing: false,
             moved: None,
-            picked: None,
             played: None,
             players: Vec::new(),
             stage: Default::default(),
@@ -2054,23 +2034,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.asking_close = false; // any other action is "keep editing"
         }
     }
-    let picked = match &message {
-        Message::DefaultAction(_) => Some(Pick::Default(state.draft.general.default_action)),
-        Message::Autostart(_) => Some(Pick::Autostart(state.draft.general.autostart)),
-        Message::AutoUpdate(_) => Some(Pick::Update(state.draft.update.auto == Some(true))),
-        Message::Labs(f, _) => Some(Pick::Lab(*f, state.draft.labs.has(*f))),
-        Message::Engine(_) => Some(Pick::Engine(state.draft.translate.engine)),
-        Message::SongSource(_) => Some(Pick::SongSource(state.draft.song.source)),
-        Message::SongHistory(_) => Some(Pick::SongHistory(state.draft.song.history)),
-        Message::ChatStays(_) => Some(Pick::ChatStays(state.draft.chat.stays_open)),
-        Message::KeepChats(_) => Some(Pick::KeepChats(state.draft.chat.keep_history)),
-        Message::SelectStyle(_) => Some(Pick::Select(state.draft.selection.style)),
-        Message::TextReader(_) => Some(Pick::Reader(state.draft.selection.text_reader)),
-        _ => None,
-    };
-    if let Some(p) = picked {
-        state.picked = Some((p, Instant::now()));
-    }
     match message {
         Message::Caption(_) => {}
         Message::SearchOpen => {
@@ -2625,12 +2588,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             {
                 state.moved = None;
             }
-            if state
-                .picked
-                .is_some_and(|(_, t)| t.elapsed() >= motion::GLIDE)
-            {
-                state.picked = None;
-            }
         }
         Message::CloseSave => {
             let saved = save(state);
@@ -2984,7 +2941,6 @@ impl State {
     /// Something moves by the clock: a glide, a preview.
     pub fn animating(&self) -> bool {
         self.moved.is_some()
-            || self.picked.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
             || self.marked_at.is_some()
@@ -3079,18 +3035,6 @@ impl State {
         }
         let plays = self.players.iter().any(|(_, p)| p.playing());
         self.played = plays.then(Instant::now);
-    }
-
-    /// A ported segmented control's thumb: (where it glides from, how far),
-    /// `old` reading the control's own pick out of the last one.
-    pub(super) fn thumb<T: Copy>(&self, now: T, old: impl Fn(Pick) -> Option<T>) -> (T, f32) {
-        match self.picked.and_then(|(p, t)| Some((old(p)?, t))) {
-            Some((from, t)) => (
-                from,
-                motion::progress(t, Instant::now(), motion::GLIDE, Curve::Standard),
-            ),
-            None => (now, 1.0),
-        }
     }
 }
 
