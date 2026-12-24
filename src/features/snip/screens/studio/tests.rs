@@ -5006,3 +5006,29 @@ fn l01_the_studio_menus_are_readable_in_every_language() {
     });
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// M-01: the Studio rail's chosen square glides to the newly chosen tool, stops, and is
+/// there at once with reduced motion.
+#[test]
+fn m01_the_studio_tool_square_glides() {
+    use crate::shared::kit::motion;
+    use crate::shared::kit::testing::shot::Window;
+    motion::set_reduced(false);
+    let mut s = studio_on(300, 200);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Select)));
+    let mut w = Window::new(Size::new(1280.0, 800.0), 1.0);
+    let view =
+        |s: &Studio, w: &mut Window, ms| w.frame(super::view::view(s, &[], false), ms, None, &[]);
+    assert!(!view(&s, &mut w, 0).moving);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Blur)));
+    let start = view(&s, &mut w, 1000);
+    let mid = view(&s, &mut w, 1060);
+    let end = view(&s, &mut w, 1160);
+    assert!(start.moving && mid.moving && !end.moving);
+    assert!(start.px != mid.px && mid.px != end.px);
+    motion::set_reduced(true);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Pen)));
+    let jumped = view(&s, &mut w, 2000);
+    motion::set_reduced(false);
+    assert!(!jumped.moving);
+}

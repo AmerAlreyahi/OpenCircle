@@ -4083,3 +4083,27 @@ fn w117_review_fast_live_magnifier_equals_committed_pixels() {
         }
     }
 }
+
+/// M-01: the Snip toolbar's chosen circle glides to the newly chosen tool, stops, and is
+/// there at once with reduced motion.
+#[test]
+fn m01_the_snip_tool_circle_glides() {
+    use crate::shared::kit::motion;
+    use crate::shared::kit::testing::shot::Window;
+    motion::set_reduced(false);
+    let mut e = editor(688, 330);
+    let size = toolbar::size_for(&e);
+    let mut w = Window::new(size, 1.0);
+    assert!(!w.frame(toolbar::view(&e), 0, None, &[]).moving);
+    e.update(Message::Tool(Tool::Blur));
+    let start = w.frame(toolbar::view(&e), 1000, None, &[]);
+    let mid = w.frame(toolbar::view(&e), 1060, None, &[]);
+    let end = w.frame(toolbar::view(&e), 1160, None, &[]);
+    assert!(start.moving && mid.moving && !end.moving);
+    assert!(start.px != mid.px && mid.px != end.px);
+    motion::set_reduced(true);
+    e.update(Message::Tool(Tool::Pen));
+    let jumped = w.frame(toolbar::view(&e), 2000, None, &[]);
+    motion::set_reduced(false);
+    assert!(!jumped.moving);
+}
