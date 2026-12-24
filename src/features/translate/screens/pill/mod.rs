@@ -1351,7 +1351,7 @@ pub(crate) mod glossary;
 pub(crate) mod view;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 impl Session {
     /// Opens the word card's Add to glossary form; `word` (a clicked name)

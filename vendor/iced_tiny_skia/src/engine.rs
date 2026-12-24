@@ -666,6 +666,21 @@ impl Engine {
                     return;
                 }
 
+                // OpenCircle patch (G-02): a tiny picture spread over a round
+                // shape (a glass tray's blurred ground; iced's own
+                // pictures ask for `snap`)
+                let radius = <[f32; 4]>::from(image.border_radius);
+                if radians == 0.0
+                    && image.opacity == 1.0
+                    && under.is_none()
+                    && image.filter_method == crate::core::image::FilterMethod::Linear
+                    && !image.snap
+                    && radius.iter().any(|r| *r > 0.0)
+                    && self.raster_pipeline.draw_spread(&image.handle, *bounds, transform, _pixels, clip, radius)
+                {
+                    return;
+                }
+
                 // OpenCircle patch (B-01): an enlarged opaque picture, smooth
                 if radians == 0.0
                     && image.opacity == 1.0

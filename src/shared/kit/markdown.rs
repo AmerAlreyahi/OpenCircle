@@ -15,7 +15,7 @@ use iced::font::Weight;
 use iced::widget::markdown::{self, Bullet, HeadingLevel, Item, Settings, Style, Text, Viewer};
 use iced::widget::text::Wrapping;
 use iced::widget::{column, container, row, text};
-use iced::{Border, Element, Fill, Padding, Pixels};
+use iced::{Border, Color, Element, Fill, Padding, Pixels};
 use iced_selection::rich_text;
 
 use super::button::{Kind, button, label};
@@ -72,7 +72,7 @@ fn settings() -> Settings {
             inline_code_color: c().text,
             inline_code_font: mono(Weight::Normal),
             code_block_font: mono(Weight::Normal),
-            link_color: c().accent,
+            link_color: super::glass::link(),
         },
     }
 }
@@ -180,9 +180,14 @@ impl<'a> Viewer<'a, Act> for Answer {
         code: &'a str,
         lines: &'a [Text],
     ) -> Element<'a, Act> {
-        let (fill, kinds) = match current().light {
-            true => (fixed::CODE_LIGHT.0, fixed::CODE_LIGHT_KINDS),
-            false => (fixed::CODE_DARK.0, fixed::CODE_DARK_KINDS),
+        let (fill, kinds, page) = match current().light_mode() {
+            true => (fixed::CODE_LIGHT.0, fixed::CODE_LIGHT_KINDS, Color::WHITE),
+            false => (fixed::CODE_DARK.0, fixed::CODE_DARK_KINDS, CODE_PAGE),
+        };
+        // (its colours are made for the theme's page: on glass it stays a solid panel)
+        let fill = match super::glass::on() {
+            true => super::glass::over(fill, page),
+            false => fill,
         };
         // a formula (`ask_ai::math`): a quiet monospace block, no strip
         if language == Some(MATH) {
@@ -304,6 +309,9 @@ impl<'a> Viewer<'a, Act> for Cell {
             .into()
     }
 }
+
+/// What a dark theme's code colours are judged over.
+const CODE_PAGE: Color = Color::from_rgb8(0x1e, 0x22, 0x2c);
 
 /// How soon a second click counts as a double click (iced's own 300 ms). A test builds
 /// the whole window between its clicks, which on a loaded machine takes longer.
@@ -631,10 +639,7 @@ mod tests {
             )
         };
         for (surface, kinds) in [
-            (
-                over(fixed::CODE_DARK, iced::Color::from_rgb8(0x1e, 0x22, 0x2c)),
-                fixed::CODE_DARK_KINDS,
-            ),
+            (over(fixed::CODE_DARK, CODE_PAGE), fixed::CODE_DARK_KINDS),
             (
                 over(fixed::CODE_LIGHT, iced::Color::WHITE),
                 fixed::CODE_LIGHT_KINDS,

@@ -433,7 +433,7 @@ impl App {
         {
             let id = chat.id;
             let at = self.chat_rect();
-            let card = glass::solid(|| chat.panel.view(at, self.o.screen, self.o.chat_hover));
+            let card = chat.panel.view(at, self.o.screen, self.o.chat_hover);
             let card = card.map(move |msg| Message::AiChat(id, msg));
             layers = layers.push(lifted(card, at, chat.panel.held));
         }
@@ -478,7 +478,7 @@ impl App {
         if let Some((id, panel)) = &self.o.ai_chat {
             let id = *id;
             let at = self.chat_card_at();
-            let card = glass::solid(|| panel.view(at, self.o.screen, self.o.chat_hover))
+            let card = (panel.view(at, self.o.screen, self.o.chat_hover))
                 .map(move |msg| Message::AiChat(id, msg));
             return Some(lifted(grow(card, at, self.chat_grown()), at, panel.held));
         }
@@ -618,10 +618,9 @@ pub(crate) fn grow(card: Element<'_, Message>, at: Rectangle, grown: f32) -> Ele
     }
     let s = motion::OPEN_SCALE + (1.0 - motion::OPEN_SCALE) * grown;
     let middle = at.center();
-    iced::widget::float(card)
-        .scale(s)
-        .translate(move |bounds, _| (middle - bounds.center()) * (1.0 - s))
-        .into()
+    glass::scaled(card, s, move |bounds, _| {
+        (middle - bounds.center()) * (1.0 - s)
+    })
 }
 
 /// A card at `at` picked up (`held`): `motion::DRAG_SCALE` about its middle
@@ -635,10 +634,9 @@ pub(crate) fn lifted<'a>(
         return card;
     }
     let (s, middle) = (motion::DRAG_SCALE, at.center());
-    iced::widget::float(card)
-        .scale(s)
-        .translate(move |bounds, _| (middle - bounds.center()) * (1.0 - s))
-        .into()
+    glass::scaled(card, s, move |bounds, _| {
+        (middle - bounds.center()) * (1.0 - s)
+    })
 }
 
 /// Where the chips (`size`) go: centred under the box `area`, `CHIP_SPACE`

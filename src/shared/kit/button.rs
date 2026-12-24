@@ -128,7 +128,9 @@ fn button_stop<'a, Message: Clone + 'a>(
             .style(move |_, status| iced_button::Style {
                 text_color: match status {
                     _ if !enabled => c().text_muted,
-                    Status::Hovered | Status::Pressed if kind == Kind::Remove => fixed::DANGER,
+                    Status::Hovered | Status::Pressed if kind == Kind::Remove => {
+                        super::glass::danger()
+                    }
                     Status::Hovered | Status::Pressed => c().text,
                     _ => c().text_sub,
                 },
@@ -224,22 +226,20 @@ pub fn control_stop<'a, Message: Clone + 'a>(
 }
 
 /// A call to action's label: 13 px / 600, and an optional mono note at 75 %
-/// (" · 19 MB").
+/// (" · 19 MB"; full where 75 % would not read), in the ink its button gives it (`themes::on`).
 pub fn cta_label<'a, Message: 'a>(label: &'a str, note: Option<String>) -> Element<'a, Message> {
-    let mut line = row![
-        text(label)
-            .size(13)
-            .font(weight(Weight::Semibold))
-            .color(fixed::ON_ACCENT)
-    ]
-    .spacing(8)
-    .align_y(Center);
+    let mut line = row![text(label).size(13).font(weight(Weight::Semibold))]
+        .spacing(8)
+        .align_y(Center);
     if let Some(note) = note {
+        let (fill, ink) = (c().accent, super::themes::on(c().accent));
+        let quiet = super::colour::mix(fill, ink, 0.75);
+        let reads = super::themes::contrast(quiet, fill) >= 4.5;
         line = line.push(
             text(note)
                 .size(11)
                 .font(mono(Weight::Normal))
-                .color(faded(fixed::ON_ACCENT, 0.75)),
+                .color(if reads { faded(ink, 0.75) } else { ink }),
         );
     }
     line.into()
@@ -379,7 +379,7 @@ pub fn switch<'a, Message: Clone + 'a>(
                 border: Border::default()
                     .rounded(radius::FULL)
                     .width(width)
-                    .color(edge),
+                    .color(super::glass::edge(edge)),
                 ..iced_button::Style::default()
             }
         }),
@@ -1095,5 +1095,31 @@ mod f04_tests {
         let want = over(colours.hover, back_dead);
         assert!(dead.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 1));
         assert_eq!(back, back_dead); // round: the corner is the window
+    }
+
+    /// A call to action's label reads on its fill in every theme, as drawn (the word card's
+    /// Explain was dark on Daylight's blue, 3.9:1).
+    #[test]
+    fn a_call_to_actions_label_reads_in_every_theme() {
+        use crate::shared::kit::testing::shot;
+        use crate::shared::kit::themes::{self, contrast};
+        for theme in themes::THEMES {
+            themes::set(theme);
+            for kind in [Kind::Accent, Kind::Success, Kind::Danger] {
+                let label = cta_label("8888888", Some(" · 88".into()));
+                let cta = container(button(label, kind, Some(()))).width(200);
+                let px = shot::render(cta.into(), 200, size::CTA_H as u32);
+                let at = |i: usize| Color::from_rgb8(px[i], px[i + 1], px[i + 2]);
+                // (left of the middle: the label; its fill, beside it)
+                let y = size::CTA_H as usize / 2;
+                let fill = at((y * 200 + 20) * 4);
+                let best = (y - 6..y + 6)
+                    .flat_map(|y| (40..100).map(move |x| (y * 200 + x) * 4))
+                    .map(|i| contrast(at(i), fill))
+                    .fold(0.0, f32::max);
+                assert!(best >= 4.5, "{:?}", (theme.id, kind, best));
+            }
+        }
+        themes::set(&themes::SAPPHIRE);
     }
 }
