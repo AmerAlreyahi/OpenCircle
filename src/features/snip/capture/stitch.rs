@@ -38,6 +38,11 @@ const FINE: u8 = 3;
 /// The share of rows a real step has to the pixel (real recordings: 74 % and more, the rest
 /// animation, popups and carets).
 const EXACT: f64 = 0.5;
+/// The same for a place found once the page was lost, or far off: a guess at a page that repeats
+/// itself, so it must be plain.
+const EXACT_LOST: f64 = 0.67;
+/// How far above the best mean cost a place with more rows is still looked at (share of the cap).
+const WIDER: f64 = 0.1;
 /// Lookalikes compared that finely at most (a page of equal lines has hundreds).
 const FINE_MOST: usize = 24;
 /// How far (px) a rival offset must be from the best to count: nearer ones
@@ -397,6 +402,53 @@ fn offset(
             });
         }
     }
+    // The mean favours a place that shares few rows with the page: something floating over the
+    // page (a message box, a spinner) is in more of the true place's rows. The true place is
+    // the one with clearly more rows that are the page to the pixel.
+    let exact = |d: isize| {
+        let rows = overlap(d);
+        (rows.iter())
+            .filter(|&&y| {
+                let p = (at + y as isize + d) as usize;
+                unlike(page.row(p), b.row(t + y), prev.row(t + y)) <= 1
+            })
+            .count()
+    };
+    let held = exact(found);
+    // (a clean step is that place; the search is only for the others)
+    if 20 * (held as u64) < 19 * r {
+        let wide = 1.2 * c as f64 / r as f64 + f64::from(b.cap) * WIDER;
+        // (every 16th row first: most places are far off)
+        let near = |d: isize, rows: &[usize], step: usize, most: f64| {
+            let limit = most * rows.len().div_ceil(step) as f64;
+            let mut sum = 0u64;
+            !rows.iter().step_by(step).any(|&y| {
+                sum += cost(d, y);
+                sum as f64 > limit
+            })
+        };
+        let more = (order.iter().map(|&(_, d)| (d, overlap(d))))
+            .filter(|&(d, rows)| {
+                d.abs_diff(found) > RIVAL_GAP
+                    && rows.len() as u64 > r
+                    && near(d, rows, 16, 3.0 * wide)
+                    && near(d, rows, 1, wide)
+            })
+            .take(FINE_MOST)
+            .map(|(d, rows)| (exact(d), d, rows))
+            .max_by_key(|&(n, ..)| n);
+        if let Some((n, d, rows)) = more
+            && 5 * n > 6 * held
+        {
+            return Some(Found {
+                d,
+                sure: true,
+                cost: rows.iter().map(|&y| cost(d, y)).sum(),
+                rows: rows.len(),
+                of: info.len(),
+            });
+        }
+    }
     let rival = alike.iter().any(|&d| overlap(d).len() as u64 >= r);
     Some(Found {
         d: found,
@@ -643,6 +695,8 @@ pub struct Stitcher {
     preview: Option<Preview>,
     /// What the last `push` decided.
     pub step: Step,
+    /// The last frame was not found.
+    lost: bool,
     /// Our own pop-up's corner at the frames' top right, (width, rows), in
     /// every frame after the first (`cover`).
     cover: (usize, usize),
@@ -664,6 +718,7 @@ impl Stitcher {
             max: MAX_HEIGHT,
             preview: None,
             step: Step::default(),
+            lost: false,
             cover: (0, 0),
         }
     }
@@ -710,6 +765,7 @@ impl Stitcher {
     fn look(&mut self, rgba: &[u8], afar: bool) -> Push {
         self.step = Step::default();
         let push = self.place(rgba, afar);
+        self.lost = push == Push::Rejected;
         self.step.at = self.at;
         self.step.page = self.page.len() / (self.w * 4).max(1);
         self.step.bands = self.fixed.unwrap_or_default();
@@ -772,7 +828,11 @@ impl Stitcher {
         };
         // Too far to follow, a page of lookalike lines still offers a place: what scrolled is
         // the same pixels, so a real step has most of its rows exact.
-        if d != 0 && self.exact(prev, &rows, (t, body, b), d) < EXACT {
+        let least = match anywhere || afar || self.lost {
+            true => EXACT_LOST,
+            false => EXACT,
+        };
+        if d != 0 && self.exact(prev, &rows, (t, body, b), d) < least {
             return Push::Rejected;
         }
         (self.step.d, self.step.anywhere) = (Some(d), anywhere);
