@@ -256,7 +256,7 @@ fn index(id: &str) -> usize {
 fn arabic_share(text: &str) -> Option<f32> {
     let letters: Vec<char> = text.chars().filter(|c| c.is_alphabetic()).collect();
     let ar = letters.iter().filter(|c| Script::Arabic.has(**c)).count();
-    (!letters.is_empty()).then(|| ar as f32 / letters.len() as f32)
+    (!letters.is_empty()).then_some(ar as f32 / letters.len() as f32)
 }
 
 /// `OC_CUT`: the longest line (in heights) the Arabic reader reads whole.

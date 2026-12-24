@@ -18,7 +18,7 @@ const HDR_SPACES: [i32; 2] = [1, 12];
 
 /// `DISPLAYCONFIG_SDR_WHITE_LEVEL` (1000 = 80 nits) in nits; none when Windows did not say.
 pub fn white_nits(level: u32) -> Option<f32> {
-    (level > 0).then(|| level as f32 * 80.0 / 1000.0)
+    (level > 0).then_some(level as f32 * 80.0 / 1000.0)
 }
 
 /// What a screen is for a capture.
