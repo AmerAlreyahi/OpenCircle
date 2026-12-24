@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use super::{Push, Stitcher};
+use super::{BothWays, Push, Stitcher};
 
 /// The ruler's blue: a row whose ruler pixel has it is a document row.
 const RULER_B: u8 = 0x55;
@@ -98,7 +98,9 @@ struct Score {
     worst: Duration,
 }
 
-fn replay(tape: &Tape) -> Score {
+/// `from`: the frame it starts at, played back to the first one (the page scrolled up),
+/// then on to the last.
+fn replay(tape: &Tape, from: usize) -> Score {
     let x = tape.ruler_x();
     let stride = tape.w * 4;
     let codes =
@@ -114,10 +116,12 @@ fn replay(tape: &Tape) -> Score {
         .max()
         .unwrap();
     let truth = max - c0 + 1 + bot;
-    let mut st = Stitcher::new(tape.w as u32, tape.h as u32);
+    let mut st = BothWays::new(tape.w as u32, tape.h as u32);
     let (mut all, mut worst) = (Duration::ZERO, Duration::ZERO);
     let log = std::env::var_os("OPENCIRCLE_REPLAY_LOG").is_some();
-    for (i, f) in tape.frames.iter().enumerate() {
+    let order: Vec<usize> = (0..=from).rev().chain(1..tape.frames.len()).collect();
+    for &i in &order {
+        let f = &tape.frames[i];
         let t = Instant::now();
         let push = st.push(f);
         let took = t.elapsed();
@@ -142,8 +146,8 @@ fn replay(tape: &Tape) -> Score {
         height,
         truth,
         wrong,
-        frames: tape.frames.len(),
-        mean: all / tape.frames.len() as u32,
+        frames: order.len(),
+        mean: all / order.len() as u32,
         worst,
     }
 }
@@ -161,23 +165,34 @@ macro_rules! tape {
 /// true page's. (`OPENCIRCLE_REPLAY_LOG=1` prints each frame's decision.)
 #[test]
 fn real_recordings_replay_to_the_true_page() {
+    replayed(|_| vec![0]);
+}
+
+/// The same recordings started part of the way down: up to the page's top, then down to its
+/// end (1.1.0, both ways).
+#[test]
+fn real_recordings_started_in_the_middle_replay_to_the_true_page() {
+    replayed(|frames| vec![frames / 2, frames - 1]);
+}
+
+fn replayed(starts: impl Fn(usize) -> Vec<usize>) {
     let mut bad = Vec::new();
     for (name, tape) in recordings() {
-        let s = replay(&tape);
-        eprintln!(
-            "{name}: {} of {} px, {} rows wrong; {} frames, {:.1} ms a frame, worst {:.1}",
-            s.height,
-            s.truth,
-            s.wrong,
-            s.frames,
-            s.mean.as_secs_f64() * 1000.0,
-            s.worst.as_secs_f64() * 1000.0
-        );
-        if s.wrong > 0 {
-            bad.push(format!(
-                "{name}: {} px for {}, {} rows wrong",
-                s.height, s.truth, s.wrong
-            ));
+        for from in starts(tape.frames.len()) {
+            let s = replay(&tape, from);
+            let what = format!(
+                "{name} from frame {from}: {} of {} px, {} rows wrong; {} frames, {:.1} ms a frame, worst {:.1}",
+                s.height,
+                s.truth,
+                s.wrong,
+                s.frames,
+                s.mean.as_secs_f64() * 1000.0,
+                s.worst.as_secs_f64() * 1000.0
+            );
+            eprintln!("{what}");
+            if s.wrong > 0 {
+                bad.push(what);
+            }
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");

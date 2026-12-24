@@ -1,7 +1,7 @@
 //! Scrolling-capture stitcher (spike S5, production port).
 //!
 //! Feed it successive captures of one screen region while the content scrolls
-//! down. Per frame: a colour signature per row in 4 px bins (right-hand scrollbar
+//! down (`BothWays`: up as well). Per frame: a colour signature per row in 4 px bins (right-hand scrollbar
 //! strip left out), sticky header/footer = rows fixed in the moving pairs,
 //! the frame's place in the page so far = lowest mean row cost over informative
 //! rows, around where the last frame was (else anywhere in the page). Output
@@ -9,6 +9,9 @@
 //! platform code.
 
 use crate::shared::platform::capture::shrink::Shrink;
+
+mod both;
+pub use both::BothWays;
 
 /// Hard cap on the stitched height, in pixels.
 pub const MAX_HEIGHT: u32 = 20_000;
@@ -439,13 +442,14 @@ impl Preview {
     }
 
     /// `page` (final rows when `settled`) then `foot`, at most `max_h` tall
-    /// (`Stitcher::whole`).
+    /// (`Stitcher::whole`). `beside`: page rows shown with these at the same scale.
     fn show(
         &mut self,
         page: &[u8],
         settled: usize,
         foot: &[u8],
         max_h: usize,
+        beside: usize,
     ) -> (Vec<u8>, u32, u32) {
         let stride = self.w * 4;
         let w0 = self.base.out_w();
@@ -463,7 +467,7 @@ impl Preview {
         }
         rest.flush(&mut end);
         // the widest step that fits the height: w0 * (1 - STEP)^i
-        let total = (page.len() + foot.len()) / stride;
+        let total = (page.len() + foot.len()) / stride + beside;
         let fits = |w1: usize| (total * w1).div_ceil(self.w) <= max_h;
         let mut i = self.step;
         while i > 0 && fits(width_at(w0, i - 1)) {
@@ -617,6 +621,7 @@ impl Stitcher {
     }
 
     /// Stops growing at `max` px (at most `MAX_HEIGHT`; Settings > Snip).
+    #[cfg(test)] // (the app limits both ways together: `BothWays::limit`)
     pub fn limit(mut self, max: u32) -> Self {
         self.max = max.clamp(1, MAX_HEIGHT);
         self
@@ -837,6 +842,11 @@ impl Stitcher {
     /// footer and the partial last rows are scaled on copies (they change).
     /// Empty before the first frame.
     pub fn whole(&mut self, max_w: u32, max_h: u32) -> (Vec<u8>, u32, u32) {
+        self.whole_beside(max_w, max_h, 0)
+    }
+
+    /// `whole` at the scale that fits `beside` more page rows too (`BothWays`).
+    fn whole_beside(&mut self, max_w: u32, max_h: u32, beside: usize) -> (Vec<u8>, u32, u32) {
         if self.height() == 0 || max_w == 0 || max_h == 0 {
             return (Vec::new(), 0, 0);
         }
@@ -852,7 +862,7 @@ impl Stitcher {
             Some(_) => (self.page.len() / (self.w * 4)).saturating_sub(self.h),
             None => 0,
         };
-        p.show(&self.page, settled, &self.foot, max_h as usize)
+        p.show(&self.page, settled, &self.foot, max_h as usize, beside)
     }
 
     /// The stitched RGBA image and its width and height (empty when nothing was pushed).
@@ -1458,7 +1468,7 @@ mod tests {
         let mut p = Preview::new(w, 280);
         let mut widths = Vec::new();
         for h in (1440..=12_583).step_by(331).chain([12_583]) {
-            let (px, pw, ph) = p.show(&page.px[..h * w * 4], h, &[], 1112);
+            let (px, pw, ph) = p.show(&page.px[..h * w * 4], h, &[], 1112, 0);
             assert_eq!(px.len(), (pw * ph * 4) as usize);
             assert!(ph <= 1112);
             // all of it: as tall as the page at that width (give or take a row)

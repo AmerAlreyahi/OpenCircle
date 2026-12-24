@@ -73,7 +73,7 @@ All tool keys are in [Snip and annotate](../snip-and-annotate.md).
 
 - On Wayland there is no window list: drag an area, or click to take the screen under the pointer. Long capture there shows the page so far in a small pop-up beside the area. See [Linux notes](../linux-notes.md).
 - Share is Windows only.
-- Long capture scrolls down only, and an area across screens is captured on the screen that holds most of it.
+- Long capture on Wayland grows down only when the area fills the screen (its pop-up covers the top). An area across screens is captured on the screen that holds most of it.
 - Steps hold up to 12 captures and live in memory only.
 
 ---

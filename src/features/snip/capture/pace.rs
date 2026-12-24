@@ -1,11 +1,10 @@
 //! Wheel pacing for long capture (owner, 2026-11-03): while it runs, a wheel
-//! (or touchpad) scroll DOWN over the area reaches the page no faster than the
+//! (or touchpad) scroll over the area, down or up, reaches the page no faster than the
 //! stitcher sees it move, so a fast spin can't skip content. The first step
 //! goes through untouched (normal scrolling never waits); the next ones are
 //! held and replayed one notch at a time, each after the grab loop saw the
 //! page move (`moved`) or `WAIT` passed (the page's end: nothing moves).
-//! Scrolling up is never held (what it shows is stitched already). Held notches
-//! are replayed only while the pointer is still over the area: what is held when
+//! Held notches are replayed only while the pointer is still over the area: what is held when
 //! it leaves, or when the capture ends, is dropped (replayed at the pointer, it
 //! would scroll whatever window is under it now).
 //! Windows only (a low-level mouse hook, `win`); elsewhere nothing is hooked.
@@ -28,17 +27,15 @@ const WAIT: Duration = Duration::from_millis(150);
 pub struct Pacer {
     /// Held, not yet replayed (summed: nothing is lost while over the area).
     held: i32,
-    /// When the last step down reached the page, until the page is seen moving.
+    /// When the last step reached the page, until the page is seen moving.
     sent: Option<Instant>,
 }
 
 impl Pacer {
     /// An event of `delta`: true = let it through now, false = held.
     pub fn pass(&mut self, delta: i32, now: Instant) -> bool {
-        if self.held == 0 && (delta > 0 || self.ready(now)) {
-            if delta < 0 {
-                self.sent = Some(now);
-            }
+        if self.held == 0 && self.ready(now) {
+            self.sent = Some(now);
             return true;
         }
         self.held = self.held.saturating_add(delta);
@@ -50,29 +47,24 @@ impl Pacer {
         self.sent = None;
     }
 
-    /// What to replay now, if anything: all of a net scroll up at once, else
-    /// one step down once the last one was seen (or `WAIT` passed). `over`: the
-    /// pointer is still over the area; off it, everything held is dropped.
+    /// What to replay now, if anything: one step of what is held, once the last one was
+    /// seen (or `WAIT` passed). `over`: the pointer is still over the area; off it, everything held is dropped.
     pub fn next(&mut self, now: Instant, over: bool) -> Option<i32> {
         if !over {
             self.held = 0;
         }
-        let step = match self.held {
-            0 => return None,
-            up if up > 0 => up,
-            _ if !self.ready(now) => return None,
-            down => {
-                self.sent = Some(now);
-                down.max(-STEP)
-            }
-        };
+        if self.held == 0 || !self.ready(now) {
+            return None;
+        }
+        self.sent = Some(now);
+        let step = self.held.clamp(-STEP, STEP);
         self.held -= step;
         Some(step)
     }
 
     /// When `next` may give something (none: nothing held, or ready now).
     pub fn due(&self) -> Option<Instant> {
-        (self.held < 0).then_some(self.sent?.checked_add(WAIT)?)
+        (self.held != 0).then_some(self.sent?.checked_add(WAIT)?)
     }
 
     fn ready(&self, now: Instant) -> bool {
@@ -397,17 +389,30 @@ mod tests {
         assert!(p.pass(-120, t + WAIT * 3));
     }
 
+    /// Up brings new rows too (long capture both ways): paced as down is.
     #[test]
-    fn up_is_never_held_and_cancels_what_is_held_without_loss() {
+    fn up_is_paced_as_down_is_and_a_turn_loses_nothing() {
         let t = Instant::now();
         let mut p = Pacer::default();
-        assert!(p.pass(120, t), "up, nothing held: through");
-        assert!(p.pass(-120, t));
-        assert!(!p.pass(-240, t));
-        // the user turns back up: summed with what is held
-        assert!(!p.pass(360, t));
-        assert_eq!(p.next(t, true), Some(120), "the net scroll up at once");
+        assert!(p.pass(120, t), "the first notch goes through");
+        assert!(!p.pass(240, t));
+        assert_eq!(p.due(), Some(t + WAIT));
+        assert_eq!(
+            p.next(t, true),
+            None,
+            "nothing until the page is seen moving"
+        );
+        p.moved();
+        assert_eq!(p.next(t, true), Some(120), "one notch a move");
         assert_eq!(p.next(t, true), None);
+        // the user turns back down: summed with what is held
+        assert!(!p.pass(-360, t));
+        p.moved();
+        assert_eq!(p.next(t, true), Some(-120));
+        p.moved();
+        assert_eq!(p.next(t, true), Some(-120), "120 - 360 in all");
+        p.moved();
+        assert_eq!((p.next(t, true), p.held), (None, 0));
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! Long capture by hand (N-73 point 5): the user scrolls the page under a
-//! picked area themselves (wheel, scrollbar, keys); this grabs only that area,
+//! picked area themselves (wheel, scrollbar, keys), down or up from where they
+//! started, in any order; this grabs only that area,
 //! about 15 times a second while there is input, and stitches what passes
 //! through it (`stitch.rs`) until Done. Nothing is injected: no auto-scroll,
 //! so elevated windows (UIPI) work too.
@@ -23,7 +24,7 @@ use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use super::stitch::{Push, Stitcher};
+use super::stitch::{BothWays, Push};
 use crate::shared::picture::Crop;
 use crate::shared::platform::capture::frames::Frames;
 
@@ -117,7 +118,7 @@ pub fn by_hand(
     stop: &AtomicBool,
     each: impl FnMut(Update),
 ) -> Result<Crop, String> {
-    let mut st = Stitcher::new(region.2, region.3)
+    let mut st = BothWays::new(region.2, region.3)
         .limit(max)
         .cover(cover.0, cover.1);
     let started = Instant::now();
@@ -199,7 +200,7 @@ struct Times {
 /// that added rows (the wheel's pacer). Returns how long it all took.
 #[allow(clippy::too_many_arguments)]
 fn run(
-    st: &mut Stitcher,
+    st: &mut BothWays,
     mut grab: impl FnMut() -> io::Result<Option<Vec<u8>>>,
     mut idle: impl FnMut() -> Duration,
     now: impl Fn() -> Instant,
@@ -294,7 +295,7 @@ struct Debug {
 }
 
 impl Debug {
-    fn from_env(st: &Stitcher) -> Debug {
+    fn from_env(st: &BothWays) -> Debug {
         let dump = dump_dir(std::env::var_os("OPENCIRCLE_LONG_DUMP"));
         if let Some(dir) = &dump {
             crate::log!(
@@ -309,7 +310,7 @@ impl Debug {
         }
     }
 
-    fn frame(&self, i: u32, rgba: &[u8], st: &Stitcher, push: Push, took: Duration) {
+    fn frame(&self, i: u32, rgba: &[u8], st: &BothWays, push: Push, took: Duration) {
         if self.log {
             let ms = took.as_secs_f64() * 1000.0;
             crate::log!(
@@ -393,7 +394,7 @@ mod tests {
             );
             Ok(Some(cut.map_err(io::Error::other)?))
         };
-        let mut st = Stitcher::new(400, 500);
+        let mut st = BothWays::new(400, 500);
         run(
             &mut st,
             grab,
@@ -429,7 +430,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let grabs = Cell::new(0);
         let updates = RefCell::new(Vec::new());
-        let mut st = Stitcher::new(rig.page.w as u32, rig.vh as u32);
+        let mut st = BothWays::new(rig.page.w as u32, rig.vh as u32);
         let grab = || {
             let i = grabs.get();
             grabs.set(i + 1);
@@ -502,7 +503,7 @@ mod tests {
         let t0 = Instant::now();
         let clock = Cell::new(t0);
         let n = Cell::new(0);
-        let mut st = Stitcher::new(400, 500);
+        let mut st = BothWays::new(400, 500);
         let grab = || {
             n.set(n.get() + 1);
             Ok(Some(rig.frame([0, 100, 200][(n.get() - 1).min(2)]).px))
@@ -549,7 +550,7 @@ mod tests {
         let t0 = Instant::now();
         let clock = Cell::new(t0);
         let last_grab = Cell::new(Duration::ZERO);
-        let mut st = Stitcher::new(400, 500);
+        let mut st = BothWays::new(400, 500);
         let grab = || {
             last_grab.set(clock.get() - t0);
             Ok(Some(rig.frame(0).px))
@@ -662,7 +663,7 @@ mod tests {
     fn a_grab_that_fails_keeps_what_was_gathered() {
         let rig = Rig::new(400, 4000, 500, 5, 40);
         let n = Cell::new(0);
-        let mut st = Stitcher::new(400, 500);
+        let mut st = BothWays::new(400, 500);
         let grab = || {
             n.set(n.get() + 1);
             match n.get() {

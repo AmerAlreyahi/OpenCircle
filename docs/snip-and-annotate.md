@@ -212,7 +212,8 @@ On Wayland a file can't be dropped on the window yet (use `Ctrl+O` or `Ctrl+V`).
 For a page taller than the screen: pick the area, then the **Long capture** button (before More).
 Scroll the page yourself (wheel, scrollbar or keys); OpenCircle stitches what
 passes through the area into one tall image and shows the whole page so far
-beside it. Scrolling back up adds nothing twice, and bars that stay put (a site's
+beside it. Start anywhere in the page: scroll down, up, or both in any order, and
+the picture grows at both ends. Going over the same part again adds nothing twice, and bars that stay put (a site's
 header, a chat's message box) are kept once. **Copy** or **Save** finishes it.
 
 <p align="center">
