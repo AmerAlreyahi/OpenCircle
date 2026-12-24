@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
-use iced::{Element, Event, Length, Rectangle, Size, Vector};
+use iced::{Color, Element, Event, Length, Rectangle, Size, Vector, window};
 
 /// A widget or window opening (`setWidgetOpen`, opacity 0 -> 1, scale .93 -> 1).
 pub const OPEN: Duration = Duration::from_millis(210);
@@ -385,6 +385,127 @@ fn desktop_animates(gnome: Option<gtk::glib::Variant>, kde: Option<gtk::glib::Va
 #[cfg(not(any(windows, target_os = "linux")))]
 fn os_animates() -> bool {
     true
+}
+
+/// A live recording's dot breathes this slowly, seen every `BREATH_STEP` (a soft fade needs no
+/// more, and the bar stays nearly free while it records).
+pub const BREATH: Duration = Duration::from_millis(2400);
+pub const BREATH_STEP: Duration = Duration::from_millis(80);
+/// The halo's strength breathed out, of its strength at rest.
+const BREATH_LOW: f32 = 0.25;
+
+/// `dot` on its round halo of `colour` (`radius`), the halo breathing while `live`; still when
+/// not (paused) and with reduced motion, and then no frame is asked for.
+pub fn breathing<'a, Message: 'a>(
+    dot: impl Into<Element<'a, Message>>,
+    colour: Color,
+    radius: f32,
+    live: bool,
+) -> Element<'a, Message> {
+    Element::new(Breathing {
+        dot: dot.into(),
+        colour,
+        radius,
+        live,
+    })
+}
+
+struct Breathing<'a, Message> {
+    dot: Element<'a, Message>,
+    colour: Color,
+    radius: f32,
+    live: bool,
+}
+
+/// Since when it breathes, and how far out it is (0 = at rest).
+#[derive(Default)]
+struct Breath {
+    start: Option<Instant>,
+    out: f32,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Breathing<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Breath>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(Breath::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.dot)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.dot));
+    }
+    fn size(&self) -> Size<Length> {
+        self.dot.as_widget().size()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.dot.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        let breath = tree.state.downcast_mut::<Breath>();
+        if !self.live || reduced() {
+            *breath = Breath::default();
+            return;
+        }
+        let since = now.saturating_duration_since(*breath.start.get_or_insert(*now));
+        let turn = since.as_secs_f32() / BREATH.as_secs_f32();
+        breath.out = 0.5 - 0.5 * (turn * std::f32::consts::TAU).cos();
+        shell.request_redraw_at(*now + BREATH_STEP);
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let out = tree.state.downcast_ref::<Breath>().out;
+        let halo = 0.22 * (1.0 - (1.0 - BREATH_LOW) * out);
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: layout.bounds(),
+                border: iced::Border::default().rounded(self.radius),
+                ..renderer::Quad::default()
+            },
+            Color {
+                a: self.colour.a * halo,
+                ..self.colour
+            },
+        );
+        (self.dot.as_widget()).draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
 }
 
 /// `content` drawn `by` px below its place, its layout unchanged: it rises into it, and

@@ -204,7 +204,8 @@ pub fn heading<'a, M: 'a>(words: &'a str) -> Element<'a, M> {
         .into()
 }
 
-/// The live dot: 10 px with a 4 px halo (amber while paused).
+/// The live dot: 10 px with a 4 px halo, breathing while it records (amber and still while
+/// paused).
 pub fn dot<'a, M: 'a>(paused: bool) -> Element<'a, M> {
     let tone = if paused { amber() } else { red() };
     let inner = container(Space::new())
@@ -215,14 +216,7 @@ pub fn dot<'a, M: 'a>(paused: bool) -> Element<'a, M> {
             border: Border::default().rounded(half(5.0)),
             ..container::Style::default()
         });
-    container(inner)
-        .center(len(18.0))
-        .style(move |_| container::Style {
-            background: Some(faded(tone, 0.22).into()),
-            border: Border::default().rounded(half(9.0)),
-            ..container::Style::default()
-        })
-        .into()
+    super::motion::breathing(container(inner).center(len(18.0)), tone, half(9.0), !paused)
 }
 
 /// A readout's room before and after it in its group (as the meta button's).
@@ -2253,5 +2247,36 @@ mod ring_tests {
         let inside = at(20, 15);
         assert_ne!(inside[..3], want);
         assert_eq!(inside, at(10, 10));
+    }
+}
+
+#[cfg(test)]
+mod m01_tests {
+    use crate::shared::kit::motion;
+    use crate::shared::kit::testing::shot::Window;
+
+    /// M-01: the live dot breathes out and back in 2.4 s; paused or with reduced motion it
+    /// is still and asks for no frame.
+    #[test]
+    fn m01_the_record_dot_breathes_while_it_records() {
+        motion::set_reduced(false);
+        let view = |paused| super::dot::<()>(paused);
+        let mut w = Window::new(iced::Size::new(40.0, 40.0), 2.0);
+        let mut at = |paused, ms| w.frame(view(paused), ms, None, &[]);
+        let start = at(false, 0);
+        let half = at(false, 1200);
+        let end = at(false, 2400);
+        assert!(start.moving && half.moving);
+        assert_ne!(start.px, half.px); // breathed out
+        assert_eq!(start.px, end.px); // and back
+        // interrupted by a pause: still at once
+        at(false, 3600);
+        let paused = at(true, 3600);
+        assert!(!paused.moving);
+        assert_eq!(at(true, 5000).px, paused.px);
+        motion::set_reduced(true);
+        let (a, b) = (at(false, 6000), at(false, 7200));
+        motion::set_reduced(false);
+        assert!(!a.moving && a.px == b.px && a.px == start.px);
     }
 }
