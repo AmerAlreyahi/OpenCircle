@@ -29,7 +29,7 @@ use crate::shared::kit::text::{muted, sub, text as caption};
 use crate::shared::kit::tokens::{Role, radius, size, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::shared::kit::{
-    button, chip, colour, colour_picker, grip, option_list, segmented, slider, tile,
+    button, chip, colour, colour_picker, grip, motion, option_list, segmented, slider, tile,
 };
 use crate::t;
 
@@ -758,13 +758,18 @@ fn build(
                 true => centre + btn / 2.0 - len(PIN_W),
                 false => centre - btn / 2.0,
             };
-            return (toolbar.into(), Some((pin_panel(e), left)));
+            return (toolbar.into(), Some((rising(pin_panel(e), menu), left)));
         }
     };
     (
         toolbar.into(),
-        Some((panel, centred_on(e, target, width).1)),
+        Some((rising(panel, menu), centred_on(e, target, width).1)),
     )
+}
+
+/// `panel` (of `menu`) rising into its place as it opens.
+fn rising(panel: Element<'_, Message>, menu: Menu) -> Element<'_, Message> {
+    motion::appear(panel, menu as u64, motion::MENU_OPEN)
 }
 
 /// The one-time hint's width, and the bubble (Snip's first run).
@@ -957,18 +962,20 @@ fn options_row_built(
     let (from, to) = row_stops_span(e);
     let on = e.focus.filter(|f| (from..to).contains(f)).map(|f| f - from);
     let row = crate::features::snip::screens::options_row::snip_row_focused(e, on)?;
+    // another tool's options come into the same tray (which keeps its place)
+    let tool = crate::features::snip::screens::options_row::base_tool(e) as u64;
+    let row = motion::appear(
+        crate::shared::kit::scroll::across(row),
+        tool,
+        motion::ROW_CROSS,
+    );
     Some(
-        tray(
-            false,
-            radius::FULL,
-            join.facing(),
-            crate::shared::kit::scroll::across(row),
-        )
-        .padding([len(widget_e::TRAY_PAD_Y), len(ROW_PAD_X)])
-        .height(row_h())
-        .max_width(max_w)
-        .align_y(iced::Center)
-        .into(),
+        tray(false, radius::FULL, join.facing(), row)
+            .padding([len(widget_e::TRAY_PAD_Y), len(ROW_PAD_X)])
+            .height(row_h())
+            .max_width(max_w)
+            .align_y(iced::Center)
+            .into(),
     )
 }
 

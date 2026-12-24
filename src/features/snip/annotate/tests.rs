@@ -4107,3 +4107,47 @@ fn m01_the_snip_tool_circle_glides() {
     motion::set_reduced(false);
     assert!(!jumped.moving);
 }
+
+/// M-01: the Snip toolbar's panels rise as they open (again after closing) and the options
+/// row's contents come in when the tool changes; both stop, and are still with reduced motion.
+#[test]
+fn m01_the_snip_panels_and_row_come_in() {
+    use crate::shared::kit::motion;
+    use crate::shared::kit::testing::shot::Window;
+    motion::set_reduced(false);
+    let mut e = editor(688, 330);
+    let mut w = Window::new(iced::Size::new(900.0, 700.0), 1.0);
+    w.frame(toolbar::view(&e), 0, None, &[]);
+    for (n, menu) in [Menu::More, Menu::Colour, Menu::More]
+        .into_iter()
+        .enumerate()
+    {
+        let t = 1000 * (n as u64 + 1);
+        e.update(Message::Menu(menu));
+        let start = w.frame(toolbar::view(&e), t, None, &[]);
+        let end = w.frame(toolbar::view(&e), t + 160, None, &[]);
+        assert!(start.moving && !end.moving, "{menu:?}");
+        assert!(start.px != end.px, "{menu:?}");
+        e.update(Message::Menu(menu));
+        assert!(
+            !w.frame(toolbar::view(&e), t + 500, None, &[]).moving,
+            "closes at once"
+        );
+    }
+    fn row(e: &Annotator) -> Element<'_, Message> {
+        toolbar::options_row(e, 1400.0).expect("options")
+    }
+    let mut w = Window::new(iced::Size::new(1400.0, 80.0), 1.0);
+    e.update(Message::Tool(Tool::Rect));
+    w.frame(row(&e), 0, None, &[]);
+    w.frame(row(&e), 500, None, &[]);
+    e.update(Message::Tool(Tool::Blur));
+    let start = w.frame(row(&e), 1000, None, &[]);
+    let end = w.frame(row(&e), 1130, None, &[]);
+    assert!(start.moving && !end.moving && start.px != end.px);
+    motion::set_reduced(true);
+    e.update(Message::Tool(Tool::Rect));
+    let there = w.frame(row(&e), 2000, None, &[]);
+    motion::set_reduced(false);
+    assert!(!there.moving);
+}

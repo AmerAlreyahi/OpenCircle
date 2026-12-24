@@ -91,12 +91,26 @@ pub fn render_twice<Message>(
 /// `view` after `events` (a hover, a press, a click that focuses), drawn whole
 /// with the cursor at `cursor` and its widgets' status as a window shows it
 /// (a redraw request ends the events: buttons take their status from it).
+/// The picture at rest (a golden is a still picture): motion off while the guard lives.
+pub fn still() -> impl Drop {
+    struct Back(bool);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            crate::shared::kit::motion::set_reduced(self.0);
+        }
+    }
+    let back = Back(crate::shared::kit::motion::reduced());
+    crate::shared::kit::motion::set_reduced(true);
+    back
+}
+
 pub fn render_with<Message>(
     view: Element<'_, Message>,
     size: Size,
     cursor: Option<iced::Point>,
     events: &[iced::Event],
 ) -> Vec<u8> {
+    let _still = still();
     use iced::{Event, window};
     let mut renderer = renderer();
     let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
@@ -386,6 +400,8 @@ pub struct Window {
 pub struct Moment {
     /// Its widgets asked for another frame: a clock still runs.
     pub moving: bool,
+    /// Messages the events sent.
+    pub sent: usize,
     pub damage: Vec<Rectangle>,
     /// The whole window after it (RGBA).
     pub px: Vec<u8>,
@@ -431,12 +447,13 @@ impl Window {
             now,
         )));
         let mut clipboard = iced::advanced::clipboard::Null;
+        let mut messages = Vec::new();
         let (state, _) = ui.update(
             &events,
             cursor,
             &mut self.renderer,
             &mut clipboard,
-            &mut Vec::new(),
+            &mut messages,
         );
         let moving = !matches!(
             state,
@@ -471,6 +488,7 @@ impl Window {
         self.last = Some(layers);
         Moment {
             moving,
+            sent: messages.len(),
             damage: changed,
             // iced draws B, G, R, A
             px: (self.pixmap.data().as_chunks::<4>().0.iter())
@@ -705,6 +723,7 @@ pub fn after_clicks<'a, Message>(
     size: Size,
     points: &[iced::Point],
 ) -> Vec<u8> {
+    let _still = still();
     use iced::advanced::clipboard;
     use iced::{Event, mouse::Button, mouse::Event as Mouse, window};
     let mut renderer = renderer();
@@ -764,6 +783,7 @@ pub fn after_clicks<'a, Message>(
 /// `view` drawn (RGBA) with the keyboard's focus on its first stop (as after
 /// a Tab), the pointer away.
 pub fn after_focus<'a, Message>(view: impl Fn() -> Element<'a, Message>, size: Size) -> Vec<u8> {
+    let _still = still();
     use iced::advanced::widget::{Id, Operation, operation::Focusable};
     struct First(bool);
     impl Operation for First {

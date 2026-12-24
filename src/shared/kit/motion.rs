@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Operation, Tree, tree};
-use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
 use iced::{Color, Element, Event, Length, Rectangle, Size, Vector, window};
 
 /// A widget or window opening (`setWidgetOpen`, opacity 0 -> 1, scale .93 -> 1).
@@ -60,9 +60,13 @@ pub const UNFOLD: Pace = Pace {
     open: (Duration::from_millis(160), Curve::Standard),
     close: (Duration::from_millis(100), Curve::In),
 };
-/// How far a menu, popover or dialog rises as it opens (px; it also keeps its place the whole
-/// time: no fade, which the CPU renderer can't do for a group).
-pub const RISE: f32 = 8.0;
+/// How a menu, list, panel or popover opens (M-01): `MENU_RISE` px up into its place in
+/// `MENU_OPEN`. It moves only (no fade: the CPU renderer has no alpha for a group) and closes at
+/// once: a move back down with nothing fading reads as a twitch.
+pub const MENU_RISE: f32 = 6.0;
+pub const MENU_OPEN: Duration = Duration::from_millis(140);
+/// The options row's contents coming in for another tool.
+pub const ROW_CROSS: Duration = Duration::from_millis(120);
 
 /// The design's easing curves (cubic Béziers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,7 +373,10 @@ fn os_animates() -> bool {
 #[cfg(target_os = "linux")]
 fn desktop_animates(gnome: Option<gtk::glib::Variant>, kde: Option<gtk::glib::Variant>) -> bool {
     let bare = |mut v: gtk::glib::Variant| {
-        while let Some(inner) = v.as_variant() {
+        // (asked only of a variant: GLib complains about anything else)
+        while v.type_() == gtk::glib::VariantTy::VARIANT
+            && let Some(inner) = v.as_variant()
+        {
             v = inner;
         }
         v
@@ -519,6 +526,24 @@ pub fn rise<'a, Message: 'a>(
         by,
         open: 1.0,
         live: true,
+        appear: None,
+    })
+}
+
+/// `content` rising `MENU_RISE` px into its place in `long` when it appears, and again when
+/// `key` changes (another menu, another tool's row in the same place). Its layout never moves: a
+/// click or a key during the motion lands on what is under it.
+pub fn appear<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+    long: Duration,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: content.into(),
+        by: 0.0,
+        open: 1.0,
+        live: true,
+        appear: Some((key, long)),
     })
 }
 
@@ -534,6 +559,7 @@ pub fn unfold<'a, Message: 'a>(
         by: 0.0,
         open: open.clamp(0.0, 1.0),
         live,
+        appear: None,
     })
 }
 
@@ -542,9 +568,25 @@ struct Moved<'a, Message> {
     by: f32,
     open: f32,
     live: bool,
+    appear: Option<(u64, Duration)>,
+}
+
+/// What `appear` keeps: what it shows, since when, and how far below its place (the last
+/// frame's). A still render, which gets no frame, shows it in place.
+#[derive(Default)]
+struct Appeared {
+    key: Option<u64>,
+    start: Option<Instant>,
+    by: f32,
 }
 
 impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Appeared>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(Appeared::default())
+    }
     fn children(&self) -> Vec<Tree> {
         vec![Tree::new(&self.content)]
     }
@@ -582,6 +624,22 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
+        if let (Some((key, long)), Event::Window(window::Event::RedrawRequested(now))) =
+            (self.appear, event)
+        {
+            let shown = tree.state.downcast_mut::<Appeared>();
+            if shown.key != Some(key) {
+                (shown.key, shown.start) = (Some(key), Some(*now));
+            }
+            shown.by = 0.0;
+            if let Some(start) = shown.start {
+                shown.by = MENU_RISE * (1.0 - progress(start, *now, long, Curve::Standard));
+                match done(start, *now, long) < 1.0 {
+                    true => shell.request_redraw_at(*now + FRAME),
+                    false => shown.start = None,
+                }
+            }
+        }
         if self.live || matches!(event, Event::Window(_)) {
             (self.content.as_widget_mut()).update(
                 &mut tree.children[0],
@@ -623,8 +681,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message
             if shown.height >= 1.0 {
                 renderer.with_layer(shown, draw);
             }
-        } else if self.by != 0.0 {
-            renderer.with_translation(Vector::new(0.0, self.by), draw);
+        } else if self.by + tree.state.downcast_ref::<Appeared>().by != 0.0 {
+            let by = self.by + tree.state.downcast_ref::<Appeared>().by;
+            renderer.with_translation(Vector::new(0.0, by), draw);
         } else {
             draw(renderer);
         }
@@ -646,6 +705,22 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message
             cursor,
             viewport,
             renderer,
+        )
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        (self.content.as_widget_mut()).overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
         )
     }
 }
@@ -765,6 +840,42 @@ mod tests {
             "not a bool"
         );
         assert!(!desktop_animates(gnome(false), kde("1")), "either says no");
+    }
+
+    /// M-01: a menu rises into place in 140 ms and the clock stops; another one in the same
+    /// place rises too; a click during the rise lands on the row under it; reduced motion = it
+    /// is simply there.
+    #[test]
+    fn m01_a_menu_rises_as_it_opens() {
+        use crate::shared::kit::testing::shot::Window;
+        set_reduced(false);
+        let view = |key| {
+            let row =
+                iced::widget::button(iced::widget::Space::new().width(80).height(20)).on_press(()); // mouse only: a test's row
+            appear(iced::widget::column![row].padding(10), key, MENU_OPEN)
+        };
+        let mut w = Window::new(Size::new(120.0, 60.0), 1.0);
+        let start = w.frame(view(0), 0, None, &[]);
+        let mid = w.frame(view(0), 60, None, &[]);
+        let end = w.frame(view(0), 140, None, &[]);
+        assert!(start.moving && mid.moving && !end.moving);
+        assert!(start.px != mid.px && mid.px != end.px);
+        assert!(!w.frame(view(0), 500, None, &[]).moving, "once");
+        // another in its place: again
+        let next = w.frame(view(1), 1000, None, &[]);
+        assert!(next.moving && next.px == start.px);
+        // a click on the row's top edge while it is still 5 px low: it is the row's
+        let at = Some(iced::Point::new(50.0, 11.0));
+        let click = |e| [iced::Event::Mouse(e)];
+        let down = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let up = mouse::Event::ButtonReleased(mouse::Button::Left);
+        w.frame(view(1), 1001, at, &click(down));
+        assert_eq!(w.frame(view(1), 1002, at, &click(up)).sent, 1);
+        set_reduced(true);
+        let there = w.frame(view(2), 2000, None, &[]);
+        set_reduced(false);
+        assert!(!there.moving);
+        assert_eq!(there.px, end.px);
     }
 
     /// The OS asks for no animation: every motion is there at once.

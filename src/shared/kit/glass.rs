@@ -416,6 +416,10 @@ fn kept(window: window::Id, key: Key, make: impl FnOnce() -> Option<Handle>) -> 
         Some(k.picture.clone())
     });
     found.or_else(|| {
+        #[cfg(test)]
+        if matches!(key, Key::Patch(_)) {
+            MADE.set(MADE.get() + 1);
+        }
         let picture = make()?;
         KEPT.with(|k| {
             k.borrow_mut().push(Kept {
@@ -1022,6 +1026,17 @@ pub fn readings() -> Vec<Reading> {
                 .collect()
         })
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    static MADE: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Tests: the patches this thread has blurred so far.
+#[cfg(test)]
+pub fn patches_made() -> usize {
+    MADE.get()
 }
 
 /// Makes the patch of a pill-shaped tray at `bounds` (the timings).

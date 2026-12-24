@@ -358,6 +358,8 @@ struct State {
     focus: super::focus::State,
     /// Opened by the keyboard: the menu focuses its choice once laid out.
     keyed: bool,
+    /// Since when the open menu rises into its place (the first frame it is open).
+    rising: Option<std::time::Instant>,
 }
 
 impl widget::operation::Focusable for State {
@@ -541,12 +543,14 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
         } = tree;
         let state = state.downcast_mut::<State>();
         if !state.open {
+            state.rising = None;
             return None;
         }
         let opener = layout.bounds() + translation;
         Some(overlay::Element::new(Box::new(Menu {
             keyed: std::mem::take(&mut state.keyed).then_some(self.at.unwrap_or(0)),
             open: &mut state.open,
+            rising: &mut state.rising,
             tree: &mut children[1],
             menu: &mut self.menu,
             opener,
@@ -562,6 +566,7 @@ struct Menu<'a, 'b, Message> {
     /// its search field takes the focus).
     keyed: Option<usize>,
     open: &'b mut bool,
+    rising: &'b mut Option<std::time::Instant>,
     tree: &'b mut Tree,
     menu: &'b mut Element<'a, Message>,
     /// The opener's place in the window.
@@ -612,7 +617,23 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
         cursor: mouse::Cursor,
     ) {
         let bounds = layout.bounds();
-        (self.menu.as_widget()).draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
+        // (moved as drawn only: a click during the rise lands on what is under it)
+        let by = self.rising.map_or(0.0, |start| {
+            use super::motion::{Curve, MENU_OPEN, MENU_RISE, progress};
+            let now = std::time::Instant::now();
+            MENU_RISE * (1.0 - progress(start, now, MENU_OPEN, Curve::Standard))
+        });
+        let draw = |renderer: &mut iced::Renderer| {
+            (self.menu.as_widget())
+                .draw(self.tree, renderer, theme, style, layout, cursor, &bounds);
+        };
+        match by > 0.0 {
+            true => {
+                use iced::advanced::Renderer as _;
+                renderer.with_translation(Vector::new(0.0, by), draw);
+            }
+            false => draw(renderer),
+        }
     }
 
     fn operate(
@@ -633,6 +654,12 @@ impl<Message> overlay::Overlay<Message, iced::Theme, iced::Renderer> for Menu<'_
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, Message>,
     ) {
+        if let Event::Window(iced::window::Event::RedrawRequested(now)) = event {
+            let start = *self.rising.get_or_insert(*now);
+            if super::motion::done(start, *now, super::motion::MENU_OPEN) < 1.0 {
+                shell.request_redraw_at(*now + super::motion::FRAME);
+            }
+        }
         let inside = cursor.is_over(layout.bounds());
         match event {
             Event::Keyboard(keyboard::Event::KeyPressed {
@@ -746,6 +773,46 @@ mod tests {
     }
 
     use iced::{Point, Size};
+
+    /// M-01: a dropdown's menu rises as it opens, then is still.
+    #[test]
+    fn m01_a_dropdown_menu_rises() {
+        use super::super::testing::shot::Window;
+        super::super::motion::set_reduced(false);
+        let view = || {
+            iced::Element::from(
+                iced::widget::container(super::dropdown(
+                    &["One", "Two"],
+                    Some("One"),
+                    "Value",
+                    |_| (),
+                ))
+                .width(200)
+                .padding(10),
+            )
+        };
+        let mut w = Window::new(iced::Size::new(240.0, 200.0), 1.0);
+        let opener = Some(iced::Point::new(100.0, 25.0));
+        let press = |e| [iced::Event::Mouse(e)];
+        use iced::mouse::{Button, Event};
+        w.frame(view(), 0, opener, &[]);
+        w.frame(
+            view(),
+            10,
+            opener,
+            &press(Event::ButtonPressed(Button::Left)),
+        );
+        w.frame(
+            view(),
+            20,
+            opener,
+            &press(Event::ButtonReleased(Button::Left)),
+        );
+        let start = w.frame(view(), 30, None, &[]);
+        assert!(start.moving, "rising");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!w.frame(view(), 300, None, &[]).moving, "still");
+    }
 
     use super::super::testing::shot;
 

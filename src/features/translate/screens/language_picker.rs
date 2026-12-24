@@ -662,6 +662,12 @@ impl Picker {
             .padding(len(LIST_PAD))
             .width(scaled::list().width)
             .height(scaled::list().height);
+        // the list opens (another chip's too) rising into its place
+        let list = crate::shared::kit::motion::appear(
+            list,
+            u64::from(self.open == Some(Side::Target)),
+            crate::shared::kit::motion::MENU_OPEN,
+        );
         Some(keyed(list, |key, _shift| {
             use iced::keyboard::key::Named;
             Some(match key {
@@ -681,6 +687,25 @@ impl Picker {
 mod tests {
     use super::*;
     use crate::shared::kit::testing::shot;
+
+    /// M-01: a language list rises as it opens, the other chip's too.
+    #[test]
+    fn m01_the_language_list_rises() {
+        use crate::shared::kit::testing::shot::Window;
+        crate::shared::kit::motion::set_reduced(false);
+        let mut p = Picker::new(AUTO, "ar", false);
+        let mut w = Window::new(iced::Size::new(320.0, 440.0), 1.0);
+        for (n, side) in [Side::Target, Side::Source].into_iter().enumerate() {
+            let t = 1000 * n as u64;
+            p.update(Msg::Open(side));
+            let start = w.frame(p.list().unwrap(), t, None, &[]);
+            let end = w.frame(p.list().unwrap(), t + 160, None, &[]);
+            assert!(
+                start.moving && !end.moving && start.px != end.px,
+                "{side:?}"
+            );
+        }
+    }
 
     /// F-04 (design `.mn` 264): the language list is as wide as the menu token family says.
     #[test]

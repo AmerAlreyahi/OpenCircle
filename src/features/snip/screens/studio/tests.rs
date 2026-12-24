@@ -4295,7 +4295,7 @@ fn a_picture_at_100_percent_draws_pixel_for_pixel() {
 /// frame clock runs only while it does); with motion off it is simply there.
 #[test]
 fn menus_popovers_and_dialogs_rise_as_they_open() {
-    use crate::shared::kit::motion::{self, OPEN, RISE};
+    use crate::shared::kit::motion::{self, MENU_OPEN, MENU_RISE};
     motion::set_reduced(false);
     let mut s = studio_on(300, 200);
     s.at_rest = false;
@@ -4307,14 +4307,18 @@ fn menus_popovers_and_dialogs_rise_as_they_open() {
         Msg::OpenPrefs,
     ] {
         let _ = s.update(Msg::Cancel);
-        let _ = s.update(Msg::Frame(std::time::Instant::now() + OPEN * 2));
+        let _ = s.update(Msg::Frame(std::time::Instant::now() + MENU_OPEN * 2));
         let _ = s.update(open.clone());
-        assert!(s.rise() > RISE * 0.9, "{open:?}: starts low: {}", s.rise());
+        assert!(
+            s.rise() > MENU_RISE * 0.9,
+            "{open:?}: starts low: {}",
+            s.rise()
+        );
         assert!(s.moving(), "{open:?}: the clock runs");
         let start = s.rise_from.unwrap();
-        let _ = s.update(Msg::Frame(start + OPEN / 2));
-        assert!(s.rise() > 0.0 && s.rise() < RISE, "{open:?}: half way");
-        let _ = s.update(Msg::Frame(start + OPEN * 2));
+        let _ = s.update(Msg::Frame(start + MENU_OPEN / 2));
+        assert!(s.rise() > 0.0 && s.rise() < MENU_RISE, "{open:?}: half way");
+        let _ = s.update(Msg::Frame(start + MENU_OPEN * 2));
         assert_eq!(s.rise(), 0.0);
         assert!(!s.moving(), "{open:?}: the clock stops");
     }
