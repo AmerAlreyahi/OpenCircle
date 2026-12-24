@@ -648,11 +648,11 @@
       ]
     },
     {
-      "version": "1.0.2",
-      "name": "Fixes for new users",
+      "version": "1.1.0",
+      "name": "Glass, motion and fixes for new users",
       "status": "active",
-      "why": "Owner 2026-12-24: people who tried 1.0.1 hit a broken OCR install, an ugly message for English to English, and an OpenRouter sign-in that kept waiting.",
-      "outcome": "Reading text works on a fresh Windows; sign-in can always be finished; one Ctrl+C copies the outlined area in Snip.",
+      "why": "Owner 2026-12-22: glass on every widget and Settings plus smooth, clean motion, as the next release after 1.0.1; the later versions move back by one.",
+      "outcome": "Widgets and Settings are glass where the system can do it, today's solid look elsewhere; short, quiet motion; idle memory and processor use stay at today's level by default.",
       "items": [
         {
           "id": "B-16",
@@ -673,16 +673,12 @@
           "id": "B-19",
           "title": "Snip: one Ctrl+C over the outlined area copies and closes",
           "status": "doing"
-        }
-      ]
-    },
-    {
-      "version": "1.1.0",
-      "name": "Glass and motion",
-      "status": "planned",
-      "why": "Owner 2026-12-22: glass on every widget and Settings plus smooth, clean motion, as the next release after 1.0.1; the later versions move back by one.",
-      "outcome": "Widgets and Settings are glass where the system can do it, today's solid look elsewhere; short, quiet motion; idle memory and processor use stay at today's level by default.",
-      "items": [
+        },
+        {
+          "id": "R-20",
+          "title": "Long capture both ways: start anywhere in the page, scroll up and down in any order (owner 2026-12-24)",
+          "status": "doing"
+        },
         {
           "id": "G-02",
           "status": "todo",
