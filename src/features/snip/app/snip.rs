@@ -34,12 +34,16 @@ impl App {
     pub(crate) fn on_snip(&mut self, msg: pick::Msg) -> Task<Message> {
         // The timer ran out and the overlay is gone (hidden or closed): capture
         // again in that mode, unless something else opened meanwhile.
-        if let pick::Msg::Shoot(kind) = msg {
+        if let pick::Msg::Shoot(again) = msg {
             if self.o.frame.is_some() || self.capturing.is_some() {
                 return Task::none();
             }
             self.timed = true;
-            return self.capture(Instant::now(), Some(kind));
+            let task = self.capture(Instant::now(), Some(again.kind));
+            // (after: every capture clears them)
+            (self.record_next, self.live_next, self.hide_next) =
+                (again.video, again.live_pin, again.hide);
+            return task;
         }
         if let pick::Msg::Mode(mode) = msg {
             return self.on_pick_mode(mode);
@@ -127,9 +131,9 @@ impl App {
                     // Wayland: no pill (the window can't shrink or hide), so it
                     // closes, waits, and captures again.
                     let _ = snip.shoot(id);
-                    let kind = snip.kind;
+                    let again = snip.again();
                     let wait = Duration::from_secs(secs.into()) + Duration::from_millis(300);
-                    return self.close().chain(Self::shoot_after(wait, kind));
+                    return self.close().chain(Self::shoot_after(wait, again));
                 }
                 let ticks = background(move |tx| {
                     // The overlay is a pill now: the user's app gets the focus back.
@@ -149,9 +153,9 @@ impl App {
             // closes), so the pill is in no capture.
             pick::Msg::Tick(id, left) => match snip.tick(id, left) {
                 Some(true) if snip.shoot(id) => {
-                    let kind = snip.kind;
+                    let again = snip.again();
                     let wait = Duration::from_millis(300);
-                    self.close().chain(Self::shoot_after(wait, kind))
+                    self.close().chain(Self::shoot_after(wait, again))
                 }
                 _ => Task::none(),
             },
@@ -352,13 +356,13 @@ impl App {
             .chain(windows::cut(self.overlay, pick::PILL_RADIUS).map(Message::Windows))
     }
 
-    /// `Shoot(kind)` after `wait` (the overlay is gone by then).
-    pub(crate) fn shoot_after(wait: Duration, kind: pick::Kind) -> Task<Message> {
+    /// `Shoot(again)` after `wait` (the overlay is gone by then).
+    pub(crate) fn shoot_after(wait: Duration, again: pick::Again) -> Task<Message> {
         background(move |tx| {
             std::thread::sleep(wait);
             let _ = tx.unbounded_send(());
         })
-        .map(move |()| Message::Snip(pick::Msg::Shoot(kind)))
+        .map(move |()| Message::Snip(pick::Msg::Shoot(again)))
     }
 
     /// The freeze hint goes after its 2 s (no frame clock while still).

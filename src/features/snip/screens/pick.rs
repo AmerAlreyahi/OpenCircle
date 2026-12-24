@@ -92,6 +92,17 @@ impl Mode {
     }
 }
 
+/// The timer's second capture: its kind, and what the first one was opened for.
+#[derive(Debug, Clone, Copy)]
+pub struct Again {
+    pub kind: Kind,
+    /// The record key's pick: it leads to a video.
+    pub video: bool,
+    pub live_pin: bool,
+    /// The record bar's Hide pick (`Some(true)`: an app's window).
+    pub hide: Option<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub enum Msg {
     /// The capture widget's switch: Picture / Video stay in this pick, Audio starts its 3-2-1.
@@ -114,7 +125,7 @@ pub enum Msg {
     /// Countdown `.0` has `.1` seconds left (0 = time to hide).
     Tick(u32, u8),
     /// Countdown `.0` is over and the overlay hidden: capture now.
-    Shoot(Kind),
+    Shoot(Again),
     /// The countdown's Cancel.
     Cancel,
     /// Controls of one window (logical px), for opening `.0`.
@@ -873,6 +884,17 @@ impl Snip {
     /// shown as chosen, so the first Esc lands on plain select mode with the widget.
     pub fn start_video(&mut self) {
         self.set_mode(Mode::Video);
+    }
+
+    /// What the capture after the timer opens with again: the overlay (and this pick) is
+    /// gone by then.
+    pub fn again(&self) -> Again {
+        Again {
+            kind: self.kind,
+            video: self.record,
+            live_pin: self.live_pin,
+            hide: self.hide,
+        }
     }
 
     /// Picture / Video change what the pick leads to; Audio shows the widget's Record.

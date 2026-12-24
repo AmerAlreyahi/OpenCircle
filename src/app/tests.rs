@@ -1337,6 +1337,44 @@ fn snip_copy_over_a_translation_holds_the_translated_frame() {
     }
 }
 
+/// B-15: the Snip timer captures a second time; what the first capture was opened for (the
+/// record key's video, the live pin, the record bar's Hide) is still there after it.
+#[test]
+fn b15_the_snip_timer_keeps_what_the_capture_was_opened_for() {
+    let shot = || {
+        let mut shot = a_shot().unwrap();
+        shot.snip = Some((pick::Kind::Region, Vec::new(), None, Vec::new()));
+        Ok(shot)
+    };
+    let mut c = config::Config::default();
+    c.snip.delay = 3;
+    config::with_test_config(c, || {
+        for (video, live_pin, hide) in [
+            (true, false, None),
+            (false, true, None),
+            (false, false, Some(true)),
+        ] {
+            let mut app = App::idle(window::Id::unique());
+            (app.record_next, app.live_next, app.hide_next) = (video, live_pin, hide);
+            let _ = app.open(Instant::now(), shot());
+            assert!(app.snip_pill(), "counting down");
+            // the countdown ends: the pill goes, the screen is captured again
+            let task = app.on_snip(pick::Msg::Tick(1, 0));
+            run_task(&mut app, task);
+            assert!(app.capturing.is_some(), "captured again");
+            let _ = app.open(Instant::now(), shot());
+            let Purpose::Snip(snip) = &app.o.purpose else {
+                panic!("a Snip");
+            };
+            assert!(!app.snip_pill(), "no second countdown");
+            assert_eq!(
+                (snip.mode() == pick::Mode::Video, snip.live_pin, snip.hide),
+                (video, live_pin, hide)
+            );
+        }
+    });
+}
+
 #[test]
 fn the_snip_timer_comes_from_settings_and_runs_once_per_snip() {
     let shot = || {
