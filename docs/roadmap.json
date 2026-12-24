@@ -677,7 +677,7 @@
         {
           "id": "R-20",
           "title": "Long capture both ways: start anywhere in the page, scroll up and down in any order (owner 2026-12-24)",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "G-02",
@@ -707,12 +707,12 @@
         {
           "id": "A-02",
           "title": "Touch button: its own size setting (owner 2026-12-23, after approving 1.0.1: small on his big screen, right on laptops): Settings > General, beside its switch, S to XL and Auto by the screen's size and scale; the slices, the x and the drag follow; separate from Widget size",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "B-15",
           "title": "Record video key with a Snip timer set opens Snip in picture mode and nothing records (since 1.0.0; app/capture.rs: the timer captures again and record_next is cleared)",
-          "status": "todo"
+          "status": "done"
         }
       ]
     },

@@ -113,6 +113,20 @@ impl<M> wrap::Hook<M> for Scaled {
         });
     }
 
+    fn mouse_interaction(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &iced::Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        scoped(self.0, || {
+            (content.as_widget()).mouse_interaction(tree, layout, cursor, viewport, renderer)
+        })
+    }
+
     fn overlay<'b>(
         &self,
         overlay: overlay::Element<'b, M, iced::Theme, iced::Renderer>,

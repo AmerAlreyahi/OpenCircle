@@ -492,6 +492,26 @@ mod tests {
         }
     }
 
+    /// A-02: at another size than M the hand shows where the slices are drawn (the cursor was
+    /// asked for outside the widget's scale).
+    #[test]
+    fn a02_the_hand_shows_over_the_whole_slice_at_every_size() {
+        use crate::shared::kit::{scale, testing::shot::cursor_at};
+        let items = [('x', "x"); COUNT];
+        for p in [85, 115, 130] {
+            for fan in fans() {
+                let (edge, size) = scale::scoped(p, || {
+                    let (start, step) = fan.angles();
+                    let out = fan.radii().1 - 2.0;
+                    (fan.point(out, start + step / 2.0), fan.size())
+                });
+                let view = scale::scoped(p, || slices(fan, items, None, [1.0; COUNT], |_| (), ()));
+                let got = cursor_at(scale::drawn(p, view), size, edge);
+                assert_eq!(got, mouse::Interaction::Pointer, "{p} % {fan:?}");
+            }
+        }
+    }
+
     /// A-01: bloom: from the button, one slice 9 ms after the one before, all in place after
     /// 200 ms; back in 120 ms together; no overshoot; off with the system's reduced motion.
     #[test]
