@@ -2,7 +2,7 @@
 //! 12 theme cards (a card is a theme and its mode: owner, 2026-10-28, no OS
 //! mode or logo colour rows; a config that never picked one follows the OS)
 //! and the active look cards (the design's 10, or the user's own: its rows
-//! under the cards). No Glass row until glass exists.
+//! under the cards); between them the glass switch and its button groups.
 use crate::shared::app_language::{S, fmt, tr};
 use crate::t;
 use iced::Element;
@@ -10,13 +10,14 @@ use iced::widget::column;
 
 use super::super::state::{Message, State};
 use super::custom;
-use crate::shared::config::Theme;
+use crate::shared::config::{ButtonGroups, Theme};
 use crate::shared::config::{LookTheme, PRESETS};
 use crate::shared::kit::card::{grid, grid_spaced, theme_card};
 use crate::shared::kit::chip::{Tone, status};
 use crate::shared::kit::looks::{LOOKS, Look};
 use crate::shared::kit::motion;
 use crate::shared::kit::section::section;
+use crate::shared::kit::segmented::{boolean, segmented};
 use crate::shared::kit::setting_row::{self, title};
 use crate::shared::kit::theme_preview::{look_mini_card, mode_card, theme_mini_card};
 use crate::shared::kit::themes::THEMES;
@@ -52,6 +53,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
             ),
         ]
     });
+    let glass = section(Some(t!(gl_glass)), None, || glass_rows(state));
     let border = section(Some(t!(sec_border)), None, || {
         let mut rows = vec![setting_row::block(
             title(t!(a_looks)),
@@ -74,9 +76,41 @@ pub fn view(state: &State) -> Element<'_, Message> {
             status(reduced.0, reduced.1),
         )]
     });
-    column![theme, border, motion]
+    column![theme, glass, border, motion]
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
         .into()
+}
+
+/// Glass (G-02): its switch, and how its button groups look while it is on.
+fn glass_rows(state: &State) -> Vec<Element<'_, Message>> {
+    let on = state.draft.glass_effect;
+    let mut rows = vec![setting_row::row(
+        title(t!(gl_glass)),
+        t!(gl_glass_d),
+        boolean(t!(gl_glass), [t!(c_off), t!(c_on)], on, Message::Glass),
+    )];
+    if on {
+        rows.push(button_groups_row(state));
+    }
+    rows
+}
+
+fn button_groups_row(state: &State) -> Element<'_, Message> {
+    let now = state.draft.appearance.button_groups;
+    setting_row::row(
+        title(t!(gl_groups)),
+        t!(gl_groups_d),
+        segmented(
+            &[
+                (ButtonGroups::Groups, t!(gl_in_groups)),
+                (ButtonGroups::OnePiece, t!(gl_one_piece)),
+            ],
+            now,
+            now,
+            1.0,
+            Message::ButtonGroups,
+        ),
+    )
 }
 
 /// Mode: Light / Dark / System as tiny-window cards (the mode is the config's `theme`).

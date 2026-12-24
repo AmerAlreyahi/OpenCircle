@@ -6,7 +6,7 @@ use std::cell::Cell;
 
 use iced::Color;
 
-use crate::shared::config::{self, BracketColour, ColourSet, Look, Rgb, Theme};
+use crate::shared::config::{self, BracketColour, ButtonGroups, ColourSet, Look, Rgb, Theme};
 
 /// The accent gradient of the Aurora / Spectrum looks (the selection stroke).
 const ACCENT_START: Color = Color::from_rgb8(0x8f, 0x80, 0xff);
@@ -186,6 +186,17 @@ pub fn preview(theme: Theme, picks: &config::AppearanceConfig) {
 /// The OS is in dark mode (or says nothing).
 pub fn os_dark() -> bool {
     OS_DARK.with(Cell::get)
+}
+
+/// The overlay's glass, as `config` and the system want it (`kit::glass`): when it opens, and at
+/// once when Settings changes it.
+pub fn apply_glass(config: &config::Config) {
+    use crate::shared::kit::glass::{self, Pieces};
+    let on = config.glass_effect && !crate::shared::platform::sys::effects::plain();
+    glass::set(on.then_some(match config.appearance.button_groups {
+        ButtonGroups::Groups => Pieces::Groups,
+        ButtonGroups::OnePiece => Pieces::One,
+    }));
 }
 
 /// What the OS reports (at start, then on every change). "No preference" counts as dark.

@@ -70,6 +70,7 @@ impl Config {
             );
             c.appearance.logo = get(t, p, "logo", d.logo, &mut w);
             c.appearance.hidden_previews = get(t, p, "hidden_previews", vec![], &mut w);
+            c.appearance.button_groups = get(t, p, "button_groups", d.button_groups, &mut w);
         } else if file_version < Some(4) {
             // Schema 4: the old widget theme becomes that mode's app theme.
             match widget_theme {

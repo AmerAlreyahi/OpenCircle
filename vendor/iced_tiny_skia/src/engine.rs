@@ -565,6 +565,9 @@ impl Engine {
                     return;
                 }
                 let t = into_transform(transformation);
+                if fill_whole(path, paint, *rule, t, clip_bounds, pixels) {
+                    return;
+                }
                 within(pixels, clip_mask, clip_bounds, physical_bounds, t, |p, t, m| {
                     p.fill_path(path, paint, *rule, t, m);
                 });
@@ -593,9 +596,15 @@ impl Engine {
                     .then_some(clip_mask as &_);
 
                 let t = into_transform(transformation);
-                within(pixels, clip_mask, clip_bounds, physical_bounds, t, |p, t, m| {
-                    p.stroke_path(path, paint, stroke, t, m);
-                });
+                let bands = clip_mask
+                    .and_then(|_| ring(path, stroke.width, t, clip_bounds))
+                    .filter(|bands| bands.iter().all(|b| is_small(*b, physical_bounds)));
+                let whole = [clip_bounds];
+                for &clip in bands.as_deref().unwrap_or(&whole) {
+                    within(pixels, clip_mask, clip, physical_bounds, t, |p, t, m| {
+                        p.stroke_path(path, paint, stroke, t, m);
+                    });
+                }
             }
         }
     }
@@ -996,6 +1005,110 @@ fn fill_rect(
     true
 }
 
+/// OpenCircle patch (G-02): `path` as rectangles on whole pixels (x0, y0, x1,
+/// y1) once `t` has scaled it; `None`: it holds anything else.
+fn whole_rects(path: &tiny_skia::Path, t: tiny_skia::Transform) -> Option<Vec<[i32; 4]>> {
+    use tiny_skia::PathSegment as S;
+    if t.kx != 0.0 || t.ky != 0.0 {
+        return None;
+    }
+    let whole = |v: f32| ((v - v.round()).abs() <= 1e-3).then_some(v.round() as i32);
+    let at = |p: tiny_skia::Point| Some((whole(p.x * t.sx + t.tx)?, whole(p.y * t.sy + t.ty)?));
+    let (mut rects, mut corners) = (Vec::new(), Vec::new());
+    for segment in path.segments() {
+        match segment {
+            S::MoveTo(p) if corners.is_empty() => corners.push(at(p)?),
+            S::LineTo(p) if (1..5).contains(&corners.len()) => corners.push(at(p)?),
+            S::Close => {
+                if corners.len() == 5 && corners[4] == corners[0] {
+                    let _ = corners.pop();
+                }
+                let &[a, b, c, d] = &corners[..] else {
+                    return None;
+                };
+                let across = a.1 == b.1 && b.0 == c.0 && c.1 == d.1 && d.0 == a.0;
+                let down = a.0 == b.0 && b.1 == c.1 && c.0 == d.0 && d.1 == a.1;
+                if !(across || down) || rects.len() == 8 {
+                    return None;
+                }
+                rects.push([a.0.min(c.0), a.1.min(c.1), a.0.max(c.0), a.1.max(c.1)]);
+                corners.clear();
+            }
+            _ => return None,
+        }
+    }
+    (corners.is_empty() && !rects.is_empty()).then_some(rects)
+}
+
+/// OpenCircle patch (G-02): rectangles on whole pixels in one solid colour, a
+/// hole where two overlap (a tile of the overlay's dim, the picked area cut
+/// out of it, redrawn under a dragged widget), blended straight into the
+/// pixels of `clip`, byte for byte as tiny-skia's pipeline does it (`(v +
+/// 255) / 256` for its division by 255). `false` (nothing drawn): not such a
+/// fill.
+fn fill_whole(
+    path: &tiny_skia::Path,
+    paint: &tiny_skia::Paint<'_>,
+    rule: tiny_skia::FillRule,
+    t: tiny_skia::Transform,
+    clip: Rectangle,
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+) -> bool {
+    let tiny_skia::Shader::SolidColor(colour) = paint.shader else {
+        return false;
+    };
+    if paint.blend_mode != tiny_skia::BlendMode::SourceOver {
+        return false;
+    }
+    let Some(rects) = whole_rects(path, t) else {
+        return false;
+    };
+    if rects.len() > 1 && rule != tiny_skia::FillRule::EvenOdd {
+        return false;
+    }
+    let (w, h) = (pixels.width(), pixels.height());
+    let [x0, y0, x1, y1] = pixel_rect(clip, w, h).map(|v| v as i32);
+    let c = colour.premultiply().to_color_u8();
+    let c = [c.red(), c.green(), c.blue(), c.alpha()];
+    let keep = 255 - u16::from(c[3]);
+    // 8 pixels at a time (as `fill_rect`: fixed arrays become vector code)
+    let c: [u8; 32] = std::array::from_fn(|i| c[i % 4]);
+    let mix = |d: &mut [u8], c: &[u8]| {
+        for (d, &c) in d.iter_mut().zip(c) {
+            *d = c.wrapping_add(((u16::from(*d) * keep + 255) >> 8) as u8);
+        }
+    };
+    let Ok(data) = bytemuck::try_cast_slice_mut::<u8, u32>(pixels.data_mut()) else {
+        return false;
+    };
+    let top = rects.iter().map(|r| r[1]).min().unwrap_or(0).max(y0);
+    let bottom = rects.iter().map(|r| r[3]).max().unwrap_or(0).min(y1);
+    let mut edges = Vec::with_capacity(2 * rects.len());
+    for y in top..bottom {
+        edges.clear();
+        for r in rects.iter().filter(|r| (r[1]..r[3]).contains(&y)) {
+            edges.extend([r[0], r[2]]);
+        }
+        edges.sort_unstable();
+        let row = &mut data[y as usize * w as usize..][..w as usize];
+        // (even-odd: filled from each odd edge to the next)
+        for span in edges.chunks_exact(2) {
+            let (from, to) = (span[0].max(x0), span[1].min(x1));
+            if from >= to {
+                continue;
+            }
+            let bytes: &mut [u8] = bytemuck::cast_slice_mut(&mut row[from as usize..to as usize]);
+            let mut chunks = bytes.chunks_exact_mut(32);
+            for chunk in &mut chunks {
+                let chunk: &mut [u8; 32] = chunk.try_into().expect("32 bytes");
+                mix(chunk, &c);
+            }
+            mix(chunks.into_remainder(), &c);
+        }
+    }
+    true
+}
+
 /// OpenCircle patch (#89): `path` filled with `paint` is a solid rectangle
 /// (`fill_rect`): its colour, premultiplied, as a pixel.
 pub(crate) fn solid_rect(path: &tiny_skia::Path, paint: &tiny_skia::Paint<'_>) -> Option<u32> {
@@ -1021,6 +1134,58 @@ pub(crate) fn solid_rect(path: &tiny_skia::Path, paint: &tiny_skia::Paint<'_>) -
     Some(u32::from_ne_bytes([c.red(), c.green(), c.blue(), c.alpha()]))
 }
 
+/// `within` draws `clip`'s part of something `drawn` over this much apart.
+fn is_small(clip: Rectangle, drawn: Rectangle) -> bool {
+    4.0 * (clip.width + 1.0) * (clip.height + 1.0) <= drawn.width * drawn.height
+}
+
+/// OpenCircle patch (G-02): a stroked rectangle draws only along its edges: the
+/// parts of `clip` they pass, apart from each other, on whole pixels (the
+/// picked area's outline under a dragged toolbar copied the clip's whole
+/// inside in and out, twice a frame). `None`: `path` is anything else.
+fn ring(
+    path: &tiny_skia::Path,
+    width: f32,
+    t: tiny_skia::Transform,
+    clip: Rectangle,
+) -> Option<Vec<Rectangle>> {
+    use tiny_skia::PathSegment as S;
+    let b = path.bounds();
+    let corner = |p: &tiny_skia::Point| {
+        (p.x == b.left() || p.x == b.right()) && (p.y == b.top() || p.y == b.bottom())
+    };
+    let straight = t.kx == 0.0 && t.ky == 0.0 && t.sx > 0.0 && t.sy > 0.0;
+    let boxed = path.segments().all(|s| match &s {
+        S::MoveTo(p) | S::LineTo(p) => corner(p),
+        S::Close => true,
+        _ => false,
+    });
+    if !straight || !boxed || path.segments().count() > 6 {
+        return None;
+    }
+    let reach = width * t.sx.max(t.sy) / 2.0 + 2.0;
+    let (left, right) = (b.left() * t.sx + t.tx, b.right() * t.sx + t.tx);
+    let (top, bottom) = (b.top() * t.sy + t.ty, b.bottom() * t.sy + t.ty);
+    let (y0, y1) = ((top - reach).floor(), (bottom + reach).ceil());
+    let (x0, x1) = ((left - reach).floor(), (right + reach).ceil());
+    let (in_y0, in_y1) = ((top + reach).ceil(), (bottom - reach).floor());
+    let (in_x0, in_x1) = ((left + reach).ceil(), (right - reach).floor());
+    if in_x0 >= in_x1 || in_y0 >= in_y1 {
+        return None;
+    }
+    let part = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        let size = Size::new(x1 - x0, y1 - y0);
+        Rectangle::new(crate::core::Point::new(x0, y0), size).intersection(&clip)
+    };
+    let parts = [
+        part(x0, y0, x1, in_y0),
+        part(x0, in_y1, x1, y1),
+        part(x0, in_y0, in_x0, in_y1),
+        part(in_x1, in_y0, x1, in_y1),
+    ];
+    Some(parts.into_iter().flatten().collect())
+}
+
 /// OpenCircle patch: `draw` (a fill or stroke `drawn` over this much, at
 /// `transform`) clipped to `clip` by `mask`. tiny-skia rasterizes a path over
 /// all of it and the mask only drops what is outside, so every damage
@@ -1040,7 +1205,7 @@ fn within(
     let (w, h) = (pixels.width(), pixels.height());
     let [x0, y0, x1, y1] = pixel_rect(clip, w, h);
     let (cw, ch) = (x1 - x0, y1 - y0);
-    let small = mask.is_some() && 4.0 * cw as f32 * ch as f32 <= drawn.width * drawn.height;
+    let small = mask.is_some() && is_small(clip, drawn);
     let Some(mut part) = small.then(|| tiny_skia::Pixmap::new(cw, ch)).flatten() else {
         return draw(pixels, transform, mask);
     };

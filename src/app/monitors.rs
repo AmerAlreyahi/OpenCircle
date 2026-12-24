@@ -1131,7 +1131,9 @@ mod tests {
         let local = app.o.screens[i].view.rect_to_screen(bar);
         let (_, size) = app.bar_size_on(w as f32);
         assert!((local.width - size.width).abs() < 0.5, "{local:?} {size:?}");
-        // drawn that wide: the bar's row differs from the dim exactly there
+        // drawn that wide: the bar's row differs from the dim exactly there (solid: a glass bar's
+        // soft shadow goes past it)
+        crate::shared::kit::glass::set(None);
         let rgba = shot::render(app.view(window), w, h);
         let (pixels, _) = rgba.as_chunks::<4>();
         let (w, y) = (w as usize, (local.y + local.height / 2.0) as usize);

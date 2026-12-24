@@ -3,6 +3,7 @@
 
 pub mod cpu;
 pub mod disk;
+pub mod effects;
 pub mod locale;
 pub mod mem;
 pub mod open;

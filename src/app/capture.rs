@@ -24,7 +24,7 @@ use crate::app::opening::Opening;
 use crate::features::circle::app::quick;
 use crate::features::circle::app::quick::{Quick, Start};
 use crate::features::snip::screens::pick::Snip;
-use crate::shared::kit::motion;
+use crate::shared::kit::{glass, motion};
 use crate::shared::platform::monitor::place_window;
 use crate::shared::platform::shape;
 use crate::shared::widget::screen::bottom_inset;
@@ -374,6 +374,7 @@ impl App {
         self.o.bar_now = None;
         self.o.bar_glide = None;
         motion::refresh();
+        crate::shared::theme::apply_glass(&cfg);
         self.o.behaviour = cfg.selection;
         self.o.bar_keys = BarKeys::of(&cfg);
         self.o.labs = cfg.labs;
@@ -700,6 +701,7 @@ impl App {
             back,
             refocus.chain(unlock),
         ]);
+        glass::forget();
         drop(opening); // the panel, translate, song, helper and frame stop or free themselves
         // hidden or closed alike: the editor's glyphs go with the opening
         crate::features::snip::annotate::free_glyphs();

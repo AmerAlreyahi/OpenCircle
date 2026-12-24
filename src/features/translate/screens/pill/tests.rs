@@ -1046,6 +1046,50 @@ fn every_translate_state_matches_its_golden_image() {
     });
 }
 
+/// Over the frozen screen, with glass on: a prompt is glass as the pill is, the word card a solid
+/// panel in the theme's own colours; the page never shows sharp through either (G-02).
+#[test]
+fn no_card_lets_the_page_through_on_glass() {
+    use crate::shared::kit::glass::{self, Backdrop, Pieces};
+    use crate::shared::kit::testing::golden;
+    const SCREEN: Size = Size::new(960.0, 600.0);
+    let at = view::clear_of_pill(card::place(SCREEN, None, None), SCREEN);
+    // (hard black and white stripes: a card with nothing under its text would show them)
+    let stripes: Vec<u8> = (0..600u32)
+        .flat_map(|y| std::iter::repeat_n([if y / 6 % 2 == 0 { 0 } else { 255 }; 3], 960))
+        .flat_map(|[r, g, b]| [r, g, b, 255])
+        .collect();
+    let page = image::Handle::from_rgba(960, 600, stripes);
+    golden::each_theme(|theme, failed| {
+        glass::set(Some(Pieces::Groups));
+        let mut asks = session(true);
+        asks.phase = Phase::Consent(Some((en_ar(), 117_600_822)));
+        let mut word = session(true);
+        let blocks = vec![block("Inventory", "المخزون", [0.0, 0.0, 100.0, 40.0])];
+        let _ = word.update(shown(blocks));
+        word.click(Point::new(50.0, 20.0));
+        explained(&mut word, EXPLANATION);
+        for (name, s) in [("consent", &asks), ("word", &word)] {
+            let view = || -> iced::Element<'_, Msg> {
+                let under = Backdrop {
+                    window: iced::window::Id::unique(),
+                    pictures: vec![(page.clone(), Rectangle::with_size(SCREEN))],
+                    scale: 1.0,
+                    dim: 0.0,
+                    clear: None,
+                    glow: None,
+                };
+                let shown = iced::widget::image(page.clone());
+                let over = glass::build(|| iced::widget::stack![shown, s.view(SCREEN, at, false)]);
+                glass::behind(under, over.into())
+            };
+            let file = format!("glass-card-{name}-{}", theme.id);
+            failed.extend(golden::check("screens", &file, SCREEN, &[1.0], view));
+        }
+        glass::set(None);
+    });
+}
+
 /// The name suggestions (planning #180): the dot with the count on the glossary
 /// button, and the list with each name's three answers, then the field of
 /// "Translate as…", in English and Arabic, both themes.

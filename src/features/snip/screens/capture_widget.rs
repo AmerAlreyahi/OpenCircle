@@ -6,6 +6,7 @@ use iced::widget::container;
 use iced::{Center, Element, Size};
 
 use crate::features::snip::screens::pick::Mode;
+use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::scale::len;
 use crate::shared::kit::surface::{Join, segment_row, tray};
@@ -60,7 +61,7 @@ pub fn size() -> Size {
                 + len(grip::SIZE.width)
                 + lead
                 + tail
-                + 2.0 * len(space::GAP),
+                + 2.0 * gap(len(space::GAP)),
             len(widget_e::PILL_H) + 2.0 * len(widget_e::ROOM) + 2.0 * len(widget_e::TRAY_PAD_Y),
         )
     })
@@ -122,7 +123,7 @@ fn view_sized<'a, M: Clone + 'a>(
         end.into(),
     ]);
     let row = dir::row(vec![grip::grip(send.grab), lead, segment_row(vec![close])])
-        .spacing(len(space::GAP))
+        .spacing(gap(len(space::GAP)))
         .align_y(Center);
     let size = size();
     let tray = tray(false, radius::FULL, Join::None, row)

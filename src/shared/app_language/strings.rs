@@ -9088,6 +9088,42 @@ strings! {
         | "Thème"
         | "Design"
         | "Tema";
+    gl_glass: "Glass"
+        | "زجاج"
+        | "Cristal"
+        | "Verre"
+        | "Glas"
+        | "Vidro";
+    gl_glass_d: "Bars over the frozen screen show a soft blur of what is behind"
+        | "تُظهر الأشرطة فوق الشاشة المجمّدة ما خلفها بضبابية ناعمة"
+        | "Las barras muestran, desenfocado, lo que hay detrás"
+        | "Les barres laissent voir, flouté, ce qui est derrière"
+        | "Die Leisten zeigen weichgezeichnet, was dahinter liegt"
+        | "As barras mostram, desfocado, o que está atrás";
+    gl_groups: "Button groups"
+        | "مجموعات الأزرار"
+        | "Grupos de botones"
+        | "Groupes de boutons"
+        | "Tastengruppen"
+        | "Grupos de botões";
+    gl_groups_d: "Each group of buttons stands out a little, or the whole bar is one piece"
+        | "تبرز كل مجموعة أزرار قليلًا، أو يكون الشريط قطعة واحدة"
+        | "Cada grupo de botones resalta un poco, o toda la barra es una sola pieza"
+        | "Chaque groupe de boutons ressort un peu, ou la barre est d’une seule pièce"
+        | "Jede Tastengruppe hebt sich etwas ab, oder die ganze Leiste ist ein Stück"
+        | "Cada grupo de botões se destaca um pouco, ou a barra toda é uma só peça";
+    gl_in_groups: "Groups"
+        | "مجموعات"
+        | "Grupos"
+        | "Groupes"
+        | "Gruppen"
+        | "Grupos";
+    gl_one_piece: "One piece"
+        | "قطعة واحدة"
+        | "Una pieza"
+        | "Une pièce"
+        | "Ein Stück"
+        | "Uma peça";
     sec_border: "Screen border"
         | "حافة الشاشة"
         | "Borde de pantalla"
