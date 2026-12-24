@@ -1733,6 +1733,24 @@ fn ac5_try_again_translates_again_from_the_failed_card() {
     assert!(matches!(s.phase, Phase::Failed(_)));
 }
 
+/// English into English (1.0.2): one quiet line beside the pill, never the error card.
+#[test]
+fn already_in_the_target_is_a_quiet_line_not_an_error_card() {
+    let mut s = session(true);
+    let said = |s: &Session| {
+        let size = Size::new(1280.0, 720.0);
+        crate::shared::kit::testing::shot::texts(s.view(size, card::place(size, None, None), false))
+    };
+    s.phase = Phase::Failed(problem_of(&Error::Ai(AiError::AlreadyIn("en"))));
+    let texts = said(&s);
+    assert!(texts.iter().any(|t| t == "Already in English"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == t!(tp_failed)), "{texts:?}");
+    // a real failure keeps its card
+    s.phase = Phase::Failed(problem_with(&local_failed(), |_| false));
+    let texts = said(&s);
+    assert!(texts.iter().any(|t| t == t!(tp_failed)), "{texts:?}");
+}
+
 // W116 AC-7: Repair model checks and removes files on a thread (never in the
 // update): the card shows the work at once, and only its end asks for the files again
 // (the normal download card: nothing of en -> es is on the test PC).

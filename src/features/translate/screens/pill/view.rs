@@ -109,9 +109,11 @@ impl Session {
                 .into()
             }
             Phase::Translating => self.pill(whole, Some(t!(tp_translating)), None, None),
-            // Already in the target, no offline model, an AI error: one soft line
-            // under the pill, never a card, and the pill stays put (owner,
-            // 2026-11-04). The picker stays: another pair may work offline.
+            // Already in the target: one quiet line, and the picker to choose another
+            // language (owner, 2026-11-04: never a card).
+            Phase::Failed(problem) if problem.note => {
+                self.pill(whole, Some(&problem.message), None, None)
+            }
             // F12: the one error card (what happened, what to do, one fix button,
             // the full message folded)
             Phase::Failed(problem) => {

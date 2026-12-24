@@ -158,6 +158,9 @@ pub struct Problem {
     pub setup: bool,
     /// A local model failed (W116): the card's one fix.
     pub redo: Option<Redo>,
+    /// Nothing went wrong (the text is in the target language already): one quiet
+    /// line beside the pill, never the error card.
+    pub note: bool,
 }
 
 /// The fix a failed local model's card offers.
@@ -174,6 +177,8 @@ pub enum Redo {
 pub enum Stuck {
     Models,
     Failed(String),
+    /// Nothing to do (`Problem::note`): the text is in the target language already.
+    Note(String),
 }
 
 #[derive(Debug)]
@@ -408,6 +413,7 @@ impl Session {
     pub fn stuck(&self) -> Option<Stuck> {
         match &self.phase {
             Phase::Consent(_) | Phase::DownloadFailed(_) => Some(Stuck::Models),
+            Phase::Failed(p) if p.note => Some(Stuck::Note(p.message.clone())),
             Phase::Failed(p) => Some(Stuck::Failed(p.message.clone())),
             _ => None,
         }
@@ -1247,6 +1253,7 @@ fn problem(message: String, setup: bool) -> Problem {
         message,
         setup,
         redo: None,
+        note: false,
     }
 }
 
@@ -1292,6 +1299,7 @@ pub(super) fn problem_with(e: &Error, damaged: impl Fn(&'static Pair) -> bool) -
         message,
         setup,
         redo,
+        note: matches!(e, Error::Ai(AiError::AlreadyIn(_))),
     }
 }
 

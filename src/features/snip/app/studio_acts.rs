@@ -183,14 +183,15 @@ impl App {
             studio.set_card(card);
             studio.set_busy(working.then_some(Row::Translate));
         }
+        let calm = matches!(stuck, Some(pill::Stuck::Note(_)));
         match stuck {
-            Some(pill::Stuck::Failed(why)) => {
+            Some(pill::Stuck::Failed(why) | pill::Stuck::Note(why)) => {
                 self.studio_translate = None;
                 if let Some(studio) = self.windows.studio_mut() {
                     studio.show_original();
                     studio.set_busy(None);
                 }
-                self.studio_say(&why, false)
+                self.studio_say(&why, calm)
             }
             _ => Task::none(),
         }
