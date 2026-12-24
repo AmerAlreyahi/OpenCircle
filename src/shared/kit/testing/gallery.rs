@@ -197,6 +197,65 @@ fn surface_sheet() {
     sheet("surface", Size::new(240.0, 72.0), &rows);
 }
 
+/// Trays over a picture of ours, at both strengths (`off`: the solid tray).
+#[test]
+fn glass_sheet() {
+    use super::super::glass::{self, Strength};
+    use iced::widget::{image, stack};
+    use surface::{Join, segment, tray};
+    let size = Size::new(240.0, 72.0);
+    let bars: Vec<u8> = (0..240 * 72)
+        .flat_map(|i| match (i % 240) / 40 {
+            0 => [250, 250, 250, 255],
+            1 => [20, 20, 24, 255],
+            2 => [230, 60, 80, 255],
+            3 => [40, 160, 90, 255],
+            4 => [250, 200, 40, 255],
+            _ => [50, 90, 220, 255],
+        })
+        .collect();
+    let picture = image::Handle::from_rgba(240, 72, bars);
+    let rows: Vec<_> = [
+        ("off", None),
+        ("light", Some(Strength::Light)),
+        ("strong", Some(Strength::Strong)),
+    ]
+    .into_iter()
+    .map(|(state, strength)| {
+        let picture = picture.clone();
+        row(state, Act::Rest, move |ar| {
+            glass::set(strength);
+            let line = super::super::text::text(Role::CONTROL, s(ar, "Copy text", "نسخ النص"));
+            let bar = tray(
+                false,
+                radius::FULL,
+                Join::None,
+                segment(container(line).padding([6, 14])),
+            )
+            .padding(6);
+            let under = glass::Backdrop {
+                window: iced::window::Id::unique(),
+                picture: picture.clone(),
+                at: iced::Rectangle::with_size(size),
+                scale: 1.0,
+                dim: 0.0,
+                clear: None,
+            };
+            let bar = container(bar).center(Fill);
+            // (the cell has a 16 px margin: over it, the picture starts where the cell does)
+            let shown = image(picture.clone()).width(240).height(72);
+            let view = stack![
+                iced::widget::pin(shown).position(Point::new(-16.0, 0.0)),
+                bar
+            ];
+            glass::behind(under, view.width(Fill).height(Fill).into())
+        })
+    })
+    .collect();
+    sheet("glass", size, &rows);
+    glass::set(None);
+}
+
 #[test]
 fn button_sheet() {
     use button::{Kind, button, cta_label, label};

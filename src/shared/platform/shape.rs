@@ -549,6 +549,17 @@ fn xid(handle: RawWindowHandle) -> Option<u32> {
     }
 }
 
+/// Windows: the system blurs what is behind the window behind `handle` (acrylic), `dark` as the
+/// theme. Nothing elsewhere.
+pub fn acrylic(handle: RawWindowHandle, dark: bool) {
+    #[cfg(windows)]
+    if let RawWindowHandle::Win32(h) = handle {
+        win::acrylic(h.hwnd.get(), dark);
+    }
+    #[cfg(not(windows))]
+    let _ = (handle, dark);
+}
+
 /// Windows: no system backdrop (blur, acrylic, mica) behind the window behind
 /// `handle`, whatever put it there. A theming mod (Windhawk "Translucent Windows",
 /// owner 2026-11-03) gives every new top-level window of every process an
@@ -871,6 +882,40 @@ mod win {
         };
         // SAFETY: `data` points at a live `Accent` of the size given.
         (unsafe { call(hwnd, &mut data) } != 0).then_some((accent.state, accent.colour))
+    }
+
+    /// Acrylic behind `hwnd`: the system backdrop (Windows 11 22H2+), else the accent
+    /// (Windows 10 1803+, undocumented).
+    pub fn acrylic(hwnd: isize, dark: bool) {
+        use windows::Win32::Graphics::Dwm::{
+            DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
+            DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+        };
+        use windows::Win32::UI::Controls::MARGINS;
+        /// `ACCENT_ENABLE_ACRYLICBLURBEHIND`, and its tint (ABGR): 0 alpha draws no blur at all.
+        const ACRYLIC: (u32, u32) = (4, 0x0100_0000);
+        let hwnd = HWND(hwnd as *mut _);
+        let set = |what: DWMWINDOWATTRIBUTE, value: i32| {
+            // SAFETY: `hwnd` is a live window of this thread; `value` is the 4 bytes told.
+            unsafe { DwmSetWindowAttribute(hwnd, what, &value as *const i32 as *const _, 4) }
+        };
+        let _ = set(DWMWA_USE_IMMERSIVE_DARK_MODE, dark.into());
+        let _ = set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
+        if set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0).is_ok() {
+            let whole = MARGINS {
+                cxLeftWidth: -1,
+                cxRightWidth: -1,
+                cyTopHeight: -1,
+                cyBottomHeight: -1,
+            };
+            // SAFETY: as above; the system draws its backdrop where the frame reaches.
+            let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &whole) };
+            crate::log!("[opencircle] acrylic: the system backdrop");
+        } else {
+            let done = accent(hwnd, Some(ACRYLIC)).is_some();
+            crate::log!("[opencircle] acrylic: the accent, set: {done}");
+        }
     }
 
     pub fn no_backdrop(hwnd: isize, transparent: bool) {

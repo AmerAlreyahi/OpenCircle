@@ -18,6 +18,7 @@ use iced::{Border, Center, Element, Fill, Padding};
 use super::button::faded;
 use super::chip::badge as tag;
 use super::divider::divider;
+use super::glass;
 use super::icon::{Icon, icon};
 use super::surface::{Material, surface};
 use super::text::font;
@@ -79,8 +80,8 @@ pub fn opener<'a, Message: Clone + 'a>(
             .style(move |_, status| {
                 let hot = open || tile::hot(status);
                 let (fill, colour) = match (accent, hot) {
-                    (true, false) => (tile::tint(), c().accent),
-                    (true, true) => (tile::tint_hover(), c().accent),
+                    (true, false) => (tile::tint(), glass::accent()),
+                    (true, true) => (tile::tint_hover(), glass::accent()),
                     (false, false) => (tile::veil(), c().text),
                     (false, true) => (tile::hover(), c().text),
                 };

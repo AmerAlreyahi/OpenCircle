@@ -5,8 +5,8 @@
 //! ```toml
 //! version = 12                      # schema version, written by save()
 //! theme = "system"                  # system | light | dark
-//! glass_effect = true               # frost / graphite blur the screen behind them (false = solid tint)
-//!                                   # (both kept and written; unused until glass returns)
+//! glass_effect = true               # the overlay's bars are glass over the frozen screen (false = solid)
+//!                                   # (widget_theme: kept and written, unused)
 //! shortcut = "Ctrl+Shift+Space"     # global capture shortcut
 //!
 //! [appearance]                      # the app's theme picks (ids of the design's themes)

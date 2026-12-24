@@ -18,7 +18,7 @@ use crate::features::snip::screens::pick;
 use crate::features::snip::screens::snip_toolbar::canvas::ScreenMap;
 use crate::features::text_reading::app::word;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::kit::{motion, surface};
+use crate::shared::kit::{glass, motion, surface};
 
 use super::{App, CHIP_SPACE, LINK_WIDTH, QR_WIDTH, SELECT_WIDTH, SLIDE, TextMode};
 
@@ -56,7 +56,51 @@ impl App {
         })
     }
 
+    /// The frozen picture under `window`'s widgets, as they lie on it (`kit::glass`): dimmed as
+    /// `overlay::Overlay` dims it.
+    // ponytail: what is drawn between them (a mark, the edge's glow) is not in it, and a drawn
+    // stroke's clear part is its box; sample the drawn layers if that ever shows.
+    pub(crate) fn under_widgets(
+        &self,
+        window: window::Id,
+        picture: &image::Handle,
+        view: &overlay::View,
+        scale: f32,
+        dims: bool,
+    ) -> glass::Backdrop {
+        let (idle, outside) = crate::shared::theme::dims(&config::look());
+        let picked = self.o.selection.is_some() || !self.o.others.is_empty();
+        glass::Backdrop {
+            window,
+            picture: picture.clone(),
+            at: view.frame_on_screen(),
+            scale,
+            dim: match (picked, dims) {
+                (true, _) => outside.a,
+                (false, true) => idle.a,
+                (false, false) => 0.0,
+            },
+            clear: (self.o.selection).map(|s| view.rect_to_screen(s.area)),
+        }
+    }
+
     pub(crate) fn view(&self, window: window::Id) -> Element<'_, Message> {
+        let view = self.window_view(window);
+        let Some(frame) =
+            (self.o.frame.as_ref()).filter(|_| window == self.overlay && glass::wanted())
+        else {
+            return view;
+        };
+        let own = matches!(self.o.purpose, Purpose::Snip(_));
+        let shown = (self.o.translate.as_ref())
+            .filter(|_| !own)
+            .and_then(|(_, s)| s.image())
+            .unwrap_or(frame);
+        let under = self.under_widgets(window, shown, &self.o.view, self.o.scale, self.dims());
+        glass::behind(under, view)
+    }
+
+    fn window_view(&self, window: window::Id) -> Element<'_, Message> {
         if let Some(page) = self.windows.view(window) {
             return page.map(Message::Windows);
         }
@@ -93,7 +137,13 @@ impl App {
                 .into();
         }
         if let Some(screen) = self.o.screens.iter().find(|s| s.window == window) {
-            return self.screen_view(screen);
+            let view = self.screen_view(screen);
+            if !glass::wanted() {
+                return view;
+            }
+            let (scale, dims) = (screen.place.scale, self.tool().is_none());
+            let under = self.under_widgets(window, &screen.frame, &screen.view, scale, dims);
+            return glass::behind(under, view);
         }
         let Some(frame) = &self.o.frame else {
             return space().into();

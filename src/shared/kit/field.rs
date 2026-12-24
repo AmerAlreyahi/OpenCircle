@@ -164,13 +164,13 @@ pub fn slots<'a, Message: Clone + 'a>(
         .style(move |_, status| {
             let on = focused || matches!(status, text_input::Status::Focused { .. });
             text_input::Style {
-                background: c().widget.into(),
+                background: super::glass::group_fill(c().widget).into(),
                 border: Border::default()
                     .rounded(half(radius::FULL))
                     .width(len(1.0))
                     .color(if on { c().accent } else { c().rim }),
                 icon: c().text_sub,
-                placeholder: c().text_muted,
+                placeholder: super::glass::muted(),
                 value: c().text,
                 selection: tile::tint(),
             }
