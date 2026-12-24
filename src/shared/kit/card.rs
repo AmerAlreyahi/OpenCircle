@@ -337,6 +337,8 @@ pub enum ConnectionState<'a, Message> {
         on_cancel: Message,
         reopen: &'a str,
         on_reopen: Message,
+        /// The way without the callback: its link, or (chosen) the code's field.
+        by_code: Result<Element<'a, Message>, (&'a str, Message)>,
     },
     Connected {
         title: &'a str,
@@ -511,6 +513,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
             on_cancel,
             reopen,
             on_reopen,
+            by_code,
         } => {
             let spin = spinner::spinner(
                 logo::logo(settings::CONCARD_SPINNER as u32),
@@ -551,6 +554,10 @@ pub fn connection_card<'a, Message: Clone + 'a>(
                 container(paragraph(sub(Role::ROW_DESC, desc)))
                     .max_width(settings::CONCARD_DESC_MAX),
                 wait_box,
+                match by_code {
+                    Ok(field) => field,
+                    Err((words, open)) => quiet_link(words, open),
+                },
                 container(actions).padding(Padding::ZERO.top(settings::CONCARD_ACTION_TOP)),
             ]
             .spacing(settings::CARD_GAP)

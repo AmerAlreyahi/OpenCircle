@@ -17,7 +17,7 @@ use super::super::state::{
 };
 use crate::features::ask_ai::screens::model_list;
 use crate::shared::config::{Provider, StaysOpen};
-use crate::shared::kit::button::{Kind, button, label};
+use crate::shared::kit::button::{Kind, button, compact_elevated, label};
 use crate::shared::kit::choice_card::{Choice as Card, Mark, choice_cards};
 use crate::shared::kit::dropdown::dropdown;
 use crate::shared::kit::field::input;
@@ -201,6 +201,23 @@ pub(crate) fn sign_in_countdown(elapsed: std::time::Duration) -> String {
     format!("{}:{:02}", left / 60, left % 60)
 }
 
+/// The waiting card's field for the code OpenRouter's page shows.
+fn code_field(code: &Secret) -> Element<'_, Message> {
+    let field = input(t!(or_code_ph), code.expose(), false, false)
+        .on_input(|s| Message::SignInCode(Secret::new(s)))
+        .on_submit(Message::SignInSendCode);
+    let send = compact_elevated(
+        t!(or_code_send),
+        (!code.is_empty()).then_some(Message::SignInSendCode),
+    );
+    column![
+        sub(Role::ROW_DESC, t!(or_code_desc)),
+        setting_row::field_with(field, vec![send]),
+    ]
+    .spacing(space::GAP)
+    .into()
+}
+
 /// Renders the 4-state OpenRouter connection card (not connected, waiting, connected, failed).
 fn openrouter_card(state: &State, saved: bool) -> Element<'_, Message> {
     use crate::shared::kit::card::ConnectionState;
@@ -226,6 +243,10 @@ fn openrouter_card(state: &State, saved: bool) -> Element<'_, Message> {
             on_cancel: Message::SignInCancel,
             reopen: t!(or_wait_again),
             on_reopen: Message::SignIn,
+            by_code: match &state.sign_in_code {
+                None => Err((t!(or_code_link), Message::SignInByCode)),
+                Some(code) => Ok(code_field(code)),
+            },
         }
     } else if saved {
         ConnectionState::Connected {

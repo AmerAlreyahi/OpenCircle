@@ -2625,6 +2625,30 @@ strings! {
         | "Recommencer"
         | "Neu starten"
         | "Começar de novo";
+    or_code_link: "Browser says it can’t connect? Paste a code instead"
+        | "المتصفح لا يستطيع الاتصال؟ الصق رمزًا بدلًا من ذلك"
+        | "¿El navegador no puede conectar? Pega un código"
+        | "Le navigateur n’arrive pas à se connecter ? Collez un code"
+        | "Browser kann nicht verbinden? Code einfügen"
+        | "O navegador não consegue conectar? Cole um código";
+    or_code_desc: "Allow access on the page that opened, copy the code it shows and paste it here."
+        | "اسمح بالوصول في الصفحة التي فُتحت، ثم انسخ الرمز الظاهر والصقه هنا."
+        | "Autoriza el acceso en la página abierta, copia el código que muestra y pégalo aquí."
+        | "Autorisez l’accès sur la page ouverte, copiez le code affiché et collez-le ici."
+        | "Zugriff auf der geöffneten Seite erlauben, den angezeigten Code kopieren und hier einfügen."
+        | "Permita o acesso na página aberta, copie o código mostrado e cole aqui.";
+    or_code_ph: "Code"
+        | "الرمز"
+        | "Código"
+        | "Code"
+        | "Code"
+        | "Código";
+    or_code_send: "Connect"
+        | "اتصال"
+        | "Conectar"
+        | "Connecter"
+        | "Verbinden"
+        | "Conectar";
     or_ok_title: "Connected"
         | "متصل"
         | "Conectado"

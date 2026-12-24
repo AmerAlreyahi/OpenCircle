@@ -130,7 +130,9 @@ pages; the sources show under the answer. **Chat text size** (or `Ctrl+=`,
 `Ctrl+-`, `Ctrl+0` in the chat) zooms the chat's text. With the **OpenRouter account** card,
 **Sign in with OpenRouter** signs in through your browser and saves the key for
 you (no key field to paste into); once signed in, you can reconnect or replace
-that key from the same card.
+that key from the same card. If your browser says it can't connect after you allow access
+(some proxies and antivirus tools block it), choose **Paste a code instead** on the card:
+OpenRouter then shows a code to copy into it.
 
 ## Config
 

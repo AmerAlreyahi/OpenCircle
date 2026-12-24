@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 
 use iced::{Color, Element, Size, Subscription, event, keyboard};
 
+use crate::features::ask_ai::sign_in::Ask;
 use crate::features::settings::labs::Feature;
 use crate::features::song::{self, SERVICE, Service};
 use crate::features::translate::lang::{self, LANGUAGES, Language};
@@ -655,6 +656,8 @@ pub struct State {
     pub(super) sign_in_started: Option<Instant>,
     pub(super) sign_in_job: u32,
     pub(super) sign_in_error: Option<String>,
+    /// "Paste a code instead" was chosen: what its field holds.
+    pub(super) sign_in_code: Option<Secret>,
     /// Keyring calls started by the last message; the shell runs them off the UI
     /// thread (`take_key_jobs`) and sends each answer back as a `KeyMessage::Done`.
     pub(super) key_jobs: Vec<(bool, KeyJob)>,
@@ -886,6 +889,10 @@ pub enum Message {
     /// Connect OpenRouter: start, Cancel, and the sign-in's answer (by number).
     SignIn,
     SignInCancel,
+    /// "Paste a code instead": OpenRouter's page that shows a code, and a field for it.
+    SignInByCode,
+    SignInCode(Secret),
+    SignInSendCode,
     SignedIn(
         u32,
         Result<Secret, crate::features::ask_ai::sign_in::SignInError>,
@@ -1273,20 +1280,36 @@ impl State {
         std::mem::take(&mut self.key_jobs)
     }
 
-    /// Connect OpenRouter: a new sign-in (any earlier one is cancelled).
+    /// Connect OpenRouter: a new sign-in, or (one is waiting) its page once more: the tab
+    /// opened first stays good.
     fn sign_in(&mut self) -> Outcome {
+        if self.sign_in_ask(Ask::Reopen) {
+            self.sign_in_code = None;
+            return Outcome::None;
+        }
         self.sign_in_cancel();
         self.sign_in_job += 1;
         let job = crate::features::ask_ai::sign_in::Job {
             id: self.sign_in_job,
-            cancel: Default::default(),
+            ..Default::default()
         };
         self.sign_in = Some(job.clone());
         self.sign_in_started = Some(Instant::now());
         Outcome::SignIn(job)
     }
 
+    /// Asks it of the waiting sign-in, whose time starts again; false: none waits.
+    fn sign_in_ask(&mut self, ask: Ask) -> bool {
+        let Some(job) = &self.sign_in else {
+            return false;
+        };
+        job.tell(ask);
+        self.sign_in_started = Some(Instant::now());
+        true
+    }
+
     fn sign_in_cancel(&mut self) {
+        self.sign_in_code = None;
         if let Some(job) = self.sign_in.take() {
             job.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -1306,6 +1329,7 @@ impl State {
             return; // cancelled, or an older one
         }
         self.sign_in_started = None;
+        self.sign_in_code = None;
         let owner = self.key_owner.filter(|o| o.0 == "openrouter");
         match (got, owner) {
             (Ok(key), Some(owner)) => {
@@ -1374,6 +1398,7 @@ impl State {
             sign_in_started: None,
             sign_in_job: 0,
             sign_in_error: None,
+            sign_in_code: None,
             key_jobs: Vec::new(),
             quick_text,
             quick_lang: crate::shared::app_language::current(),
@@ -2002,6 +2027,9 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::CloseKeep
             | Message::SignIn
             | Message::SignInCancel
+            | Message::SignInByCode
+            | Message::SignInCode(_)
+            | Message::SignInSendCode
             | Message::SignedIn(..)
             | Message::PageKey(..)
             | Message::Wheel(_)
@@ -2238,6 +2266,20 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::SignIn => return state.sign_in(),
         Message::SignInCancel => state.sign_in_cancel(),
+        Message::SignInByCode => {
+            if state.sign_in_ask(Ask::ByCode) {
+                state.sign_in_code = Some(Secret::new(""));
+            }
+        }
+        Message::SignInCode(code) if state.sign_in_code.is_some() => {
+            state.sign_in_code = Some(code)
+        }
+        Message::SignInCode(_) => {}
+        Message::SignInSendCode => {
+            if let Some(code) = state.sign_in_code.clone().filter(|c| !c.is_empty()) {
+                state.sign_in_ask(Ask::Code(code));
+            }
+        }
         Message::SignedIn(id, got) => state.signed_in(id, got),
         Message::Source(l) => state.draft.translate.source = l.code.to_string(),
         Message::Target(l) => state.draft.translate.target = l.code.to_string(),

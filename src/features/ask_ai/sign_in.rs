@@ -4,8 +4,8 @@
 //! server on 127.0.0.1 (`serve_once::receive`); the code and our verifier
 //! (which never leaves the PC) are swapped for a key, which the caller saves
 //! in the keyring. Neither the code nor the key is ever logged.
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::sign_in_page;
@@ -19,6 +19,8 @@ const EXCHANGE: &str = "https://openrouter.ai/api/v1/auth/keys";
 /// The user has this long to finish in the browser (a closed tab or a
 /// "deny" sends nothing back: the wait ends here).
 pub const WAIT: Duration = Duration::from_secs(300);
+/// The way back stays open at most this long, however often the wait starts again.
+const LIFE: Duration = Duration::from_secs(3600);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInError {
@@ -28,11 +30,25 @@ pub enum SignInError {
     Failed(String),
 }
 
-/// One sign-in for a worker thread: `run` it there; `cancel` stops it.
-#[derive(Debug, Clone)]
+/// What the user asks of a sign-in that is waiting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// The page once more. The earlier tab stays good: the same sign-in answers both.
+    Reopen,
+    /// OpenRouter's page that shows a code to copy (its headless mode): for a browser
+    /// that can't reach this PC's callback (a proxy, an antivirus, a remote browser).
+    ByCode,
+    /// The code the user pasted.
+    Code(Secret),
+}
+
+/// One sign-in for a worker thread: `run` it there; `cancel` stops it, `ask` is read
+/// while it waits.
+#[derive(Debug, Clone, Default)]
 pub struct Job {
     pub id: u32,
     pub cancel: Arc<AtomicBool>,
+    pub ask: Arc<Mutex<Option<Ask>>>,
 }
 
 impl PartialEq for Job {
@@ -42,9 +58,13 @@ impl PartialEq for Job {
 }
 
 impl Job {
+    pub fn tell(&self, ask: Ask) {
+        *self.ask.lock().unwrap_or_else(|e| e.into_inner()) = Some(ask);
+    }
+
     pub fn run(self) -> (u32, Result<Secret, SignInError>) {
         let open = |url: &str| crate::shared::platform::sys::open::open_link(url);
-        let got = connect(&self.cancel, open, EXCHANGE, net::OAUTH, WAIT);
+        let got = connect(&self, open, EXCHANGE, net::OAUTH, WAIT);
         if let Err(SignInError::Failed(e)) = &got {
             crate::log!("[ai] Connect OpenRouter: {e}");
         }
@@ -116,6 +136,14 @@ fn auth_url(callback: &str, p: &Pkce) -> String {
     )
 }
 
+/// The page that shows the code instead of redirecting (no `callback_url`).
+fn code_url(p: &Pkce) -> String {
+    format!(
+        "{AUTH}?code_challenge={}&code_challenge_method=S256&key_label=OpenCircle",
+        p.challenge
+    )
+}
+
 /// The code from the callback's query, if its `state` is ours.
 fn code_of(query: &str, state: &str) -> Result<String, SignInError> {
     let get = |name: &str| {
@@ -169,7 +197,7 @@ fn exchange(url: &str, policy: Policy, code: &str, verifier: &str) -> Result<Sec
 /// The whole flow: callback server, consent page in the browser (`open`),
 /// the wait (Cancel or `wait`), the exchange at `exchange_url`.
 fn connect(
-    cancel: &AtomicBool,
+    job: &Job,
     open: impl Fn(&str) -> std::io::Result<()>,
     exchange_url: &str,
     policy: Policy,
@@ -184,12 +212,29 @@ fn connect(
         Err(_) if has_state(query, &state) => sign_in_page::page(sign_in_page::Outcome::Cancelled),
         Err(_) => sign_in_page::page(sign_in_page::Outcome::Failed),
     };
-    let callback = serve_once::receive(page, wait).map_err(|_| failed(S::signin_busy))?;
-    open(&auth_url(&callback.url, &p)).map_err(|_| failed(S::signin_browser))?;
-    let end = Instant::now() + wait;
-    while Instant::now() < end {
-        if cancel.load(Ordering::Relaxed) {
+    let callback = serve_once::receive(page, LIFE).map_err(|_| failed(S::signin_busy))?;
+    let page = auth_url(&callback.url, &p);
+    let show = |url: &str| open(url).map_err(|_| failed(S::signin_browser));
+    show(&page)?;
+    let last = Instant::now() + LIFE;
+    let mut end = Instant::now() + wait;
+    while Instant::now() < end.min(last) {
+        if job.cancel.load(Ordering::Relaxed) {
             return Err(SignInError::Cancelled);
+        }
+        let asked = job.ask.lock().unwrap_or_else(|e| e.into_inner()).take();
+        match asked {
+            Some(Ask::Code(code)) => {
+                return exchange(exchange_url, policy, code.expose(), &p.verifier);
+            }
+            Some(ask) => {
+                show(&match ask {
+                    Ask::ByCode => code_url(&p),
+                    _ => page.clone(),
+                })?;
+                end = Instant::now() + wait;
+            }
+            None => {}
         }
         if let Some(query) = callback.wait(Duration::from_millis(200)) {
             let code = code_of(&query, &p.state)?;
@@ -321,12 +366,87 @@ mod tests {
             });
             Ok(())
         };
-        let key = connect(&AtomicBool::new(false), browser, &url, TEST, WAIT).unwrap();
+        let key = connect(&Job::default(), browser, &url, TEST, WAIT).unwrap();
         assert_eq!(key.expose(), fake_key());
         let sent: serde_json::Value = serde_json::from_str(&server.join().unwrap()).unwrap();
         assert_eq!(sent["code"], "the-code");
         assert_eq!(sent["code_challenge_method"], "S256");
         assert_eq!(sent["code_verifier"].as_str().unwrap().len(), 43);
+    }
+
+    /// "Start again" opens the same sign-in once more (the first tab still answers), and
+    /// the code page's code finishes it without any callback.
+    #[test]
+    fn start_again_keeps_the_first_tab_and_a_pasted_code_finishes() {
+        let body: &'static str =
+            Box::leak(format!("{{\"key\":\"{}\"}}", fake_key()).into_boxed_str());
+        let (url, server) = fake_exchange(200, body);
+        let job = Job::default();
+        let opened = std::cell::RefCell::new(Vec::<String>::new());
+        let browser = |page: &str| {
+            opened.borrow_mut().push(page.to_string());
+            job.tell(match opened.borrow().len() {
+                1 => Ask::Reopen,
+                2 => Ask::ByCode,
+                _ => Ask::Code(Secret::new("pasted-code")),
+            });
+            Ok(())
+        };
+        let key = connect(&job, browser, &url, TEST, WAIT).unwrap();
+        assert_eq!(key.expose(), fake_key());
+        let opened = opened.into_inner();
+        assert_eq!(opened.len(), 3);
+        assert_eq!(
+            opened[0], opened[1],
+            "the same callback, state and challenge"
+        );
+        assert!(!opened[2].contains("callback_url"), "{}", opened[2]);
+        let sent: serde_json::Value = serde_json::from_str(&server.join().unwrap()).unwrap();
+        assert_eq!(sent["code"], "pasted-code");
+    }
+
+    /// The tab opened FIRST answers after "Start again", even past the first wait.
+    #[test]
+    fn the_first_tab_still_answers_after_start_again() {
+        let body: &'static str =
+            Box::leak(format!("{{\"key\":\"{}\"}}", fake_key()).into_boxed_str());
+        let (url, _server) = fake_exchange(200, body);
+        let wait = Duration::from_millis(1500);
+        let job = Job::default();
+        let first = std::cell::OnceCell::<String>::new();
+        let browser = |page: &str| {
+            if first.set(page.to_string()).is_ok() {
+                let job = job.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(1000));
+                    job.tell(Ask::Reopen);
+                });
+                return Ok(());
+            }
+            let q = first.get().unwrap().split_once('?').unwrap().1.to_string();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(900)); // the first wait is over
+                let param = |n: &str| {
+                    let v = q
+                        .split('&')
+                        .find_map(|kv| kv.strip_prefix(&format!("{n}=")));
+                    decode(v.unwrap()).unwrap()
+                };
+                let (cb, state) = (param("callback_url"), param("state"));
+                let rest = cb.strip_prefix("http://localhost:").unwrap();
+                let (port, path) = rest.split_at(rest.find('/').unwrap());
+                let mut s = TcpStream::connect(format!("127.0.0.1:{port}")).unwrap();
+                write!(
+                    s,
+                    "GET {path}?code=c&state={state} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n"
+                )
+                .unwrap();
+                let _ = s.read_to_string(&mut String::new());
+            });
+            Ok(())
+        };
+        let key = connect(&job, browser, &url, TEST, wait).unwrap();
+        assert_eq!(key.expose(), fake_key());
     }
 
     #[test]
@@ -358,14 +478,16 @@ mod tests {
     fn cancel_timeout_and_no_browser_end_the_wait() {
         let no_browser = |_: &str| Err(std::io::Error::other("none"));
         let quiet = |_: &str| Ok(());
-        let got = connect(&AtomicBool::new(false), no_browser, "x", TEST, WAIT);
+        let got = connect(&Job::default(), no_browser, "x", TEST, WAIT);
         assert_eq!(got, Err(SignInError::Failed(tr(S::signin_browser).into())));
         let t = Instant::now();
-        let got = connect(&AtomicBool::new(true), quiet, "x", TEST, WAIT);
+        let stopped = Job::default();
+        stopped.cancel.store(true, Ordering::Relaxed);
+        let got = connect(&stopped, quiet, "x", TEST, WAIT);
         assert_eq!(got, Err(SignInError::Cancelled));
         assert!(t.elapsed() < Duration::from_secs(2));
         let got = connect(
-            &AtomicBool::new(false),
+            &Job::default(),
             quiet,
             "x",
             TEST,

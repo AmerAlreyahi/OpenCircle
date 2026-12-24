@@ -6976,6 +6976,43 @@ fn openrouter_connection_card_four_states_and_transitions() {
     assert!(!t.iter().any(|x| x == "Model"));
 }
 
+/// "Start again" keeps the sign-in that waits (its first tab still answers) and starts its
+/// time again; "Paste a code instead" shows the field and hands the code over.
+#[test]
+fn openrouter_start_again_keeps_the_sign_in_and_a_code_can_be_pasted() {
+    use crate::features::ask_ai::sign_in::Ask;
+    let (mut s, store) = state(None);
+    update(&mut s, Message::Section(Section::Ai));
+    update(&mut s, Message::Preset(PRESETS[0]));
+    let Outcome::SignIn(job) = update(&mut s, Message::SignIn) else {
+        panic!("no sign-in job")
+    };
+    let asked = || job.ask.lock().unwrap().take();
+    s.sign_in_started = Some(Instant::now() - Duration::from_secs(200));
+    assert!(matches!(update(&mut s, Message::SignIn), Outcome::None));
+    assert!(!job.cancel.load(std::sync::atomic::Ordering::Relaxed));
+    assert_eq!(asked(), Some(Ask::Reopen));
+    assert!(s.sign_in_started.unwrap().elapsed() < Duration::from_secs(100));
+
+    let link = "Browser says it can’t connect? Paste a code instead";
+    assert!(shot::texts(view(&s)).iter().any(|t| t == link));
+    update(&mut s, Message::SignInByCode);
+    assert_eq!(asked(), Some(Ask::ByCode));
+    let t = shot::texts(view(&s));
+    assert!(
+        !t.iter().any(|t| t == link) && t.iter().any(|t| t == "Connect"),
+        "{t:?}"
+    );
+    update(&mut s, Message::SignInSendCode);
+    assert_eq!(asked(), None, "nothing typed yet");
+    update(&mut s, Message::SignInCode(Secret::new(" the-code ")));
+    update(&mut s, Message::SignInSendCode);
+    assert_eq!(asked(), Some(Ask::Code(Secret::new("the-code"))));
+    update(&mut s, Message::SignedIn(job.id, Ok(Secret::new(FAKE_KEY))));
+    assert_eq!(store.get("openrouter").as_deref(), Some(FAKE_KEY));
+    assert!(s.sign_in_code.is_none());
+}
+
 #[test]
 fn openrouter_connection_card_matches_golden_images() {
     use crate::features::ask_ai::sign_in::SignInError;
