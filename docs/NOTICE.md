@@ -205,6 +205,10 @@ it.
 ## ONNX Runtime
 
 ONNX Runtime by Microsoft (MIT), https://github.com/microsoft/onnxruntime.
+On Windows it needs Microsoft's Visual C++ runtime: the app carries the
+redistributable files of Visual Studio (vcruntime140, vcruntime140_1, msvcp140,
+msvcp140_1), unchanged, under Microsoft's Visual Studio licence terms for
+distributable code.
 
 ## Bundled fonts
 

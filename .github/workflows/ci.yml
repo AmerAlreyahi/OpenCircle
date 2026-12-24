@@ -79,6 +79,19 @@ jobs:
 
       # Ready-to-run builds for manual testing (no Rust needed on the test PC):
       # the app, one file on each OS.
+      - name: Microsoft's C++ runtime for ONNX Runtime (Windows)
+        # Visual Studio's own redistributable DLLs; build.rs puts them in the exe
+        # (src/features/text_reading/mod.rs `vc_runtime`): a fresh Windows has none.
+        if: steps.crate.outputs.present == 'true' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dir = Get-ChildItem "$vs\VC\Redist\MSVC\14.*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+          if (-not $dir) { throw 'no C++ redistributable DLLs on this runner' }
+          "OPENCIRCLE_VC_REDIST=$($dir.FullName)" | Add-Content $env:GITHUB_ENV
+
       - if: steps.crate.outputs.present == 'true'
         run: cargo build --release
       - if: steps.crate.outputs.present == 'true' && runner.os == 'Windows'
@@ -110,7 +123,26 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo install cargo-packager --version "$env:CARGO_PACKAGER_VERSION" --locked
+      - name: Microsoft's C++ runtime for ONNX Runtime (Windows)
+        # Visual Studio's own redistributable DLLs; build.rs puts them in the exe
+        # (src/features/text_reading/mod.rs `vc_runtime`): a fresh Windows has none.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+          $dir = Get-ChildItem "$vs\VC\Redist\MSVC\14.*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object { [version]$_.Parent.Parent.Name } | Select-Object -Last 1
+          if (-not $dir) { throw 'no C++ redistributable DLLs on this runner' }
+          "OPENCIRCLE_VC_REDIST=$($dir.FullName)" | Add-Content $env:GITHUB_ENV
+
       - run: cargo packager --release --formats wix --out-dir dist
+      - name: The app starts on a Windows without the C++ runtime
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "$env:OPENCIRCLE_VC_REDIST\..\..\..\..\..\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -Last 1
+          if (-not $dumpbin) { throw 'no dumpbin' }
+          $needs = & $dumpbin.FullName /dependents target\release\opencircle.exe
+          if ($needs -match '(?i)vcruntime|msvcp') { $needs; throw 'the exe needs the C++ runtime' }
       - name: The setup exe carries the MSI (as release.yml builds it)
         shell: bash
         run: |

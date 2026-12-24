@@ -100,6 +100,8 @@ wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 xcb ={ version = "1.7", features = ["randr", "xfixes", "shape", "shm", "composite", "damage"] }
 
 [target.'cfg(windows)'.dependencies]
+# https trusts what Windows trusts (`shared/net.rs`): rustls' own verifier crate for it.
+ureq = { version = "3.5", default-features = false, features = ["rustls", "platform-verifier"] }
 # iced's CPU renderer (vendored): its `WINDOW_SIZE` hook (no frame of a stale size
 # presented over a window we resized ourselves, W61; no new crate).
 iced_tiny_skia = { version = "0.14", default-features = false }

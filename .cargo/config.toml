@@ -2,3 +2,8 @@
 # build passes the default 2 MB.
 [env]
 RUST_MIN_STACK = "8388608"
+
+# The exe carries its C runtime: a fresh Windows has no VCRUNTIME140.dll, and the app would
+# not even start there.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -209,6 +209,15 @@ fn builder(p: Policy) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope
     if let Some(ua) = p.user_agent {
         b = b.user_agent(ua);
     }
+    // Windows decides whom to trust, as for the browser: an antivirus or a company that
+    // checks https adds its certificate there, and with our own list every download and
+    // sign-in failed on such a PC.
+    #[cfg(windows)]
+    {
+        use ureq::tls::{RootCerts, TlsConfig};
+        let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier);
+        b = b.tls_config(tls.build());
+    }
     b
 }
 

@@ -67,6 +67,19 @@ fn main() {
         // much of it. Address space only: memory is taken as it is used.
         println!("cargo::rustc-link-arg-bins=/STACK:8388608");
     }
+    // Microsoft's C++ runtime DLLs for ONNX Runtime (`text_reading::vc_runtime`): the folder
+    // of Visual Studio's redistributable files. Release builds set it (release.yml).
+    println!("cargo::rustc-check-cfg=cfg(vc_runtime)");
+    println!("cargo::rerun-if-env-changed=OPENCIRCLE_VC_REDIST");
+    if let Some(dir) = std::env::var_os("OPENCIRCLE_VC_REDIST") {
+        let dir = std::path::PathBuf::from(dir);
+        assert!(
+            dir.join("msvcp140_1.dll").is_file(),
+            "OPENCIRCLE_VC_REDIST names the folder of the C++ runtime DLLs"
+        );
+        println!("cargo::rustc-env=VC_REDIST={}", dir.display());
+        println!("cargo::rustc-cfg=vc_runtime");
+    }
     println!("cargo::rerun-if-env-changed=OPENCIRCLE_SETUP_MSI");
     let setup = std::env::var_os("OPENCIRCLE_SETUP_MSI").map(|msi| {
         let msi = std::fs::canonicalize(&msi).expect("OPENCIRCLE_SETUP_MSI names a file");

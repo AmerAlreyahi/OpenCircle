@@ -470,14 +470,118 @@ pub(crate) fn init_ort(dir: &Path) -> Result<(), OcrError> {
     if !path.is_file() {
         return Err(OcrError::Missing("the text-recognition model".into()));
     }
+    #[cfg(all(windows, vc_runtime))]
+    vc_runtime::load(dir);
     ort::init_from(path).map_err(load_err)?.commit();
     Ok(())
 }
 
+/// Microsoft's C++ runtime, which ONNX Runtime needs and a fresh Windows lacks: the
+/// release build carries the redistributable DLLs of its own Visual Studio (build.rs
+/// `OPENCIRCLE_VC_REDIST`), written beside the models and loaded from there first, so
+/// ONNX Runtime finds them by name. No installer, no admin rights.
+#[cfg(all(windows, vc_runtime))]
+mod vc_runtime {
+    use std::path::Path;
+
+    use windows::Win32::System::LibraryLoader::{
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    };
+    use windows::core::HSTRING;
+
+    macro_rules! dll {
+        ($name:literal) => {
+            (
+                $name,
+                include_bytes!(concat!(env!("VC_REDIST"), "/", $name)),
+            )
+        };
+    }
+    /// Each one after those it needs.
+    const FILES: [(&str, &[u8]); 4] = [
+        dll!("vcruntime140.dll"),
+        dll!("vcruntime140_1.dll"),
+        dll!("msvcp140.dll"),
+        dll!("msvcp140_1.dll"),
+    ];
+
+    /// Best effort: what can't be written or loaded is left to Windows' own copy (and
+    /// `load_err` says so when there is none).
+    pub(super) fn load(dir: &Path) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            for (name, bytes) in FILES {
+                if let Err(e) = one(&dir.join(name), bytes) {
+                    crate::log!("[opencircle] C++ runtime {name}: {e}");
+                }
+            }
+        });
+    }
+
+    fn one(path: &Path, bytes: &[u8]) -> Result<(), String> {
+        let ours = || std::fs::read(path).is_ok_and(|b| b == bytes);
+        if !ours() {
+            // (another helper may write it at the same time: each its own temp file)
+            let part = path.with_extension(format!("{}.part", std::process::id()));
+            let put = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, path));
+            if let Err(e) = put {
+                let _ = std::fs::remove_file(&part);
+                if !ours() {
+                    return Err(e.to_string());
+                }
+            }
+        }
+        // SAFETY: an absolute path to a file whose bytes were just checked; the module is
+        // never freed.
+        unsafe {
+            LoadLibraryExW(
+                &HSTRING::from(path.as_os_str()),
+                None,
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32,
+            )
+        }
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// A fresh Windows: each DLL comes from our folder, whatever System32 has.
+    #[test]
+    fn the_cpp_runtime_loads_from_our_folder() {
+        use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+        let dir = crate::shared::paths::test_dir("vc-runtime");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("msvcp140.dll"), "damaged").unwrap(); // written again
+        load(&dir);
+        for (name, bytes) in FILES {
+            assert!(std::fs::read(dir.join(name)).unwrap() == bytes, "{name}");
+            let mut path = [0u16; 1024];
+            // SAFETY: a loaded module's own path into our buffer.
+            let n = unsafe {
+                let module = GetModuleHandleW(&HSTRING::from(name)).unwrap();
+                GetModuleFileNameW(Some(module), &mut path)
+            };
+            let path = String::from_utf16_lossy(&path[..n as usize]).to_lowercase();
+            let ours = dir.to_string_lossy().to_lowercase();
+            assert!(path.starts_with(&ours), "{name} came from {path}");
+        }
+    }
+
+    /// The real library over https (Windows' certificates), loaded with our runtime.
+    #[test]
+    #[ignore = "downloads ONNX Runtime (OPENCIRCLE_TEST_DOWNLOADS=1)"]
+    fn onnx_runtime_downloads_and_starts_with_our_runtime() {
+        use super::models::{ORT, ensure, ort_path};
+        let dir = crate::shared::paths::test_dir("vc-ort");
+        ensure(&[(ort_path(&dir), &ORT)], |_, _| {}).unwrap();
+        // (our runtime is loaded once a process: into this folder only when this test runs alone)
+        super::init_ort(&dir).unwrap();
+    }
+}
+
 /// The ORT DLL is present and checksum-verified (`init_ort` checks first),
 /// so on Windows a failed `LoadLibraryExW` means one of its own imports
-/// (MSVCP140, VCRUNTIME140_1) is missing. We never bundle or download the
-/// redistributable: we say where to get it.
+/// (MSVCP140, VCRUNTIME140_1) is missing: a build without them (`vc_runtime`), or a
+/// folder they couldn't be written to. We say where to get them.
 pub(crate) fn load_err(e: impl fmt::Display) -> OcrError {
     let msg = e.to_string();
     if msg.contains("LoadLibraryExW") {

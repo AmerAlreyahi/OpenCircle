@@ -130,9 +130,7 @@ After that, reading text works offline. On Windows, Arabic and pages that mix
 two languages are read line by line, each line by the reader that suits it:
 Copy text spins while the screen is still being read (its tooltip counts the
 lines), unread lines show the busy cursor, and a reader you need but don't have
-is offered for the script it found. On a fresh Windows install the
-[Microsoft Visual C++ Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe)
-may be needed; OpenCircle tells you if it is.
+is offered for the script it found.
 
 <p align="center">
   <img src="images/select-text.png" alt="Select text: words are highlighted on a page, with the bottom bar under the selection." width="800">

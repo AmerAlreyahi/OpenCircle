@@ -85,12 +85,23 @@ macro_rules! oar {
     };
 }
 
+/// Our copy of the same files, byte for byte (same pins): tried when GitHub no longer
+/// has oar-ocr's.
+macro_rules! ocr_mirror {
+    ($name:literal) => {
+        &[Source::Plain(concat!(
+            "https://github.com/AmerAlreyahi/OpenCircle-models/releases/download/ocr-1/",
+            $name
+        ))]
+    };
+}
+
 pub(super) const DET: ModelFile = ModelFile {
     name: "pp-ocrv5_mobile_det.onnx",
     size: 4_826_518,
     sha256: "1eb7b4f7ab657ebd1c66d5f79bca7497f29768a2e3c15e52daecbba1a8e4a039",
     source: oar!("pp-ocrv5_mobile_det.onnx"),
-    fallbacks: &[],
+    fallbacks: ocr_mirror!("pp-ocrv5_mobile_det.onnx"),
 };
 
 /// A text recognizer: one script's model plus its character list.
@@ -116,14 +127,14 @@ macro_rules! rec {
                 size: $msize,
                 sha256: $msha,
                 source: oar!($model),
-                fallbacks: &[],
+                fallbacks: ocr_mirror!($model),
             },
             dict: ModelFile {
                 name: $dict,
                 size: $dsize,
                 sha256: $dsha,
                 source: oar!($dict),
-                fallbacks: &[],
+                fallbacks: ocr_mirror!($dict),
             },
         }
     };
