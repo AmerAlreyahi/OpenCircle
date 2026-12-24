@@ -569,15 +569,19 @@ pub(super) fn tray_look(fill: Color, edge: Color) -> (Color, Color) {
     }
 }
 
-/// What a tray over the system's blur is filled with: the thinnest coat the text reads on over the
-/// worst that can be behind.
+/// What a tray over the system's blur is filled with: the theme's own tint, as deep (a light theme:
+/// as light) as the text needs over the worst that can be behind.
 fn veil_for_anything(glass: &'static Theme) -> Color {
-    let (worst, coat) = match glass.light_mode() {
-        true => (Color::BLACK, deep(glass)),
-        false => (Color::WHITE, deep(glass)),
+    const COAT: f32 = 0.70;
+    let own = themes::THEMES.into_iter().find(|t| t.id == glass.id);
+    let tone = tint_of(own.unwrap_or(glass));
+    let (worst, end) = match glass.light_mode() {
+        true => (Color::BLACK, Color::WHITE),
+        false => (Color::WHITE, Color::BLACK),
     };
-    let a = least(|a| reads(mix(worst, coat, a), glass, false));
-    Color { a, ..coat }
+    let coat = |k: f32| mix(tone, end, k);
+    let k = least(|k| reads(mix(worst, coat(k), COAT), glass, false));
+    Color { a: COAT, ..coat(k) }
 }
 
 /// The least share (0..1, in steps of 1/128) that `is_enough`, which holds from some share on.

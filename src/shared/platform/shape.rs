@@ -551,13 +551,13 @@ fn xid(handle: RawWindowHandle) -> Option<u32> {
 
 /// Windows: the system blurs what is behind the window behind `handle` (acrylic), `dark` as the
 /// theme. Nothing elsewhere.
-pub fn acrylic(handle: RawWindowHandle, dark: bool) {
+pub fn acrylic(handle: RawWindowHandle, dark: bool, blur: super::sys::effects::Blur) {
     #[cfg(windows)]
     if let RawWindowHandle::Win32(h) = handle {
-        win::acrylic(h.hwnd.get(), dark);
+        win::acrylic(h.hwnd.get(), dark, blur);
     }
     #[cfg(not(windows))]
-    let _ = (handle, dark);
+    let _ = (handle, dark, blur);
 }
 
 /// Windows: no system backdrop (blur, acrylic, mica) behind the window behind
@@ -810,6 +810,8 @@ mod win {
     const LAYERED: PCWSTR = w!("OpenCircle.layered");
     /// Set on a window `no_taskbar` made a tool window (`wndproc` keeps it so).
     const TOOL: PCWSTR = w!("OpenCircle.tool");
+    /// Set on a window with the system's blur in a round shape (`acrylic`): it is cut (`cut`).
+    const BLURRED: PCWSTR = w!("OpenCircle.blurred");
     /// Set on a window `apply` cut: its max radius in 1/100 logical px, plus 1
     /// (never null); `wndproc` cuts it again at every size or DPI change.
     const SHAPE: PCWSTR = w!("OpenCircle.shape");
@@ -886,15 +888,20 @@ mod win {
 
     /// Acrylic behind `hwnd`: the system backdrop (Windows 11 22H2+), else the accent
     /// (Windows 10 1803+, undocumented).
-    pub fn acrylic(hwnd: isize, dark: bool) {
+    pub fn acrylic(hwnd: isize, dark: bool, blur: crate::shared::platform::sys::effects::Blur) {
+        use crate::shared::platform::sys::effects::Blur;
         use windows::Win32::Graphics::Dwm::{
-            DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
-            DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWMWINDOWATTRIBUTE,
-            DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+            DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_HOSTBACKDROPBRUSH,
+            DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+            DWMWINDOWATTRIBUTE, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
         };
         use windows::Win32::UI::Controls::MARGINS;
         /// `ACCENT_ENABLE_ACRYLICBLURBEHIND`, and its tint (ABGR): 0 alpha draws no blur at all.
         const ACRYLIC: (u32, u32) = (4, 0x0100_0000);
+        /// `ACCENT_ENABLE_BLURBEHIND`.
+        const WEAK: (u32, u32) = (3, 0);
+        /// `ACCENT_ENABLE_HOSTBACKDROP`: nothing by itself, but `host_blur`'s brush sees behind.
+        const HOST: (u32, u32) = (5, 0);
         let hwnd = HWND(hwnd as *mut _);
         let set = |what: DWMWINDOWATTRIBUTE, value: i32| {
             // SAFETY: `hwnd` is a live window of this thread; `value` is the 4 bytes told.
@@ -902,7 +909,14 @@ mod win {
         };
         let _ = set(DWMWA_USE_IMMERSIVE_DARK_MODE, dark.into());
         let _ = set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0);
-        if set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0).is_ok() {
+        // (Windows 11's name for the accent `HOST`; its own backdrop type rounds by 8 px at most and
+        // turns flat in a window that is not active)
+        let host = blur == Blur::Host;
+        if host {
+            let done = set(DWMWA_USE_HOSTBACKDROPBRUSH, 1).is_ok();
+            crate::log!("[opencircle] acrylic: host backdrop asked, {done}");
+        }
+        if !host && set(DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0).is_ok() {
             let whole = MARGINS {
                 cxLeftWidth: -1,
                 cxRightWidth: -1,
@@ -913,8 +927,25 @@ mod win {
             let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &whole) };
             crate::log!("[opencircle] acrylic: the system backdrop");
         } else {
-            let done = accent(hwnd, Some(ACRYLIC)).is_some();
-            crate::log!("[opencircle] acrylic: the accent, set: {done}");
+            let kind = match blur {
+                Blur::Weak => WEAK,
+                Blur::Host => HOST,
+                _ => ACRYLIC,
+            };
+            let done = accent(hwnd, Some(kind)).is_some();
+            crate::log!("[opencircle] acrylic: the accent {kind:?}, set: {done}");
+            // the blur fills the window: only a cut makes it round
+            if blur != Blur::Square {
+                // SAFETY: a property of ours on a live window; what `apply` kept of its shape.
+                let tag = unsafe {
+                    let _ = SetPropW(hwnd, BLURRED, Some(HANDLE((blur as usize + 1) as *mut _)));
+                    GetPropW(hwnd, SHAPE).0 as usize
+                };
+                if let Some(radius) = tag.checked_sub(1) {
+                    let done = cut(hwnd, radius as f32 / 100.0);
+                    crate::log!("[opencircle] acrylic: cut {done:?}");
+                }
+            }
         }
     }
 
@@ -1144,6 +1175,8 @@ mod win {
         // rounded corners and nothing is cut, except a panel's edge
         if crate::shared::platform::dcomp::is_dcomp(hwnd.0 as isize)
             && !super::has_panel(hwnd.0 as u64)
+            // SAFETY: reading a property of ours on a live window.
+            && unsafe { GetPropW(hwnd, BLURRED) }.is_invalid()
         {
             // SAFETY: removing the region of a live window of this process.
             unsafe { SetWindowRgn(hwnd, None, true) };
@@ -1155,6 +1188,17 @@ mod win {
         unsafe {
             GetWindowRect(hwnd, &mut rect).map_err(|e| e.to_string())?;
             let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+            // the system's blur has a round shape of its own: nothing is cut
+            let blurred = GetPropW(hwnd, BLURRED).0 as usize;
+            if blurred == crate::shared::platform::sys::effects::Blur::Host as usize + 1 {
+                let r = radius_px(max_radius, GetDpiForWindow(hwnd), w, h) as f32;
+                return crate::shared::platform::host_blur::fit(
+                    hwnd.0 as isize,
+                    (w as f32, h as f32),
+                    r,
+                )
+                .map_err(|e| e.to_string());
+            }
             let (x, y, w, h) = super::shown(hwnd.0 as u64, w.max(0) as u32, h.max(0) as u32);
             let (w, h) = (w as i32, h as i32);
             let r = radius_px(max_radius, GetDpiForWindow(hwnd), w, h);

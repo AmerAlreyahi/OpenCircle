@@ -892,10 +892,27 @@ pub fn no_backdrop<T: Send + 'static>(id: window::Id) -> Task<T> {
 }
 
 /// The system's blur behind the transparent window `id` (`super::shape::acrylic`).
-pub fn acrylic<T: Send + 'static>(id: window::Id, dark: bool) -> Task<T> {
+pub fn acrylic<T: Send + 'static>(
+    id: window::Id,
+    dark: bool,
+    blur: super::sys::effects::Blur,
+) -> Task<T> {
     window::run(id, move |w| {
         if let Ok(handle) = w.window_handle() {
-            super::shape::acrylic(handle.as_raw(), dark);
+            super::shape::acrylic(handle.as_raw(), dark, blur);
+        }
+    })
+    .discard()
+}
+
+/// No blur behind the window `id` any more: it is closing, and its picture goes first.
+pub fn unblur<T: Send + 'static>(id: window::Id) -> Task<T> {
+    window::run(id, |_w| {
+        #[cfg(windows)]
+        if let Ok(iced::window::raw_window_handle::RawWindowHandle::Win32(h)) =
+            _w.window_handle().map(|h| h.as_raw())
+        {
+            super::host_blur::forget(h.hwnd.get());
         }
     })
     .discard()

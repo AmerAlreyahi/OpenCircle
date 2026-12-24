@@ -11,6 +11,8 @@ pub(crate) mod desktop_entry;
 pub(crate) mod encode;
 #[cfg(target_os = "linux")]
 pub(crate) mod gst;
+#[cfg(windows)]
+pub(crate) mod host_blur;
 pub(crate) mod hotkey;
 pub(crate) mod layer_shell;
 pub(crate) mod monitor;

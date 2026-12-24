@@ -115,7 +115,33 @@ mod portal {
     }
 }
 
-/// Test hook (Windows): the record result widget takes the system's acrylic (G-02, a trial).
-pub fn system_blur() -> bool {
-    cfg!(windows) && super::test_hook("OPENCIRCLE_TEST_ACRYLIC").is_some() && !plain()
+/// Which of the system's blurs a floating widget is tried on (G-04, a trial).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum Blur {
+    /// Acrylic, the window cut to its round shape.
+    Round,
+    /// Acrylic, the window not cut.
+    Square,
+    /// The older, weaker blur, cut.
+    Weak,
+    /// Acrylic's blur as a brush of ours, in a smooth round shape (`host_blur`).
+    Host,
+}
+
+/// Test hook (Windows): the record result widget takes the system's blur (G-04, a trial):
+/// `OPENCIRCLE_TEST_ACRYLIC` = `square`, `weak`, `host`, or anything else for `Round`.
+pub fn system_blur() -> Option<Blur> {
+    let hook = super::test_hook("OPENCIRCLE_TEST_ACRYLIC").filter(|_| cfg!(windows))?;
+    // (`!` after it: also in a remote session, where a test machine has no other)
+    let (what, anyway) = match hook.to_str()? {
+        v if v.ends_with('!') => (&v[..v.len() - 1], true),
+        v => (v, false),
+    };
+    (anyway || !plain()).then_some(match what {
+        "square" => Blur::Square,
+        "weak" => Blur::Weak,
+        "host" => Blur::Host,
+        _ => Blur::Round,
+    })
 }

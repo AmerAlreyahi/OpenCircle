@@ -3188,6 +3188,23 @@ impl Windows {
                     Task::none()
                 }
             },
+            // the record result (the system's blur, G-04): opened, made bigger, closed
+            "chip" => {
+                use crate::features::snip::screens::record_result;
+                let wave = (0..60).map(|i| ((i * 37) % 50) as f32 / 50.0).collect();
+                let thumb = record_result::Thumb {
+                    wave,
+                    pinned: true,
+                    ..record_result::Thumb::new(true, std::time::Duration::from_secs(75))
+                };
+                let screen = Rectangle::with_size(Size::new(1280.0, 720.0));
+                self.show_record_thumb(thumb, screen)
+            }
+            "chip-grow" => match self.record_thumb_window() {
+                Some(id) => platform::monitor::resize(id, Size::new(380.0, 295.0)),
+                None => Task::none(),
+            },
+            "chip-close" => self.close_record_thumb(),
             "failure" => self.failure(failure::capture_failed("test".into())),
             // the wheel over the newest pin: it grows 10 % a notch, through `monitor::resize`
             "zoom" => match self.pins.last().map(|p| p.id) {

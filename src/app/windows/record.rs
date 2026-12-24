@@ -523,12 +523,14 @@ impl Windows {
         self.record_thumb = Some((id, thumb));
         self.thumb_at = Some(place.rect());
         let open = match platform::sys::effects::system_blur() {
-            true => {
+            Some(blur) => {
                 glass::set(Some(glass::Pieces::Groups));
                 let dark = !crate::shared::kit::themes::current().light;
-                open.then(move |id| platform::windows::acrylic(id, dark).chain(Task::done(id)))
+                open.then(move |id| {
+                    platform::windows::acrylic(id, dark, blur).chain(Task::done(id))
+                })
             }
-            false => open,
+            None => open,
         };
         Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
@@ -537,6 +539,9 @@ impl Windows {
         self.thumb_drag.release();
         let away = std::mem::take(&mut self.thumb_away);
         match self.record_thumb.take() {
+            Some((id, _)) if !away && platform::sys::effects::system_blur().is_some() => {
+                platform::windows::unblur(id).chain(close(id))
+            }
             Some((id, _)) if !away => close(id),
             _ => Task::none(),
         }
@@ -712,12 +717,14 @@ impl Windows {
             return Some(view.map(Msg::TrimPlayer));
         }
         let (_, thumb) = self.record_thumb.as_ref().filter(|(w, _)| *w == window)?;
-        let view = host::sized_view(WidgetKind::ResultWidget, || {
-            thumb.view(shape::radius(thumb.radius()))
-        });
+        let view = || {
+            host::sized_view(WidgetKind::ResultWidget, || {
+                thumb.view(shape::radius(thumb.radius()))
+            })
+        };
         let view = match platform::sys::effects::system_blur() {
-            true => glass::over_system(view),
-            false => view,
+            Some(_) => glass::over_system(glass::build(view)),
+            None => view(),
         };
         Some(view.map(Msg::RecordResult))
     }
