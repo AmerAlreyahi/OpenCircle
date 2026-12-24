@@ -10,7 +10,7 @@
     "ref": "owner answers in chat 2026-11-24 (AGENTS.md 37f6ae38)",
     "by": "Owner"
   },
-  "updated": "2026-12-22",
+  "updated": "2026-12-24",
   "links": [
     {
       "label": "Board",
@@ -554,7 +554,8 @@
     {
       "version": "1.0.1",
       "name": "Languages + fixes",
-      "status": "active",
+      "status": "shipped",
+      "shipped": "2026-12-24",
       "why": "Owner 2026-12-16: Spanish, French, German and Portuguese UI (Gemini-translated table) right after 1.0.0, plus the 1.0.0 gate findings.",
       "outcome": "The app speaks English, Arabic, Spanish, French, German and Portuguese; Settings > General scrolls fully on small screens.",
       "estimate": "2026-12-17: ~50-70 agent hours (bugs B-09/B-10/B-11/F-01 ~12-18, L-01 ~12-16, F-02/F-03/B-07/B-08 ~12-22, release train incl. reviews + VM passes ~15-18); ~2-3 working days wall clock with 2 Claude + 1 Neon, plus owner waits (ab_* strings, publish OK). Board: OpenCircle-planning #230-#239. G-02 glass study (added 2026-12-17) adds ~4-6.",
@@ -562,47 +563,47 @@
         {
           "id": "L-01",
           "title": "UI languages es/fr/de/pt from the owner's translated table (widen the string table to 6 columns, Settings + onboarding pickers, overflow checks, goldens). On main 2026-12-22 (reviewed twice, gate green): es, fr, de, pt-BR; upgrading users follow their language; AI = IA / KI. To do: VM look, Store package languages (owner)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "F-01",
           "title": "Settings > General cannot scroll to the Updates rows at 1280x720 default size (gate F1). On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "F-02",
           "title": "Linux: stopping a recording while GNOME's Share Screen dialog is open leaves the dialog (gate F2). Owner 2026-12-22: 1.0.1 waits for it. On main 2026-12-23 (checked on GNOME Wayland; KDE open)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "F-03",
           "title": "Small leftovers: build.rs stamp rerun on branch commits, the glow image freed with Settings, Snip Ctrl+C missed once in 131 (watch). Owner 2026-12-22: 1.0.1 waits for it. Build stamp and glow picture on main 2026-12-23; the Ctrl+C miss has no known cause (watch)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-07",
           "title": "Linux: after a crash the whole recording plays (before: about 2 s). On main 2026-12-23: the missing index is written at the end of the file and switched in with one write; no picture or sound is touched, anything odd is left as it was; over 4 GB not repaired. Reviewed four times, proven on the Ubuntu VM (60 fps, sound, pause)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-08",
           "title": "Translate (Windows, v1.0.0): the reader drops accented letters in small Spanish text (\"Sábado\" -> \"Sbado\", \"mañana\" -> \"mafia\", \"niños\" -> \"Nios\"); large headings fine. Seen by the trailer take on the Windows VM 2026-12-16. On main 2026-12-23: the downloaded translation pair's word list puts lost accents back (es 65 %, fr 58 %, pt 59 %, de 75 % of the lost words in the lab; right words changed under 1 in 1000; no second read, no download). A second read was dropped: 1 s slower on the 4-core VM. Translations gain modestly (8 of 20 changed lines better, 3 slightly worse). To do: VM check",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-09",
           "title": "Recording (v1.0.0): \"Show cursor\" is on but the pointer is missing from the video. Cause: snip.recording.show_cursor only reaches the record bar and config; no recording source draws it (the Linux ScreenCast asks cursor_mode hidden; the Windows source never calls capture::cursor::draw). Owner report 2026-12-16. Code on main 2026-12-22 (reviewed, gate green); still to prove on the Windows VM. PROVEN on the Windows VM 2026-12-22: pointer in the new build's video, absent in v1.0.0's. Left: owner tries it; Wayland and X11 look",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-10",
           "title": "Recording speed (owner report 2026-12-16: felt about 2x too fast). Measured 2026-12-22: the owner's clip plays at real speed (5.70 s session, 5.73 s file) and v1.0.0 on the VM keeps the right length at 4K while dropping a third of its frames, so there is no speed fault in that file; the missing pointer (B-09) is the likely reason. Kept as a safeguard: each picture lasts until the next one. To do: record the same clip with the new build (length and pointer), then the owner tries it. Not to be listed as a fixed speed bug in the notes. VM 2026-12-22, v1.0.0 / new, 10 s at 60 fps: 1080p 553 / 574 frames written, 4K 183 / 171, every file the right length: no slowdown from the pointer. 4K at 60 fps on the VM drops two thirds in both builds",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-11",
           "title": "Long capture (v1.0.0): the Snip toolbar shows a grey square box behind its rounded ends (its window is not cut to the bar's rounded shape while long capture runs; breaks \"no boxes behind floating UI\"), and its size chip keeps the first screen's size (1920 x 1080) instead of the page so far (e.g. 6,236 px). Owner screenshot 2026-12-16. On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "H-01",
@@ -612,32 +613,32 @@
         {
           "id": "A-01",
           "title": "Touch button that opens Circle to Search, for tablets and convertibles without a keyboard (public #168). Owner 2026-12-22: Windows 10/11 and Linux X11 get the floating button (tap = six slices, design C2 with the Bloom motion, hold = Circle to Search), off by default; every platform gets a \"Circle to Search\" launcher entry to pin (the answer on Wayland). On main 2026-12-23, checked on the Windows and Ubuntu X11 VMs; open: a real finger, two screens, Windows 11. Later: the button on Wayland (KDE first), showing it by itself in tablet mode",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "S-01",
           "title": "Save the full screen straight to the save folder with one shortcut (public #171; owner 2026-12-22: in this version). Shortcuts gets a row \"Save full screen\", default Alt+Shift+S if free; the screen under the pointer, no picking, a Saved pill. Reuses the existing `run save --target full_screen` action and save folder. With it: the \"What can I do?\" card shows Alt+Shift+R for Record whatever the user set (it asks for an action \"record\" that does not exist; must be record-video). On main 2026-12-22 (Alt+Shift+S, reviewed twice). To do: VM check on Windows and Ubuntu, the owner's try, his OK on the Arabic name",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-12",
           "title": "Our short messages (Saved, Copied, ...) appear in the next screenshot when capturing several in a row (owner, repeated 2026-12-22). Cause: WidgetKind::Toast is Capture::In (shown in captures). Fix: OutUnpicked: Windows keeps it on screen for the user but out of every picture; Linux closes it before the grab; also a new message replaces the old one at once, and the message drawn over the overlay never lands in a quick next capture. Must hold for Snip, S-01, long capture and recordings. On main 2026-12-22 (5c49d0c3, reviewed twice, gate green); VM checks to do (reports-101/small-101.md)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "F-04",
           "title": "One selected / hover look for every widget: ALL ROUND (owner picked A, 2026-12-22). In a floating bar, icon buttons are circles and word buttons are pills, groups have round ends (the options row too), 3 px of room on every side; hover, selected, pressed, focus and off keep one shape and differ only in fill and outline. Root fix: one shared kit tile used by every control, with a test that measures the room in every group. Cause today: radius 7.5 with 2 px room in a radius 12 group; squares in round-ended groups",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-13",
           "title": "Arabic: the record bar's \"no microphone\" card is squeezed (older than the languages work). On main 2026-12-22 (with S-01)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "F-05",
           "title": "Settings sidebar: About is the last item, after Labs (owner 2026-12-22)",
-          "status": "in-progress"
+          "status": "done"
         },
         {
           "id": "B-14",
@@ -649,7 +650,7 @@
     {
       "version": "1.1.0",
       "name": "Glass and motion",
-      "status": "planned",
+      "status": "active",
       "why": "Owner 2026-12-22: glass on every widget and Settings plus smooth, clean motion, as the next release after 1.0.1; the later versions move back by one.",
       "outcome": "Widgets and Settings are glass where the system can do it, today's solid look elsewhere; short, quiet motion; idle memory and processor use stay at today's level by default.",
       "items": [
@@ -676,6 +677,16 @@
         {
           "id": "M-01",
           "title": "Smooth, clean motion (docs/internal/glass-plan.md): selection glides, hover fades, menus rise, options row crosses over, messages, Steps strip, Settings pages, record bar; 0.1 to 0.2 s, no bounce, a new click interrupts, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant. Owner 2026-12-23, after using 1.0.1 (\"everything goes without motion\"): page change, button hover / press, Settings search opening, and the sidebar's collapse like Nyra's",
+          "status": "todo"
+        },
+        {
+          "id": "A-02",
+          "title": "Touch button: its own size setting (owner 2026-12-23, after approving 1.0.1: small on his big screen, right on laptops): Settings > General, beside its switch, S to XL and Auto by the screen's size and scale; the slices, the x and the drag follow; separate from Widget size",
+          "status": "todo"
+        },
+        {
+          "id": "B-15",
+          "title": "Record video key with a Snip timer set opens Snip in picture mode and nothing records (since 1.0.0; app/capture.rs: the timer captures again and record_next is cleared)",
           "status": "todo"
         }
       ]
@@ -896,6 +907,10 @@
     }
   ],
   "changelog": [
+    {
+      "date": "2026-12-24",
+      "change": "v1.0.1 published (tag v1.0.1 = db2aa48a); 1.1.0 is next; A-02 and B-15 added to 1.1.0"
+    },
     {
       "date": "2026-11-26",
       "change": "v0.5.0 published (tag v0.5.0 = ea2719d6); 0.5.1 active; K-04 moved to 0.5.1"

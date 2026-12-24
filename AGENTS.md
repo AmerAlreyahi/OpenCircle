@@ -128,6 +128,11 @@ where they differ.
   assets byte-identical to the gated draft; latest = v0.6.1. Release fix on the way: release.yml caches cargo-packager's
   AppRun as 0755 with a pinned SHA-256 (the 2026-11 appimagetool refuses a 0744 AppRun). The update gate's uninstall removes
   the Windows VM's HKCU Run\OpenCircle: restore it after every gate.
+  v1.0.1 "Languages, HDR, touch button" published 2026-12-24 06:45 UTC on tag v1.0.1 (db2aa48a) by the lead on the owner's OK
+  after the draft's gate. Windows update gate on the signed draft PASS (Setup + portable 1.0.0 -> 1.0.1, tampered files refused,
+  tray, touch button, recording, German, uninstall), Store 1.0.0 -> test package 1.0.1 PASS. Published assets byte-identical to
+  the gated draft, SHA256SUMS OK, latest = v1.0.1. NOT run: Windows 11, HDR and a running Ubuntu desktop on the final files.
+  The Store package was handed to the owner the same day.
 - Frozen contracts (since v0.1.0): the CLI (`opencircle capture …`, `run …`,
   `quit`) and the config file format: migrate, never break. The update channel
   (GitHub release assets, SHA256SUMS.txt + .minisig, trusted comment
