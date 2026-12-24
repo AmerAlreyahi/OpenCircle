@@ -544,6 +544,10 @@ fn kept(
         let pieces: Rc<[Piece]> = make()?.into();
         #[cfg(test)]
         MADE.set(MADE.get() + 1);
+        #[cfg(test)]
+        if matches!(key, Key::Patch(_)) {
+            PATCHES.set(PATCHES.get() + 1);
+        }
         KEPT.with(|k| {
             k.borrow_mut().push(Kept {
                 window,
@@ -1157,6 +1161,17 @@ pub fn readings() -> Vec<Reading> {
                 .collect()
         })
     })
+}
+
+#[cfg(test)]
+thread_local! {
+    static PATCHES: Cell<usize> = const { Cell::new(0) };
+}
+
+/// Tests: the patches this thread has blurred so far.
+#[cfg(test)]
+pub fn patches_made() -> usize {
+    PATCHES.get()
 }
 
 /// How many pictures (patches, shadows) this thread has made.

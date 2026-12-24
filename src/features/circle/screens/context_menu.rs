@@ -181,13 +181,26 @@ pub fn view(m: &Menu) -> Element<'_, Msg> {
         );
         rows.push(tip(row, label, iced::widget::tooltip::Position::Left));
     }
-    floating_menu_width(m.width(), rows)
+    let menu = floating_menu_width(m.width(), rows);
+    crate::shared::kit::motion::appear(menu, 0, crate::shared::kit::motion::MENU_OPEN)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shared::kit::testing::golden;
+
+    /// M-01: the right-click menu rises as it opens, then is still.
+    #[test]
+    fn m01_the_right_click_menu_rises() {
+        use crate::shared::kit::testing::shot::Window;
+        crate::shared::kit::motion::set_reduced(false);
+        let m = menu_with(true, None);
+        let mut w = Window::new(iced::Size::new(400.0, 300.0), 1.0);
+        let start = w.frame(view(&m), 0, None, &[]);
+        let end = w.frame(view(&m), 160, None, &[]);
+        assert!(start.moving && !end.moving && start.px != end.px);
+    }
 
     fn link() -> Entity {
         Entity {

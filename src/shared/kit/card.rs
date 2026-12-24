@@ -73,7 +73,7 @@ fn pick<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     use button::Status;
     super::focus::press(
-        button(content)
+        super::tile::button(content)
             .width(Fill)
             .padding(space::CARD)
             .style(move |_, status| {
@@ -212,7 +212,7 @@ pub fn chat<'a, Message: Clone + 'a>(chat: Chat<'a, Message>) -> Element<'a, Mes
         ..button::Style::default()
     };
     let starred = chat.starred;
-    let star = button(icon(Icon::Star, STAR))
+    let star = super::tile::button(icon(Icon::Star, STAR))
         .padding(0)
         .style(move |_, s| {
             quiet(
@@ -221,7 +221,7 @@ pub fn chat<'a, Message: Clone + 'a>(chat: Chat<'a, Message>) -> Element<'a, Mes
             )
         });
     let star = super::focus::press(star, 4.0, Some(chat.star));
-    let del = button(
+    let del = super::tile::button(
         plain(chat.delete_label)
             .size(10)
             .font(super::text::weight(Weight::Normal)),

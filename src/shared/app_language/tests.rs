@@ -474,6 +474,9 @@ fn literals(line: &str) -> Vec<String> {
 
 /// Literals in the two screens that are not words for the user.
 const NOT_UI: &[&str] = &[
+    // D-Bus names the desktop's animation setting is asked by (`kit::motion`)
+    "Read",
+    "AnimationDurationFactor",
     // the OCR recognizers' ids (`ocr::models`), mapped to table keys
     "Arabic",
     "Cyrillic",

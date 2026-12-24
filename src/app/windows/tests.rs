@@ -1380,7 +1380,7 @@ fn f6_the_try_it_step_holds_the_global_shortcuts_off_and_gives_them_back() {
     let go = |windows: &mut Windows, m: O| {
         let _ = windows.update(Msg::Onboarding(m));
     };
-    go(&mut windows, O::Tick);
+    go(&mut windows, O::Back); // (no step before the first)
     assert!(!suspended(), "the Language step: shortcuts work");
     go(&mut windows, O::Next);
     go(&mut windows, O::Next);

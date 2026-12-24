@@ -506,8 +506,6 @@ impl AiChat {
                 (Tab::Settings, t!(chat_tab_settings)),
             ],
             tab,
-            tab,
-            1.0,
             |t| Msg::Drawer(Some(t)),
         );
         let top = crate::dir_row![
@@ -595,8 +593,6 @@ impl AiChat {
                 (StaysOpen::Always, t!(ai_stays_always)),
             ],
             cfg.chat.stays_open,
-            cfg.chat.stays_open,
-            1.0,
             Msg::StaysOpen,
         );
         let provider = dropdown(&PICKS[..], picked(&cfg.ai), t!(ai_prov_choose), Msg::Pick);

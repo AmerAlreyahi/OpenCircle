@@ -32,7 +32,7 @@ use crate::shared::secrets::MemoryStore;
 /// and its motion over (the shots show the window at rest).
 fn update(state: &mut State, message: Message) -> Outcome {
     let out = moving_update(state, message);
-    (state.moved, state.picked, state.played) = (None, None, None);
+    (state.moved, state.played) = (None, None);
     out
 }
 
@@ -2180,7 +2180,7 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-/// A page change keeps the frame clock for one glide, then it stops; a pick glides its thumb.
+/// A page change keeps the frame clock for one glide, then it stops.
 #[test]
 fn a_page_change_runs_the_clock_once_then_it_stops() {
     let (mut s, _) = state(None);
@@ -2190,13 +2190,100 @@ fn a_page_change_runs_the_clock_once_then_it_stops() {
     s.moved = Some((Section::General, Instant::now() - motion::GLIDE));
     super::update(&mut s, Message::Tick);
     assert!(s.moved.is_none());
-    // a pick glides its thumb from the old value
-    super::update(&mut s, Message::Autostart(false));
-    let (from, glide) = s.thumb(false, |p| match p {
-        Pick::Autostart(v) => Some(v),
-        _ => None,
-    });
-    assert!(from && glide < 1.0, "{from} {glide}");
+}
+
+/// M-01: a new page rises 6 px into place in 140 ms, a new click starts again, the clock stops,
+/// and with reduced motion it is simply there.
+#[test]
+fn m01_a_new_page_rises_into_place() {
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    super::update(&mut s, Message::Section(Section::Labs));
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    assert!(s.page_rise() > motion::PAGE_RISE * 0.8, "starts low");
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.moved = Some((Section::General, ago(60)));
+    let mid = s.page_rise();
+    assert!(mid > 0.0 && mid < motion::PAGE_RISE * 0.8, "{mid}");
+    super::update(&mut s, Message::Section(Section::General));
+    assert!(s.page_rise() > mid, "the newer click");
+    s.moved = Some((Section::Labs, ago(140)));
+    assert_eq!(s.page_rise(), 0.0);
+    super::update(&mut s, Message::Tick);
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::Section(Section::Labs));
+    assert_eq!(s.page_rise(), 0.0);
+    motion::set_reduced(false);
+}
+
+/// M-01: the sidebar narrows from where it is, turns back half-way without a jump, stops the
+/// clock at rest and jumps with reduced motion.
+#[test]
+fn m01_the_sidebar_moves_between_its_widths() {
+    use crate::shared::kit::motion::Shown;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    super::update(&mut s, Message::ToggleNav);
+    assert!(s.nav_collapsed && s.nav_open() > 0.8, "{}", s.nav_open());
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.nav = Some(Shown::closing(motion::SIDEBAR, ago(40)));
+    let mid = s.nav_open();
+    assert!(mid > 0.0 && mid < 1.0, "{mid}");
+    super::update(&mut s, Message::ToggleNav);
+    let turned = s.nav_open();
+    // (from where it was, not from either end)
+    assert!(
+        turned >= mid - 0.02 && turned < 1.0,
+        "no jump: {mid} {turned}"
+    );
+    s.nav = Some(Shown::opening(motion::SIDEBAR, ago(200)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.nav.is_none() && s.nav_open() == 1.0);
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::ToggleNav);
+    assert!(s.nav.is_none() && s.nav_open() == 0.0);
+    motion::set_reduced(false);
+}
+
+/// M-01: the search results unfold out of the field and fold back into it; the closing card
+/// is gone after 100 ms and takes no click before.
+#[test]
+fn m01_the_search_card_unfolds_and_folds_back() {
+    use crate::shared::kit::motion::Shown;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    super::update(&mut s, Message::SearchOpen);
+    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) < 0.5));
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.unfold = Some(Shown::opening(motion::UNFOLD, ago(160)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.unfold.is_none() && s.search.is_some());
+    assert_eq!(s.clock(), super::state::Clock::None);
+    // closed at once for input; the card folds back
+    super::update(&mut s, Message::SearchClose);
+    assert!(s.search.is_none() && s.folding.is_some());
+    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) > 0.8));
+    // opened again on the way: from where it is
+    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(50)));
+    let mid = s.unfold.unwrap().at(Instant::now());
+    super::update(&mut s, Message::SearchOpen);
+    let back = s.unfold.unwrap().at(Instant::now());
+    // (a fresh opening would start from 0)
+    assert!(s.folding.is_none() && back >= mid - 0.01, "{mid} {back}");
+    super::update(&mut s, Message::SearchClose);
+    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(100)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.unfold.is_none() && s.folding.is_none());
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::SearchOpen);
+    super::update(&mut s, Message::SearchClose);
+    assert!(s.unfold.is_none() && s.folding.is_none());
+    motion::set_reduced(false);
 }
 
 /// The header's buttons are the window's: they never reach the settings logic.
@@ -2661,7 +2748,7 @@ fn a_preview_without_a_clip_shows_only_its_heading() {
     let (mut s, _) = state(None);
     s.draft.labs.song = true;
     moving_update(&mut s, Message::Section(Section::Song));
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     assert!(s.players.is_empty() && !s.animating(), "nothing plays");
     let texts = shot::texts(view(&s));
     assert!(texts.iter().any(|t| t == "Song search"), "{texts:?}");
@@ -4686,6 +4773,7 @@ fn f13_enter_jumps_to_the_row_and_marks_it_and_the_keys_work() {
 fn f13_the_results_match_their_golden_image() {
     use crate::shared::kit::testing::{golden, shot};
     use crate::shared::kit::themes;
+    let _still = shot::still(); // (the card unfolds from the first letter on)
     golden::each_theme(|theme, failed| {
         let (mut s, _) = state(None);
         update(&mut s, Message::SearchInput("language".into()));
@@ -6744,7 +6832,7 @@ fn preview_pause_freezes_the_clock_and_resume_continues_from_the_same_frame() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     with_clip(&mut s);
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     assert!(s.animating(), "a clip is playing: it ticks");
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     let before = s.played.unwrap().elapsed();
@@ -7960,7 +8048,7 @@ fn u07_a_paused_seek_shows_the_new_picture_and_stays_paused() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     s.play_clip(&[TINY_A], Duration::ZERO);
-    (s.moved, s.picked) = (None, None);
+    s.moved = None;
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     moving_update(&mut s, Message::PreviewPause);
     assert!(!s.animating(), "paused: no ticks");

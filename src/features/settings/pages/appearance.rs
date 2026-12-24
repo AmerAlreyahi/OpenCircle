@@ -106,8 +106,6 @@ fn button_groups_row(state: &State) -> Element<'_, Message> {
                 (ButtonGroups::OnePiece, t!(gl_one_piece)),
             ],
             now,
-            now,
-            1.0,
             Message::ButtonGroups,
         ),
     )

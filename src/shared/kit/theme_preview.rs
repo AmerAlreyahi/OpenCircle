@@ -444,7 +444,7 @@ fn frame<'a, Message: Clone + 'a>(
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
     super::focus::press(
-        button(body)
+        super::tile::button(body)
             .width(Fill)
             .padding(pad)
             .style(move |_, status| {

@@ -112,8 +112,6 @@ pub fn rows(state: &State) -> Vec<Element<'_, Message>> {
                     (BracketColour::Accent, t!(cu_accent)),
                 ],
                 c.brackets,
-                c.brackets,
-                1.0,
                 Message::Brackets,
             ),
         ),
@@ -126,8 +124,6 @@ pub fn rows(state: &State) -> Vec<Element<'_, Message>> {
                     (BracketStyle::Frame, t!(cu_frame)),
                 ],
                 c.bracket_style,
-                c.bracket_style,
-                1.0,
                 Message::BracketStyle,
             ),
         ),
@@ -154,13 +150,7 @@ pub fn rows(state: &State) -> Vec<Element<'_, Message>> {
     rows.push(row_of(
         t!(cu_edge_for),
         t!(cu_edge_for_desc),
-        segmented(
-            &modes,
-            state.edge_mode,
-            state.edge_mode,
-            1.0,
-            Message::EdgeMode,
-        ),
+        segmented(&modes, state.edge_mode, Message::EdgeMode),
     ));
     rows.push(row_of(
         t!(cu_edge),
@@ -171,8 +161,6 @@ pub fn rows(state: &State) -> Vec<Element<'_, Message>> {
                 (EdgeStyle::None, t!(cu_none)),
             ],
             edge_style,
-            edge_style,
-            1.0,
             Message::EdgeStyle,
         ),
     ));

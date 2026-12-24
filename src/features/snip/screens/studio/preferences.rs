@@ -370,7 +370,7 @@ impl Dialog {
         });
         let active = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         // (as the Settings sidebar: the padding is the card's, so the list scrolls clear of its edge)
-        let nav = floating_card(scroll(entry_list(&entries, active, false, |i| {
+        let nav = floating_card(scroll(entry_list(&entries, active, 1.0, |i| {
             Msg::Tab(Tab::ALL[i])
         })))
         .padding([nav_card::CARD_PAD_V, nav_card::CARD_PAD_H])
@@ -482,8 +482,6 @@ impl Dialog {
                     segmented(
                         &[(Format::Png, t!(s_png)), (Format::Jpeg, t!(s_jpeg))],
                         now,
-                        now,
-                        1.0,
                         move |f| edit(&|s| set(s, f)),
                     )
                 )
@@ -503,8 +501,6 @@ impl Dialog {
                                     (StudioOpenIn::Studio, t!(ss_studio)),
                                 ],
                                 p.open_in,
-                                p.open_in,
-                                1.0,
                                 move |v| edit(&|s| s.open_in = v),
                             ),
                         ),
@@ -523,8 +519,6 @@ impl Dialog {
                             segmented(
                                 &[(0, t!(c_off)), (10, "10"), (20, "20")],
                                 p.recent_files,
-                                p.recent_files,
-                                1.0,
                                 move |v| edit(&|s| s.recent_files = v),
                             ),
                         ),
@@ -548,8 +542,6 @@ impl Dialog {
                                     (StudioSide::End, t!(pf_side_end)),
                                 ],
                                 p.steps_side,
-                                p.steps_side,
-                                1.0,
                                 move |v| edit(&|s| s.steps_side = v),
                             ),
                         ),
@@ -682,21 +674,13 @@ impl Dialog {
                                 segmented(
                                     &[(70, "70 %"), (85, "85 %"), (95, "95 %")],
                                     p.quality,
-                                    p.quality,
-                                    1.0,
                                     move |v| edit(&|s| s.quality = v),
                                 ),
                             ),
                             row!(
                                 t!(ss_size),
                                 t!(ss_size_d),
-                                segmented(
-                                    &config::size_choices(),
-                                    self.max_edge,
-                                    self.max_edge,
-                                    1.0,
-                                    Msg::MaxEdge,
-                                ),
+                                segmented(&config::size_choices(), self.max_edge, Msg::MaxEdge,),
                             ),
                             row!(
                                 t!(ss_folder),
@@ -777,8 +761,6 @@ impl Dialog {
                                         (StudioZoom::Actual, t!(ss_zoom_100)),
                                     ],
                                     p.zoom_on_open,
-                                    p.zoom_on_open,
-                                    1.0,
                                     move |v| edit(&|s| s.zoom_on_open = v),
                                 ),
                             ),
@@ -791,8 +773,6 @@ impl Dialog {
                                         (StudioWheel::Zoom, t!(ss_wheel_zoom)),
                                     ],
                                     p.wheel,
-                                    p.wheel,
-                                    1.0,
                                     move |v| edit(&|s| s.wheel = v),
                                 ),
                             ),

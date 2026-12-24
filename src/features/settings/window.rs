@@ -18,6 +18,7 @@ use crate::shared::kit::chip::{Tone, status, tag};
 use crate::shared::kit::floating_card::floating_card;
 use crate::shared::kit::header::regular_with_chip;
 use crate::shared::kit::modal;
+use crate::shared::kit::motion;
 use crate::shared::kit::nav_card::{Entry, Foot, nav_card};
 use crate::shared::kit::page_head::page_head;
 use crate::shared::kit::scroll::{floating, quiet};
@@ -83,11 +84,13 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     let body = match search_hits(state) {
         // a click anywhere else (the page, the sidebar, empty space) closes the menu: a scrim
         // between them (the field is in the header, the card takes its own presses)
-        Some(hits) => {
+        Some(hits) if state.search.is_some() => {
             let away =
                 mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::SearchClose);
             iced::widget::stack![body, away, hits].into()
         }
+        // (folding back: the page is live under it at once)
+        Some(hits) => iced::widget::stack![body, hits].into(),
         None => body,
     };
     let mut main = column![body];
@@ -139,7 +142,12 @@ fn search_field(state: &State) -> Element<'_, Message> {
 /// The card under the field: the typed query's hits, or (open, nothing typed) "Most used" with the
 /// current values; the chosen row marked, a hint line at its foot.
 fn search_hits(state: &State) -> Option<Element<'_, Message>> {
-    let search = state.search.as_ref()?;
+    // (just closed: the card is still folding back, and takes no click)
+    let live = state.search.is_some();
+    let search = state.search.as_ref().or(state.folding.as_ref())?;
+    let open = state
+        .unfold
+        .map_or(1.0, |s| s.at(std::time::Instant::now()));
     let typed = !search.query.trim().is_empty();
     let glyph_of = |s| pages::of(s).glyph;
     let (head, rows, total): (_, Vec<Hit<Message>>, usize) = match typed {
@@ -195,6 +203,7 @@ fn search_hits(state: &State) -> Option<Element<'_, Message>> {
         t!(win_search_none),
         (t!(win_search_keys), count_text),
     );
+    let card = motion::unfold(card, open, live);
     // under the field, as wide as it (it narrows with the window as the field does)
     let layer = container(iced::widget::opaque(
         container(card).max_width(SEARCH_W).width(Fill),
@@ -297,7 +306,7 @@ fn nav(state: &State) -> Element<'_, Message> {
     nav_card(
         &items,
         active,
-        state.nav_collapsed,
+        state.nav_open(),
         move |i| Message::Section(ids[i]),
         Foot {
             label: t!(ab_report),
@@ -324,7 +333,11 @@ fn page(state: &State) -> Element<'_, Message> {
             let text = if open { t!(c_hide_demo) } else { t!(c_see_how) };
             crate::shared::kit::page_head::link_chevron(text, Message::Preview(key, !open))
         });
-    let head = page_head(page.glyph, tr(page.title), tr(page.line), see);
+    // (a new page: its head rises into place)
+    let head = motion::rise(
+        page_head(page.glyph, tr(page.title), tr(page.line), see),
+        state.page_rise(),
+    );
     // (the wide window's preview column starts as far down as the first card: as tall as this)
     let head_twin = page_head(page.glyph, tr(page.title), tr(page.line), None);
     let editing =

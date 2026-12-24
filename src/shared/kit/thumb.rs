@@ -398,7 +398,7 @@ fn round<'a, Message: Clone + 'a>(glyph: char, on_press: Option<Message>) -> Ele
     use button::Status;
     let live = on_press.is_some();
     super::focus::press(
-        button(
+        super::tile::button(
             container(text(glyph).font(FONT).size(len(12.0)))
                 .center(Fill)
                 .align_y(Center),

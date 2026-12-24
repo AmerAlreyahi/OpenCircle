@@ -4,7 +4,7 @@
 //! Colours, size dots, toggles, values and buttons are all cells; only the
 //! Done group is filled with the accent.
 use super::scale::{half, len};
-use iced::widget::{Space, button, container, text};
+use iced::widget::{Space, container, text};
 use iced::{Border, Center, Color, Element, Fill, Length};
 
 use super::dir;
@@ -142,7 +142,7 @@ fn cell<'a, Message: Clone + 'static>(
     let ring = press.as_ref().is_some_and(note);
     let pad = if width.is_some() { 0.0 } else { len(WORDS_PAD) };
     let body = container(content).center_y(Fill).padding([0.0, pad]);
-    let b = button(body)
+    let b = super::tile::button(body)
         .height(len(CELL))
         .width(width.map_or(Length::Shrink, Length::Fixed))
         .padding(0.0)

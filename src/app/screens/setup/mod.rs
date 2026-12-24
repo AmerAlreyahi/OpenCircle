@@ -164,8 +164,6 @@ pub struct State {
     /// " · 19 MB": what the app takes on disk.
     size: Option<String>,
     autostart: bool,
-    /// The switch's thumb glides from this value since then (`motion::GLIDE`).
-    autostart_glide: (bool, Instant),
     /// The window's height: from, to, since (200 ms ease, the design's
     /// `transition-all`), and the height last given to the window.
     height: (f32, f32, Instant),
@@ -195,7 +193,6 @@ pub struct State {
     /// The uninstall removes the user's data too (the Keep / Remove switch),
     /// and its thumb glides from this value since then.
     remove_data: bool,
-    data_glide: (bool, Instant),
 }
 
 /// The setup's whole program: the window until it closes.
@@ -356,7 +353,6 @@ impl State {
             file_name,
             version: env!("CARGO_PKG_VERSION"),
             bar: (0.0, 0.0, now),
-            autostart_glide: (config.autostart, now - motion::GLIDE),
             height: (0.0, 0.0, now - motion::GLIDE),
             applied: 0.0,
             risen: now - motion::MORPH,
@@ -368,7 +364,6 @@ impl State {
             finish,
             uninstall: None,
             remove_data: false,
-            data_glide: (false, now - motion::GLIDE),
         }
     }
 
@@ -439,8 +434,6 @@ impl State {
         self.step == Step::Installing
             || self.bar_at() != self.bar.1
             || self.height_at() != self.height.1
-            || motion::done(self.autostart_glide.1, self.now, motion::GLIDE) < 1.0
-            || motion::done(self.data_glide.1, self.now, motion::GLIDE) < 1.0
             || motion::done(self.risen, self.now, motion::MORPH) < 1.0
     }
 
@@ -497,7 +490,6 @@ impl State {
             Message::RemoveData(on) => {
                 if on != self.remove_data {
                     self.now = Instant::now();
-                    self.data_glide = (self.remove_data, self.now);
                     self.remove_data = on;
                 }
                 Task::none()
@@ -537,7 +529,6 @@ impl State {
             Message::Autostart(on) => {
                 if on != self.autostart {
                     self.now = Instant::now();
-                    self.autostart_glide = (self.autostart, self.now);
                     self.autostart = on;
                 }
                 Task::none()
@@ -749,13 +740,6 @@ impl State {
                     segmented::inline_boolean(
                         [tr(S::su_keep), tr(S::su_remove)],
                         self.remove_data,
-                        self.data_glide.0,
-                        motion::progress(
-                            self.data_glide.1,
-                            self.now,
-                            motion::GLIDE,
-                            Curve::Standard
-                        ),
                         Message::RemoveData
                     ),
                 ]
@@ -891,13 +875,6 @@ impl State {
                     segmented::inline_boolean(
                         [tr(S::c_off), tr(S::c_on)],
                         self.autostart,
-                        self.autostart_glide.0,
-                        motion::progress(
-                            self.autostart_glide.1,
-                            self.now,
-                            motion::GLIDE,
-                            Curve::Standard
-                        ),
                         Message::Autostart
                     ),
                 ]
@@ -1081,7 +1058,6 @@ mod tests {
         let mut finish_off = state(None);
         finish_off.step = Step::Finish;
         finish_off.autostart = false;
-        finish_off.autostart_glide.0 = false;
         let update = state(Some(Installed {
             version: "0.1.0".into(),
             folder: Some(r"C:\Program Files\OpenCircle\".into()),
@@ -1094,7 +1070,6 @@ mod tests {
         };
         let mut remove = uninstall();
         remove.remove_data = true;
-        remove.data_glide.0 = true;
         let mut removing = uninstall();
         removing.step = Step::Installing;
         removing.bar = (0.62, 0.62, removing.now);
@@ -1274,10 +1249,7 @@ mod tests {
             "the line follows Remove: {}",
             s.intro()
         );
-        assert!(
-            s.remove_data && !s.data_glide.0,
-            "the thumb glides from Keep"
-        );
+        assert!(s.remove_data);
         s.step = Step::Installing;
         let _ = s.update(Message::Close);
         assert_eq!(s.step, Step::Installing, "no closing while it removes");
@@ -1314,7 +1286,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_height_and_the_switch_glide_on_the_designs_clock() {
+    fn the_window_height_glides_on_the_designs_clock() {
         motion::set_reduced(false);
         let mut s = state(None);
         let h = s.height();
@@ -1329,17 +1301,6 @@ mod tests {
         assert!(from < mid && mid < to, "{mid}");
         s.now = since + motion::GLIDE;
         assert_eq!(s.height_at(), to);
-        assert!(!s.animating());
-
-        s.step = Step::Finish;
-        let _ = s.update(Message::Autostart(false));
-        assert!(s.autostart_glide.0, "the thumb leaves On");
-        assert!(s.animating(), "and glides");
-        let view = |s: &State| shot::render(s.view(window::Id::unique()), WIDTH as u32, 359);
-        let start = view(&s);
-        s.now = s.autostart_glide.1 + motion::GLIDE / 2;
-        assert_ne!(view(&s), start, "the thumb moved");
-        s.now = s.autostart_glide.1 + motion::GLIDE;
         assert!(!s.animating());
     }
 

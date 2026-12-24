@@ -1401,7 +1401,7 @@ impl Studio {
         ]
     }
 
-    /// How far below its place a menu, popover or dialog is now (px): `motion::RISE` as it opens,
+    /// How far below its place a menu, popover or dialog is now (px): `motion::MENU_RISE` as it opens,
     /// 0 when it has risen (or motion is off).
     pub(super) fn rise(&self) -> f32 {
         match self.rise_from {
@@ -1409,10 +1409,10 @@ impl Studio {
                 let k = crate::shared::kit::motion::progress(
                     t,
                     self.now,
-                    crate::shared::kit::motion::OPEN,
-                    crate::shared::kit::motion::Curve::Out,
+                    crate::shared::kit::motion::MENU_OPEN,
+                    crate::shared::kit::motion::Curve::Standard,
                 );
-                crate::shared::kit::motion::RISE * (1.0 - k)
+                crate::shared::kit::motion::MENU_RISE * (1.0 - k)
             }
             None => 0.0,
         }
@@ -1841,7 +1841,7 @@ impl Studio {
                 self.now = now;
                 self.poll_open();
                 if self.rise_from.is_some_and(|t| {
-                    crate::shared::kit::motion::done(t, now, crate::shared::kit::motion::OPEN)
+                    crate::shared::kit::motion::done(t, now, crate::shared::kit::motion::MENU_OPEN)
                         >= 1.0
                 }) {
                     self.rise_from = None;

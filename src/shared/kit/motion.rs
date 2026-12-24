@@ -15,6 +15,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree, tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, overlay, renderer};
+use iced::{Color, Element, Event, Length, Rectangle, Size, Vector, window};
+
 /// A widget or window opening (`setWidgetOpen`, opacity 0 -> 1, scale .93 -> 1).
 pub const OPEN: Duration = Duration::from_millis(210);
 /// Closing: a little faster, eased in.
@@ -41,9 +46,27 @@ pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// `Curve::In`; reduced motion = no slide.
 pub const PANEL_OPEN: Duration = Duration::from_millis(220);
 pub const PANEL_CLOSE: Duration = Duration::from_millis(180);
-/// How far a menu, popover or dialog rises as it opens (px; it also keeps its place the whole
-/// time: no fade, which the CPU renderer can't do for a group).
-pub const RISE: f32 = 8.0;
+/// Settings (M-01): a new page's head rises `PAGE_RISE` px into its place (the page itself
+/// is there at once: moving it whole took 20 to 30 ms a frame on a 3440x1440 screen).
+pub const PAGE_TURN: Duration = Duration::from_millis(140);
+pub const PAGE_RISE: f32 = 6.0;
+/// The sidebar widening and narrowing, Nyra's sidebar (never past its place) in our time.
+pub const SIDEBAR: Pace = Pace {
+    open: (Duration::from_millis(200), Curve::Ease),
+    close: (Duration::from_millis(160), Curve::Ease),
+};
+/// Search results opening out of the field and closing back into it.
+pub const UNFOLD: Pace = Pace {
+    open: (Duration::from_millis(160), Curve::Standard),
+    close: (Duration::from_millis(100), Curve::In),
+};
+/// How a menu, list, panel or popover opens (M-01): `MENU_RISE` px up into its place in
+/// `MENU_OPEN`. It moves only (no fade: the CPU renderer has no alpha for a group) and closes at
+/// once: a move back down with nothing fading reads as a twitch.
+pub const MENU_RISE: f32 = 6.0;
+pub const MENU_OPEN: Duration = Duration::from_millis(140);
+/// The options row's contents coming in for another tool.
+pub const ROW_CROSS: Duration = Duration::from_millis(120);
 
 /// The design's easing curves (cubic Béziers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,7 +211,6 @@ impl Shown {
     }
 
     /// Still moving at `now` (a window's fade steps on until it isn't).
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
     pub fn moving(&self, now: Instant) -> bool {
         let to = if self.open { 1.0 } else { 0.0 };
         self.at(now) != to
@@ -263,9 +285,16 @@ pub fn set_reduced(reduced: bool) {
     TEST_REDUCED.set(reduced);
 }
 
-/// Reads the OS's animation setting again (when the overlay or a window opens).
+/// Reads the OS's animation setting again (at start, and when the overlay or a window opens).
+/// Linux asks the desktop over D-Bus, on a thread of its own: nothing waits for the answer.
 pub fn refresh() {
-    REDUCED.store(!os_animates(), Ordering::Relaxed);
+    let read = || REDUCED.store(!os_animates(), Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    if !cfg!(test) {
+        std::thread::spawn(read);
+    }
+    #[cfg(not(target_os = "linux"))]
+    read();
 }
 
 /// The OS asks for no animations: motions are instant.
@@ -290,7 +319,7 @@ pub fn progress(start: Instant, now: Instant, length: Duration, curve: Curve) ->
     curve.ease(done(start, now, length))
 }
 
-/// The OS's "show animations" setting (Windows); elsewhere motion is on.
+/// The OS's "show animations" setting (Windows).
 #[cfg(windows)]
 fn os_animates() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -309,9 +338,391 @@ fn os_animates() -> bool {
     read.is_err() || on.as_bool()
 }
 
-#[cfg(not(windows))]
+/// The desktop's setting through the settings portal: GNOME's "enable-animations" off, or
+/// KDE's "AnimationDurationFactor" 0, means none. No answer = animate.
+#[cfg(target_os = "linux")]
+fn os_animates() -> bool {
+    use gtk::gio;
+    use gtk::glib::ToVariant;
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>) else {
+        return true;
+    };
+    let read = |namespace: &str, key: &str| {
+        bus.call_sync(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "Read",
+            Some(&(namespace, key).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+            None::<&gio::Cancellable>,
+        )
+        .ok()
+        .map(|reply| reply.child_value(0))
+    };
+    desktop_animates(
+        read("org.gnome.desktop.interface", "enable-animations"),
+        read("org.kde.kdeglobals.KDE", "AnimationDurationFactor"),
+    )
+}
+
+/// What the portal's two answers say (each a value wrapped in variants; none = not that
+/// desktop). KDE keeps its factor as text in `kdeglobals`.
+#[cfg(target_os = "linux")]
+fn desktop_animates(gnome: Option<gtk::glib::Variant>, kde: Option<gtk::glib::Variant>) -> bool {
+    let bare = |mut v: gtk::glib::Variant| {
+        // (asked only of a variant: GLib complains about anything else)
+        while v.type_() == gtk::glib::VariantTy::VARIANT
+            && let Some(inner) = v.as_variant()
+        {
+            v = inner;
+        }
+        v
+    };
+    let off = gnome.map(bare).and_then(|v| v.get::<bool>()) == Some(false);
+    let factor = kde.map(bare).and_then(|v| {
+        v.get::<f64>()
+            .or_else(|| v.str().and_then(|s| s.trim().parse().ok()))
+    });
+    !off && factor != Some(0.0)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn os_animates() -> bool {
     true
+}
+
+/// A live recording's dot breathes this slowly, seen every `BREATH_STEP` (a soft fade needs no
+/// more, and the bar stays nearly free while it records).
+pub const BREATH: Duration = Duration::from_millis(2400);
+pub const BREATH_STEP: Duration = Duration::from_millis(80);
+/// The halo's strength breathed out, of its strength at rest.
+const BREATH_LOW: f32 = 0.25;
+
+/// `dot` on its round halo of `colour` (`radius`), the halo breathing while `live`; still when
+/// not (paused) and with reduced motion, and then no frame is asked for.
+pub fn breathing<'a, Message: 'a>(
+    dot: impl Into<Element<'a, Message>>,
+    colour: Color,
+    radius: f32,
+    live: bool,
+) -> Element<'a, Message> {
+    Element::new(Breathing {
+        dot: dot.into(),
+        colour,
+        radius,
+        live,
+    })
+}
+
+struct Breathing<'a, Message> {
+    dot: Element<'a, Message>,
+    colour: Color,
+    radius: f32,
+    live: bool,
+}
+
+/// Since when it breathes, and how far out it is (0 = at rest).
+#[derive(Default)]
+struct Breath {
+    start: Option<Instant>,
+    out: f32,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Breathing<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Breath>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(Breath::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.dot)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.dot));
+    }
+    fn size(&self) -> Size<Length> {
+        self.dot.as_widget().size()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.dot.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &iced::Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let Event::Window(window::Event::RedrawRequested(now)) = event else {
+            return;
+        };
+        let breath = tree.state.downcast_mut::<Breath>();
+        if !self.live || reduced() {
+            *breath = Breath::default();
+            return;
+        }
+        let since = now.saturating_duration_since(*breath.start.get_or_insert(*now));
+        let turn = since.as_secs_f32() / BREATH.as_secs_f32();
+        breath.out = 0.5 - 0.5 * (turn * std::f32::consts::TAU).cos();
+        shell.request_redraw_at(*now + BREATH_STEP);
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let out = tree.state.downcast_ref::<Breath>().out;
+        let halo = 0.22 * (1.0 - (1.0 - BREATH_LOW) * out);
+        renderer.fill_quad(
+            renderer::Quad {
+                bounds: layout.bounds(),
+                border: iced::Border::default().rounded(self.radius),
+                ..renderer::Quad::default()
+            },
+            Color {
+                a: self.colour.a * halo,
+                ..self.colour
+            },
+        );
+        (self.dot.as_widget()).draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
+    }
+}
+
+/// `content` drawn `by` px below its place, its layout unchanged: it rises into it, and
+/// nothing round it moves or repaints.
+pub fn rise<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    by: f32,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: content.into(),
+        by,
+        open: 1.0,
+        live: true,
+        appear: None,
+    })
+}
+
+/// `content` rising `MENU_RISE` px into its place in `long` when it appears, and again when
+/// `key` changes (another menu, another tool's row in the same place). Its layout never moves: a
+/// click or a key during the motion lands on what is under it.
+pub fn appear<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+    long: Duration,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: content.into(),
+        by: 0.0,
+        open: 1.0,
+        live: true,
+        appear: Some((key, long)),
+    })
+}
+
+/// `card` open by `open` (0..1) from the edge it hangs from: cut at that share of its height,
+/// so it comes out of its field and goes back into it. Not `live` = closing: no events.
+pub fn unfold<'a, Message: 'a>(
+    card: impl Into<Element<'a, Message>>,
+    open: f32,
+    live: bool,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: card.into(),
+        by: 0.0,
+        open: open.clamp(0.0, 1.0),
+        live,
+        appear: None,
+    })
+}
+
+struct Moved<'a, Message> {
+    content: Element<'a, Message>,
+    by: f32,
+    open: f32,
+    live: bool,
+    appear: Option<(u64, Duration)>,
+}
+
+/// What `appear` keeps: what it shows, since when, and how far below its place (the last
+/// frame's). A still render, which gets no frame, shows it in place.
+#[derive(Default)]
+struct Appeared {
+    key: Option<u64>,
+    start: Option<Instant>,
+    by: f32,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Appeared>()
+    }
+    fn state(&self) -> tree::State {
+        tree::State::new(Appeared::default())
+    }
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.content.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if let (Some((key, long)), Event::Window(window::Event::RedrawRequested(now))) =
+            (self.appear, event)
+        {
+            let shown = tree.state.downcast_mut::<Appeared>();
+            if shown.key != Some(key) {
+                (shown.key, shown.start) = (Some(key), Some(*now));
+            }
+            shown.by = 0.0;
+            if let Some(start) = shown.start {
+                shown.by = MENU_RISE * (1.0 - progress(start, *now, long, Curve::Standard));
+                match done(start, *now, long) < 1.0 {
+                    true => shell.request_redraw_at(*now + FRAME),
+                    false => shown.start = None,
+                }
+            }
+        }
+        if self.live || matches!(event, Event::Window(_)) {
+            (self.content.as_widget_mut()).update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let draw = |renderer: &mut iced::Renderer| {
+            (self.content.as_widget()).draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        };
+        if self.open < 1.0 {
+            let mut shown = layout.bounds();
+            shown.height *= self.open;
+            if shown.height >= 1.0 {
+                renderer.with_layer(shown, draw);
+            }
+        } else if self.by + tree.state.downcast_ref::<Appeared>().by != 0.0 {
+            let by = self.by + tree.state.downcast_ref::<Appeared>().by;
+            renderer.with_translation(Vector::new(0.0, by), draw);
+        } else {
+            draw(renderer);
+        }
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        if !self.live {
+            return mouse::Interaction::default();
+        }
+        (self.content.as_widget()).mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &iced::Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
+        (self.content.as_widget_mut()).overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
+    }
 }
 
 #[cfg(test)]
@@ -405,6 +816,66 @@ mod tests {
         c.open(ms(75));
         assert!(c.is_open() && c.at(ms(75)) == mid, "no jump");
         assert_eq!(c.at(ms(300)), 1.0);
+    }
+
+    /// M-01: the desktop's answers as the portal sends them (a variant in a variant); what
+    /// it doesn't say, or says in a shape we don't know, means animate.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn m01_linux_follows_the_desktops_animation_setting() {
+        use gtk::glib::{ToVariant, Variant};
+        let wrap = |v: Variant| Some(Variant::from_variant(&Variant::from_variant(&v)));
+        let gnome = |on: bool| wrap(on.to_variant());
+        let kde = |f: &str| wrap(f.to_variant());
+        assert!(desktop_animates(None, None), "unknown");
+        assert!(desktop_animates(gnome(true), None));
+        assert!(!desktop_animates(gnome(false), None));
+        assert!(!desktop_animates(None, kde("0")));
+        assert!(!desktop_animates(None, kde("0.0")));
+        assert!(!desktop_animates(None, wrap(0.0f64.to_variant())));
+        assert!(desktop_animates(None, kde("0.5")));
+        assert!(desktop_animates(None, kde("")), "not a number");
+        assert!(
+            desktop_animates(wrap("false".to_variant()), None),
+            "not a bool"
+        );
+        assert!(!desktop_animates(gnome(false), kde("1")), "either says no");
+    }
+
+    /// M-01: a menu rises into place in 140 ms and the clock stops; another one in the same
+    /// place rises too; a click during the rise lands on the row under it; reduced motion = it
+    /// is simply there.
+    #[test]
+    fn m01_a_menu_rises_as_it_opens() {
+        use crate::shared::kit::testing::shot::Window;
+        set_reduced(false);
+        let view = |key| {
+            let row =
+                iced::widget::button(iced::widget::Space::new().width(80).height(20)).on_press(()); // mouse only: a test's row
+            appear(iced::widget::column![row].padding(10), key, MENU_OPEN)
+        };
+        let mut w = Window::new(Size::new(120.0, 60.0), 1.0);
+        let start = w.frame(view(0), 0, None, &[]);
+        let mid = w.frame(view(0), 60, None, &[]);
+        let end = w.frame(view(0), 140, None, &[]);
+        assert!(start.moving && mid.moving && !end.moving);
+        assert!(start.px != mid.px && mid.px != end.px);
+        assert!(!w.frame(view(0), 500, None, &[]).moving, "once");
+        // another in its place: again
+        let next = w.frame(view(1), 1000, None, &[]);
+        assert!(next.moving && next.px == start.px);
+        // a click on the row's top edge while it is still 5 px low: it is the row's
+        let at = Some(iced::Point::new(50.0, 11.0));
+        let click = |e| [iced::Event::Mouse(e)];
+        let down = mouse::Event::ButtonPressed(mouse::Button::Left);
+        let up = mouse::Event::ButtonReleased(mouse::Button::Left);
+        w.frame(view(1), 1001, at, &click(down));
+        assert_eq!(w.frame(view(1), 1002, at, &click(up)).sent, 1);
+        set_reduced(true);
+        let there = w.frame(view(2), 2000, None, &[]);
+        set_reduced(false);
+        assert!(!there.moving);
+        assert_eq!(there.px, end.px);
     }
 
     /// The OS asks for no animation: every motion is there at once.

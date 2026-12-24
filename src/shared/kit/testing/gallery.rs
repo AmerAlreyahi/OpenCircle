@@ -321,7 +321,7 @@ fn segmented_sheet() {
             (1, s(ar, "Light", "فاتح")),
             (2, s(ar, "Dark", "داكن")),
         ];
-        segmented(&options, 0, 0, 1.0, |_| ())
+        segmented(&options, 0, |_| ())
     };
     let rows = vec![
         row("3, hover", Act::Hover, three),
@@ -2156,7 +2156,7 @@ fn nav_card_sheet() {
             nav_card::nav_card(
                 &items,
                 active,
-                collapsed,
+                if collapsed { 0.0 } else { 1.0 },
                 |_| (),
                 foot(s(ar, "Report a problem", "الإبلاغ عن مشكلة"), '\u{e0d6}', &[]),
                 foot(s(ar, "Collapse", "طي"), '\u{e12d}', &["Ctrl", "B"]),

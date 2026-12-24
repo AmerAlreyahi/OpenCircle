@@ -122,25 +122,27 @@ fn card<'a, Message: Clone + 'a>(
         settings::CHOICE_WIDE_H
     };
     super::focus::press(
-        button(column![body, Space::new().height(Fill)].height(min - 2.0 * settings::CHOICE_PAD))
-            .width(Fill)
-            .height(min)
-            .padding(settings::CHOICE_PAD)
-            .style(move |_, status| {
-                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-                button::Style {
-                    background: Some(match (chosen, hot) {
-                        (true, _) => tile::tint().into(),
-                        (false, true) => tile::hover().into(),
-                        _ => c().card_idle.into(),
-                    }),
-                    border: Border::default()
-                        .rounded(radius::CARD)
-                        .width(if chosen { 1.5 } else { 1.0 })
-                        .color(if chosen { c().accent } else { c().divider }),
-                    ..button::Style::default()
-                }
-            }),
+        super::tile::button(
+            column![body, Space::new().height(Fill)].height(min - 2.0 * settings::CHOICE_PAD),
+        )
+        .width(Fill)
+        .height(min)
+        .padding(settings::CHOICE_PAD)
+        .style(move |_, status| {
+            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: Some(match (chosen, hot) {
+                    (true, _) => tile::tint().into(),
+                    (false, true) => tile::hover().into(),
+                    _ => c().card_idle.into(),
+                }),
+                border: Border::default()
+                    .rounded(radius::CARD)
+                    .width(if chosen { 1.5 } else { 1.0 })
+                    .color(if chosen { c().accent } else { c().divider }),
+                ..button::Style::default()
+            }
+        }),
         radius::CARD,
         Some(on_press),
     )

@@ -64,7 +64,7 @@ pub fn cross<'a, Message: Clone + 'a>(hot: bool, remove: Message) -> Element<'a,
     });
     let focused = (Icon::Close.glyph(), size::ICON_SMALL, c().text_sub);
     super::focus::press(
-        button(container(glyph).center(Fill))
+        super::tile::button(container(glyph).center(Fill))
             .width(CROSS)
             .height(CROSS)
             .padding(0)

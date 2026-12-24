@@ -235,13 +235,13 @@ fn caption<'a, Message: Clone + 'a>(
     close: bool,
     on_press: Message,
 ) -> Element<'a, Message> {
-    let target = button(Space::new())
+    let target = super::tile::button(Space::new())
         .width(size::CAPTION_BUTTON)
         .height(height)
         .padding(0)
         .on_press(on_press.clone()) // mouse only: caption buttons are not in the Tab order (as native windows)
         .style(|_, _| button::Style::default());
-    let soft = button(container(icon(glyph, px)).center(Fill))
+    let soft = super::tile::button(container(icon(glyph, px)).center(Fill))
         .width(Fill)
         .height(Fill)
         .padding(0)

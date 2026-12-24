@@ -1311,6 +1311,7 @@ impl Windows {
     /// the onboarding when there is no config file yet (first run).
     pub fn start(&mut self) -> Task<Msg> {
         theme::apply(config::current().theme);
+        crate::shared::kit::motion::refresh();
         let mut tasks = vec![iced::system::theme().map(Msg::OsTheme), test_hook()];
         // first run (no file) or one whose onboarding was closed before Finish
         let exists = Config::path().map(|p| p.exists());

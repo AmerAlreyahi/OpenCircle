@@ -91,7 +91,7 @@ fn swatch_face<'a, Message: Clone + 'a>(
         false => (size::ICON_BUTTON, DOT, radius::CONTROL),
     };
     super::focus::press(
-        button(container(mark(colour, dot)).center(Fill))
+        super::tile::button(container(mark(colour, dot)).center(Fill))
             .width(side)
             .height(side)
             .padding(0)
@@ -125,7 +125,7 @@ fn swatch_face<'a, Message: Clone + 'a>(
 /// One colour to pick: a 22 px dot, ringed in `text` when `chosen`.
 fn chip<'a, Message: Clone + 'a>(colour: Color, chosen: bool, on: Message) -> Element<'a, Message> {
     super::focus::press(
-        button(dot(colour, CHIP))
+        super::tile::button(dot(colour, CHIP))
             .padding(2)
             .style(move |_, status| button::Style {
                 background: matches!(status, button::Status::Hovered).then(|| tile::hover().into()),
