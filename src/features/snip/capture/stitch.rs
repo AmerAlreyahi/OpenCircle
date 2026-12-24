@@ -32,6 +32,14 @@ const MIN_MATCH: usize = 8;
 /// Mean row cost (mismatched bins a row) under which a second offset, away
 /// from the best, makes the match ambiguous.
 const RIVAL: f64 = 0.05;
+/// Two rows this close in a channel are the same pixels: what scrolls on a screen is copied
+/// exactly, so among places that all match within `BIN_BAD` the true one matches this well.
+const FINE: u8 = 3;
+/// The share of rows a real step has to the pixel (real recordings: 74 % and more, the rest
+/// animation, popups and carets).
+const EXACT: f64 = 0.5;
+/// Lookalikes compared that finely at most (a page of equal lines has hundreds).
+const FINE_MOST: usize = 24;
 /// How far (px) a rival offset must be from the best to count: nearer ones
 /// differ by a few rows over plain stretches, not by a section.
 const RIVAL_GAP: usize = 8;
@@ -107,6 +115,20 @@ fn rows(rgba: &[u8], w: usize, h: usize, strip: usize) -> Rows {
         sig,
         info,
     }
+}
+
+/// Bins of `b`'s row that are not `a`'s to the pixel, those that did not change since `prev`
+/// left out (`bad`).
+fn unlike(a: &[u8], b: &[u8], prev: &[u8]) -> u32 {
+    let far = |x: &[u8; 3], y: &[u8; 3]| x.iter().zip(y).any(|(p, q)| p.abs_diff(*q) > FINE);
+    let (a, b, prev) = (
+        a.as_chunks::<3>().0,
+        b.as_chunks::<3>().0,
+        prev.as_chunks::<3>().0,
+    );
+    (a.iter().zip(b).zip(prev))
+        .filter(|((x, y), z)| far(x, y) && far(z, y))
+        .count() as u32
 }
 
 fn differ(x: &[u8; 3], y: &[u8; 3]) -> bool {
@@ -213,6 +235,9 @@ fn fixed_rows(a: &Rows, b: &Rows) -> Option<(usize, usize)> {
 /// movement"; None = no trustworthy match (animated frame, too-large step).
 /// Not `sure` when another offset, `RIVAL_GAP` away or more, with as much
 /// evidence, matches about as well (repeated rows).
+/// The page's first `t` rows show the fixed bar, not the document under it, and so do its last
+/// ones until rows were added (`page_rows`: without them): no frame is measured against them
+/// (the true place lost to a lookalike there).
 #[allow(clippy::too_many_arguments)]
 fn offset(
     page: &Rows,
@@ -245,7 +270,7 @@ fn offset(
     };
     // b's evidence rows that the page holds at d.
     let overlap = |d: isize| {
-        let lo = (-at - d).clamp(0, h as isize) as usize;
+        let lo = (t as isize - at - d).clamp(0, h as isize) as usize;
         let hi = (page_rows as isize - at - d).clamp(lo as isize, h as isize) as usize;
         &info[info.partition_point(|&y| y < lo)..info.partition_point(|&y| y < hi)]
     };
@@ -329,17 +354,50 @@ fn offset(
         0 => 0.0,
         _ => 1.2 * c as f64 / r as f64 + RIVAL,
     };
-    let rival = order.iter().any(|&(_, d)| {
-        let rows = overlap(d);
-        let limit = reach * rows.len() as f64;
-        let mut sum = 0u64;
-        d.abs_diff(found) > RIVAL_GAP
-            && rows.len() as u64 >= r
-            && !rows.iter().any(|&y| {
-                sum += cost(d, y);
-                sum as f64 > limit
-            })
-    });
+    let alike: Vec<isize> = (order.iter().map(|&(_, d)| d))
+        .filter(|&d| {
+            let rows = overlap(d);
+            let limit = reach * rows.len() as f64;
+            let mut sum = 0u64;
+            d.abs_diff(found) > RIVAL_GAP
+                && 4 * rows.len() as u64 >= r
+                && !rows.iter().any(|&y| {
+                    sum += cost(d, y);
+                    sum as f64 > limit
+                })
+        })
+        .take(FINE_MOST)
+        .collect();
+    // Lookalikes: the one that is the page to the pixel, if only one is. (A place mostly past
+    // the page's end is a candidate here too: fewer rows, all of them exact.)
+    if !alike.is_empty() {
+        let fine = |d: isize| {
+            let rows = overlap(d);
+            let unlike: u32 = (rows.iter())
+                .map(|&y| {
+                    let p = (at + y as isize + d) as usize;
+                    unlike(page.row(p), b.row(t + y), prev.row(t + y))
+                })
+                .sum();
+            f64::from(unlike) / rows.len() as f64
+        };
+        let mut fits: Vec<(f64, isize)> = (alike.iter().chain([&found]))
+            .map(|&d| (fine(d), d))
+            .collect();
+        fits.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ((first, d), (second, _)) = (fits[0], fits[1]);
+        if first < RIVAL && second > 4.0 * first + RIVAL {
+            let rows = overlap(d);
+            return Some(Found {
+                d,
+                sure: true,
+                cost: rows.iter().map(|&y| cost(d, y)).sum(),
+                rows: rows.len(),
+                of: info.len(),
+            });
+        }
+    }
+    let rival = alike.iter().any(|&d| overlap(d).len() as u64 >= r);
     Some(Found {
         d: found,
         sure: !rival,
@@ -642,16 +700,23 @@ impl Stitcher {
         self.height() >= self.max
     }
 
+    #[cfg(test)] // (the app captures both ways: `BothWays`)
     pub fn push(&mut self, rgba: &[u8]) -> Push {
+        self.look(rgba, false)
+    }
+
+    /// `push`; `afar`: the last frame located is an old one (`BothWays`), so nothing near it is
+    /// likelier than the rest of the page, and only a sure, nearly exact place counts.
+    fn look(&mut self, rgba: &[u8], afar: bool) -> Push {
         self.step = Step::default();
-        let push = self.place(rgba);
+        let push = self.place(rgba, afar);
         self.step.at = self.at;
         self.step.page = self.page.len() / (self.w * 4).max(1);
         self.step.bands = self.fixed.unwrap_or_default();
         push
     }
 
-    fn place(&mut self, rgba: &[u8]) -> Push {
+    fn place(&mut self, rgba: &[u8], afar: bool) -> Push {
         let stride = self.w * 4;
         if self.w == 0 || self.h == 0 || rgba.len() != stride * self.h {
             return Push::Rejected;
@@ -684,23 +749,32 @@ impl Stitcher {
         let quiet: Vec<usize> = (qt..self.h - qb)
             .filter(|&y| rows.info[y] && same(prev.row(y), rows.row(y)))
             .collect();
-        let found = offset(
-            &self.sigs,
-            page_rows,
-            prev,
-            &rows,
-            (t, body),
-            at,
-            &near,
-            &quiet,
-        );
+        let found = match afar {
+            true => None,
+            false => offset(
+                &self.sigs,
+                self.solid(b),
+                prev,
+                &rows,
+                (t, body),
+                at,
+                &near,
+                &quiet,
+            ),
+        };
+        let reach = if afar { -1 } else { max_d };
         let (d, anywhere) = match found.and_then(Found::trusted) {
             Some(d) => (d, false),
-            None => match self.anywhere(prev, &rows, (t, body), max_d, &near, &quiet) {
+            None => match self.anywhere(prev, &rows, (t, body, b), reach, &near, &quiet) {
                 Some(d) => (d, true),
                 None => return Push::Rejected,
             },
         };
+        // Too far to follow, a page of lookalike lines still offers a place: what scrolled is
+        // the same pixels, so a real step has most of its rows exact.
+        if d != 0 && self.exact(prev, &rows, (t, body, b), d) < EXACT {
+            return Push::Rejected;
+        }
         (self.step.d, self.step.anywhere) = (Some(d), anywhere);
         if d == 0 {
             return Push::NoMovement;
@@ -786,6 +860,32 @@ impl Stitcher {
         Push::Added(self.height().saturating_sub(before))
     }
 
+    /// The share of `b`'s evidence rows on the page at `d` that are the page's to the pixel.
+    fn exact(&self, prev: &Rows, b: &Rows, (t, h, foot): (usize, usize, usize), d: isize) -> f64 {
+        let at = self.at + t as isize;
+        let solid = self.solid(foot) as isize;
+        let (mut same, mut n) = (0usize, 0usize);
+        for y in Evidence::of(prev, b, t, h).rows {
+            let p = at + y as isize + d;
+            if p >= t as isize && p < solid {
+                n += 1;
+                let (page, now, was) = (self.sigs.row(p as usize), b.row(t + y), prev.row(t + y));
+                same += usize::from(unlike(page, now, was) <= 1);
+            }
+        }
+        same as f64 / n.max(1) as f64
+    }
+
+    /// The page's rows that show the document: all, but the first frame's fixed bottom band
+    /// (`foot` rows) while that is still on it.
+    fn solid(&self, foot: usize) -> usize {
+        let rows = self.page.len() / (self.w * 4);
+        match self.fixed {
+            Some(_) => rows,
+            None => rows.saturating_sub(foot),
+        }
+    }
+
     /// Where frame `b` is in the whole page, when one place clearly wins
     /// (`sure`): it jumped further than the search around the position
     /// reaches (a flick, a scrollbar drag, Page Down) and came back into
@@ -795,7 +895,7 @@ impl Stitcher {
         &self,
         prev: &Rows,
         b: &Rows,
-        (t, h): (usize, usize),
+        (t, h, foot): (usize, usize, usize),
         max_d: isize,
         near: &[isize],
         quiet: &[usize],
@@ -825,7 +925,8 @@ impl Stitcher {
         // the search around the position again, as rivals: what it found
         // there must not lose to a lookalike the anchors pointed at
         ds.extend(near);
-        let found = offset(&self.sigs, page_rows, prev, b, (t, h), at, &ds, quiet)?;
+        let solid = self.solid(foot);
+        let found = offset(&self.sigs, solid, prev, b, (t, h), at, &ds, quiet)?;
         // far, sure, and nearly exact over most of the frame
         let clear = found.cost * 100 <= FAR_PCT * b.cap as u64 * found.rows as u64;
         (found.d.abs() > max_d && found.sure && clear && 2 * found.rows >= found.of)

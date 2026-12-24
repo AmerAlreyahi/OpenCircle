@@ -97,22 +97,22 @@ impl BothWays {
 
     pub fn push(&mut self, rgba: &[u8]) -> Push {
         let first = self.sides[DOWN].prev.is_none();
-        let mut push = self.give(self.side, rgba);
+        let mut push = self.give(self.side, rgba, false);
         if first {
             if push != Push::Rejected && !self.covered {
-                self.give(UP, rgba);
+                self.give(UP, rgba, false);
                 self.note(DOWN);
             }
             return push;
         }
-        // Past the first frame's edge, or lost near it: the other side's rows.
-        let here = &self.sides[self.side];
-        let near = push == Push::Rejected && !self.is_full() && here.at < here.h as isize;
-        if !self.covered && (here.at < 0 || near) {
+        // Past the first frame's edge: the other side's rows, from this very place. Lost: the
+        // page may have jumped to the other side, whose last frame is an old one.
+        let over = self.sides[self.side].at < 0;
+        let lost = push == Push::Rejected && !self.is_full();
+        if !self.covered && (over || lost) {
             let other = 1 - self.side;
-            let there = self.give(other, rgba);
+            let there = self.give(other, rgba, !over);
             match there {
-                // (where the viewport is, it found nothing: back on the first side's word)
                 Push::Rejected => self.note(self.side),
                 _ if self.sides[other].at > 0 => self.side = other,
                 _ => {}
@@ -122,12 +122,12 @@ impl BothWays {
         push
     }
 
-    fn give(&mut self, side: usize, rgba: &[u8]) -> Push {
+    fn give(&mut self, side: usize, rgba: &[u8], afar: bool) -> Push {
         self.share();
         let stride = self.sides[side].w * 4;
         let push = match side {
-            UP => self.sides[UP].push(&flipped(rgba, stride)),
-            _ => self.sides[DOWN].push(rgba),
+            UP => self.sides[UP].look(&flipped(rgba, stride), afar),
+            _ => self.sides[DOWN].look(rgba, afar),
         };
         self.note(side);
         push
@@ -197,7 +197,7 @@ impl BothWays {
 
 #[cfg(test)]
 mod tests {
-    use super::super::synth::{Browser, Img, page};
+    use super::super::synth::{Browser, Img, Rng, chat, document, page, readme};
     use super::*;
 
     const VH: usize = 400;
@@ -351,6 +351,80 @@ mod tests {
             .map(|(a, b)| u64::from(a.abs_diff(*b)))
             .sum();
         assert!(off / (n as u64) < 12, "mean difference {}", off / n as u64);
+    }
+
+    /// One random capture: a page of `kind`, a random start, steps of random size and way
+    /// (some past what can be followed, as a flick is). What it
+    /// made against the true page: `Err` = a wrong row; else whether every row seen is in it.
+    fn wander(seed: u64, most: u32, flicks: bool) -> Result<bool, String> {
+        let mut r = Rng::new(seed);
+        let w = 480;
+        let kind = seed % 5;
+        let page = match kind {
+            0 => page(w, 5000, seed, 60),
+            1 => readme(w, 5000, 1.0, seed),
+            2 => readme(w, 5000, 1.5, seed),
+            3 => chat(w, 5000, seed),
+            _ => document(w, 5000),
+        };
+        let head = [0, 48, 90][r.range(0, 3) as usize];
+        let b = Browser::new(page, VH, head, 0, 0);
+        let mut at = r.range(0, b.max_scroll() as u32) as i64;
+        let start = at as usize;
+        let mut st = BothWays::new(w as u32, VH as u32);
+        st.push(&b.frame(start).px);
+        let (mut lo, mut hi, mut lost) = (start, start, false);
+        for _ in 0..r.range(3, 9) {
+            let up = r.range(0, 2) == 0;
+            let far = r.range(1, 15);
+            for _ in 0..far {
+                let mut d = i64::from(r.range(1, most));
+                if flicks && r.range(0, 60) == 0 {
+                    d += 420; // a flick
+                }
+                at = (at + if up { -d } else { d }).clamp(0, b.max_scroll() as i64);
+                lost |= st.push(&b.frame(at as usize).px) == Push::Rejected;
+                (lo, hi) = (lo.min(at as usize), hi.max(at as usize));
+            }
+        }
+        let above = st.above();
+        let (got, _, h) = st.finish();
+        let first = start - above.min(start);
+        let what = format!("seed {seed} kind {kind} bar {head} start {start} above {above} h {h}");
+        if first + h as usize > b.page.h || above > start {
+            return Err(format!("{what}: more rows than the page has"));
+        }
+        let want = truth(&b, first, first + h as usize);
+        let stride = w * 4;
+        match (got.chunks(stride).zip(want.chunks(stride))).position(|(a, b)| a != b) {
+            Some(y) => Err(format!("{what}: row {y} is wrong (lost before: {lost})")),
+            None => Ok(first == lo && first + h as usize == hi + VH),
+        }
+    }
+
+    /// Never a wrong, missing or repeated row inside the picture, and every row seen in it,
+    /// however the page is scrolled at a hand's pace. For a long run:
+    /// `OPENCIRCLE_WANDER="<first seed> <end> <largest step, px> <flicks: 0 or 1>"`.
+    #[test]
+    fn random_scrolling_up_and_down_never_makes_a_seam() {
+        let run: Vec<u64> = match std::env::var("OPENCIRCLE_WANDER") {
+            Ok(v) => v.split(' ').map(|n| n.parse().unwrap()).collect(),
+            Err(_) => vec![1, 26, 120, 0],
+        };
+        let (seeds, most, flicks) = (run[0]..run[1], run[2] as u32, run[3] == 1);
+        let (mut whole, mut n, mut bad) = (0, 0, Vec::new());
+        for seed in seeds {
+            n += 1;
+            match wander(seed, most, flicks) {
+                Ok(all) => whole += u32::from(all),
+                Err(e) => bad.push(e),
+            }
+        }
+        eprintln!(
+            "{n} captures: {} wrong, {whole} with every row seen",
+            bad.len()
+        );
+        assert!(bad.is_empty(), "{bad:#?}");
     }
 
     /// Our pop-up over the area's top (Wayland): new rows above would show it, so the page
