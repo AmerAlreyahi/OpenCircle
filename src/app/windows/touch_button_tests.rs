@@ -973,6 +973,7 @@ fn a02_auto_follows_the_button_to_a_bigger_screen() {
         assert_eq!(shown(w).d, 52.0);
         down(w, 1, 20.0, 20.0);
         to(w, 1, 600.0, 300.0);
+        moved_to(w, 2400.0, 300.0); // (Windows says where the window went)
         lift(w, 1);
         let _ = w.sync_touch(true, true, false);
         assert_eq!(w.touch.screen, Some(big.origin));

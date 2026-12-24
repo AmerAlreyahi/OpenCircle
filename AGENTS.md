@@ -2363,3 +2363,8 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   and motion are not smooth enough, iced's own GPU renderer is tried first.
 - Long capture both ways (owner, 2026-12-24; SUPERSEDES "scrolling back up: ignore"): it may start anywhere in the page and grows up and down,
   in any order; the wheel is paced both ways (Windows).
+- Glass look (owner approved, 2026-12-24, design board "OpenCircle 1.1.0 glass ideas"; narrows "Glass and motion"): glassy, not see-through:
+  a strong blur with a light tint, the button groups inside are glass too (a light veil, never a dark fill), and NO borders anywhere on
+  glass (no outline, rim or ring; the chosen tool is a fill). Settings > Appearance > Button groups: Groups (default) or One piece (the
+  groups take the bar's own glass). The glass takes its colour from the THEME: changing the theme changes the glass, at once. Glass off =
+  the solid look. Text stays at 4.5:1 or better. No "liquid" bending.
