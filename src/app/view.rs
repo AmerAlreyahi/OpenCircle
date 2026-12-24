@@ -18,7 +18,7 @@ use crate::features::snip::screens::pick;
 use crate::features::snip::screens::snip_toolbar::canvas::ScreenMap;
 use crate::features::text_reading::app::word;
 use crate::shared::kit::panel_frame as card;
-use crate::shared::kit::{motion, surface};
+use crate::shared::kit::{glass, motion, surface};
 
 use super::{App, CHIP_SPACE, LINK_WIDTH, QR_WIDTH, SELECT_WIDTH, SLIDE, TextMode};
 
@@ -56,7 +56,81 @@ impl App {
         })
     }
 
+    /// What lies under `window`'s widgets, as they are drawn on it (`kit::glass`): `picture` as
+    /// `view` shows it, dimmed as `overlay::Overlay` dims it, Snip's marks, the edge's glow.
+    // ponytail: a drawn stroke's clear part is its box, and the mark being drawn joins once it is
+    // let go; sample the drawn layers if that ever shows.
+    fn under_widgets(
+        &self,
+        window: window::Id,
+        picture: &image::Handle,
+        view: &overlay::View,
+        (scale, size): (f32, Size),
+        lens: ScreenMap,
+        dims: bool,
+    ) -> glass::Backdrop {
+        let (idle, outside) = crate::shared::theme::dims(&config::look());
+        let picked = self.o.selection.is_some() || !self.o.others.is_empty();
+        let mut pictures = vec![(picture.clone(), view.frame_on_screen())];
+        if let Some(edit) = self.o.edit.as_ref().filter(|e| e.is_open()) {
+            let marks = edit.marked_pictures().into_iter();
+            pictures.extend(marks.map(|(p, at)| {
+                let at = Rectangle::new(lens.to_window(at.position()), at.size() * lens.k);
+                (p, at)
+            }));
+        }
+        let mode = match self.o.purpose {
+            Purpose::Snip(_) => border::Mode::Snip,
+            _ => border::Mode::Overlay,
+        };
+        let on = (window != self.overlay).then_some(window);
+        glass::Backdrop {
+            window,
+            pictures,
+            scale,
+            dim: match (picked, dims) {
+                (true, _) => outside.a,
+                (false, true) => idle.a,
+                (false, false) => 0.0,
+            },
+            clear: (self.o.selection).map(|s| view.rect_to_screen(s.area)),
+            glow: border::under(mode, size, scale, self.edge_glow(on)),
+        }
+    }
+
     pub(crate) fn view(&self, window: window::Id) -> Element<'_, Message> {
+        let screen = self.o.screens.iter().find(|s| s.window == window);
+        let ours = window == self.overlay || screen.is_some();
+        let Some(frame) = (self.o.frame.as_ref()).filter(|_| ours && glass::wanted()) else {
+            return self.window_view(window);
+        };
+        let under = match screen {
+            Some(s) => {
+                let at = (s.place.scale, s.place.size());
+                let lens = super::monitors::screen_map_of(self.o.place(), s.place);
+                let dims = self.tool().is_none();
+                self.under_widgets(window, &s.frame, &s.view, at, lens, dims)
+            }
+            None => {
+                let own = matches!(self.o.purpose, Purpose::Snip(_));
+                let translated = (self.o.translate.as_ref()).filter(|_| !own);
+                let shown = translated.and_then(|(_, s)| s.image()).unwrap_or(frame);
+                let at = (self.o.scale, self.o.screen);
+                let (view, dims) = (&self.o.view, self.dims());
+                let mut under = self.under_widgets(window, shown, view, at, ScreenMap::ONE, dims);
+                let part = translated.and_then(|(_, s)| s.part());
+                if let (Some((part, area)), None) = (part, view.crop())
+                    && let Some((_, at)) = view.patch_in_view(area)
+                {
+                    under.pictures.push((part.clone(), at));
+                }
+                under
+            }
+        };
+        glass::behind(under, glass::build(|| self.window_view(window)))
+    }
+
+    fn window_view(&self, window: window::Id) -> Element<'_, Message> {
         if let Some(page) = self.windows.view(window) {
             return page.map(Message::Windows);
         }
@@ -320,9 +394,7 @@ impl App {
                 .center_x(Fill)
                 .padding(HINT_EDGE);
             let rise = (1.0 - self.appeared()) * SLIDE;
-            iced::widget::float(hint)
-                .translate(move |_, _| Vector::new(0.0, -rise))
-                .into()
+            glass::moved(hint.into(), move |_, _| Vector::new(0.0, -rise))
         };
         layers = layers.push(top);
         // the capture widget, where the main bar sits (`bar_at`)
@@ -361,7 +433,7 @@ impl App {
         {
             let id = chat.id;
             let at = self.chat_rect();
-            let card = chat.panel.view(at, self.o.screen, self.o.chat_hover);
+            let card = glass::solid(|| chat.panel.view(at, self.o.screen, self.o.chat_hover));
             let card = card.map(move |msg| Message::AiChat(id, msg));
             layers = layers.push(lifted(card, at, chat.panel.held));
         }
@@ -406,8 +478,7 @@ impl App {
         if let Some((id, panel)) = &self.o.ai_chat {
             let id = *id;
             let at = self.chat_card_at();
-            let card = panel
-                .view(at, self.o.screen, self.o.chat_hover)
+            let card = glass::solid(|| panel.view(at, self.o.screen, self.o.chat_hover))
                 .map(move |msg| Message::AiChat(id, msg));
             return Some(lifted(grow(card, at, self.chat_grown()), at, panel.held));
         }

@@ -13,7 +13,7 @@ use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::steps;
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::kit::scale::{half, len};
-use crate::shared::kit::{popover, recording as parts};
+use crate::shared::kit::{glass, popover, recording as parts};
 use crate::shared::widget::spot::{self, Corner, Spot};
 use crate::shared::widget::{click_through, drag, memory, screen, spawn};
 
@@ -522,6 +522,14 @@ impl Windows {
         );
         self.record_thumb = Some((id, thumb));
         self.thumb_at = Some(place.rect());
+        let open = match platform::sys::effects::system_blur() {
+            true => {
+                glass::set(Some(glass::Pieces::Groups));
+                let dark = !crate::shared::kit::themes::current().light;
+                open.then(move |id| platform::windows::acrylic(id, dark).chain(Task::done(id)))
+            }
+            false => open,
+        };
         Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
 
@@ -707,6 +715,10 @@ impl Windows {
         let view = host::sized_view(WidgetKind::ResultWidget, || {
             thumb.view(shape::radius(thumb.radius()))
         });
+        let view = match platform::sys::effects::system_blur() {
+            true => glass::over_system(view),
+            false => view,
+        };
         Some(view.map(Msg::RecordResult))
     }
 

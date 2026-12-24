@@ -505,11 +505,12 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Faded<'_, Message
 /// How long the chosen shape takes to reach the new choice (M-01).
 pub const SELECT: Duration = Duration::from_millis(160);
 
-/// The shape that travels: the chosen control's own at rest.
+/// The shape that travels: the chosen control's own at rest. Its colours are read as it is
+/// drawn, as the control's are (on glass the theme in use is the glass one: no edge there).
 #[derive(Debug, Clone, Copy)]
 pub struct Pill {
-    pub fill: Color,
-    pub edge: Color,
+    pub fill: fn() -> Color,
+    pub edge: fn() -> Color,
     pub radius: f32,
     /// The sidebar's accent bar at the row's start.
     pub bar: Option<Bar>,
@@ -517,7 +518,7 @@ pub struct Pill {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Bar {
-    pub colour: Color,
+    pub colour: fn() -> Color,
     pub size: Size,
     pub inset: f32,
     pub rtl: bool,
@@ -527,8 +528,8 @@ impl Pill {
     /// The tile's chosen shape ([`plain`]).
     pub fn tile(radius: f32) -> Pill {
         Pill {
-            fill: chosen(),
-            edge: chosen_edge(),
+            fill: chosen,
+            edge: chosen_edge,
             radius,
             bar: None,
         }
@@ -718,7 +719,10 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Glide<'_, Message
                 .color(edge),
             ..renderer::Quad::default()
         };
-        renderer.fill_quad(quad(r, self.pill.radius, self.pill.edge), self.pill.fill);
+        renderer.fill_quad(
+            quad(r, self.pill.radius, (self.pill.edge)()),
+            (self.pill.fill)(),
+        );
         if let Some(bar) = self.pill.bar {
             let x = match bar.rtl {
                 true => r.x + r.width - bar.inset - bar.size.width,
@@ -731,7 +735,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Glide<'_, Message
                     bar.size.width,
                     Color::TRANSPARENT,
                 ),
-                bar.colour,
+                (bar.colour)(),
             );
         }
     }

@@ -636,6 +636,116 @@ fn a_pixel_for_pixel_image_is_drawn_as_tiny_skia_draws_it() {
     assert_eq!(off.count(), 0);
 }
 
+/// Solid rectangles on whole pixels (a tile of the overlay's dim, the area cut out) are blended by the renderer
+/// itself (`iced_tiny_skia` patch, G-02), byte for byte as tiny-skia fills it, and a redraw of
+/// part of it draws the same.
+#[test]
+fn a_dim_tile_is_drawn_as_tiny_skia_draws_it() {
+    use iced::widget::{canvas, image, stack};
+    struct Tile(Color);
+    impl canvas::Program<Message> for Tile {
+        type State = ();
+        fn draw(
+            &self,
+            _: &(),
+            renderer: &iced::Renderer,
+            _: &Theme,
+            bounds: Rectangle,
+            _: iced::mouse::Cursor,
+        ) -> Vec<canvas::Geometry> {
+            let mut frame = canvas::Frame::new(renderer, bounds.size());
+            // (with the picked area cut out of it, and sticking out of it)
+            let tile = canvas::Path::new(|p| {
+                p.rectangle(Point::new(10.0, 7.0), Size::new(300.0, 40.0));
+                p.rectangle(Point::new(90.0, 20.0), Size::new(150.0, 38.0));
+            });
+            let rule = canvas::fill::Rule::EvenOdd;
+            let style = canvas::Style::Solid(self.0);
+            frame.fill(&tile, canvas::Fill { style, rule });
+            vec![frame.into_geometry()]
+        }
+    }
+    let (w, h) = (320u32, 60u32);
+    let rgba: Vec<u8> = (0..w * h)
+        .flat_map(|i| [(i % w) as u8, (i / 3) as u8, (i * 7) as u8, 255])
+        .collect();
+    for colour in [
+        Color::from_rgba(0.0, 0.0, 0.0, 0.12),
+        Color::from_rgba(0.0, 0.0, 0.0, 0.45),
+        Color::from_rgba(0.2, 0.7, 1.0, 0.33),
+    ] {
+        let ground = image(image::Handle::from_rgba(w, h, rgba.clone()))
+            .filter_method(image::FilterMethod::Nearest);
+        let tile = canvas(Tile(colour)).width(iced::Fill).height(iced::Fill);
+        let view: Element<'_, Message> = stack![ground, tile].into();
+        let damage = Rectangle::new(Point::new(20.3, 9.6), Size::new(130.45, 60.0));
+        let (drawn, again) = crate::shared::kit::testing::shot::render_twice(view, w, h, damage);
+        assert_eq!(drawn, again, "a part redrawn is the same");
+        let mut reference = tiny_skia::Pixmap::new(w, h).unwrap();
+        reference.data_mut().copy_from_slice(&rgba);
+        let mut paint = tiny_skia::Paint::default();
+        paint.set_color(
+            tiny_skia::Color::from_rgba(colour.r, colour.g, colour.b, colour.a).unwrap(),
+        );
+        let mut path = tiny_skia::PathBuilder::new();
+        path.push_rect(tiny_skia::Rect::from_xywh(10.0, 7.0, 300.0, 40.0).unwrap());
+        path.push_rect(tiny_skia::Rect::from_xywh(90.0, 20.0, 150.0, 38.0).unwrap());
+        reference.fill_path(
+            &path.finish().unwrap(),
+            &paint,
+            tiny_skia::FillRule::EvenOdd,
+            tiny_skia::Transform::identity(),
+            None,
+        );
+        let off = drawn.iter().zip(reference.data()).filter(|(a, b)| a != b);
+        assert_eq!(off.count(), 0, "{colour:?}");
+    }
+}
+
+/// A big stroked rectangle (the picked area's outline) redrawn in part is the same as drawn whole,
+/// where the part holds an edge, a corner, a side piece or only its inside (`iced_tiny_skia`
+/// patch, G-02).
+#[test]
+fn an_outline_redrawn_in_part_is_the_same() {
+    use crate::shared::kit::area;
+    use iced::widget::canvas;
+    struct Area;
+    impl canvas::Program<Message> for Area {
+        type State = ();
+        fn draw(
+            &self,
+            _: &(),
+            renderer: &iced::Renderer,
+            _: &Theme,
+            bounds: Rectangle,
+            _: iced::mouse::Cursor,
+        ) -> Vec<canvas::Geometry> {
+            let mut frame = canvas::Frame::new(renderer, bounds.size());
+            let r = Rectangle::new(Point::new(20.5, 30.25), Size::new(560.0, 330.5));
+            area::outline(
+                &mut frame,
+                r,
+                (Color::WHITE, Color::from_rgb(0.2, 0.5, 1.0)),
+            );
+            vec![frame.into_geometry()]
+        }
+    }
+    for (x, y, w, h) in [
+        (100.0, 300.0, 200.0, 90.0),
+        (0.0, 0.0, 90.0, 80.0),
+        (500.3, 200.6, 99.0, 60.0),
+        (200.0, 100.0, 120.0, 120.0),
+        (250.0, 5.5, 100.0, 390.0),
+    ] {
+        let view: Element<'_, Message> = canvas(Area).width(iced::Fill).height(iced::Fill).into();
+        let damage = Rectangle::new(Point::new(x, y), Size::new(w, h));
+        let (drawn, again) =
+            crate::shared::kit::testing::shot::render_twice(view, 600, 400, damage);
+        let off = drawn.iter().zip(&again).filter(|(a, b)| a != b);
+        assert_eq!(off.count(), 0, "{damage:?}");
+    }
+}
+
 /// A Settings window as drawn, `size` logical px at scale `k`.
 fn settings_view(s: &settings::State) -> Element<'_, settings::Message> {
     settings::view(s, false)

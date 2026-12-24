@@ -195,11 +195,11 @@ pub fn nav_card<'a, Message: Clone + 'a>(
     collapse: Foot<'a, Message>,
 ) -> Element<'a, Message> {
     let pill = tile::Pill {
-        fill: tile::tint(),
-        edge: iced::Color::TRANSPARENT,
+        fill: tile::tint,
+        edge: || iced::Color::TRANSPARENT,
         radius: radius::TRACK,
         bar: (open > 0.0).then_some(tile::Bar {
-            colour: c().accent,
+            colour: || c().accent,
             size: iced::Size::new(BAR_W, BAR_H),
             inset: PAD - 4.0,
             rtl: super::dir::rtl(),

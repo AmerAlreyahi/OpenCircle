@@ -216,17 +216,9 @@ pub fn view<'a, Message: Clone + 'a>(p: Picker<'a, Message>) -> Element<'a, Mess
         );
     }
     body = body.push(swatches(p.presets.to_vec()));
-    container(body)
+    super::surface::hanging(super::surface::Material::Menu, radius::DROPDOWN, body)
         .padding(PAD)
         .width(WIDTH)
-        .style(|_| container::Style {
-            background: Some(c().dropdown.into()),
-            border: Border::default()
-                .rounded(radius::DROPDOWN)
-                .width(1)
-                .color(c().rim),
-            ..container::Style::default()
-        })
         .into()
 }
 

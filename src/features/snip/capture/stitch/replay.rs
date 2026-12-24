@@ -302,3 +302,101 @@ fn stitch_cost() {
         worst.as_secs_f64() * 1000.0
     );
 }
+
+/// Where each frame of a recording lands (all of them found).
+fn places(tape: &Tape) -> Vec<isize> {
+    let mut st = BothWays::new(tape.w as u32, tape.h as u32);
+    (tape.frames.iter())
+        .map(|f| {
+            assert_ne!(st.push(f), Push::Rejected);
+            st.step.at
+        })
+        .collect()
+}
+
+/// A message box and a spinner float over a page of near-equal lines (Windows VM, 2026-12-24):
+/// both are in the page gathered so far, so the true place scored worse than one 120 px on that
+/// shared fewer rows, and six lines came twice.
+#[test]
+fn a_box_floating_over_lookalike_lines_leaves_no_seam() {
+    assert_eq!(places(&tape!("floating")), [0, 204, 324]);
+}
+
+/// Lines that repeat every 60 px, moved by 120: they look unmoved, and the few rows that did
+/// change fitted 240 to the pixel. The rows that did not change have a say as well.
+#[test]
+fn repeating_lines_moved_by_their_own_period_are_followed() {
+    assert_eq!(places(&tape!("periodic")), [0, 120]);
+}
+
+/// The same page scrolled up: the wrong place fitted its few rows to the pixel, the true one
+/// nearly twice as many but for the box and the spinner. Few and perfect does not win.
+#[test]
+fn a_perfect_match_of_few_rows_does_not_beat_the_true_place() {
+    assert_eq!(places(&tape!("upward")), [0, -145, -341]);
+}
+
+/// Real frames (`OPENCIRCLE_REPLAY_IN`), some dropped at random as on a busy PC: every frame
+/// must land where the page's ruler (24-bit row number at `x`) says it is.
+/// `OPENCIRCLE_WANDER="<first> <end>"` = the seeds.
+#[test]
+#[ignore]
+fn dropped_frames_of_a_recording() {
+    let dir = std::env::var("OPENCIRCLE_REPLAY_IN").expect("OPENCIRCLE_REPLAY_IN=<folder>");
+    let mut paths: Vec<_> = (std::fs::read_dir(&dir).unwrap())
+        .map(|e| e.unwrap().path())
+        .collect();
+    paths.sort();
+    let (mut size, x) = ((0, 0), 632);
+    let mut frames: Vec<(Vec<u8>, isize)> = Vec::new();
+    for p in &paths {
+        let f = crate::shared::platform::capture::decode_png(std::io::BufReader::new(
+            std::fs::File::open(p).unwrap(),
+        ))
+        .unwrap();
+        size = (f.width, f.height);
+        let i = (f.height as usize / 2 * f.width as usize + x) * 4;
+        let row = f.rgba[i..]
+            .iter()
+            .take(3)
+            .fold(0, |n, c| n << 8 | *c as isize);
+        frames.push((f.rgba, row - f.height as isize / 2));
+    }
+    let seeds = std::env::var("OPENCIRCLE_WANDER").unwrap_or("0 20".into());
+    let (a, b) = seeds.split_once(' ').unwrap();
+    let (mut wrong, mut lost, mut late) = (0, 0, 0);
+    let (mut took, mut n) = (Duration::ZERO, 0u32);
+    for seed in a.parse::<u64>().unwrap()..b.parse().unwrap() {
+        let mut rng = super::synth::Rng::new(seed * 7919 + 1);
+        let most = (seed % 12) as u32;
+        let (mut st, mut i, mut log) = (BothWays::new(size.0, size.1), 0, Vec::new());
+        while i < frames.len() {
+            let t = Instant::now();
+            let push = st.push(&frames[i].0);
+            (took, n) = (took + t.elapsed(), n + 1);
+            log.push(format!(
+                "{i} true {}: {push:?} {}",
+                frames[i].1 - frames[0].1,
+                st.step
+            ));
+            lost += usize::from(push == Push::Rejected);
+            let off = st.step.at != frames[i].1 - frames[0].1;
+            // (a small move taken for none is made good by the next frame)
+            late += usize::from(off && push == Push::NoMovement);
+            let there = !off || matches!(push, Push::Rejected | Push::NoMovement);
+            if !there {
+                wrong += 1;
+                println!(
+                    "WRONG seed {seed}\n  {}",
+                    log[log.len().saturating_sub(4)..].join("\n  ")
+                );
+                break;
+            }
+            i += 1 + rng.range(0, most + 1) as usize;
+        }
+    }
+    println!(
+        "{a}..{b}: {wrong} wrong, {lost} frames lost, {late} late, {:?} a frame",
+        took / n.max(1)
+    );
+}

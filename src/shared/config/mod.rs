@@ -5,8 +5,8 @@
 //! ```toml
 //! version = 12                      # schema version, written by save()
 //! theme = "system"                  # system | light | dark
-//! glass_effect = true               # frost / graphite blur the screen behind them (false = solid tint)
-//!                                   # (both kept and written; unused until glass returns)
+//! glass_effect = true               # the overlay's bars are glass over the frozen screen (false = solid)
+//!                                   # (widget_theme: kept and written, unused)
 //! shortcut = "Ctrl+Shift+Space"     # global capture shortcut
 //!
 //! [appearance]                      # the app's theme picks (ids of the design's themes)
@@ -15,6 +15,8 @@
 //! light = "daylight"                # the theme in light mode: frost | daylight | sandstone
 //! logo = "theme"                    # theme (the theme's accent) | purple
 //! hidden_previews = []              # the Settings pages whose feature preview the user hid
+//! button_groups = "groups"          # the groups on a glass bar: groups | one_piece
+//!                                   # (written only when one_piece)
 //!
 //! [general]
 //! default_action = "lens"           # Enter on the action bar: lens | ai | text | copy
@@ -257,6 +259,26 @@ pub struct AppearanceConfig {
     pub logo: Logo,
     /// The Settings pages whose feature preview is hidden.
     pub hidden_previews: Vec<String>,
+    /// The button groups on a glass bar (`glass_effect`).
+    #[serde(skip_serializing_if = "ButtonGroups::is_default")]
+    pub button_groups: ButtonGroups,
+}
+
+/// `[appearance] button_groups`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonGroups {
+    /// Each group on a light veil of its own.
+    #[default]
+    Groups,
+    /// The bar is one piece of glass.
+    OnePiece,
+}
+
+impl ButtonGroups {
+    fn is_default(&self) -> bool {
+        *self == ButtonGroups::Groups
+    }
 }
 
 impl Default for AppearanceConfig {
@@ -266,6 +288,7 @@ impl Default for AppearanceConfig {
             light: "daylight".into(),
             logo: Logo::Theme,
             hidden_previews: Vec::new(),
+            button_groups: ButtonGroups::Groups,
         }
     }
 }
@@ -1412,7 +1435,7 @@ impl Default for EditorConfig {
 pub struct Config {
     pub version: u32,
     pub theme: Theme,
-    /// Blur the screen behind `Frost` / `Graphite` widgets (off = solid tint).
+    /// The widgets over the frozen screen are glass (off = solid).
     pub glass_effect: bool,
     pub shortcut: String,
     pub appearance: AppearanceConfig,

@@ -3245,6 +3245,7 @@ fn follow_language(old: &Config, new: &Config) -> bool {
 /// current, so `current()` can no longer tell what changed).
 fn apply_from(old: &Config, cfg: Config) {
     theme::apply(cfg.theme);
+    theme::apply_glass(&cfg);
     if old.shortcut != cfg.shortcut
         || old.quick_actions != cfg.quick_actions
         || old.labs != cfg.labs

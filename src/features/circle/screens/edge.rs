@@ -72,6 +72,25 @@ pub fn view<'a, M: 'a>(mode: Mode, scale: f32, keyed: bool, opacity: f32) -> Ele
     .into()
 }
 
+/// The edge `view` draws, for what stands over it (`kit::glass`): a Glow only (the kind every look
+/// draws, `looks::GLOW_ONLY`), on a screen of `size` logical px at `scale`.
+pub fn under(
+    mode: Mode,
+    size: iced::Size,
+    scale: f32,
+    opacity: f32,
+) -> Option<crate::shared::kit::glass::Glow> {
+    let px = |v: f32| (v * scale).round() as u32;
+    let (w, h) = (px(size.width), px(size.height));
+    let (geo, paint) = edge(&config::look_config(), mode, w, h, scale, false)?;
+    (geo.kind == Kind::Glow && opacity > 0.0).then(|| crate::shared::kit::glass::Glow {
+        by_depth: paint.table.into(),
+        screen: iced::Size::new(w as f32, h as f32),
+        radius: geo.r as f32,
+        strength: opacity.min(1.0),
+    })
+}
+
 /// Pictures in parts: each part's rectangle (x, y, w, h) and its RGBA (straight alpha).
 pub type Strips = Vec<([u32; 4], Vec<u8>)>;
 

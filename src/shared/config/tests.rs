@@ -1654,6 +1654,7 @@ fn appearance_values_fall_back_one_by_one_and_round_trip() {
             light: "sandstone".into(),
             logo: Logo::Purple,
             hidden_previews: vec!["look".into(), "ai".into()],
+            button_groups: ButtonGroups::OnePiece,
         },
         ..Config::default()
     };

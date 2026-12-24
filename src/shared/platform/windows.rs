@@ -891,6 +891,16 @@ pub fn no_backdrop<T: Send + 'static>(id: window::Id) -> Task<T> {
     .discard()
 }
 
+/// The system's blur behind the transparent window `id` (`super::shape::acrylic`).
+pub fn acrylic<T: Send + 'static>(id: window::Id, dark: bool) -> Task<T> {
+    window::run(id, move |w| {
+        if let Ok(handle) = w.window_handle() {
+            super::shape::acrylic(handle.as_raw(), dark);
+        }
+    })
+    .discard()
+}
+
 /// Whole again (and not floating): the overlay is going full-screen.
 pub fn uncut<T: Send + 'static>(id: window::Id) -> Task<T> {
     forget_floating(id);

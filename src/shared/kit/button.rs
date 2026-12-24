@@ -456,8 +456,11 @@ pub fn toggle<'a, Message: Clone + 'a>(
         _ => None,
     });
     let pill = super::tile::Pill {
-        fill: knob_ink,
-        edge: Color::TRANSPARENT,
+        fill: match on {
+            true => || fixed::HANDLE,
+            false => || c().text_sub,
+        },
+        edge: || Color::TRANSPARENT,
         radius: radius::FULL,
         bar: None,
     };

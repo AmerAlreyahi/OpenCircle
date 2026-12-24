@@ -519,6 +519,32 @@ pub fn hover<Message>(view: Element<'_, Message>, size: Size, at: iced::Point) -
     messages
 }
 
+/// The mouse cursor `view` asks for with the pointer at `at`.
+pub fn cursor_at<Message>(
+    view: Element<'_, Message>,
+    size: Size,
+    at: iced::Point,
+) -> mouse::Interaction {
+    use iced_runtime::user_interface::State;
+    let mut renderer = renderer();
+    let mut ui = UserInterface::build(view, size, Cache::default(), &mut renderer);
+    let (state, _) = ui.update(
+        &[iced::Event::Mouse(mouse::Event::CursorMoved {
+            position: at,
+        })],
+        mouse::Cursor::Available(at),
+        &mut renderer,
+        &mut iced::advanced::clipboard::Null,
+        &mut Vec::new(),
+    );
+    match state {
+        State::Updated {
+            mouse_interaction, ..
+        } => mouse_interaction,
+        State::Outdated => mouse::Interaction::None,
+    }
+}
+
 /// The messages of a left press at `from` and a move to `to` (the button stays down).
 pub fn press_move<Message>(
     view: Element<'_, Message>,

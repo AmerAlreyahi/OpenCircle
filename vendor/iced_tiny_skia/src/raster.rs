@@ -147,12 +147,10 @@ impl Pipeline {
             if image.opaque {
                 dst.copy_from_slice(src);
             } else {
+                // (no branch: the compiler turns it into vector code; a clear
+                // pixel leaves `d`, an opaque one replaces it, exactly)
                 for (d, &s) in dst.iter_mut().zip(src) {
-                    match s.to_ne_bytes()[3] {
-                        0 => {}
-                        255 => *d = s,
-                        _ => *d = over(s, *d),
-                    }
+                    *d = over(s, *d);
                 }
             }
         });
@@ -567,13 +565,37 @@ struct Entry {
     opaque: bool,
 }
 
-/// `s` over `d`, premultiplied, one byte per channel.
+/// `s` over `d`, both premultiplied: two channels at a time in one word.
+#[inline]
 fn over(s: u32, d: u32) -> u32 {
-    let (s, d) = (s.to_ne_bytes(), d.to_ne_bytes());
-    let keep = 255 - u16::from(s[3]);
+    const PAIR: u32 = 0x00ff_00ff;
+    let keep = 255 - (u32::from_le_bytes(s.to_ne_bytes()) >> 24);
     // x / 255, rounded, exact for x <= 255 * 255
-    let div = |x: u16| ((x + 128 + ((x + 128) >> 8)) >> 8) as u8;
-    u32::from_ne_bytes(std::array::from_fn(|i| {
-        s[i].saturating_add(div(u16::from(d[i]) * keep))
-    }))
+    let faded = |pair: u32| {
+        let x = pair * keep + 0x0080_0080;
+        ((x + ((x >> 8) & PAIR)) >> 8) & PAIR
+    };
+    s.wrapping_add(faded(d & PAIR) | (faded((d >> 8) & PAIR) << 8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::over;
+
+    /// Channel by channel, for every alpha: `s + d * (255 - a) / 255`, rounded.
+    #[test]
+    fn over_is_source_over() {
+        for a in 0..=255u16 {
+            for d in 0..=255u16 {
+                let s = [a, a / 2, a / 3, a].map(|v| v as u8);
+                let under = [d, 255 - d, d / 2, 255].map(|v| v as u8);
+                let want: [u8; 4] = std::array::from_fn(|i| {
+                    let x = u32::from(under[i]) * u32::from(255 - a);
+                    s[i] + ((x * 2 + 255) / 510) as u8
+                });
+                let got = over(u32::from_ne_bytes(s), u32::from_ne_bytes(under));
+                assert_eq!(got.to_ne_bytes(), want, "{a} over {d}");
+            }
+        }
+    }
 }

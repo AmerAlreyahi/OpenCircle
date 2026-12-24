@@ -439,6 +439,8 @@ fn size_face<'a, Message: 'a>(
     .style(move |_| {
         let (fill, width, edge) = match hot {
             true => (tile::hover(), 0, tile::veil()),
+            // (bare on a glass group, as every other button there)
+            false if super::glass::on() => (Color::TRANSPARENT, 0, Color::TRANSPARENT),
             false => (tile::veil(), 0, tile::veil()),
         };
         container::Style {

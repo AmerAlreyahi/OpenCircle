@@ -8581,3 +8581,20 @@ fn a01_the_touch_button_is_found_by_search_in_every_language() {
     app_language::set(Lang::En);
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// G-02: Appearance has the glass switch; its button groups show while it is on, and both change
+/// the draft (saved and applied like every row).
+#[test]
+fn g02_the_glass_rows_change_the_draft() {
+    use crate::shared::config::ButtonGroups;
+    let (mut s, _) = state(None);
+    let shows = |s: &State| {
+        let words = shot::texts(pages::appearance::view(s));
+        words.iter().any(|w| w == "Button groups")
+    };
+    assert!(s.draft.glass_effect && shows(&s), "on by default");
+    update(&mut s, Message::ButtonGroups(ButtonGroups::OnePiece));
+    assert_eq!(s.draft.appearance.button_groups, ButtonGroups::OnePiece);
+    update(&mut s, Message::Glass(false));
+    assert!(!s.draft.glass_effect && !shows(&s), "nothing to group");
+}

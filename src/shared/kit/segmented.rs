@@ -313,7 +313,7 @@ pub fn presets<'a, Message: Clone + 'a>(
             .into()
     });
     let mut pill = tile::Pill::tile(half(radius::PILL));
-    pill.edge = c().elevated_border;
+    pill.edge = || c().elevated_border;
     let cells = tile::glide(row(cells).spacing(len(space::TRACK_GAP)), chosen, pill);
     let track = container(cells)
         .padding(len(space::TRACK_PAD))
