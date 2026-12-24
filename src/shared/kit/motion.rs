@@ -281,9 +281,16 @@ pub fn set_reduced(reduced: bool) {
     TEST_REDUCED.set(reduced);
 }
 
-/// Reads the OS's animation setting again (when the overlay or a window opens).
+/// Reads the OS's animation setting again (at start, and when the overlay or a window opens).
+/// Linux asks the desktop over D-Bus, on a thread of its own: nothing waits for the answer.
 pub fn refresh() {
-    REDUCED.store(!os_animates(), Ordering::Relaxed);
+    let read = || REDUCED.store(!os_animates(), Ordering::Relaxed);
+    #[cfg(target_os = "linux")]
+    if !cfg!(test) {
+        std::thread::spawn(read);
+    }
+    #[cfg(not(target_os = "linux"))]
+    read();
 }
 
 /// The OS asks for no animations: motions are instant.
@@ -308,7 +315,7 @@ pub fn progress(start: Instant, now: Instant, length: Duration, curve: Curve) ->
     curve.ease(done(start, now, length))
 }
 
-/// The OS's "show animations" setting (Windows); elsewhere motion is on.
+/// The OS's "show animations" setting (Windows).
 #[cfg(windows)]
 fn os_animates() -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -327,7 +334,55 @@ fn os_animates() -> bool {
     read.is_err() || on.as_bool()
 }
 
-#[cfg(not(windows))]
+/// The desktop's setting through the settings portal: GNOME's "enable-animations" off, or
+/// KDE's "AnimationDurationFactor" 0, means none. No answer = animate.
+#[cfg(target_os = "linux")]
+fn os_animates() -> bool {
+    use gtk::gio;
+    use gtk::glib::ToVariant;
+    let Ok(bus) = gio::bus_get_sync(gio::BusType::Session, None::<&gio::Cancellable>) else {
+        return true;
+    };
+    let read = |namespace: &str, key: &str| {
+        bus.call_sync(
+            Some("org.freedesktop.portal.Desktop"),
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.portal.Settings",
+            "Read",
+            Some(&(namespace, key).to_variant()),
+            None,
+            gio::DBusCallFlags::NONE,
+            1000,
+            None::<&gio::Cancellable>,
+        )
+        .ok()
+        .map(|reply| reply.child_value(0))
+    };
+    desktop_animates(
+        read("org.gnome.desktop.interface", "enable-animations"),
+        read("org.kde.kdeglobals.KDE", "AnimationDurationFactor"),
+    )
+}
+
+/// What the portal's two answers say (each a value wrapped in variants; none = not that
+/// desktop). KDE keeps its factor as text in `kdeglobals`.
+#[cfg(target_os = "linux")]
+fn desktop_animates(gnome: Option<gtk::glib::Variant>, kde: Option<gtk::glib::Variant>) -> bool {
+    let bare = |mut v: gtk::glib::Variant| {
+        while let Some(inner) = v.as_variant() {
+            v = inner;
+        }
+        v
+    };
+    let off = gnome.map(bare).and_then(|v| v.get::<bool>()) == Some(false);
+    let factor = kde.map(bare).and_then(|v| {
+        v.get::<f64>()
+            .or_else(|| v.str().and_then(|s| s.trim().parse().ok()))
+    });
+    !off && factor != Some(0.0)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn os_animates() -> bool {
     true
 }
@@ -565,6 +620,30 @@ mod tests {
         c.open(ms(75));
         assert!(c.is_open() && c.at(ms(75)) == mid, "no jump");
         assert_eq!(c.at(ms(300)), 1.0);
+    }
+
+    /// M-01: the desktop's answers as the portal sends them (a variant in a variant); what
+    /// it doesn't say, or says in a shape we don't know, means animate.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn m01_linux_follows_the_desktops_animation_setting() {
+        use gtk::glib::{ToVariant, Variant};
+        let wrap = |v: Variant| Some(Variant::from_variant(&Variant::from_variant(&v)));
+        let gnome = |on: bool| wrap(on.to_variant());
+        let kde = |f: &str| wrap(f.to_variant());
+        assert!(desktop_animates(None, None), "unknown");
+        assert!(desktop_animates(gnome(true), None));
+        assert!(!desktop_animates(gnome(false), None));
+        assert!(!desktop_animates(None, kde("0")));
+        assert!(!desktop_animates(None, kde("0.0")));
+        assert!(!desktop_animates(None, wrap(0.0f64.to_variant())));
+        assert!(desktop_animates(None, kde("0.5")));
+        assert!(desktop_animates(None, kde("")), "not a number");
+        assert!(
+            desktop_animates(wrap("false".to_variant()), None),
+            "not a bool"
+        );
+        assert!(!desktop_animates(gnome(false), kde("1")), "either says no");
     }
 
     /// The OS asks for no animation: every motion is there at once.
