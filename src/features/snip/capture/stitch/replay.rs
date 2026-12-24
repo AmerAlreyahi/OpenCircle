@@ -303,20 +303,37 @@ fn stitch_cost() {
     );
 }
 
+/// Where each frame of a recording lands (all of them found).
+fn places(tape: &Tape) -> Vec<isize> {
+    let mut st = BothWays::new(tape.w as u32, tape.h as u32);
+    (tape.frames.iter())
+        .map(|f| {
+            assert_ne!(st.push(f), Push::Rejected);
+            st.step.at
+        })
+        .collect()
+}
+
 /// A message box and a spinner float over a page of near-equal lines (Windows VM, 2026-12-24):
 /// both are in the page gathered so far, so the true place scored worse than one 120 px on that
 /// shared fewer rows, and six lines came twice.
 #[test]
 fn a_box_floating_over_lookalike_lines_leaves_no_seam() {
-    let tape = tape!("floating");
-    let mut st = BothWays::new(tape.w as u32, tape.h as u32);
-    let at: Vec<isize> = (tape.frames.iter())
-        .map(|f| {
-            assert_ne!(st.push(f), Push::Rejected);
-            st.step.at
-        })
-        .collect();
-    assert_eq!(at, [0, 204, 324]);
+    assert_eq!(places(&tape!("floating")), [0, 204, 324]);
+}
+
+/// Lines that repeat every 60 px, moved by 120: they look unmoved, and the few rows that did
+/// change fitted 240 to the pixel. The rows that did not change have a say as well.
+#[test]
+fn repeating_lines_moved_by_their_own_period_are_followed() {
+    assert_eq!(places(&tape!("periodic")), [0, 120]);
+}
+
+/// The same page scrolled up: the wrong place fitted its few rows to the pixel, the true one
+/// nearly twice as many but for the box and the spinner. Few and perfect does not win.
+#[test]
+fn a_perfect_match_of_few_rows_does_not_beat_the_true_place() {
+    assert_eq!(places(&tape!("upward")), [0, -145, -341]);
 }
 
 /// Real frames (`OPENCIRCLE_REPLAY_IN`), some dropped at random as on a busy PC: every frame
