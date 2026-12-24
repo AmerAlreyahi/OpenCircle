@@ -8429,6 +8429,37 @@ fn a01_the_touch_button_row_is_in_general_and_is_not_shown_on_wayland() {
     assert!(!shown(&s));
 }
 
+/// A-02: under the Touch button switch, its size: S M L XL Auto (Auto by default); a pick
+/// changes the draft, and on Wayland (no button) there is no row.
+#[test]
+fn a02_the_touch_button_size_row_is_under_the_switch() {
+    use crate::shared::config::WidgetSize;
+    let (mut s, _) = state(None);
+    s.wayland = false;
+    let titles: Vec<String> = super::search::rows(&s)
+        .into_iter()
+        .filter(|e| e.section == Section::General && !e.is_page)
+        .map(|e| e.title)
+        .collect();
+    let at = titles.iter().position(|t| t == "Touch button").unwrap();
+    assert_eq!(titles[at + 1], "Touch button size", "{titles:?}");
+    let words = shot::texts(pages::touch_size_row(&s));
+    for word in ["S", "M", "L", "XL", "Auto"] {
+        assert!(words.iter().any(|w| w == word), "{word} in {words:?}");
+    }
+    assert_eq!(s.draft.general.touch_button_size, None);
+    update(&mut s, Message::TouchButtonSize(Some(WidgetSize::Xl)));
+    assert_eq!(s.draft.general.touch_button_size, Some(WidgetSize::Xl));
+    update(&mut s, Message::TouchButtonSize(None));
+    assert_eq!(s.draft.general.touch_button_size, None);
+    s.wayland = true;
+    assert!(
+        !shot::texts(pages::general::view(&s))
+            .iter()
+            .any(|t| t == "Touch button size")
+    );
+}
+
 /// A-01: searching finds the one row, in General, by "touch", "button", "tablet" and
 /// "floating" and by each language's words for them.
 #[test]

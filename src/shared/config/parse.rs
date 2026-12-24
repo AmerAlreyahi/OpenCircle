@@ -127,6 +127,7 @@ impl Config {
                 d.general.touch_button,
                 &mut w,
             );
+            c.general.touch_button_size = get(t, "general.", "touch_button_size", None, &mut w);
             c.general.touch_button_spot = get(t, "general.", "touch_button_spot", None, &mut w);
             c.general.shortcuts_taken_shown =
                 get(t, "general.", "shortcuts_taken_shown", vec![], &mut w);

@@ -26,6 +26,8 @@
 //!                                   # language (...)"), else en | ar | es | fr | de | pt (written only when picked)
 //! widget_size = "m"                 # s | m | l | xl: the size of the floating widgets (written only when not "m")
 //! touch_button = "on"               # A-01: the floating touch button: off | on (written only when on)
+//! touch_button_size = "l"           # A-02: the touch button and its slices: s | m | l | xl (written only when
+//!                                   # chosen; missing = Auto, by the screen's size and scale)
 //! touch_button_spot = [0, 0, 1, 5000] # where it was left: [screen x, screen y, x, share of the height
 //!                                     # (1/10000); x: 0 left edge, 1 right edge, else 2 + share of the width
 //!                                     # (written only once it was dragged)
@@ -192,7 +194,7 @@ pub use look::PRESETS;
 pub use store::with_test_config;
 pub use store::{
     appearance, current, look, look_config, rebase, set_current, set_touch_button, set_widget_size,
-    touch_button, update, update_at, update_in_background, widget_size,
+    touch_button, touch_button_size, update, update_at, update_in_background, widget_size,
 };
 use {look::*, migrate::*, parse::*};
 
@@ -946,6 +948,9 @@ pub struct GeneralConfig {
     /// A-01: the floating touch button (text, so "tablet" can join later).
     #[serde(skip_serializing_if = "TouchButton::is_off")]
     pub touch_button: TouchButton,
+    /// A-02: its size and its slices', separate from Widget size; `None` = Auto, by the screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub touch_button_size: Option<WidgetSize>,
     /// ... where it was last left (`app::windows::touch_button`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub touch_button_spot: Option<[i32; 4]>,
@@ -980,6 +985,7 @@ impl Default for GeneralConfig {
             app_language: String::new(),
             widget_size: WidgetSize::default(),
             touch_button: TouchButton::Off,
+            touch_button_size: None,
             touch_button_spot: None,
             shortcuts_taken_shown: Vec::new(),
             pin_hint_seen: false,

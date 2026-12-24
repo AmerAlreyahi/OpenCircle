@@ -14,7 +14,7 @@ thread_local! {
     pub(super) static POINTER: std::cell::Cell<Option<(i32, i32)>> = const { std::cell::Cell::new(None) };
     pub(super) static GIVEN: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
 }
-use crate::shared::config::{self, Config, TouchButton, WidgetSize};
+use crate::shared::config::{Config, TouchButton};
 use crate::shared::platform::monitor::PLACED;
 use crate::shared::platform::windows::{NO_ACTIVATED, RAISED};
 
@@ -49,7 +49,7 @@ fn shown(w: &Windows) -> Shown {
 
 /// Where a window of the button's size belongs for `spot` on the screen `m`.
 fn expected(m: Place, spot: (i32, i32)) -> Place {
-    put(screen::work_area(m), spot, SIZE)
+    put(screen::work_area(m), spot, sized_on(Some(m), diameter))
 }
 
 fn event(w: &mut Windows, e: Event) {
@@ -460,12 +460,14 @@ fn a01_off_or_on_wayland_there_is_no_window_and_no_watch() {
     });
 }
 
-/// A-01: a new Widget size opens it again at that size.
+/// A-02: a new size opens it again at that size.
 #[test]
-fn a01_the_widget_size_reopens_it_at_the_size() {
+fn a02_a_new_size_reopens_it_at_the_size() {
     with(None, &[MAIN], |w| {
         let first = shown(w).id;
-        config::set_widget_size(WidgetSize::S);
+        let mut c = config::current();
+        c.general.touch_button_size = Some(WidgetSize::S);
+        config::set_current(c);
         let _ = w.sync_touch(true, true, false);
         assert_eq!(shown(w).d, 44.0);
         assert_ne!(shown(w).id, first);
@@ -537,13 +539,14 @@ fn a01_the_button_and_slices_leave_before_a_grab_that_would_show_them() {
     });
 }
 
-/// A-01: the slices are at the Widget size, as the button is.
+/// A-02: the slices are at the button's own size, whatever the Widget size is.
 #[test]
-fn a01_the_slices_follow_the_widget_size() {
+fn a02_the_slices_follow_the_buttons_size() {
     for size in [WidgetSize::S, WidgetSize::Xl] {
         let mut c = Config::default();
         c.general.touch_button = TouchButton::On;
-        c.general.widget_size = size;
+        c.general.touch_button_size = Some(size);
+        c.general.widget_size = WidgetSize::L;
         screen::test_screens(vec![MAIN], None);
         config::with_test_config(c, || {
             let mut w = Windows::default();
@@ -910,4 +913,105 @@ fn a01_the_target_takes_only_a_drag_that_came_from_outside() {
         to(w, 1, TARGET.0 - 574.0, TARGET.1 - 474.0);
         assert!(w.touch.bin.is_some_and(|b| b.near));
     });
+}
+
+/// A-02: the size table, the button and the x it is dropped on; the Widget size has no say.
+#[test]
+fn a02_the_size_table() {
+    use WidgetSize::{L, M, S, Xl};
+    let table = [
+        (S, 44.0, 51.0),
+        (M, 52.0, 60.0),
+        (L, 60.0, 69.0),
+        (Xl, 68.0, 78.0),
+    ];
+    for (size, button, bin) in table {
+        let mut c = Config::default();
+        c.general.touch_button_size = Some(size);
+        c.general.widget_size = Xl;
+        config::with_test_config(c, || {
+            let got = sized_on(Some(MAIN), || (diameter(), bin_diameter(false)));
+            assert_eq!(got, (button, bin), "{size:?}");
+        });
+    }
+}
+
+/// A-02: Auto by the screen's size and scale: laptops and 1080p as before, big desktops larger.
+#[test]
+fn a02_auto_picks_by_the_screens_size_and_scale() {
+    use WidgetSize::{L, M, Xl};
+    for (w, h, scale, want) in [
+        (1366, 768, 1.0, M),
+        (1920, 1080, 1.0, M),
+        (1920, 1080, 1.25, M),
+        (1920, 1080, 1.5, M),
+        (1080, 1920, 1.0, M),
+        (2560, 1440, 1.0, L),
+        (3440, 1440, 1.0, L),
+        (3840, 2160, 1.5, L),
+        (3840, 2160, 2.0, M),
+        (3840, 2160, 1.0, Xl),
+    ] {
+        let screen = Place {
+            origin: (0, 0),
+            px: (w, h),
+            scale,
+        };
+        assert_eq!(auto_size(screen), want, "{w}x{h} at {scale}");
+    }
+}
+
+/// A-02: Auto follows the button to another screen: dropped there, it opens at that size.
+#[test]
+fn a02_auto_follows_the_button_to_a_bigger_screen() {
+    let big = Place {
+        origin: (1920, 0),
+        px: (2560, 1440),
+        scale: 1.0,
+    };
+    with(None, &[MAIN, big], |w| {
+        assert_eq!(shown(w).d, 52.0);
+        down(w, 1, 20.0, 20.0);
+        to(w, 1, 600.0, 300.0);
+        lift(w, 1);
+        let _ = w.sync_touch(true, true, false);
+        assert_eq!(w.touch.screen, Some(big.origin));
+        assert_eq!((shown(w).d, shown(w).at.px), (60.0, (60, 60)));
+    });
+}
+
+/// A-02: at XL the slices stay on screen with the button in every corner and side, on each
+/// of the typical screens.
+#[test]
+fn a02_the_slices_stay_on_screen_at_xl_in_every_corner() {
+    for (w, h, scale) in [
+        (1366, 768, 1.0),
+        (1920, 1080, 1.0),
+        (1920, 1080, 1.25),
+        (1920, 1080, 1.5),
+        (2560, 1440, 1.0),
+        (3440, 1440, 1.0),
+        (3840, 2160, 1.5),
+        (3840, 2160, 2.0),
+    ] {
+        let work = Place {
+            origin: (0, 0),
+            px: (w, h),
+            scale,
+        };
+        widget_scale::with(WidgetSize::Xl, || {
+            for x in [LEFT, RIGHT] {
+                for y in [0, WHOLE / 2, WHOLE] {
+                    let (_, m) = fan_place(put(work, (x, y), diameter()), work);
+                    assert!(
+                        m.origin.0 >= -1
+                            && m.origin.1 >= -1
+                            && m.origin.0 + m.px.0 as i32 <= w as i32 + 1
+                            && m.origin.1 + m.px.1 as i32 <= h as i32 + 1,
+                        "{w}x{h} at {scale}, {x} {y}: {m:?}"
+                    );
+                }
+            }
+        });
+    }
 }

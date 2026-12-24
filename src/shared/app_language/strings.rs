@@ -2884,6 +2884,18 @@ strings! {
         | "Un bouton flottant pour écrans tactiles et tablettes qui ouvre les outils d’OpenCircle"
         | "Eine schwebende Taste für Touch-Bildschirme und Tablets, die die Werkzeuge von OpenCircle öffnet"
         | "Um botão flutuante para telas sensíveis ao toque e tablets que abre as ferramentas do OpenCircle";
+    l_touch_size: "Touch button size"
+        | "حجم زر اللمس"
+        | "Tamaño del botón táctil"
+        | "Taille du bouton tactile"
+        | "Größe der Touch-Taste"
+        | "Tamanho do botão de toque";
+    l_touch_size_d: "The button and its tools. Auto goes by the screen's size and scale"
+        | "الزر وأدواته. «تلقائي» حسب حجم الشاشة ومقياسها"
+        | "El botón y sus herramientas. Automático sigue el tamaño y la escala de la pantalla"
+        | "Le bouton et ses outils. Auto suit la taille et l’échelle de l’écran"
+        | "Die Taste und ihre Werkzeuge. Automatisch richtet sich nach Bildschirmgröße und Skalierung"
+        | "O botão e suas ferramentas. Automático segue o tamanho e a escala da tela";
     l_touch_off: "Touch button is off. Turn it on again in Settings > General"
         | "زر اللمس متوقف. فعّله من جديد في الإعدادات > عام"
         | "El botón táctil está desactivado. Actívalo de nuevo en Ajustes > General"

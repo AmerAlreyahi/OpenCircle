@@ -63,6 +63,20 @@ pub fn touch_button() -> bool {
     }
 }
 
+/// The touch button's size choice, `None` = Auto (asked after every message: no clone).
+pub fn touch_button_size() -> Option<WidgetSize> {
+    #[cfg(test)]
+    if let Some(s) =
+        TEST_CONFIG.with(|t| (t.borrow().as_ref()).map(|c| c.general.touch_button_size))
+    {
+        return s;
+    }
+    if let Some(c) = CURRENT.read().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        return c.general.touch_button_size;
+    }
+    current().general.touch_button_size
+}
+
 /// The touch button switched by the button itself (dropped to put it away, or its Undo): the
 /// running config at once, the file in the background.
 pub fn set_touch_button(on: bool) {

@@ -915,6 +915,8 @@ pub enum Message {
     LiveInterval(String),
     SelectStyle(SelectStyle),
     TouchButton(bool),
+    /// ... and its size (A-02), `None` = Auto.
+    TouchButtonSize(Option<crate::shared::config::WidgetSize>),
     TextReader(TextReader),
     /// The text reader row's button: Windows' language settings.
     OpenLanguageSettings,
@@ -2299,6 +2301,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::WidgetSize(size) => state.draft.general.widget_size = size,
         Message::SelectStyle(v) => state.draft.selection.style = v,
+        Message::TouchButtonSize(size) => state.draft.general.touch_button_size = size,
         Message::TouchButton(on) => {
             state.draft.general.touch_button = match on {
                 true => TouchButton::On,

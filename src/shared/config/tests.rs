@@ -2428,6 +2428,29 @@ fn s01_2_the_save_full_screen_key_joins_older_files_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A-02: the size is Auto and unwritten by default (old files load as they were), and every
+/// chosen size round trips.
+#[test]
+fn a02_the_touch_button_size_is_additive_and_round_trips() {
+    let text = toml::to_string_pretty(&Config::default()).unwrap();
+    assert!(!text.contains("touch_button_size"), "{text}");
+    let (old, warnings) = Config::parse("[general]\ntouch_button = \"on\"");
+    assert_eq!(old.general.touch_button_size, None);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    for size in WidgetSize::ALL {
+        let mut c = Config::default();
+        c.general.touch_button_size = Some(size);
+        let text = toml::to_string_pretty(&c).unwrap();
+        assert!(text.contains("touch_button_size = "), "{text}");
+        let (back, warnings) = Config::parse(&text);
+        assert_eq!(back.general.touch_button_size, Some(size));
+        assert!(warnings.is_empty(), "{warnings:?}");
+    }
+    let (bad, warnings) = Config::parse("[general]\ntouch_button_size = \"huge\"");
+    assert_eq!(bad.general.touch_button_size, None);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}
+
 /// A-01: the touch button's two keys are optional, additive (no schema change) and round trip.
 #[test]
 fn a01_the_touch_button_keys_round_trip_and_are_additive() {

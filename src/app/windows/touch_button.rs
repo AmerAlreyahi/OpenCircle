@@ -17,6 +17,7 @@ use super::host::{self, WidgetKind};
 use super::{Msg as Windows_, Windows};
 use crate::app::background::background;
 use crate::app::screens::tray_menu;
+use crate::shared::config::{self, WidgetSize};
 use crate::shared::kit::motion;
 use crate::shared::kit::scale::len;
 use crate::shared::kit::slices::{Fan, Span};
@@ -28,7 +29,7 @@ use crate::shared::widget::scale as widget_scale;
 use crate::shared::widget::{Remember, focus, memory, screen, spawn};
 use crate::t;
 
-/// The disc's diameter at Widget size M (logical px).
+/// The disc's diameter at size M (logical px).
 const SIZE: f32 = 52.0;
 /// The room to the screen's side: a finger down on the very edge pixel is the system's swipe.
 const MARGIN: f32 = 8.0;
@@ -83,7 +84,27 @@ pub enum Msg {
     Held(u32),
 }
 
-/// The button's diameter at the Widget size (inside `host::sized`).
+/// Auto (A-02): by the screen's short side after the system's scale. Laptops and 1080p keep M;
+/// a bigger desktop (1440 lines, then 4K unscaled) goes up.
+pub fn auto_size(screen: Place) -> WidgetSize {
+    match screen.px.0.min(screen.px.1) as f32 / screen.scale {
+        side if side > 1600.0 => WidgetSize::Xl,
+        side if side > 1200.0 => WidgetSize::L,
+        _ => WidgetSize::M,
+    }
+}
+
+/// `build` at the button's size on `screen`: Settings' choice, else Auto. (Every length of the
+/// button, its target and its slices is read inside this, never at the Widget size.)
+fn sized_on<T>(screen: Option<Place>, build: impl FnOnce() -> T) -> T {
+    widget_scale::with(size_on(screen), build)
+}
+
+fn size_on(screen: Option<Place>) -> WidgetSize {
+    config::touch_button_size().unwrap_or_else(|| screen.map_or(WidgetSize::M, auto_size))
+}
+
+/// The button's diameter (inside `sized_on`).
 pub fn diameter() -> f32 {
     len(SIZE)
 }
@@ -281,7 +302,7 @@ fn spot_of(work: Place, at: (i32, i32), d: u32) -> (i32, i32) {
 /// `work`, growing about its own centre.
 fn bin_place(work: Place, d: f32) -> Place {
     let px = |v: f32| (v * work.scale).round() as i32;
-    let (big, top) = host::sized(WidgetKind::TouchBin, || (len(BIN_NEAR), len(BIN_TOP)));
+    let (big, top) = (len(BIN_NEAR), len(BIN_TOP));
     let (big, d) = (px(big), px(d));
     let centre = (
         work.origin.0 + work.px.0 as i32 / 2,
@@ -294,11 +315,9 @@ fn bin_place(work: Place, d: f32) -> Place {
     }
 }
 
-/// The target's diameter (logical px at the Widget size).
+/// The target's diameter (inside `sized_on`).
 fn bin_diameter(near: bool) -> f32 {
-    host::sized(WidgetKind::TouchBin, || {
-        len(if near { BIN_NEAR } else { BIN })
-    })
+    len(if near { BIN_NEAR } else { BIN })
 }
 
 /// The slices around the button at `button` on `work` (physical px), and their window: a half
@@ -373,9 +392,8 @@ impl Windows {
             .zip(t.monitor)
             .is_some_and(|((x, y), m)| m.rect().contains(Point::new(x as f32, y as f32)));
         let wanted = on && !busy && !covered;
-        // (a new Widget size: closed, and opened again at it)
-        let resized =
-            (t.shown).is_some_and(|s| s.d != host::sized(WidgetKind::TouchButton, diameter));
+        // (a new size, chosen or its screen's: closed, and opened again at it)
+        let resized = (t.shown).is_some_and(|s| s.d != sized_on(t.monitor, diameter));
         // its menu goes with it, at once: a capture or a full-screen app is waiting
         let ours = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
         let menu = match (!wanted || resized) && ours {
@@ -460,7 +478,7 @@ impl Windows {
         let spot = (self.memory)
             .get(memory::TOUCH, Remember::Saved(memory::TOUCH), m.origin)
             .unwrap_or(FIRST);
-        let d = host::sized(WidgetKind::TouchButton, diameter);
+        let d = sized_on(Some(m), diameter);
         Some(put(screen::work_area(m), spot, d))
     }
 
@@ -469,7 +487,7 @@ impl Windows {
             return Task::none();
         };
         self.touch.monitor = screen_of(&screen::all(), self.touch_screen());
-        let d = host::sized(WidgetKind::TouchButton, diameter);
+        let d = sized_on(self.touch.monitor, diameter);
         #[allow(unused_mut)]
         let mut settings = window::Settings {
             size: Size::new(d, d),
@@ -581,7 +599,8 @@ impl Windows {
 
     pub(super) fn touch_view(&self, window: window::Id) -> Option<Element<'_, Windows_>> {
         if let Some(b) = self.touch.bin.filter(|b| b.id == window) {
-            return Some(bin_disc(bin_diameter(b.near), b.near));
+            let d = sized_on(self.touch.monitor, || bin_diameter(b.near));
+            return Some(bin_disc(d, b.near));
         }
         let s = self.touch.shown.filter(|s| s.id == window)?;
         Some(touch_disc(s.d, self.touch_status()))
@@ -670,10 +689,11 @@ impl Windows {
             return Task::none();
         };
         let work = screen::work_area(m);
-        // at the Widget size, as the button is (its view too: `Windows::view`)
-        let (menu, size, place, cut) = widget_scale::sized(|| {
+        // at the button's size (its view too: `Menu::at`)
+        let at = size_on(Some(m));
+        let (menu, size, place, cut) = widget_scale::with(at, || {
             let (fan, place) = fan_place(button, work);
-            let menu = tray_menu::Menu::touch(fan);
+            let menu = tray_menu::Menu::touch(fan).at(at);
             let size = menu.size();
             // where nothing is see-through, the window is cut to the slices
             let cut = (!shape::smooth()).then(|| fan.pieces(place.scale));
@@ -912,7 +932,7 @@ impl Windows {
         let mut near_it = false;
         if let Some(m) = screen::holding_px(&screen::all(), at, size, s.scale) {
             let work = screen::work_area(m);
-            let place = bin_place(work, bin_diameter(false));
+            let place = sized_on(self.touch.monitor, || bin_place(work, bin_diameter(false)));
             let half = |len: u32| len as f32 / 2.0;
             let centre = (
                 place.origin.0 as f32 + half(place.px.0),
@@ -920,7 +940,7 @@ impl Windows {
             );
             let own = s.d * s.scale / 2.0;
             let off = (at.0 as f32 + own - centre.0).hypot(at.1 as f32 + own - centre.1);
-            let reach = host::sized(WidgetKind::TouchBin, || len(REACH)) * m.scale;
+            let reach = sized_on(self.touch.monitor, || len(REACH)) * m.scale;
             // a short drag that starts beside the x is not a drop on it: armed once the
             // button has been outside its reach (where it rested, or on the way)
             let rested = (s.at.origin.0 as f32 + own - centre.0)
@@ -952,8 +972,10 @@ impl Windows {
 
     /// The target on `work`, `near` or not: opened, moved or drawn again as needed.
     fn touch_bin(&mut self, work: Place, near: bool) -> Task<Windows_> {
-        let d = bin_diameter(near);
-        let place = bin_place(work, d);
+        let (d, place) = sized_on(self.touch.monitor, || {
+            let d = bin_diameter(near);
+            (d, bin_place(work, d))
+        });
         let px = place.px.0;
         let face = || crate::app::offscreen::alone(bin_disc::<()>(d, near), (px, px), work.scale);
         let painted = cfg!(windows) || cfg!(test);

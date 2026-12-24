@@ -126,6 +126,12 @@ impl Menu {
         }
     }
 
+    /// The slices drawn at `size` (A-02: the touch button's own, not the Widget size).
+    pub fn at(mut self, size: WidgetSize) -> Menu {
+        self.fit = Some(size);
+        self
+    }
+
     /// How the menu's window comes and goes: the slices bloom by themselves.
     pub fn motion(&self) -> crate::shared::platform::windows::Motion {
         use crate::shared::platform::windows::{INSTANT, POPUP};
@@ -337,7 +343,11 @@ fn face(entry: Entry) -> (char, &'static str) {
 pub fn view(m: &Menu) -> Element<'_, Msg> {
     if let Some(fan) = m.fan {
         let items = SLICES.map(face);
-        return slices::slices(fan, items, m.focus, m.bloom.q(), Msg::Pick, Msg::Outside);
+        let wheel = || slices::slices(fan, items, m.focus, m.bloom.q(), Msg::Pick, Msg::Outside);
+        return match m.fit {
+            Some(size) => scale::always(size, wheel),
+            None => wheel(),
+        };
     }
     match m.fit {
         Some(size) => scale::always(size, || rows_of(m)),

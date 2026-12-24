@@ -31,7 +31,10 @@ Search on that screen. Drag it to move it: it stays where you drop it, on any
 screen, and the tools open towards the side with more room. To put it away, drag it
 onto the **x** that shows at the top centre while you drag (**Undo** in the message
 brings it back); `Esc` during a drag leaves it where it was. It is hidden during
-captures and over full-screen apps and games.
+captures and over full-screen apps and games. **Touch button size** (S, M, L, XL
+or Auto) sizes the button and its tools apart from Widget size; Auto, the default,
+goes by the screen's size and scale: M on laptops and 1080p, larger on a bigger
+desktop screen.
 
 The Start menu or app list also has a **Circle to Search** entry (Windows Setup
 and Microsoft Store, `.deb`, `.rpm`, the one-command Linux install): pin it to

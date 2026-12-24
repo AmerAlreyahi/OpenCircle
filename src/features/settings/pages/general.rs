@@ -76,6 +76,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         // A-01: Wayland has no button (an app can't place a window there)
         if !state.wayland {
             rows.insert(2, touch_button_row(state));
+            rows.insert(3, touch_size_row(state));
         }
         rows
     });
@@ -164,6 +165,29 @@ fn touch_button_row(state: &State) -> Element<'_, Message> {
         title(t!(l_touch)),
         t!(l_touch_d),
         boolean(t!(l_touch), off_on(), on, Message::TouchButton),
+    )
+}
+
+/// A-02: the touch button's size, S / M / L / XL or Auto (by the screen it is on).
+pub(in crate::features::settings) fn touch_size_row(state: &State) -> Element<'_, Message> {
+    use crate::shared::config::WidgetSize::{L, M, S, Xl};
+    let now = state.draft.general.touch_button_size;
+    setting_row::row(
+        title(t!(l_touch_size)),
+        t!(l_touch_size_d),
+        segmented(
+            &[
+                (Some(S), t!(g_size_s)),
+                (Some(M), t!(g_size_m)),
+                (Some(L), t!(g_size_l)),
+                (Some(Xl), t!(g_size_xl)),
+                (None, t!(t_auto)),
+            ],
+            now,
+            now,
+            1.0,
+            Message::TouchButtonSize,
+        ),
     )
 }
 
