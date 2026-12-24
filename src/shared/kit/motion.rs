@@ -15,6 +15,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::{Operation, Tree};
+use iced::advanced::{Clipboard, Shell, Widget, mouse, renderer};
+use iced::{Element, Event, Length, Rectangle, Size, Vector};
+
 /// A widget or window opening (`setWidgetOpen`, opacity 0 -> 1, scale .93 -> 1).
 pub const OPEN: Duration = Duration::from_millis(210);
 /// Closing: a little faster, eased in.
@@ -41,6 +46,20 @@ pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// `Curve::In`; reduced motion = no slide.
 pub const PANEL_OPEN: Duration = Duration::from_millis(220);
 pub const PANEL_CLOSE: Duration = Duration::from_millis(180);
+/// Settings (M-01): a new page's head rises `PAGE_RISE` px into its place (the page itself
+/// is there at once: moving it whole took 20 to 30 ms a frame on a 3440x1440 screen).
+pub const PAGE_TURN: Duration = Duration::from_millis(140);
+pub const PAGE_RISE: f32 = 6.0;
+/// The sidebar widening and narrowing, Nyra's sidebar (never past its place) in our time.
+pub const SIDEBAR: Pace = Pace {
+    open: (Duration::from_millis(200), Curve::Ease),
+    close: (Duration::from_millis(160), Curve::Ease),
+};
+/// Search results opening out of the field and closing back into it.
+pub const UNFOLD: Pace = Pace {
+    open: (Duration::from_millis(160), Curve::Standard),
+    close: (Duration::from_millis(100), Curve::In),
+};
 /// How far a menu, popover or dialog rises as it opens (px; it also keeps its place the whole
 /// time: no fade, which the CPU renderer can't do for a group).
 pub const RISE: f32 = 8.0;
@@ -311,6 +330,148 @@ fn os_animates() -> bool {
 #[cfg(not(windows))]
 fn os_animates() -> bool {
     true
+}
+
+/// `content` drawn `by` px below its place, its layout unchanged: it rises into it, and
+/// nothing round it moves or repaints.
+pub fn rise<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    by: f32,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: content.into(),
+        by,
+        open: 1.0,
+        live: true,
+    })
+}
+
+/// `card` open by `open` (0..1) from the edge it hangs from: cut at that share of its height,
+/// so it comes out of its field and goes back into it. Not `live` = closing: no events.
+pub fn unfold<'a, Message: 'a>(
+    card: impl Into<Element<'a, Message>>,
+    open: f32,
+    live: bool,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: card.into(),
+        by: 0.0,
+        open: open.clamp(0.0, 1.0),
+        live,
+    })
+}
+
+struct Moved<'a, Message> {
+    content: Element<'a, Message>,
+    by: f32,
+    open: f32,
+    live: bool,
+}
+
+impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+    fn size(&self) -> Size<Length> {
+        self.content.as_widget().size()
+    }
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        (self.content.as_widget_mut()).layout(&mut tree.children[0], renderer, limits)
+    }
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        (self.content.as_widget_mut()).operate(&mut tree.children[0], layout, renderer, operation);
+    }
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        if self.live || matches!(event, Event::Window(_)) {
+            (self.content.as_widget_mut()).update(
+                &mut tree.children[0],
+                event,
+                layout,
+                cursor,
+                renderer,
+                clipboard,
+                shell,
+                viewport,
+            );
+        }
+    }
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let draw = |renderer: &mut iced::Renderer| {
+            (self.content.as_widget()).draw(
+                &tree.children[0],
+                renderer,
+                theme,
+                style,
+                layout,
+                cursor,
+                viewport,
+            );
+        };
+        if self.open < 1.0 {
+            let mut shown = layout.bounds();
+            shown.height *= self.open;
+            if shown.height >= 1.0 {
+                renderer.with_layer(shown, draw);
+            }
+        } else if self.by != 0.0 {
+            renderer.with_translation(Vector::new(0.0, self.by), draw);
+        } else {
+            draw(renderer);
+        }
+    }
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &iced::Renderer,
+    ) -> mouse::Interaction {
+        if !self.live {
+            return mouse::Interaction::default();
+        }
+        (self.content.as_widget()).mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
 }
 
 #[cfg(test)]

@@ -370,7 +370,7 @@ impl Dialog {
         });
         let active = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         // (as the Settings sidebar: the padding is the card's, so the list scrolls clear of its edge)
-        let nav = floating_card(scroll(entry_list(&entries, active, false, |i| {
+        let nav = floating_card(scroll(entry_list(&entries, active, 1.0, |i| {
             Msg::Tab(Tab::ALL[i])
         })))
         .padding([nav_card::CARD_PAD_V, nav_card::CARD_PAD_H])

@@ -2101,7 +2101,7 @@ fn nav_card_sheet() {
             nav_card::nav_card(
                 &items,
                 active,
-                collapsed,
+                if collapsed { 0.0 } else { 1.0 },
                 |_| (),
                 foot(s(ar, "Report a problem", "الإبلاغ عن مشكلة"), '\u{e0d6}', &[]),
                 foot(s(ar, "Collapse", "طي"), '\u{e12d}', &["Ctrl", "B"]),

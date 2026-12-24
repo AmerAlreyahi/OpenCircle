@@ -229,6 +229,12 @@ thread_local! {
     static GLIDING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The chosen shape of the group being drawn is on the way (a mark of the chosen control's
+/// own, as the sidebar's bar, travels with it: hide it).
+pub fn gliding() -> bool {
+    GLIDING.get()
+}
+
 pub fn button<'a, Message: Clone>(content: impl Into<Element<'a, Message>>) -> Button<'a, Message> {
     Button {
         inner: iced::widget::button(content),

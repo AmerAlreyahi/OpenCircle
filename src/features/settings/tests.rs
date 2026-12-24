@@ -2192,6 +2192,100 @@ fn a_page_change_runs_the_clock_once_then_it_stops() {
     assert!(s.moved.is_none());
 }
 
+/// M-01: a new page rises 6 px into place in 140 ms, a new click starts again, the clock stops,
+/// and with reduced motion it is simply there.
+#[test]
+fn m01_a_new_page_rises_into_place() {
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    super::update(&mut s, Message::Section(Section::Labs));
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    assert!(s.page_rise() > motion::PAGE_RISE * 0.8, "starts low");
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.moved = Some((Section::General, ago(60)));
+    let mid = s.page_rise();
+    assert!(mid > 0.0 && mid < motion::PAGE_RISE * 0.8, "{mid}");
+    super::update(&mut s, Message::Section(Section::General));
+    assert!(s.page_rise() > mid, "the newer click");
+    s.moved = Some((Section::Labs, ago(140)));
+    assert_eq!(s.page_rise(), 0.0);
+    super::update(&mut s, Message::Tick);
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::Section(Section::Labs));
+    assert_eq!(s.page_rise(), 0.0);
+    motion::set_reduced(false);
+}
+
+/// M-01: the sidebar narrows from where it is, turns back half-way without a jump, stops the
+/// clock at rest and jumps with reduced motion.
+#[test]
+fn m01_the_sidebar_moves_between_its_widths() {
+    use crate::shared::kit::motion::Shown;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    super::update(&mut s, Message::ToggleNav);
+    assert!(s.nav_collapsed && s.nav_open() > 0.8, "{}", s.nav_open());
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.nav = Some(Shown::closing(motion::SIDEBAR, ago(40)));
+    let mid = s.nav_open();
+    assert!(mid > 0.0 && mid < 1.0, "{mid}");
+    super::update(&mut s, Message::ToggleNav);
+    let turned = s.nav_open();
+    // (from where it was, not from either end)
+    assert!(
+        turned >= mid - 0.02 && turned < 1.0,
+        "no jump: {mid} {turned}"
+    );
+    s.nav = Some(Shown::opening(motion::SIDEBAR, ago(200)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.nav.is_none() && s.nav_open() == 1.0);
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::ToggleNav);
+    assert!(s.nav.is_none() && s.nav_open() == 0.0);
+    motion::set_reduced(false);
+}
+
+/// M-01: the search results unfold out of the field and fold back into it; the closing card
+/// is gone after 100 ms and takes no click before.
+#[test]
+fn m01_the_search_card_unfolds_and_folds_back() {
+    use crate::shared::kit::motion::Shown;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    let ago = |ms| Instant::now() - Duration::from_millis(ms);
+    super::update(&mut s, Message::SearchOpen);
+    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) < 0.5));
+    assert_eq!(s.clock(), super::state::Clock::Frames);
+    s.unfold = Some(Shown::opening(motion::UNFOLD, ago(160)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.unfold.is_none() && s.search.is_some());
+    assert_eq!(s.clock(), super::state::Clock::None);
+    // closed at once for input; the card folds back
+    super::update(&mut s, Message::SearchClose);
+    assert!(s.search.is_none() && s.folding.is_some());
+    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) > 0.8));
+    // opened again on the way: from where it is
+    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(50)));
+    let mid = s.unfold.unwrap().at(Instant::now());
+    super::update(&mut s, Message::SearchOpen);
+    let back = s.unfold.unwrap().at(Instant::now());
+    // (a fresh opening would start from 0)
+    assert!(s.folding.is_none() && back >= mid - 0.01, "{mid} {back}");
+    super::update(&mut s, Message::SearchClose);
+    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(100)));
+    super::update(&mut s, Message::Tick);
+    assert!(s.unfold.is_none() && s.folding.is_none());
+    assert_eq!(s.clock(), super::state::Clock::None);
+    motion::set_reduced(true);
+    super::update(&mut s, Message::SearchOpen);
+    super::update(&mut s, Message::SearchClose);
+    assert!(s.unfold.is_none() && s.folding.is_none());
+    motion::set_reduced(false);
+}
+
 /// The header's buttons are the window's: they never reach the settings logic.
 #[test]
 fn the_header_reports_its_caption_buttons() {

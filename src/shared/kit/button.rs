@@ -402,19 +402,20 @@ pub fn toggle<'a, Message: Clone + 'a>(
     use iced::alignment::Horizontal;
     use iced_button::Status;
     let live = on_press.is_some();
-    let knob = container(iced::widget::Space::new())
+    let knob_ink = match on {
+        true => fixed::HANDLE,
+        false => c().text_sub,
+    };
+    // (the chosen side of its `tile::glide`: the knob glides over)
+    let knob = super::tile::button(iced::widget::Space::new())
         .width(TOGGLE_KNOB)
         .height(TOGGLE_KNOB)
-        .style(move |_| container::Style {
-            background: Some(
-                match on {
-                    true => fixed::HANDLE,
-                    false => c().text_sub,
-                }
-                .into(),
-            ),
+        .padding(0)
+        .chosen(true)
+        .style(move |_, _| iced_button::Style {
+            background: Some(knob_ink.into()),
             border: Border::default().rounded(radius::FULL),
-            ..container::Style::default()
+            ..iced_button::Style::default()
         });
     // right to left: "on" is the knob at the left
     let side = if on != super::dir::rtl() {
@@ -422,7 +423,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
     } else {
         Horizontal::Left
     };
-    super::focus::press(
+    let switch = super::focus::press(
         super::tile::button(container(knob).align_x(side).center_y(Fill).width(Fill))
             .width(TOGGLE.width)
             .height(TOGGLE.height)
@@ -453,8 +454,14 @@ pub fn toggle<'a, Message: Clone + 'a>(
     .steps(move |step| match (step, on) {
         (super::focus::Step::On, false) | (super::focus::Step::Back, true) => on_press.clone(),
         _ => None,
-    })
-    .into()
+    });
+    let pill = super::tile::Pill {
+        fill: knob_ink,
+        edge: Color::TRANSPARENT,
+        radius: radius::FULL,
+        bar: None,
+    };
+    super::tile::glide(switch, Some(usize::from(on)), pill)
 }
 
 /// `toggle`'s size and its knob's.
@@ -1064,6 +1071,26 @@ pub fn danger_pill<'a, Message: Clone + 'a>(
 mod f04_tests {
     use super::*;
     use crate::shared::kit::testing::shot;
+
+    /// M-01: a switch's knob glides over (the click has flipped it already), then stops;
+    /// reduced motion = there at once.
+    #[test]
+    fn m01_a_switchs_knob_glides_over() {
+        let view = |on| super::toggle(on, Some(()));
+        let mut w = shot::Window::new(iced::Size::new(60.0, 40.0), 1.0);
+        let mut at = |on, ms| w.frame(view(on), ms, None, &[]);
+        let off = at(false, 0);
+        assert!(!off.moving);
+        let start = at(true, 1000);
+        let mid = at(true, 1060);
+        let end = at(true, 1160);
+        assert!(start.moving && mid.moving && !end.moving);
+        assert!(start.px != mid.px && mid.px != end.px);
+        crate::shared::kit::motion::set_reduced(true);
+        let back = at(false, 2000);
+        crate::shared::kit::motion::set_reduced(false);
+        assert!(!back.moving);
+    }
 
     /// F-04 (design `.send`): the chat's round send button is an accent disc while it can act and the
     /// `hover` disc (`.send.dis`) while it cannot.
