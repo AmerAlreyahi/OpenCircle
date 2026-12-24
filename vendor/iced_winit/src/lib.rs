@@ -65,6 +65,11 @@ use std::mem::ManuallyDrop;
 use std::slice;
 use std::sync::Arc;
 
+/// OpenCircle patch: where the system says the pointer is (physical desktop px), asked on a
+/// press or a wheel step in a window that has seen no pointer yet (`window::state`).
+pub static POINTER: std::sync::OnceLock<fn() -> Option<(i32, i32)>> =
+    std::sync::OnceLock::new();
+
 /// OpenCircle patch: the desktop's activation token (Wayland xdg-activation, X11
 /// startup notification) for the next window created, once. winit takes a token
 /// only at window creation (`with_activation_token`); iced has no way to pass one.

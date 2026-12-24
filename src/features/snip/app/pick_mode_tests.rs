@@ -247,13 +247,22 @@ fn c01_5_keys_drive_the_switch() {
     assert_eq!(Mode::Audio.cycled(false), Mode::Picture, "Tab wraps");
 }
 
-/// C01-6: Alt+A, click, Ctrl+C still copies the picked window at once, the widget untouched.
+/// C01-6 (owner, 2026-12-24): Alt+A, hover, ONE Ctrl+C copies the outlined window and ends
+/// Snip: no toolbar that waits for a second Ctrl+C.
 #[test]
-fn c01_6_the_alt_a_fast_path_is_unchanged() {
+fn c01_6_one_ctrl_c_over_a_window_copies_and_ends_snip() {
     let mut app = app();
+    app.can_hide = true; // (Windows, X11: the overlay goes at once)
     overlay_key(&mut app, "ctrl+c");
-    assert!(app.o.edit.is_some(), "picked: the Snip toolbar");
-    assert!(!snip(&app).record, "still Picture");
+    assert!(app.o.edit.is_none(), "no toolbar");
+    assert!(app.o.frame.is_none(), "the overlay is closed");
+    // a video's or a sound's pick is no picture: the key does nothing there
+    for mode in ["v", "a"] {
+        let mut other = self::app();
+        overlay_key(&mut other, mode);
+        overlay_key(&mut other, "ctrl+c");
+        assert!(other.o.frame.is_some() && other.o.edit.is_none(), "{mode}");
+    }
 }
 
 /// C01-7: each segment's tooltip carries its key, and the keycaps show in the segments.

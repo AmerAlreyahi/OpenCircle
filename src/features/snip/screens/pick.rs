@@ -610,6 +610,19 @@ impl Snip {
         self.point(p);
     }
 
+    /// Where the pointer is as Snip opens (physical desktop px; `None`: Wayland doesn't
+    /// tell): a still mouse sends no move, so nothing was outlined and Ctrl+C copied
+    /// nothing until it moved (1.0.2).
+    pub fn opened_at(&mut self, pointer: Option<(i32, i32)>) {
+        let Place { origin, scale, .. } = self.place;
+        let Some((x, y)) = pointer else { return };
+        let at = |v: i32, from: i32| (v - from) as f32 / scale;
+        let p = Point::new(at(x, origin.0), at(y, origin.1));
+        if self.monitors.iter().any(|m| m.contains(p)) {
+            self.point(p);
+        }
+    }
+
     /// The pointer is at `p` (a press or a drag): as `hover`, without the pixel finder.
     pub fn point(&mut self, p: Point) {
         self.pointer = Some(p);
@@ -1442,6 +1455,28 @@ mod tests {
             Pick::control(rect(120.0, 140.0, 300.0, 300.0), "document", 2), // behind
         ]);
         s
+    }
+
+    /// 1.0.2: Snip opened over a window with a still mouse: it is outlined, so Ctrl+C and a
+    /// click take it; a pointer on no screen of ours, or unknown, changes nothing.
+    #[test]
+    fn a_still_mouse_outlines_the_window_it_opened_over() {
+        let window = rect(100.0, 100.0, 400.0, 300.0);
+        let place = Place {
+            origin: (-1920, 0),
+            px: (1920, 1080),
+            scale: 2.0,
+        };
+        let mut s = Snip::new(vec![], place, true, None);
+        s.windows = wins(&[window]);
+        s.set_monitors(vec![rect(0.0, 0.0, 960.0, 540.0)]);
+        s.windows = wins(&[window]);
+        for nowhere in [None, Some((50, 50))] {
+            s.opened_at(nowhere);
+            assert_eq!(s.pointer, None, "{nowhere:?}");
+        }
+        s.opened_at(Some((-1920 + 400, 300))); // 200, 150 logical
+        assert_eq!(s.outlined().map(|t| t.rect), Some(window));
     }
 
     #[test]

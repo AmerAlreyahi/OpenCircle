@@ -112,6 +112,7 @@ impl App {
         // The editor, a toast or a timer's pill has the screen.
         if self.o.edit.as_ref().is_some_and(SnipToolbar::is_open)
             || self.o.toast.is_some()
+            || self.o.result.is_some() // (Wayland: the overlay shows the Copied pill, then goes)
             || self.snip_pill()
         {
             return Task::none();
@@ -596,11 +597,15 @@ impl App {
             }
             // Snip: Ctrl+C copies what a click would capture here (the picked area,
             // else the window or control outlined under the pointer), whatever
-            // `snip.after` says.
+            // `snip.after` says, and ends Snip as the toolbar's Copy does (owner, 2026-12-24:
+            // one press; a click is what opens the toolbar). Only while a picture is picked: not
+            // for a recording, its Hide or a live pin.
             overlay::Event::Key {
                 letter: 'c',
                 ctrl: true,
-            } if matches!(self.o.purpose, Purpose::Snip(_)) => {
+            } if matches!(&self.o.purpose, Purpose::Snip(s)
+                if s.mode() == pick::Mode::Picture && s.hide.is_none() && !s.live_pin) =>
+            {
                 let Purpose::Snip(snip) = &self.o.purpose else {
                     return Task::none();
                 };
@@ -613,7 +618,8 @@ impl App {
                 let Some(crop) = self.crop() else {
                     return Task::none();
                 };
-                return self.snip_routed(crop, true, true);
+                crate::shared::history::recent::remember(&crop); // as a click's pick
+                return self.finish(&actions::copy::ACTION, crop);
             }
             overlay::Event::Arrow {
                 dx,

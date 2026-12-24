@@ -10,6 +10,8 @@ pub fn run(triggers: UnboundedReceiver<Trigger>) -> iced::Result {
     crate::features::circle::actions::search_in_browser::page::sweep_stale(); // temp files left by a crash
     let logo = crate::shared::kit::logo::window_icon();
     crate::shared::platform::windows::set_icon(logo.rgba.clone(), logo.width, logo.height);
+    // (a window shown again under a mouse that has not moved asks where it is)
+    let _ = iced_winit::POINTER.set(crate::shared::platform::capture::pointer);
     let result = with_fonts(iced::daemon(App::boot, App::update, App::view))
         .title(App::title)
         .theme(App::theme)

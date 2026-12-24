@@ -17,6 +17,7 @@ screen freezes and a glow around its edge shows it is captured. Then:
 - **Hover** a window: its whole frame is outlined, with its name and size. Click
   to take it. Scroll the wheel down to outline a part of it instead (a toolbar,
   a panel, a button; Windows), and back up to step out to the window.
+  `Ctrl+C` over the outlined area copies it and closes Snip, without a click.
 - **Drag** to draw your own area; its exact size is shown. Edges snap to windows
   and their parts; hold `Shift` to place them freely.
 - **Press `Enter`** for the full screen (the screen under the pointer;

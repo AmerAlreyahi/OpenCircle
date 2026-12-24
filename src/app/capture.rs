@@ -400,6 +400,7 @@ impl App {
                 snip.set_frame(frame.clone(), self.o.scale);
             }
             first = snip.start(kind, size); // Full = the whole screen at once
+            snip.opened_at(crate::features::snip::app::snip::pointer_now());
             let wait = config::current().snip.delay;
             let tool = self.tool_next.take();
             step = self.picked_next.take();

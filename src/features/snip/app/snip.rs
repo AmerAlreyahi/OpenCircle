@@ -246,6 +246,7 @@ impl App {
         snip.from_bar = true;
         snip.set_monitors(self.monitors());
         let _ = snip.start(pick::Kind::Region, self.o.screen);
+        snip.opened_at(pointer_now());
         let (reader, read) = std::sync::mpsc::channel();
         if cfg!(windows) {
             snip.read_later(reader, crate::app::UIA_WINDOWS);
@@ -974,6 +975,14 @@ fn stitch(
         let _ = tx.unbounded_send(pick::Msg::Done(stitched));
     })
     .map(Message::Snip)
+}
+
+/// Where the pointer is (physical desktop px); tests never read the machine's.
+pub(crate) fn pointer_now() -> Option<(i32, i32)> {
+    if cfg!(test) {
+        return None;
+    }
+    capture::pointer()
 }
 
 /// Copies a snip on a thread (encoding a big capture takes a while), through

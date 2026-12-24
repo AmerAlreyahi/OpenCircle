@@ -172,6 +172,19 @@ where
             WindowEvent::CursorLeft { .. } => {
                 self.cursor_position = None;
             }
+            // OpenCircle patch: a hidden window shown again under a mouse that has not
+            // moved: winit drops Windows' move to the same place, so the pointer was
+            // unknown and the wheel or a click did nothing. The app asks the system.
+            WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. }
+                if self.cursor_position.is_none() =>
+            {
+                let at = crate::POINTER.get().and_then(|pointer| pointer());
+                if let (Some(at), Ok(origin)) = (at, window.inner_position()) {
+                    let size = window.inner_size();
+                    self.cursor_position =
+                        pointer_in(at, (origin.x, origin.y), (size.width, size.height));
+                }
+            }
             WindowEvent::ModifiersChanged(new_modifiers) => {
                 self.modifiers = new_modifiers.state();
             }
@@ -257,5 +270,29 @@ where
 
             self.theme_mode = new_mode;
         }
+    }
+}
+
+/// OpenCircle patch: the desktop's pointer in a window at `origin`, `None` outside it.
+fn pointer_in(
+    at: (i32, i32),
+    origin: (i32, i32),
+    size: (u32, u32),
+) -> Option<winit::dpi::PhysicalPosition<f64>> {
+    let (x, y) = (at.0 - origin.0, at.1 - origin.1);
+    let inside = x >= 0 && y >= 0 && (x as u32) < size.0 && (y as u32) < size.1;
+    inside.then(|| winit::dpi::PhysicalPosition::new(x.into(), y.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pointer_in;
+
+    #[test]
+    fn the_desktops_pointer_in_a_window() {
+        let at = |x, y| pointer_in((x, y), (-1920, 0), (1920, 1080)).map(|p| (p.x, p.y));
+        assert_eq!(at(-1720, 150), Some((200.0, 150.0)));
+        assert_eq!(at(-1920, 0), Some((0.0, 0.0)));
+        assert_eq!((at(0, 10), at(-1921, 10), at(-5, 1080)), (None, None, None));
     }
 }
