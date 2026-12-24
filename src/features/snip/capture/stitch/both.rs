@@ -111,6 +111,8 @@ impl BothWays {
         let lost = push == Push::Rejected && !self.is_full();
         if !self.covered && (over || lost) {
             let other = 1 - self.side;
+            // (what one side lost, the other must find for sure as well)
+            self.sides[other].lost |= lost;
             let there = self.give(other, rgba, !over);
             match there {
                 Push::Rejected => self.note(self.side),

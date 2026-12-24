@@ -44,7 +44,7 @@ const EXACT: f64 = 0.5;
 /// itself, so it must be plain.
 const EXACT_LOST: f64 = 0.75;
 /// How far above the best mean cost a place with more rows is still looked at (share of the cap).
-const WIDER: f64 = 0.1;
+const WIDER: f64 = 0.05;
 /// Rows (px) in place in a row that make something floating: more than the gap between lines.
 const FLOAT_ROWS: usize = 16;
 /// Lookalikes compared that finely at most (a page of equal lines has hundreds).
@@ -379,6 +379,21 @@ fn offset(
         })
         .take(FINE_MOST)
         .collect();
+    // A place that shares few rows with the page may fit by chance (lines that repeat), above
+    // all as the rows that did not change are no evidence. So when it leaves many out, all
+    // the frame's rows are asked: the true place has clearly more that are the page's.
+    let held = |d: isize| {
+        let on = |y: isize| {
+            let p = at + y + d;
+            (p >= t as isize && (p as usize) < page_rows).then_some(p as usize)
+        };
+        let moved = (info.iter()).filter(|&&y| {
+            on(y as isize).is_some_and(|p| unlike(page.row(p), b.row(t + y), prev.row(t + y)) <= 1)
+        });
+        let stayed = (quiet.iter())
+            .filter(|&&y| on(y as isize - t as isize).is_some_and(|p| same(page.row(p), b.row(y))));
+        moved.count() + stayed.count()
+    };
     // Lookalikes: the one that is the page to the pixel, if only one is. (A place mostly past
     // the page's end is a candidate here too: fewer rows, all of them exact.)
     if !alike.is_empty() {
@@ -397,7 +412,7 @@ fn offset(
             .collect();
         fits.sort_by(|a, b| a.0.total_cmp(&b.0));
         let ((first, d), (second, _)) = (fits[0], fits[1]);
-        if first < RIVAL && second > 4.0 * first + RIVAL {
+        if first < RIVAL && second > 4.0 * first + RIVAL && 6 * held(d) >= 5 * held(found) {
             let rows = overlap(d);
             return Some(Found {
                 d,
@@ -408,21 +423,6 @@ fn offset(
             });
         }
     }
-    // A place that shares few rows with the page may fit by chance (lines that repeat), above
-    // all as the rows that did not change are no evidence. So when it leaves many out, all
-    // the frame's rows are asked: the true place has clearly more that are the page's.
-    let held = |d: isize| {
-        let on = |y: isize| {
-            let p = at + y + d;
-            (p >= t as isize && (p as usize) < page_rows).then_some(p as usize)
-        };
-        let moved = (info.iter()).filter(|&&y| {
-            on(y as isize).is_some_and(|p| unlike(page.row(p), b.row(t + y), prev.row(t + y)) <= 1)
-        });
-        let stayed = (quiet.iter())
-            .filter(|&&y| on(y as isize - t as isize).is_some_and(|p| same(page.row(p), b.row(y))));
-        moved.count() + stayed.count()
-    };
     if 10 * r < 9 * info.len() as u64 {
         let wide = 1.2 * c as f64 / r as f64 + f64::from(b.cap) * WIDER;
         // (every 16th row first: most places are far off)

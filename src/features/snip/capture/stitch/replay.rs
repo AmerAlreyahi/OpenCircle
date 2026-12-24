@@ -329,6 +329,13 @@ fn repeating_lines_moved_by_their_own_period_are_followed() {
     assert_eq!(places(&tape!("periodic")), [0, 120]);
 }
 
+/// The same page scrolled up: the wrong place fitted its few rows to the pixel, the true one
+/// nearly twice as many but for the box and the spinner. Few and perfect does not win.
+#[test]
+fn a_perfect_match_of_few_rows_does_not_beat_the_true_place() {
+    assert_eq!(places(&tape!("upward")), [0, -145, -341]);
+}
+
 /// Real frames (`OPENCIRCLE_REPLAY_IN`), some dropped at random as on a busy PC: every frame
 /// must land where the page's ruler (24-bit row number at `x`) says it is.
 /// `OPENCIRCLE_WANDER="<first> <end>"` = the seeds.
