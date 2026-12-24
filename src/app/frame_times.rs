@@ -868,6 +868,128 @@ fn settings_frame_times() {
     crate::shared::app_language::set(crate::shared::app_language::Lang::En);
 }
 
+/// M-01's motions, frame by frame, at 1920x1080 and 3440x1440, 100 and 200 %, three runs
+/// each (run in release: `cargo test --release motion_frame_times -- --ignored --nocapture`).
+/// Targets (p95): a hover fade under 8 ms, the page change and the sidebar under 16 ms.
+#[test]
+#[ignore = "timing: run by hand, in release"]
+fn motion_frame_times() {
+    use settings::{Message as M, Section};
+    motion::set_reduced(false);
+    fn overlay(app: &App) -> Element<'_, Message> {
+        app.view(app.overlay)
+    }
+    let still = |_| (iced::mouse::Cursor::Unavailable, Vec::new());
+    // the pointer on `at` from the second frame on (the first is the window at rest)
+    let hover = |at: Point| {
+        move |i: u32| match i {
+            0 => (iced::mouse::Cursor::Unavailable, Vec::new()),
+            _ => (iced::mouse::Cursor::Available(at), Vec::new()),
+        }
+    };
+    for (w, h, k) in [
+        (1920, 1080, 1.0),
+        (1920, 1080, 2.0),
+        (3440, 1440, 1.0),
+        (3440, 1440, 2.0),
+    ] {
+        let size = Size::new(w as f32 / k, h as f32 / k);
+        for run in 1..=3 {
+            // a toolbar tile over the frozen screen: the bar's first button after the grip
+            let mut app = open_app(w, h, k);
+            settle_bar(&mut app);
+            let at = app.bar_at() + Vector::new(app.dock_size().width - 40.0, 30.0);
+            let screen = app.o.screen;
+            let t = drawn(
+                &mut app,
+                screen,
+                k,
+                overlay,
+                7,
+                false,
+                |_, _, _| {},
+                hover(at),
+            );
+            report(&format!("hover bar #{run}"), screen, k, &t);
+            // a sidebar row in Settings
+            let mut s = settings_at(Section::General);
+            let t = drawn(
+                &mut s,
+                size,
+                k,
+                settings_view,
+                7,
+                false,
+                |_, _, _| {},
+                hover(Point::new(100.0, 150.0)),
+            );
+            report(&format!("hover settings #{run}"), size, k, &t);
+            for (name, section) in [("page", Section::Appearance), ("page ai", Section::Ai)] {
+                let mut s = settings_at(Section::General);
+                let t = drawn(
+                    &mut s,
+                    size,
+                    k,
+                    settings_view,
+                    10,
+                    false,
+                    |s, i, _| {
+                        if i == 1 {
+                            let _ = settings::update(s, M::Section(section));
+                        }
+                        s.age(16 * u64::from(i.saturating_sub(1)));
+                    },
+                    still,
+                );
+                // (frame 1 is the new page drawn whole, as before this motion)
+                report(&format!("{name} first #{run}"), size, k, &t[..1]);
+                report(&format!("{name} rise #{run}"), size, k, &t[1..]);
+            }
+            for (name, to) in [("sidebar close", true), ("sidebar open", false)] {
+                let mut s = settings_at(Section::General);
+                if !to {
+                    let _ = settings::update(&mut s, M::ToggleNav);
+                    s.age(1000);
+                    let _ = settings::update(&mut s, M::Tick);
+                }
+                let t = drawn(
+                    &mut s,
+                    size,
+                    k,
+                    settings_view,
+                    13,
+                    false,
+                    |s, i, _| {
+                        if i == 1 {
+                            let _ = settings::update(s, M::ToggleNav);
+                        }
+                        s.age(16 * u64::from(i.saturating_sub(1)));
+                    },
+                    still,
+                );
+                report(&format!("{name} #{run}"), size, k, &t);
+            }
+            let mut s = settings_at(Section::General);
+            let t = drawn(
+                &mut s,
+                size,
+                k,
+                settings_view,
+                11,
+                false,
+                |s, i, _| {
+                    if i == 1 {
+                        let _ = settings::update(s, M::SearchOpen);
+                    }
+                    s.age(16 * u64::from(i.saturating_sub(1)));
+                },
+                still,
+            );
+            report(&format!("search opens #{run}"), size, k, &t[1..]);
+        }
+    }
+}
+
 /// The sidebar card's right edge (and the gutter after it).
 const SIDEBAR_RIGHT: f32 =
     crate::shared::kit::tokens::settings::NAV + 2.0 * crate::shared::kit::tokens::settings::GUTTER;
@@ -966,15 +1088,13 @@ fn onboarding_view(s: &onboarding::State) -> Element<'_, onboarding::Message> {
     onboarding::view(s)
 }
 
-/// The frames after Next on the first step (drawn in real time).
+/// The frames after Next on the first step.
 fn next_frames(k: f32, pixels: bool, frames: u32) -> Vec<Drawn> {
     let mut s = onboarding::State::new(
         crate::shared::config::Config::default(),
         None,
         Box::new(crate::shared::secrets::MemoryStore::default()),
     );
-    std::thread::sleep(Duration::from_millis(250));
-    let _ = onboarding::update(&mut s, onboarding::Message::Tick);
     let still = |_| (iced::mouse::Cursor::Unavailable, Vec::new());
     drawn(
         &mut s,
@@ -987,8 +1107,6 @@ fn next_frames(k: f32, pixels: bool, frames: u32) -> Vec<Drawn> {
             if i == 1 {
                 let _ = onboarding::update(s, onboarding::Message::Next);
             }
-            std::thread::sleep(Duration::from_millis(16)); // the motion runs on the real clock
-            let _ = onboarding::update(s, onboarding::Message::Tick);
         },
         still,
     )

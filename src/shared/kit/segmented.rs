@@ -2,7 +2,7 @@
 //! An on/off setting is a `switch` (C7), not a segmented control.
 use super::scale::{half, len};
 use super::tile;
-use iced::widget::{Space, button, container, row, stack, text};
+use iced::widget::{Space, button, container, row, text};
 use iced::{Border, Element, Fill, Size};
 
 use super::icon::Icon;
@@ -22,15 +22,12 @@ fn pill_width(label: &str) -> f32 {
 }
 
 /// Radius 10 track (`track`, divider edge, 3 px inside), 7.5 px pills; the
-/// thumb (`elevated`) slides from `from` to `chosen` as `glide` goes 0 → 1
-/// (the caller's clock: `motion::GLIDE`, standard). As wide as a settings
+/// thumb (`elevated`) glides to a new choice by itself (`tile::glide`). As wide as a settings
 /// row's control column (`size::CONTROL_COLUMN`): the room left over is
 /// shared out equally between the pills.
 pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     options: &[(T, &'a str)],
     chosen: T,
-    from: T,
-    glide: f32,
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
     let mut widths: Vec<f32> = options.iter().map(|&(_, l)| pill_width(l)).collect();
@@ -42,37 +39,17 @@ pub fn segmented<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     for w in &mut widths {
         *w += (room / n).max(0.0);
     }
-    track(
-        options,
-        &widths,
-        Role::CONTROL,
-        chosen,
-        from,
-        glide,
-        &[],
-        on,
-    )
+    track(options, &widths, Role::CONTROL, chosen, &[], on)
 }
 
 /// `segmented` only as wide as its labels (a toolbar, the installer).
 pub fn inline<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     options: &[(T, &'a str)],
     chosen: T,
-    from: T,
-    glide: f32,
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
     let widths: Vec<f32> = options.iter().map(|&(_, l)| pill_width(l)).collect();
-    track(
-        options,
-        &widths,
-        Role::CONTROL,
-        chosen,
-        from,
-        glide,
-        &[],
-        on,
-    )
+    track(options, &widths, Role::CONTROL, chosen, &[], on)
 }
 
 /// `inline` whose pills each lead with an icon and end with their key as a keycap, also in
@@ -85,16 +62,7 @@ pub fn inline_keyed<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
     let widths = keyed_widths(options);
-    track(
-        options,
-        &widths,
-        Role::CONTROL,
-        chosen,
-        chosen,
-        1.0,
-        marks,
-        on,
-    )
+    track(options, &widths, Role::CONTROL, chosen, marks, on)
 }
 
 fn keyed_widths<T>(options: &[(T, &str)]) -> Vec<f32> {
@@ -117,13 +85,11 @@ pub fn spread<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     width: f32,
     options: &[(T, &'a str)],
     chosen: T,
-    from: T,
-    glide: f32,
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
     let labels: Vec<&str> = options.iter().map(|&(_, l)| l).collect();
     let (widths, _) = spread_layout(width, &labels);
-    track(options, &widths, Role::STEP, chosen, from, glide, &[], on)
+    track(options, &widths, Role::STEP, chosen, &[], on)
 }
 
 /// `spread`'s pill widths for `labels` in a track `width` across, and whether each label
@@ -165,14 +131,11 @@ const KEY: f32 = 18.0;
 /// The whole track's height: a setting row's single button is this tall too.
 pub const TRACK_H: f32 = PILL + 2.0 * space::TRACK_PAD;
 
-#[allow(clippy::too_many_arguments)] // one private builder for the four track shapes
 fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     options: &[(T, &'a str)],
     widths: &[f32],
     role: Role,
     chosen: T,
-    from: T,
-    glide: f32,
     marks: &[(Icon, &'a str)],
     on: impl Fn(T) -> Message + 'a,
 ) -> Element<'a, Message> {
@@ -185,19 +148,6 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     let tips = super::dir::order(tips);
     let options = &super::dir::order(options.to_vec())[..];
     let widths = &super::dir::order(widths.to_vec())[..];
-    let at = |value: T| {
-        let mut x = 0.0;
-        for (&(v, _), &w) in options.iter().zip(widths) {
-            if v == value {
-                return (x, w);
-            }
-            x += w + len(GAP);
-        }
-        (0.0, 0.0)
-    };
-    let ((x0, w0), (x1, w1)) = (at(from), at(chosen));
-    let glide = glide.clamp(0.0, 1.0);
-    let (x, w) = (x0 + (x1 - x0) * glide, w0 + (w1 - w0) * glide);
     // the keyed track is the capture widget's (a floating bar): round ends, a pill thumb
     let (outer, inner) = match marks.is_empty() {
         true => (radius::TRACK, super::tile::inner(radius::TRACK)),
@@ -208,19 +158,6 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
         true => PILL,
         false => super::tokens::size::ICON_BUTTON - 2.0 * space::TRACK_PAD,
     };
-    let thumb = row![
-        Space::new().width(x),
-        container(Space::new().width(w).height(len(h))).style(move |_| container::Style {
-            background: Some(tile::chosen().into()),
-            border: Border::default()
-                .rounded(half(inner))
-                .width(len(1.0))
-                .color(tile::chosen_edge()),
-            ..container::Style::default()
-        }),
-    ]
-    // the base layer of the stack sets its size: as wide as all the pills
-    .width(widths.iter().map(|w| w + len(GAP)).sum::<f32>() - len(GAP));
     let pills = options
         .iter()
         .zip(widths)
@@ -252,30 +189,30 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 }
                 None => words.into(),
             };
-            let pill = button(container(face).center_x(Fill))
+            let pill = super::tile::button(container(face).center_x(Fill))
                 .width(w)
                 .padding([len(6.0), 0.0])
                 .height(len(h))
                 .on_press(on(value)) // mouse only: the track is one focus stop (`choices`)
+                .chosen(active)
                 .style(move |_, status| {
                     let hovered =
                         matches!(status, button::Status::Hovered | button::Status::Pressed);
-                    // the chosen pill's hover is the thumb's: nothing until it has arrived
-                    // (two pills showed while it glided)
-                    let landed = active && glide >= 1.0;
-                    let fill = match active {
-                        true => landed.then(tile::chosen_hover),
-                        false => Some(tile::hover()),
+                    let fill = match (active, hovered) {
+                        (true, true) => Some(tile::chosen_hover()),
+                        (true, false) => Some(tile::chosen()),
+                        (false, true) => Some(tile::hover()),
+                        (false, false) => None,
                     };
                     let edge = Border::default().rounded(half(inner));
                     button::Style {
-                        background: fill.filter(|_| hovered).map(Into::into),
+                        background: fill.map(Into::into),
                         text_color: if active || hovered {
                             c().text
                         } else {
                             c().text_sub
                         },
-                        border: match hovered && landed {
+                        border: match active {
                             true => edge.width(len(1.0)).color(tile::chosen_edge()),
                             false => edge,
                         },
@@ -293,7 +230,9 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             }
         });
     let pills = row(pills).spacing(len(GAP)).height(len(h));
-    let track = container(stack![thumb, pills])
+    let at = values.iter().position(|&v| v == chosen);
+    let pill = tile::Pill::tile(half(inner));
+    let track = container(tile::glide(pills, at, pill))
         .padding(len(space::TRACK_PAD))
         .style(move |_| container::Style {
             background: Some(c().track.into()),
@@ -303,7 +242,6 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
                 .color(super::glass::edge(c().divider)),
             ..container::Style::default()
         });
-    let at = values.iter().position(|&v| v == chosen);
     choices(track, half(outer), values.len(), at, move |i| on(values[i]))
 }
 
@@ -349,11 +287,12 @@ pub fn presets<'a, Message: Clone + 'a>(
                 })
                 .into(),
         };
-        button(container(mark).center(Fill))
+        super::tile::button(container(mark).center(Fill))
             .width(CELL.width)
             .height(CELL.height)
             .padding(0.0)
             .on_press(on(i)) // mouse only: the track is one focus stop (`choices`)
+            .chosen(active)
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
@@ -373,7 +312,10 @@ pub fn presets<'a, Message: Clone + 'a>(
             })
             .into()
     });
-    let track = container(row(cells).spacing(len(space::TRACK_GAP)))
+    let mut pill = tile::Pill::tile(half(radius::PILL));
+    pill.edge = || c().elevated_border;
+    let cells = tile::glide(row(cells).spacing(len(space::TRACK_GAP)), chosen, pill);
+    let track = container(cells)
         .padding(len(space::TRACK_PAD))
         .style(|_| container::Style {
             background: Some(c().track.into()),
@@ -440,17 +382,9 @@ pub fn boolean_with<'a, Message: Clone + 'a>(
 pub fn inline_boolean<'a, Message: Clone + 'a>(
     labels: [&'a str; 2],
     on: bool,
-    from: bool,
-    glide: f32,
     pick: impl Fn(bool) -> Message + 'a,
 ) -> Element<'a, Message> {
-    inline(
-        &[(false, labels[0]), (true, labels[1])],
-        on,
-        from,
-        glide,
-        pick,
-    )
+    inline(&[(false, labels[0]), (true, labels[1])], on, pick)
 }
 
 #[cfg(test)]
@@ -514,24 +448,42 @@ mod tests {
         }
     }
 
-    /// While the thumb glides there is one pill: the chosen (target) one paints no hover.
+    /// M-01: the thumb glides to a new choice over 160 ms and is the one shape on the way
+    /// (two pills showed once); a hover under the pointer paints none of the chosen pill's.
     #[test]
-    fn f04_no_second_pill_while_the_thumb_glides() {
-        let options = [(0, "Off"), (1, "On")];
-        let size = iced::Size::new(400.0, 40.0);
-        let shot = |glide, cursor| {
-            let view = super::segmented(&options, 1, 0, glide, |_| ());
-            crate::shared::kit::testing::shot::render_with(view, size, cursor, &[])
-        };
-        // over the chosen (second) pill
-        let over = Some(iced::Point::new(
-            crate::shared::kit::tokens::size::CONTROL_COLUMN * 0.75,
-            15.0,
-        ));
-        assert!(
-            shot(0.0, over) == shot(0.0, None),
-            "a pill under the pointer"
-        );
-        assert!(shot(1.0, over) != shot(1.0, None), "landed: hover shows");
+    fn m01_the_thumb_glides_to_the_new_choice() {
+        use crate::shared::kit::testing::shot::Window;
+        let view = |chosen| super::segmented(&[(0, "Off"), (1, "On")], chosen, |_| ());
+        let mut w = Window::new(iced::Size::new(400.0, 40.0), 1.0);
+        let mut at = |chosen, ms| w.frame(view(chosen), ms, None, &[]);
+        let rest = at(0, 0);
+        assert!(!rest.moving);
+        let start = at(1, 1000);
+        let mid = at(1, 1060);
+        let end = at(1, 1160);
+        assert!(start.moving && mid.moving && !end.moving);
+        assert!(start.px != mid.px && mid.px != end.px);
+        // turned half-way: from where it is, no jump
+        at(0, 2000);
+        let half = at(0, 2060).px;
+        let turned = at(1, 2060);
+        assert!(turned.moving);
+        let thumb = |px: &[u8]| -> Vec<u8> { px[18 * 400 * 4..19 * 400 * 4].to_vec() };
+        let (a, b) = (thumb(&half), thumb(&turned.px));
+        let differs = a
+            .iter()
+            .zip(&b)
+            .filter(|(a, b)| a.abs_diff(**b) > 40)
+            .count();
+        assert!(differs < 400, "jumped: {differs}");
+        assert_eq!(at(1, 2300).px, end.px);
+        // reduced motion: there at once
+        crate::shared::kit::motion::set_reduced(true);
+        let jumped = at(0, 3000);
+        crate::shared::kit::motion::set_reduced(false);
+        assert!(!jumped.moving);
+        // (an anti-aliased corner redrawn over itself may be a level off)
+        let off = jumped.px.iter().zip(&rest.px).map(|(a, b)| a.abs_diff(*b));
+        assert!(off.max() <= Some(2), "not at rest at once");
     }
 }

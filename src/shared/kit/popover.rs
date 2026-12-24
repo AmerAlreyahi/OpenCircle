@@ -86,6 +86,7 @@ pub fn over_bare<'a, Message: Clone + 'a>(
     offset: Padding,
     close: Message,
 ) -> Element<'a, Message> {
+    let content = super::motion::appear(content, 0, super::motion::MENU_OPEN);
     over_with(base, content, corner, offset, close, false)
 }
 

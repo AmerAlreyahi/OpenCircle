@@ -211,7 +211,7 @@ pub fn logo<'a, Message: Clone + 'a>(
     use iced::widget::{button, container, image};
     let picture = image(logo).width(len(16.0)).height(len(16.0));
     super::focus::press(
-        button(container(picture).center(len(20.0)))
+        super::tile::button(container(picture).center(len(20.0)))
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {
@@ -249,7 +249,7 @@ pub fn badge_ready<'a, Message: Clone + 'a>(
     .spacing(len(4.0))
     .align_y(iced::Center);
     super::focus::press(
-        button(line)
+        super::tile::button(line)
             .padding([len(3.0), len(8.0)])
             .style(move |_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
@@ -292,7 +292,7 @@ pub fn toggle<'a, Message: Clone + 'a>(
     };
     let glyph = super::icon::icon(glyph, super::tokens::size::ICON_SMALL).color(colour);
     super::focus::press(
-        button(container(glyph).center(len(20.0)))
+        super::tile::button(container(glyph).center(len(20.0)))
             .padding(0.0)
             .style(move |_, status| button::Style {
                 background: match status {

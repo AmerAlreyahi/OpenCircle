@@ -4295,7 +4295,7 @@ fn a_picture_at_100_percent_draws_pixel_for_pixel() {
 /// frame clock runs only while it does); with motion off it is simply there.
 #[test]
 fn menus_popovers_and_dialogs_rise_as_they_open() {
-    use crate::shared::kit::motion::{self, OPEN, RISE};
+    use crate::shared::kit::motion::{self, MENU_OPEN, MENU_RISE};
     motion::set_reduced(false);
     let mut s = studio_on(300, 200);
     s.at_rest = false;
@@ -4307,14 +4307,18 @@ fn menus_popovers_and_dialogs_rise_as_they_open() {
         Msg::OpenPrefs,
     ] {
         let _ = s.update(Msg::Cancel);
-        let _ = s.update(Msg::Frame(std::time::Instant::now() + OPEN * 2));
+        let _ = s.update(Msg::Frame(std::time::Instant::now() + MENU_OPEN * 2));
         let _ = s.update(open.clone());
-        assert!(s.rise() > RISE * 0.9, "{open:?}: starts low: {}", s.rise());
+        assert!(
+            s.rise() > MENU_RISE * 0.9,
+            "{open:?}: starts low: {}",
+            s.rise()
+        );
         assert!(s.moving(), "{open:?}: the clock runs");
         let start = s.rise_from.unwrap();
-        let _ = s.update(Msg::Frame(start + OPEN / 2));
-        assert!(s.rise() > 0.0 && s.rise() < RISE, "{open:?}: half way");
-        let _ = s.update(Msg::Frame(start + OPEN * 2));
+        let _ = s.update(Msg::Frame(start + MENU_OPEN / 2));
+        assert!(s.rise() > 0.0 && s.rise() < MENU_RISE, "{open:?}: half way");
+        let _ = s.update(Msg::Frame(start + MENU_OPEN * 2));
         assert_eq!(s.rise(), 0.0);
         assert!(!s.moving(), "{open:?}: the clock stops");
     }
@@ -5005,4 +5009,30 @@ fn l01_the_studio_menus_are_readable_in_every_language() {
         bad
     });
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// M-01: the Studio rail's chosen square glides to the newly chosen tool, stops, and is
+/// there at once with reduced motion.
+#[test]
+fn m01_the_studio_tool_square_glides() {
+    use crate::shared::kit::motion;
+    use crate::shared::kit::testing::shot::Window;
+    motion::set_reduced(false);
+    let mut s = studio_on(300, 200);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Select)));
+    let mut w = Window::new(Size::new(1280.0, 800.0), 1.0);
+    let view =
+        |s: &Studio, w: &mut Window, ms| w.frame(super::view::view(s, &[], false), ms, None, &[]);
+    assert!(!view(&s, &mut w, 0).moving);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Blur)));
+    let start = view(&s, &mut w, 1000);
+    let mid = view(&s, &mut w, 1060);
+    let end = view(&s, &mut w, 1160);
+    assert!(start.moving && mid.moving && !end.moving);
+    assert!(start.px != mid.px && mid.px != end.px);
+    motion::set_reduced(true);
+    let _ = s.update(Msg::Editor(Message::Tool(Tool::Pen)));
+    let jumped = view(&s, &mut w, 2000);
+    motion::set_reduced(false);
+    assert!(!jumped.moving);
 }

@@ -322,6 +322,7 @@ fn long(height: u32, full: bool) -> App {
 }
 
 fn shoot(name: &str, app: &mut App) -> Result<(), String> {
+    let _still = crate::shared::kit::testing::shot::still();
     let drawn = frames(app, 1, true, |_, _, _| {});
     let rgba = &drawn[0].rgba;
     if let Some(dir) = std::env::var_os("OPENCIRCLE_RENDER_DIR") {

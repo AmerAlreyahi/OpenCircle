@@ -279,7 +279,8 @@ impl Menu {
                 edit.clone(),
             ));
             rows.push(floating_item(t!(gl_edit), false, None, false, false, edit));
-            floating_menu_width(MENU_W, rows)
+            let menu = floating_menu_width(MENU_W, rows);
+            crate::shared::kit::motion::appear(menu, 0, crate::shared::kit::motion::MENU_OPEN)
         })
     }
 }

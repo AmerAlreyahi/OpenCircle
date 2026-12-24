@@ -34,7 +34,7 @@ use crate::shared::config::{
 };
 use crate::shared::history::{Counts, Kind};
 use crate::shared::kit::header::Caption;
-use crate::shared::kit::motion::{self, Curve};
+use crate::shared::kit::motion::{self, Curve, Shown};
 use crate::shared::kit::nav_card;
 use crate::shared::kit::themes::THEMES;
 use crate::shared::kit::tokens::settings;
@@ -703,6 +703,12 @@ pub struct State {
     pub(super) asking_close: bool,
     /// Settings round 2: the sidebar card shows icons only (Ctrl+B, or its Collapse item).
     pub(super) nav_collapsed: bool,
+    /// The sidebar on its way between wide and icons only (1 = wide), while it moves.
+    pub(super) nav: Option<Shown>,
+    /// The search card unfolding, or folding back, while it moves.
+    pub(super) unfold: Option<Shown>,
+    /// The search just closed: its card folds back into the field.
+    pub(super) folding: Option<super::search::Search>,
     /// Save or Discard answered: the shell closes the window now.
     pub(super) leaving: bool,
     /// Every valid change is written at once (the real window; `State::new`
@@ -714,12 +720,8 @@ pub struct State {
     pub(super) queued_labs: Vec<(Feature, bool)>,
     /// Close was answered with Save: the shell closes once the write lands.
     pub(super) closing: bool,
-    /// The last page change (the page it left, and when): the sidebar's
-    /// highlight glides and the page rises.
+    /// The last page change (the page it left, and when): the page rises.
     pub(super) moved: Option<(Section, Instant)>,
-    /// The last pick in a ported segmented control (its old value, and when):
-    /// its thumb glides.
-    pub(super) picked: Option<(Pick, Instant)>,
     /// When the page's preview clips began playing (`previews`); `None` =
     /// at rest (each on its last frame, or its first with reduced motion).
     pub(super) played: Option<Instant>,
@@ -769,22 +771,6 @@ pub struct State {
     pub(super) models: super::pages::translate::Models,
     /// Translate's Glossary row and the editor behind its Edit button.
     pub(super) glossaries: super::pages::glossaries::Page,
-}
-
-/// A segmented control's value before a pick (`State::thumb`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pick {
-    Default(DefaultAction),
-    Autostart(bool),
-    Update(bool),
-    Lab(Feature, bool),
-    Engine(Engine),
-    SongSource(SongSource),
-    SongHistory(bool),
-    ChatStays(StaysOpen),
-    KeepChats(bool),
-    Select(SelectStyle),
-    Reader(TextReader),
 }
 
 impl fmt::Debug for State {
@@ -1426,13 +1412,15 @@ impl State {
             profile,
             asking_close: false,
             nav_collapsed: false,
+            nav: None,
+            unfold: None,
+            folding: None,
             leaving: false,
             auto: false,
             writing: false,
             queued_labs: Vec::new(),
             closing: false,
             moved: None,
-            picked: None,
             played: None,
             players: Vec::new(),
             stage: Default::default(),
@@ -1925,6 +1913,43 @@ pub(super) fn issue(problems: &[Problem], key: &str) -> Option<String> {
     problems.iter().find(|p| p.key == key).map(Problem::words)
 }
 
+/// Opens the search (if closed): its card unfolds out of the field.
+fn open_search(state: &mut State) {
+    if state.search.is_some() {
+        return;
+    }
+    // (a turn goes from where the card is at the click, not after the index is built)
+    let now = Instant::now();
+    state.search = Some(super::search::Search::open(state));
+    state.folding = None;
+    motion::refresh();
+    match &mut state.unfold {
+        Some(s) => s.open(now),
+        None => {
+            // (a new card: its motion starts once it is ready to draw)
+            let ready = Instant::now();
+            state.unfold = (!motion::reduced()).then(|| Shown::opening(motion::UNFOLD, ready));
+        }
+    }
+}
+
+/// Closes the search: its card folds back.
+fn close_search(state: &mut State) {
+    let Some(search) = state.search.take() else {
+        return;
+    };
+    if motion::reduced() {
+        (state.unfold, state.folding) = (None, None);
+        return;
+    }
+    let now = Instant::now();
+    match &mut state.unfold {
+        Some(s) => s.close(now),
+        None => state.unfold = Some(Shown::closing(motion::UNFOLD, now)),
+    }
+    state.folding = Some(search);
+}
+
 /// Settings search: opens the `at`th hit's page and marks its row (or the choice that
 /// reveals it), scrolling to it.
 /// The empty search's `i`th quick pick: its page, the row marked.
@@ -1932,7 +1957,7 @@ fn open_quick(state: &mut State, i: usize) -> Outcome {
     let Some(pick) = super::search::most_used(state).into_iter().nth(i) else {
         return Outcome::None;
     };
-    state.search = None;
+    close_search(state);
     let out = update(state, Message::Section(pick.section));
     state.marked = Some(pick.mark).filter(|m| !m.is_empty());
     state.marked_at = state.marked.as_ref().map(|_| Instant::now());
@@ -1955,7 +1980,7 @@ fn open_hit(state: &mut State, at: Option<usize>) -> Outcome {
 
 /// Opens the page (and tab) of `hit`, marks its row and scrolls to it.
 pub(super) fn open_entry(state: &mut State, hit: super::search::Entry) -> Outcome {
-    state.search = None;
+    close_search(state);
     let out = update(state, Message::Section(hit.section));
     if let Some(tab) = hit.tab {
         state.set_capture_tab(tab);
@@ -2057,35 +2082,14 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.asking_close = false; // any other action is "keep editing"
         }
     }
-    let picked = match &message {
-        Message::DefaultAction(_) => Some(Pick::Default(state.draft.general.default_action)),
-        Message::Autostart(_) => Some(Pick::Autostart(state.draft.general.autostart)),
-        Message::AutoUpdate(_) => Some(Pick::Update(state.draft.update.auto == Some(true))),
-        Message::Labs(f, _) => Some(Pick::Lab(*f, state.draft.labs.has(*f))),
-        Message::Engine(_) => Some(Pick::Engine(state.draft.translate.engine)),
-        Message::SongSource(_) => Some(Pick::SongSource(state.draft.song.source)),
-        Message::SongHistory(_) => Some(Pick::SongHistory(state.draft.song.history)),
-        Message::ChatStays(_) => Some(Pick::ChatStays(state.draft.chat.stays_open)),
-        Message::KeepChats(_) => Some(Pick::KeepChats(state.draft.chat.keep_history)),
-        Message::SelectStyle(_) => Some(Pick::Select(state.draft.selection.style)),
-        Message::TextReader(_) => Some(Pick::Reader(state.draft.selection.text_reader)),
-        _ => None,
-    };
-    if let Some(p) = picked {
-        state.picked = Some((p, Instant::now()));
-    }
     match message {
         Message::Caption(_) => {}
         Message::SearchOpen => {
-            if state.search.is_none() {
-                state.search = Some(super::search::Search::open(state));
-            }
+            open_search(state);
             return Outcome::Focus(super::search::FIELD);
         }
         Message::SearchInput(q) => {
-            if state.search.is_none() {
-                state.search = Some(super::search::Search::open(state));
-            }
+            open_search(state);
             if let Some(s) = &mut state.search {
                 s.typed(q);
             }
@@ -2095,8 +2099,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 s.step(by);
             }
         }
-        Message::SearchClose => state.search = None,
-        Message::ToggleNav => state.nav_collapsed = !state.nav_collapsed,
+        Message::SearchClose => close_search(state),
+        Message::ToggleNav => state.toggle_nav(),
         Message::QuickPick(i) => return open_quick(state, i),
         Message::SearchGo => {
             let at = state.search.as_ref().map(|s| s.at);
@@ -2623,18 +2627,18 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             {
                 (state.marked, state.marked_at) = (None, None);
             }
-            // the longest of them: the glide (the page rises in `MORPH`)
             if state
                 .moved
-                .is_some_and(|(_, t)| t.elapsed() >= motion::GLIDE)
+                .is_some_and(|(_, t)| t.elapsed() >= motion::PAGE_TURN)
             {
                 state.moved = None;
             }
-            if state
-                .picked
-                .is_some_and(|(_, t)| t.elapsed() >= motion::GLIDE)
-            {
-                state.picked = None;
+            let now = Instant::now();
+            if state.nav.is_some_and(|s| !s.moving(now)) {
+                state.nav = None;
+            }
+            if state.unfold.is_some_and(|s| !s.moving(now)) {
+                (state.unfold, state.folding) = (None, None);
             }
         }
         Message::CloseSave => {
@@ -2989,11 +2993,64 @@ impl State {
     /// Something moves by the clock: a glide, a preview.
     pub fn animating(&self) -> bool {
         self.moved.is_some()
-            || self.picked.is_some()
+            || self.nav.is_some()
+            || self.unfold.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
             || self.marked_at.is_some()
             || (self.sign_in.is_some() && !motion::reduced())
+    }
+
+    /// Ctrl+B / Collapse: the sidebar moves to its other width from where it is.
+    fn toggle_nav(&mut self) {
+        self.nav_collapsed = !self.nav_collapsed;
+        motion::refresh();
+        if motion::reduced() {
+            self.nav = None;
+            return;
+        }
+        let (now, collapsed) = (Instant::now(), self.nav_collapsed);
+        match &mut self.nav {
+            Some(s) if collapsed => s.close(now),
+            Some(s) => s.open(now),
+            None if collapsed => self.nav = Some(Shown::closing(motion::SIDEBAR, now)),
+            None => self.nav = Some(Shown::opening(motion::SIDEBAR, now)),
+        }
+    }
+
+    /// How wide the sidebar is: 1 wide, 0 icons only.
+    pub(super) fn nav_open(&self) -> f32 {
+        let rest = if self.nav_collapsed { 0.0 } else { 1.0 };
+        self.nav.map_or(rest, |s| s.at(Instant::now()))
+    }
+
+    /// How far below its place the page's head is now (it rises after a change).
+    pub(super) fn page_rise(&self) -> f32 {
+        self.moved.map_or(0.0, |(_, t)| {
+            let k = motion::progress(t, Instant::now(), motion::PAGE_TURN, Curve::Standard);
+            motion::PAGE_RISE * (1.0 - k)
+        })
+    }
+
+    /// Tests and timing: the motions under way began `ms` ago.
+    #[cfg(test)]
+    pub fn age(&mut self, ms: u64) {
+        let then = Instant::now() - Duration::from_millis(ms);
+        if let Some((_, t)) = &mut self.moved {
+            *t = then;
+        }
+        if self.nav.is_some() {
+            self.nav = Some(match self.nav_collapsed {
+                true => Shown::closing(motion::SIDEBAR, then),
+                false => Shown::opening(motion::SIDEBAR, then),
+            });
+        }
+        if self.unfold.is_some() {
+            self.unfold = Some(match self.search.is_some() {
+                true => Shown::opening(motion::UNFOLD, then),
+                false => Shown::closing(motion::UNFOLD, then),
+            });
+        }
     }
 
     /// The page's previews playing `clips` (as if downloaded), as if they
@@ -3084,18 +3141,6 @@ impl State {
         }
         let plays = self.players.iter().any(|(_, p)| p.playing());
         self.played = plays.then(Instant::now);
-    }
-
-    /// A ported segmented control's thumb: (where it glides from, how far),
-    /// `old` reading the control's own pick out of the last one.
-    pub(super) fn thumb<T: Copy>(&self, now: T, old: impl Fn(Pick) -> Option<T>) -> (T, f32) {
-        match self.picked.and_then(|(p, t)| Some((old(p)?, t))) {
-            Some((from, t)) => (
-                from,
-                motion::progress(t, Instant::now(), motion::GLIDE, Curve::Standard),
-            ),
-            None => (now, 1.0),
-        }
     }
 }
 

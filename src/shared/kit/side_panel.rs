@@ -20,7 +20,7 @@ pub fn menu_opener<'a, Message: Clone + 'a>(
     hover: Option<Message>,
 ) -> Element<'a, Message> {
     let label = super::text::text(Role::NAV, words);
-    let b = button(container(label).center_y(Fill).padding([0.0, 11.0]))
+    let b = super::tile::button(container(label).center_y(Fill).padding([0.0, 11.0]))
         .height(OPENER_H)
         .padding(0)
         .style(move |_, status| {

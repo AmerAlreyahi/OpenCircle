@@ -5,7 +5,7 @@ use crate::t;
 use iced::Element;
 use iced::widget::{Space, column};
 
-use super::super::state::{Message, Pick, State};
+use super::super::state::{Message, State};
 use crate::features::song::SERVICE;
 use crate::shared::config::SongSource;
 use crate::shared::kit::card::card;
@@ -33,10 +33,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
             field.view().map(Message::SongKey),
         ));
     }
-    let (from, t) = state.thumb(song.source, |p| match p {
-        Pick::SongSource(v) => Some(v),
-        _ => None,
-    });
     rows = rows.push(setting_row::row(
         title(t!(song_listen)),
         match song.source {
@@ -49,8 +45,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
                 (SongSource::Microphone, t!(song_mic)),
             ],
             song.source,
-            from,
-            t,
             Message::SongSource,
         ),
     ));

@@ -239,7 +239,7 @@ fn media_box<'a, Message: Clone + 'a>(
         .into();
     // Rounded "Bigger" button on the clip's top-end corner (top-start in Arabic RTL), no shortcut
     let btn = super::focus::press(
-        iced::widget::button(
+        super::tile::button(
             container(glyph(Icon::Maximize2.glyph(), size::ICON).color(Color::WHITE)).center(Fill),
         )
         .width(settings::PREVIEW_BIGGER_BTN)
@@ -427,7 +427,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         ..container::Style::default()
     });
     let close_btn = super::focus::press(
-        iced::widget::button(
+        super::tile::button(
             container(glyph(Icon::Close.glyph(), 16.0).color(Color::WHITE)).center(Fill),
         )
         .width(settings::PREVIEW_MAX_CLOSE)
@@ -476,7 +476,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     .padding(iced::Padding::from([20.0, 24.0]).bottom(12.0));
 
     let pp_btn = super::focus::press(
-        iced::widget::button(
+        super::tile::button(
             iced::widget::canvas(PlayPauseMark { playing: m.playing })
                 .width(Fill)
                 .height(Fill),
@@ -513,7 +513,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     if let Some((_, _, prev, next, of_text)) = m.pager {
         let nav_btn = |ic: Icon, tip_text: &'a str, msg: Message| {
             let b = super::focus::press(
-                iced::widget::button(
+                super::tile::button(
                     container(glyph(ic.directed().glyph(), 14.0).color(Color::WHITE)).center(Fill),
                 )
                 .width(30.0)

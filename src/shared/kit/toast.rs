@@ -87,7 +87,7 @@ pub fn with_actions<'a, Message: Clone + 'a>(
     let words: Vec<&str> = actions.iter().map(|(a, _)| *a).collect();
     let at = size_with_actions(label, &words);
     let words = actions.into_iter().map(|(action, on_press)| {
-        let word = button(
+        let word = super::tile::button(
             super::text::text(Role::NOTE, action)
                 .font(font(Role::CTA))
                 .line_height(iced::Pixels(len(LINE))),

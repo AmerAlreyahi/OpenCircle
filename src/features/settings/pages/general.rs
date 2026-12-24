@@ -184,8 +184,6 @@ pub(in crate::features::settings) fn touch_size_row(state: &State) -> Element<'_
                 (None, t!(t_auto)),
             ],
             now,
-            now,
-            1.0,
             Message::TouchButtonSize,
         ),
     )
@@ -206,8 +204,6 @@ pub(in crate::features::settings) fn widget_size_row(state: &State) -> Element<'
                 (Xl, t!(g_size_xl)),
             ],
             now,
-            now,
-            1.0,
             Message::WidgetSize,
         ),
     )

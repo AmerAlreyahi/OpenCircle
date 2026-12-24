@@ -120,6 +120,8 @@ fn page(w: u32, h: u32) -> image::Handle {
 /// A dragged glass toolbar redraws only round itself, and what it draws is the frame drawn afresh.
 #[test]
 fn a_dragged_glass_toolbar_leaves_no_trail() {
+    // (the options row at rest: the drag is what is checked)
+    let _still = shot::still();
     glass::set(Some(Pieces::Groups));
     let (w, h) = (1920, 1080);
     let mut app = snipped(page(w, h), (w, h), 1.0);
@@ -641,4 +643,101 @@ fn glass_times() {
             glass::set(None);
         }
     }
+}
+
+/// The pointer on the Snip toolbar's `n`th tool group.
+fn over_tool(app: &App, n: usize) -> Point {
+    let at = app.bar_at();
+    let bar = toolbar::size_for(&app.o.edit.as_ref().unwrap().annotator);
+    // (past the grip and the size chip, a button apart)
+    at + Vector::new(218.0 + 36.0 * n as f32, bar.height / 2.0)
+}
+
+fn overlay_view(app: &App) -> Element<'_, Message> {
+    app.view(app.overlay)
+}
+
+/// `n` frames of the overlay with the pointer on `at` (none: away), the tool changed to
+/// `tool` before the first; and the patches blurred after the first of them.
+fn moving(app: &mut App, n: u32, at: Option<Point>, tool: Option<Tool>) -> (Vec<Drawn>, usize) {
+    let (size, k) = (app.o.screen, app.o.scale);
+    let mut first = 0;
+    let drawn = super::frame_times::drawn(
+        app,
+        size,
+        k,
+        overlay_view,
+        n,
+        false,
+        |app, i, now| {
+            if i == 2 {
+                first = glass::patches_made();
+            }
+            if i == 1
+                && let Some(tool) = tool
+            {
+                let _ = app.on_snip_toolbar(E::Tool(tool));
+            }
+            let _ = app.update(Message::Frame(now));
+        },
+        |i| match at.filter(|_| i > 0) {
+            Some(at) => (iced::mouse::Cursor::Available(at), Vec::new()),
+            None => (iced::mouse::Cursor::Unavailable, Vec::new()),
+        },
+    );
+    (drawn, glass::patches_made() - first)
+}
+
+/// M-01 over glass: a hover fading and the chosen tool gliding blur nothing again. A new
+/// tool's options row (a tray of its own width) is blurred once, and its contents coming in
+/// blur nothing.
+#[test]
+fn m01_motion_over_glass_never_blurs_a_patch_again() {
+    crate::shared::kit::motion::set_reduced(false);
+    glass::set(Some(Pieces::Groups));
+    let (w, h) = (1920, 1080);
+    let mut app = snipped(page(w, h), (w, h), 1.0);
+    let on = over_tool(&app, 2);
+    let (drawn, later) = moving(&mut app, 8, Some(on), None);
+    assert!(
+        drawn.iter().any(|d| !d.damage.is_empty()),
+        "the hover shows"
+    );
+    assert_eq!(later, 0, "hover");
+    let (_, later) = moving(&mut app, 14, None, Some(Tool::Blur));
+    assert_eq!(later, 0, "the glide and the row coming in");
+    glass::set(None);
+}
+
+/// Hover, the tool glide, a panel opening and the options row, over glass, three runs each
+/// (release: `cargo test --release motion_glass_times -- --ignored --nocapture`); target p95
+/// under 8 ms.
+#[test]
+#[ignore = "timing: run by hand, in release"]
+fn motion_glass_times() {
+    crate::shared::kit::motion::set_reduced(false);
+    glass::set(Some(Pieces::Groups));
+    for (w, h, k) in [
+        (1920, 1080, 1.0),
+        (1920, 1080, 2.0),
+        (3440, 1440, 1.0),
+        (3440, 1440, 2.0),
+    ] {
+        for run in 1..=3 {
+            let mut app = snipped(page(w, h), (w, h), k);
+            let screen = app.o.screen;
+            let on = over_tool(&app, 2);
+            let t = moving(&mut app, 7, Some(on), None).0;
+            report(&format!("hover glass #{run}"), screen, k, &t);
+            // (frame 1: the new row's tray blurred once, then the glide and the row coming in)
+            let t = moving(&mut app, 12, None, Some(Tool::Blur)).0;
+            report(&format!("tool first #{run}"), screen, k, &t[..1]);
+            report(&format!("tool glide #{run}"), screen, k, &t[1..]);
+            let _ = app.on_snip_toolbar(E::Menu(Menu::More));
+            let t = moving(&mut app, 11, None, None).0;
+            report(&format!("panel first #{run}"), screen, k, &t[..1]);
+            report(&format!("panel rise #{run}"), screen, k, &t[1..]);
+        }
+    }
+    glass::set(None);
 }

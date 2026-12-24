@@ -209,7 +209,7 @@ pub fn stop<'a, Message: 'a>(
 
 /// A kit button as a stop: the mouse and the keyboard press it alike.
 pub fn press<'a, Message: Clone + 'a>(
-    button: iced::widget::Button<'a, Message>,
+    button: tile::Button<'a, Message>,
     radius: f32,
     on_press: Option<Message>,
 ) -> Stop<'a, Message> {
