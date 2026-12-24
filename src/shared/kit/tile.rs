@@ -31,16 +31,32 @@ pub fn pressed(status: Status) -> bool {
 
 /// The keyboard's fill: the accent at 30 % (a light theme's chosen takes 14 %).
 pub fn focus() -> Color {
+    if super::glass::on() {
+        return super::glass::focus();
+    }
     Color {
         a: 0.30,
         ..c().accent
     }
 }
 
-/// The keyboard's fill on a control filled with `fill` (a call to action), where the accent
-/// would not show: its text colour at [`tint`]'s strength (`focus::shade` draws the same).
+/// What the keyboard lays over a control filled with `fill` (a call to action), where the accent
+/// would not show: its text colour at [`tint`]'s strength; on glass, or under white text, the
+/// other way, for the text would not read (`focus::shade` draws it).
+pub fn focus_over(fill: Color) -> Color {
+    let ink = super::themes::on(fill);
+    let (a, ink) = match ink == Color::WHITE {
+        true => (0.25, Color::BLACK),
+        false if super::glass::on() => (0.25, Color::WHITE),
+        false => (tint().a, ink),
+    };
+    Color { a, ..ink }
+}
+
+/// `fill` with [`focus_over`] on it.
 pub fn focus_on(fill: Color) -> Color {
-    mix(fill, super::themes::on(fill), tint().a)
+    let over = focus_over(fill);
+    mix(fill, Color { a: 1.0, ..over }, over.a)
 }
 
 /// A still, quiet tint (chips, tracks, badges): not a state.

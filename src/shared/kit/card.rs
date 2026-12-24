@@ -231,7 +231,11 @@ pub fn chat<'a, Message: Clone + 'a>(chat: Chat<'a, Message>) -> Element<'a, Mes
         let hot = matches!(s, button::Status::Hovered | button::Status::Pressed);
         button::Style {
             background: hot.then(|| faded(fixed::DANGER, 0.2).into()),
-            text_color: if hot { fixed::DANGER } else { c().text_muted },
+            text_color: if hot {
+                super::glass::danger()
+            } else {
+                c().text_muted
+            },
             border: Border::default().rounded(4),
             ..button::Style::default()
         }

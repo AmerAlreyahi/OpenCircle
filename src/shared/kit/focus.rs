@@ -145,8 +145,7 @@ impl operation::Focusable for State {
 /// The soft background over `bounds` (a control of corner `radius`), while
 /// the keyboard leads: `tile::focus` (the overlay bar's Tab focus looks the
 /// same). On a control filled with a colour (`Stop::on_fill`: a call to
-/// action) the accent would not show: its text colour at `accent_soft`'s
-/// strength instead.
+/// action) the accent would not show: `tile::focus_over` instead.
 pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced::Color>) {
     use iced::advanced::Renderer as _;
     if !keyboard() {
@@ -159,10 +158,7 @@ pub fn shade(renderer: &mut R, bounds: Rectangle, radius: f32, fill: Option<iced
             ..renderer::Quad::default()
         },
         match fill {
-            Some(f) => iced::Color {
-                a: tile::tint().a,
-                ..super::themes::on(f)
-            },
+            Some(f) => tile::focus_over(f),
             None => tile::focus(),
         },
     );

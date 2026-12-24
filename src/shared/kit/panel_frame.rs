@@ -13,7 +13,7 @@ use iced::widget::{Space, column, container, mouse_area, opaque, pin, stack};
 use iced::{Border, Center, Element, Fill, Length, Point, Rectangle, Size, Vector, mouse};
 
 use super::icon::{Icon, icon};
-use super::surface::{Material, surface};
+use super::surface::{Material, hanging, surface};
 use super::text::text;
 use super::themes::c;
 use super::tokens::Role;
@@ -290,9 +290,9 @@ pub struct Header<'a> {
 /// its end (the AI chat's "+ New"; there is no close button: Esc or a click
 /// outside closes it), `body`, and
 /// `footer` 18 px under it (`.as-actions`). The inner edge resizes it: its
-/// grip shows while `hover`; a double-click there resets the card. Solid and
-/// without a shadow (glass joins with the GPU renderer). Presses never reach
-/// the canvas below.
+/// grip shows while `hover`; a double-click there resets the card. Over
+/// our own picture it is glass (`glass`), elsewhere solid and without a
+/// shadow. Presses never reach the canvas below.
 #[allow(clippy::too_many_arguments)]
 pub fn chat_frame<'a, Message: Clone + 'a>(
     header: Header<'a>,
@@ -349,7 +349,8 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
         true => Material::TrayHeld,
         false => Material::Tray,
     };
-    let card = surface(material, CARD_RADIUS, parts)
+    let card = hanging(material, CARD_RADIUS, parts)
+        .reading()
         .padding(PAD)
         .width(at.width)
         .height(at.height);
@@ -408,7 +409,9 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
         .width(at.width)
         .height(at.height);
     let layers = container(layers).width(at.width).height(at.height);
-    pin(layers.clip(true)).position(at.position()).into()
+    // (glass lets its soft shadow out)
+    let layers = layers.clip(own || !super::glass::wanted());
+    pin(layers).position(at.position()).into()
 }
 
 /// The slide-over drawer on the card at `at` (the AI chat's "Workspace"): the
@@ -422,7 +425,8 @@ pub fn drawer<'a, Message: 'a>(
         drawer_room(at) + 2.0 * DRAWER_PAD,
         (at.height - 2.0 * DRAWER_INSET).max(0.0),
     );
-    let panel = surface(Material::Tray, CARD_RADIUS, content)
+    let panel = hanging(Material::Tray, CARD_RADIUS, content)
+        .reading()
         .padding(DRAWER_PAD)
         .width(size.width)
         .height(size.height);

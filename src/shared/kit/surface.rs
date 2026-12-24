@@ -100,6 +100,9 @@ fn corners<'a, Message: 'a>(
             }
             _ => (fill, edge),
         };
+        if (fill.a, edge.a) == (0.0, 0.0) {
+            return container::Style::default(); // (glass: a clear shape is not free to draw)
+        }
         container::Style {
             background: Some(fill.into()),
             border: Border::default()
@@ -146,9 +149,16 @@ pub fn centred_pad_y(bar_h: f32, inner: f32) -> f32 {
 pub struct Tray<'a, Message> {
     body: Container<'a, Message>,
     corners: [f32; 4],
+    reading: bool,
 }
 
 impl<'a, Message: 'a> Tray<'a, Message> {
+    /// Long text lies on it: a thicker glass.
+    pub fn reading(mut self) -> Self {
+        self.reading = true;
+        self
+    }
+
     pub fn padding(mut self, padding: impl Into<iced::Padding>) -> Self {
         self.body = self.body.padding(padding);
         self
@@ -198,7 +208,7 @@ impl<'a, Message: 'a> Tray<'a, Message> {
 
 impl<'a, Message: 'a> From<Tray<'a, Message>> for Element<'a, Message> {
     fn from(tray: Tray<'a, Message>) -> Self {
-        glass::tray(tray.body.into(), rounded(tray.corners))
+        glass::tray(tray.body.into(), rounded(tray.corners), tray.reading)
     }
 }
 
@@ -223,6 +233,7 @@ pub fn tray<'a, Message: 'a>(
     Tray {
         body: corners(material, c, content),
         corners: c,
+        reading: false,
     }
 }
 
@@ -236,6 +247,7 @@ pub fn hanging<'a, Message: 'a>(
     Tray {
         body: surface(material, radius, content),
         corners: [radius; 4],
+        reading: false,
     }
 }
 

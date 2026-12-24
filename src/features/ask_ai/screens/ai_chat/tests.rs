@@ -187,6 +187,36 @@ fn api_chat() -> AiChat {
     panel
 }
 
+/// A chat with a long answer (every kind of Markdown, a link) and a follow-up still streaming.
+pub(crate) fn long_chat(ar: bool) -> AiChat {
+    let mut panel = api_chat();
+    let (question, answer, next, more) = match ar {
+        false => (
+            "What does this page say?",
+            "It is a page of **field notes** about a kingfisher.\n\n- It waits on the same branch \
+             every morning\n- Most visits end with `nothing` but a blue line\n\nThe three colours \
+             are samples; [the full article](https://example.org) names them. Sit low, stay still \
+             and let the river get used to you.\n\n```rust\nfn wait() {}\n```\n",
+            "When is the light best?",
+            "By noon it is too hard for photographs. The best hour is the first one, when",
+        ),
+        true => (
+            "ماذا تقول هذه الصفحة؟",
+            "هي صفحة **ملاحظات ميدانية** عن طائر الرفراف.\n\n- ينتظر على الغصن نفسه كل صباح\n- \
+             معظم الزيارات تنتهي بخط أزرق\n\nالألوان الثلاثة عينات، و[المقال الكامل]\
+             (https://example.org) يسميها. اجلس منخفضا وابق ساكنا.\n",
+            "متى يكون الضوء أفضل؟",
+            "عند الظهر يكون قاسيا على الصور. أفضل ساعة هي الأولى،",
+        ),
+    };
+    ask(&mut panel, question);
+    let _ = panel.update(Msg::Delta(answer.into()));
+    let _ = panel.update(Msg::Answered(Ok(())));
+    ask(&mut panel, next);
+    let _ = panel.update(Msg::Delta(more.into()));
+    panel
+}
+
 fn ask(panel: &mut AiChat, question: &str) {
     let _ = panel.update(Msg::Edit(text_editor::Action::SelectAll));
     let _ = panel.update(typed(question));

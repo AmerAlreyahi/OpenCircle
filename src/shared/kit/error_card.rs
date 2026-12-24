@@ -147,7 +147,7 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
             .padding([len(6.0), len(8.0)])
             .width(Fill)
             .style(|_| container::Style {
-                background: Some(c().track.into()),
+                background: Some(super::glass::well(c().track).into()),
                 border: Border::default().rounded(half(radius::TRACK)),
                 ..container::Style::default()
             }),
@@ -159,11 +159,11 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
         .padding(len(PAD))
         .width(Fill)
         .style(|_| container::Style {
-            background: Some(c().card_idle.into()),
+            background: Some(super::glass::well(c().card_idle).into()),
             border: Border::default()
                 .rounded(half(radius::CARD))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(super::glass::edge(c().divider)),
             ..container::Style::default()
         })
         .into()

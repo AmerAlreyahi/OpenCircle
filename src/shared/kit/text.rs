@@ -375,7 +375,7 @@ pub fn accent<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
 
 /// `s` in `role`, in `DANGER` (what is wrong with a value).
 pub fn error<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
-    text(role, s).color(super::tokens::fixed::DANGER)
+    text(role, s).color(super::glass::danger())
 }
 
 /// A line of text is this many times its font size tall wherever its box

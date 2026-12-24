@@ -793,6 +793,16 @@ fn explain_streams_into_the_card() {
 const EXPLANATION: &str = "**Inventory** means the *stock* of goods.\n\n- in a shop: items on shelves\n- in a game: your `bag`\n\nSee [the docs](https://example.com/inventory).";
 
 /// Streams `answer` into the open word card, as Explain's thread does.
+/// A page with a word tapped and explained.
+pub(crate) fn word_card() -> Session {
+    let mut word = session(true);
+    let blocks = vec![block("Inventory", "المخزون", [0.0, 0.0, 100.0, 40.0])];
+    let _ = word.update(shown(blocks));
+    word.click(Point::new(50.0, 20.0));
+    explained(&mut word, EXPLANATION);
+    word
+}
+
 fn explained(s: &mut Session, answer: &str) {
     let card = s.card.as_mut().unwrap();
     card.chat
@@ -1046,8 +1056,8 @@ fn every_translate_state_matches_its_golden_image() {
     });
 }
 
-/// Over the frozen screen, with glass on: a prompt is glass as the pill is, the word card a solid
-/// panel in the theme's own colours; the page never shows sharp through either (G-02).
+/// Over the frozen screen, with glass on: a prompt and the word card are glass as the pill
+/// is; the page never shows sharp through either (G-02).
 #[test]
 fn no_card_lets_the_page_through_on_glass() {
     use crate::shared::kit::glass::{self, Backdrop, Pieces};
@@ -1064,11 +1074,7 @@ fn no_card_lets_the_page_through_on_glass() {
         glass::set(Some(Pieces::Groups));
         let mut asks = session(true);
         asks.phase = Phase::Consent(Some((en_ar(), 117_600_822)));
-        let mut word = session(true);
-        let blocks = vec![block("Inventory", "المخزون", [0.0, 0.0, 100.0, 40.0])];
-        let _ = word.update(shown(blocks));
-        word.click(Point::new(50.0, 20.0));
-        explained(&mut word, EXPLANATION);
+        let word = word_card();
         for (name, s) in [("consent", &asks), ("word", &word)] {
             let view = || -> iced::Element<'_, Msg> {
                 let under = Backdrop {

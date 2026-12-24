@@ -102,7 +102,7 @@ pub fn pill<'a, Message: 'a>(
         border: Border::default()
             .rounded(radius::FULL)
             .width(1)
-            .color(c().divider),
+            .color(super::glass::edge(c().divider)),
         ..container::Style::default()
     })
     .into()
@@ -164,7 +164,7 @@ fn marked<'a, Message: 'a>(
         border: Border::default()
             .rounded(radius::FULL)
             .width(1)
-            .color(c().divider),
+            .color(super::glass::edge(c().divider)),
         ..container::Style::default()
     })
     .into()
@@ -279,7 +279,7 @@ pub fn action<'a, Message: Clone + 'a>(label: String, on_press: Message) -> Elem
                 border: Border::default()
                     .rounded(radius::FULL)
                     .width(1)
-                    .color(c().divider),
+                    .color(super::glass::edge(c().divider)),
                 ..button::Style::default()
             }),
         radius::FULL,

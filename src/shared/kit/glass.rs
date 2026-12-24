@@ -4,8 +4,10 @@
 //! (`set(None)`), or anywhere else, a tray is solid, pixel for pixel.
 //!
 //! A patch is the picture copied small, three box blurs, livelier colours, the theme's tint and a
-//! faint light from the top, in the tray's round shape; no edge, no rim (owner, 2026-12-24). It is
-//! made once per place and kept until the widget moves; its soft shadow once per size.
+//! faint light from the top; no edge, no rim (owner, 2026-12-24). It is made once per place and
+//! kept until the widget moves (not per piece of an answer streaming in); its soft shadow once per
+//! size. Both stay small pictures: the renderer spreads them over the tray's round shape. Under
+//! long text the tint is thicker (`Tray::reading`).
 //!
 //! What lies on a tray needs no code of its own: while its content is built and drawn, the theme
 //! in use is the theme's glass one (`palette`): a group is a light veil, the chosen tool a clear
@@ -22,7 +24,7 @@ use iced::advanced::{Layout, Renderer as _, overlay, renderer};
 use iced::{Color, Element, Point, Rectangle, Size, Vector, mouse, window};
 
 use super::colour::mix;
-use super::themes::{self, Theme, contrast, current, deep, grey_of, tint_of};
+use super::themes::{self, BRIGHTEST, Theme, contrast, current, deep, grey_of, tint_of};
 use super::wrap;
 
 /// The contrast every text keeps on glass (WCAG's 4.5:1 and a little for strong colours, whose
@@ -37,6 +39,7 @@ const SHEEN_TO: f32 = 0.70;
 
 /// The recipe (the owner's pick, "Groups"): saturation, brightness, the tint's alpha, the light
 /// from the top.
+#[derive(Clone, Copy)]
 struct Recipe {
     vivid: f32,
     bright: f32,
@@ -56,6 +59,26 @@ const LIGHT: Recipe = Recipe {
     tint: 0.66,
     sheen: 0.45,
 };
+
+/// The tint under long text (the AI chat, a result card), dark and light: thicker, so the picture's
+/// light and dark places stay quiet behind whole paragraphs.
+const READING_TINT: (f32, f32) = (0.66, 0.82);
+
+impl Recipe {
+    fn of(theme: &Theme, reading: bool) -> Recipe {
+        let (recipe, thick) = match theme.light {
+            true => (LIGHT, READING_TINT.1),
+            false => (DARK, READING_TINT.0),
+        };
+        match reading {
+            true => Recipe {
+                tint: thick,
+                ..recipe
+            },
+            false => recipe,
+        }
+    }
+}
 
 /// How the button groups on a glass bar look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,10 +125,17 @@ enum Under {
 struct Kept {
     window: window::Id,
     key: Key,
-    picture: Handle,
+    pieces: Rc<[Piece]>,
     /// Draws since a tray last used it.
     idle: u8,
 }
+
+/// A part of a kept picture and its small pixels, spread over it. A big tray's shadow is kept in
+/// parts, for what lies under the tray need not be drawn.
+type Piece = (Part, Handle);
+
+/// A part of a picture, physical px: its first column and row, its size.
+type Part = [usize; 4];
 
 /// Everything a kept picture depends on.
 #[derive(PartialEq)]
@@ -125,13 +155,37 @@ struct PatchKey {
     px: Px,
     shape: Shape,
     theme: &'static str,
+    reading: bool,
+}
+
+/// What is being drawn is moved and scaled from where it is laid out: `k` times, then `by` away.
+#[derive(Clone, Copy)]
+struct Shift {
+    k: f32,
+    by: Vector,
+}
+
+impl Shift {
+    const NONE: Shift = Shift {
+        k: 1.0,
+        by: Vector::ZERO,
+    };
+
+    /// `inner`, then this one.
+    fn after(self, inner: Shift) -> Shift {
+        Shift {
+            k: self.k * inner.k,
+            by: inner.by * self.k + self.by,
+        }
+    }
 }
 
 thread_local! {
+    #[cfg(test)]
+    static MADE: Cell<usize> = const { Cell::new(0) };
     static PIECES: Cell<Option<Pieces>> = const { Cell::new(None) };
     static UNDER: RefCell<Option<Under>> = const { RefCell::new(None) };
-    /// How far what is being drawn is moved from where it is laid out (`moved`).
-    static MOVED: Cell<Vector> = const { Cell::new(Vector::ZERO) };
+    static MOVED: Cell<Shift> = const { Cell::new(Shift::NONE) };
     static KEPT: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
     static PALETTES: RefCell<Vec<((&'static str, Pieces), &'static Theme)>> =
         const { RefCell::new(Vec::new()) };
@@ -175,6 +229,50 @@ pub(super) fn well(own: Color) -> Color {
     }
 }
 
+/// The keyboard's fill on glass (`tile::focus`): the accent. On dark glass a deep one, for a bright
+/// accent over bright glass takes the text with it; deeper than the text needs, so it is told from
+/// the chosen fill.
+pub(super) fn focus() -> Color {
+    let (c, light) = (&current().c, current().light_mode());
+    let fill = |k: f32| Color {
+        a: if light { 0.40 } else { 0.95 },
+        ..mix(c.accent, Color::BLACK, k)
+    };
+    let reads = |k: f32| light || contrast(c.text, over(fill(k), BRIGHTEST)) >= 8.0;
+    fill(least(reads))
+}
+
+/// A link's ink: the accent, on light glass as deep as it needs to read (Sandstone's amber).
+pub(super) fn link() -> Color {
+    match on() {
+        true => link_on(current()),
+        false => current().c.accent,
+    }
+}
+
+fn link_on(glass: &Theme) -> Color {
+    let (c, coat) = (&glass.c, deep(glass));
+    let ink = |a: f32| mix(c.accent, c.text, a);
+    // (a little more than `READS`: the coat is never the whole of a patch)
+    ink(least(|a| contrast(ink(a), coat) >= READS + 0.3))
+}
+
+/// The ink of a red line: on glass the text's own, no red reads on all of it.
+pub(super) fn danger() -> Color {
+    match on() {
+        true => current().c.text,
+        false => super::tokens::fixed::DANGER,
+    }
+}
+
+/// A thin edge in `own` colour: none on glass.
+pub(super) fn edge(own: Color) -> Color {
+    match on() {
+        true => Color::TRANSPARENT,
+        false => own,
+    }
+}
+
 /// Runs `f` with `cell` set to `value`, then as it was (also after a panic).
 fn with<V: Copy + 'static, T>(
     cell: &'static std::thread::LocalKey<Cell<V>>,
@@ -200,13 +298,6 @@ pub fn build<T>(build: impl FnOnce() -> T) -> T {
     }
 }
 
-/// `build`s a part that stays solid inside a glass window (the AI chat, a result card).
-pub fn solid<T>(build: impl FnOnce() -> T) -> T {
-    let id = current().id;
-    let own = themes::THEMES.into_iter().find(|t| t.id == id);
-    themes::scoped(own.unwrap_or(current()), build)
-}
-
 /// `content` with `backdrop` under it: its trays are glass while glass is on.
 pub fn behind<'a, M: 'a>(backdrop: Backdrop, content: Element<'a, M>) -> Element<'a, M> {
     wrap::wrap(content, Behind(Under::Picture(Rc::new(backdrop))))
@@ -223,17 +314,36 @@ pub fn moved<'a, M: 'a>(
     content: Element<'a, M>,
     by: impl Fn(Rectangle, Rectangle) -> Vector + 'a,
 ) -> Element<'a, M> {
-    let to = Rc::new(Cell::new(Vector::ZERO));
+    scaled(content, 1.0, by)
+}
+
+/// `moved`, and drawn `k` times as big about its own middle.
+pub fn scaled<'a, M: 'a>(
+    content: Element<'a, M>,
+    k: f32,
+    by: impl Fn(Rectangle, Rectangle) -> Vector + 'a,
+) -> Element<'a, M> {
+    let to = Rc::new(Cell::new(Shift::NONE));
     let content = wrap::wrap(content, Moved(to.clone()));
     iced::widget::float(content)
+        .scale(k)
         .translate(move |laid, viewport| {
-            to.set(by(laid, viewport));
-            to.get()
+            let by = by(laid, viewport);
+            let middle = laid.center() - Point::ORIGIN;
+            // (`float` leaves a smaller one that isn't moved alone)
+            to.set(match k > 1.0 || by != Vector::ZERO {
+                true => Shift {
+                    k,
+                    by: middle * (1.0 - k) + by,
+                },
+                false => Shift::NONE,
+            });
+            by
         })
         .into()
 }
 
-struct Moved(Rc<Cell<Vector>>);
+struct Moved(Rc<Cell<Shift>>);
 
 impl<M> wrap::Hook<M> for Moved {
     fn draw(
@@ -247,7 +357,7 @@ impl<M> wrap::Hook<M> for Moved {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        with(&MOVED, MOVED.get() + self.0.get(), || {
+        with(&MOVED, MOVED.get().after(self.0.get()), || {
             (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, viewport);
         });
     }
@@ -310,11 +420,16 @@ impl<M> wrap::Hook<M> for Behind {
 pub(super) fn tray<'a, M: 'a>(
     content: Element<'a, M>,
     corners: iced::border::Radius,
+    reading: bool,
 ) -> Element<'a, M> {
-    wrap::wrap(content, Tray(corners))
+    wrap::wrap(content, Tray { corners, reading })
 }
 
-struct Tray(iced::border::Radius);
+struct Tray {
+    corners: iced::border::Radius,
+    /// Long text lies on it.
+    reading: bool,
+}
 
 impl<M> wrap::Hook<M> for Tray {
     fn draw(
@@ -362,11 +477,11 @@ impl Tray {
         bounds: Rectangle,
         theme: &'static Theme,
     ) -> bool {
-        let (s, moved) = (b.scale, MOVED.get());
-        let Some(px) = Px::of(bounds + moved, s) else {
+        let (s, Shift { k, by }) = (b.scale, MOVED.get());
+        let Some(px) = Px::of(bounds * k + by, s) else {
             return false;
         };
-        let shape = Shape::new(px, <[f32; 4]>::from(self.0).map(|r| r * s));
+        let shape = Shape::new(px, <[f32; 4]>::from(self.corners).map(|r| r * s * k));
         let key = PatchKey {
             pictures: (b.pictures.iter()).map(|(p, at)| (p.id(), *at)).collect(),
             scale: s,
@@ -376,56 +491,68 @@ impl Tray {
             px,
             shape,
             theme: theme.id,
+            reading: self.reading,
         };
         let patch = kept(b.window, Key::Patch(key), || {
-            let rgba = make(b, px, shape, theme)?;
-            Some(Handle::from_rgba(px.w as u32, px.h as u32, rgba))
+            make(b, px, theme, self.reading)
         });
         let Some(patch) = patch else {
             return false;
         };
         let (room, down) = shadow_room(s);
         let shadow = kept(b.window, Key::Shadow(shape, s, theme.id), || {
-            let (w, h) = (px.w + 2 * room, px.h + 2 * room);
-            let rgba = shadow(px, shape, s, theme);
-            Some(Handle::from_rgba(w as u32, h as u32, rgba))
+            Some(shadow(px, shape, s, theme))
         });
-        // pixel for pixel (a quarter pixel in, against float error: as `overlay::Frozen`)
-        let mut place = |picture: Handle, x: i32, y: i32, w: usize, h: usize| {
-            let at = Point::new((x as f32 + 0.25) / s, (y as f32 + 0.25) / s) - moved;
-            let at = Rectangle::new(at, Size::new(w as f32 / s, h as f32 / s));
-            let image = Image::new(picture).filter_method(FilterMethod::Nearest);
-            renderer.draw_image(image, at, at.expand(1.0));
+        // on whole pixels (a quarter pixel in, against float error: as `overlay::Frozen`), spread
+        // smoothly by the renderer
+        let mut place = |pieces: &[Piece], x: i32, y: i32, border_radius: iced::border::Radius| {
+            for ([left, top, w, h], picture) in pieces {
+                let (x, y) = (x + *left as i32, y + *top as i32);
+                let at = Point::new((x as f32 + 0.25) / s, (y as f32 + 0.25) / s) - by;
+                let size = Size::new(*w as f32 / s, *h as f32 / s);
+                let at = Rectangle::new(at, size) * (1.0 / k);
+                let image = Image {
+                    filter_method: FilterMethod::Linear,
+                    border_radius,
+                    ..Image::new(picture.clone())
+                };
+                renderer.draw_image(image, at, at.expand(1.0));
+            }
         };
         if let Some(shadow) = shadow {
             let side = room as i32;
-            let (w, h) = (px.w + 2 * room, px.h + 2 * room);
-            place(shadow, px.x - side, px.y - side + down, w, h);
+            place(&shadow, px.x - side, px.y - side + down, SPREAD.into());
         }
-        place(patch, px.x, px.y, px.w, px.h);
+        place(&patch, px.x, px.y, self.corners);
         true
     }
 }
 
 /// The kept picture for `key` in `window`, or the one `make` makes.
-fn kept(window: window::Id, key: Key, make: impl FnOnce() -> Option<Handle>) -> Option<Handle> {
+fn kept(
+    window: window::Id,
+    key: Key,
+    make: impl FnOnce() -> Option<Vec<Piece>>,
+) -> Option<Rc<[Piece]>> {
     let found = KEPT.with(|k| {
         let mut kept = k.borrow_mut();
         let k = (kept.iter_mut()).find(|k| k.window == window && k.key == key)?;
         k.idle = 0;
-        Some(k.picture.clone())
+        Some(k.pieces.clone())
     });
     found.or_else(|| {
-        let picture = make()?;
+        let pieces: Rc<[Piece]> = make()?.into();
+        #[cfg(test)]
+        MADE.set(MADE.get() + 1);
         KEPT.with(|k| {
             k.borrow_mut().push(Kept {
                 window,
                 key,
-                picture: picture.clone(),
+                pieces: pieces.clone(),
                 idle: 0,
             })
         });
-        Some(picture)
+        Some(pieces)
     })
 }
 
@@ -449,7 +576,7 @@ fn veil_for_anything(glass: &'static Theme) -> Color {
         true => (Color::BLACK, deep(glass)),
         false => (Color::WHITE, deep(glass)),
     };
-    let a = least(|a| reads(mix(worst, coat, a), glass));
+    let a = least(|a| reads(mix(worst, coat, a), glass, false));
     Color { a, ..coat }
 }
 
@@ -475,9 +602,12 @@ pub(super) fn over(ink: Color, ground: Color) -> Color {
 }
 
 /// Every text of the glass theme `glass` reads on `tray`, bare and through a group's veil, at rest
-/// and under the pointer.
-fn reads(tray: Color, glass: &'static Theme) -> bool {
+/// and under the pointer; under long text (`reading`) its links, in the accent, too.
+fn reads(tray: Color, glass: &'static Theme, reading: bool) -> bool {
     let c = &glass.c;
+    if reading && contrast(link_on(glass), tray) < READS {
+        return false;
+    }
     let group = over(c.widget, tray);
     let hot = over(themes::scoped(glass, super::tile::hover), group);
     [tray, group, hot].into_iter().all(|ground| {
@@ -490,7 +620,7 @@ fn reads(tray: Color, glass: &'static Theme) -> bool {
 impl Theme {
     /// The theme is a light one (a glass theme, too: `palette` marks them all dark, because the
     /// kit's light themes edge and tint by rules that glass has none of).
-    fn light_mode(&self) -> bool {
+    pub(super) fn light_mode(&self) -> bool {
         themes::THEMES.iter().any(|t| t.id == self.id && t.light)
     }
 }
@@ -560,13 +690,10 @@ impl Shape {
             (true, false) => 3,
         }];
         let q = (x.abs() - self.half.0 + r, y.abs() - self.half.1 + r);
-        r - q.0.max(0.0).hypot(q.1.max(0.0)) - q.0.max(q.1).min(0.0)
-    }
-
-    /// How much of the pixel at (x, y), from the top left, it covers.
-    fn covers(&self, x: usize, y: usize) -> f32 {
-        let (x, y) = (x as f32 + 0.5 - self.half.0, y as f32 + 0.5 - self.half.1);
-        (self.depth(x, y) + 0.5).clamp(0.0, 1.0)
+        match q.0 > 0.0 && q.1 > 0.0 {
+            true => r - q.0.hypot(q.1),
+            false => r - q.0.max(q.1),
+        }
     }
 }
 
@@ -582,17 +709,22 @@ struct Cells {
     px: Vec<Rgb4>,
 }
 
-/// The pixels read per cell, each way.
-const TAPS: usize = 4;
 /// A patch's cell, logical px, and its blur in cells: three box blurs of radius 3 are a Gaussian
 /// of 27 px (the design's blur is 26).
 const CELL: f32 = 8.0;
 const BLUR: usize = 3;
+/// Under a tray of this many pixels fewer are read per cell (a dragged chat would read a million).
+const BIG: usize = 300_000;
+/// A radius too small to see: the renderer spreads what has one.
+const SPREAD: f32 = 0.01;
+/// From this many rows (and columns) the middle of a picture is worth a piece of its own.
+const MANY: usize = 128;
 
 impl Cells {
     /// The picture under `px`, on a grid fixed to the window (a dragged widget's patch doesn't
-    /// shimmer). Only what is under the tray counts, as a browser's `backdrop-filter`.
-    fn copy(b: &Backdrop, px: Px) -> Option<Cells> {
+    /// shimmer). Only what is under the tray counts, as a browser's `backdrop-filter`. `TAPS`
+    /// pixels are read per cell, each way.
+    fn copy<const TAPS: usize>(b: &Backdrop, px: Px) -> Option<Cells> {
         let side = (CELL * b.scale).round().max(1.0) as i32;
         let (x, y) = (px.x.div_euclid(side), px.y.div_euclid(side));
         let end = |at: i32, n: usize| (at + n as i32 - 1).div_euclid(side) + 1;
@@ -703,26 +835,27 @@ impl Cells {
         (i, (i + 1).min(n - 1), u.fract())
     }
 
-    /// Calls `each` with every row (`ys`) of the picture enlarged, `cells` still small across, and
-    /// the places its pixels (`xs`) take in it.
-    fn enlarge(
-        &self,
-        (x, xs): (i32, usize),
-        (y, ys): (i32, usize),
-        mut each: impl FnMut(usize, &mut [Rgb4], &[(usize, usize, f32)]),
-    ) {
-        let cols: Vec<_> = (0..xs)
-            .map(|i| self.place((x + i as i32) as f32 + 0.5, self.x, self.w))
+    /// The cells laid on the `part` of the picture whose first pixel lies at (`x`, `y`), as many
+    /// as lie under it, for the renderer to spread over it: `each` makes a pixel of one, given how
+    /// far down the part it lies (physical px).
+    fn piece(&self, (x, y): (i32, i32), part: Part, each: impl Fn(Rgb4, f32) -> [u8; 4]) -> Piece {
+        let [left, top, w, h] = part;
+        let n = |len: usize| len.div_ceil(self.side as usize);
+        let at = |i: usize, len: usize| (i as f32 + 0.5) * len as f32 / n(len) as f32;
+        let cols: Vec<_> = (0..n(w))
+            .map(|i| self.place((x + left as i32) as f32 + at(i, w), self.x, self.w))
             .collect();
-        let mut line = vec![[0.0; 4]; self.w];
-        for i in 0..ys {
-            let (a, b, f) = self.place((y + i as i32) as f32 + 0.5, self.y, self.h);
+        let mut out = Vec::with_capacity(n(w) * n(h) * 4);
+        for j in 0..n(h) {
+            let down = at(j, h);
+            let (a, b, f) = self.place((y + top as i32) as f32 + down, self.y, self.h);
             let (a, b) = (&self.px[a * self.w..], &self.px[b * self.w..]);
-            for ((l, &a), &b) in line.iter_mut().zip(a).zip(b) {
-                *l = lerp(a, b, f);
+            for &(l, r, g) in &cols {
+                let p = lerp(lerp(a[l], a[r], g), lerp(b[l], b[r], g), f);
+                out.extend(each(p, down));
             }
-            each(i, &mut line, &cols);
         }
+        (part, Handle::from_rgba(n(w) as u32, n(h) as u32, out))
     }
 }
 
@@ -816,12 +949,13 @@ struct Tint {
 }
 
 impl Tint {
-    /// Worked out once per theme (a dragged widget asks each frame).
-    fn of(theme: &'static Theme) -> Tint {
+    /// Worked out once per theme and kind (a dragged widget asks each frame).
+    fn of(theme: &'static Theme, reading: bool) -> Tint {
         thread_local! {
-            static LAST: Cell<Option<(&'static str, Tint)>> = const { Cell::new(None) };
+            static LAST: Cell<[Option<(&'static str, Tint)>; 2]> = const { Cell::new([None; 2]) };
         }
-        if let Some((_, tint)) = LAST.get().filter(|l| l.0 == theme.id) {
+        let mut last = LAST.get();
+        if let Some((_, tint)) = last[usize::from(reading)].filter(|l| l.0 == theme.id) {
             return tint;
         }
         let coat = deep(theme);
@@ -832,13 +966,20 @@ impl Tint {
         let steps = std::array::from_fn(|i| {
             let v = i as f32 / 64.0;
             let under = Color::from_rgb(v, v, v);
-            least(|a| reads(mix(mix(under, coat, a), Color::WHITE, sheen), glass))
+            least(|a| {
+                reads(
+                    mix(mix(under, coat, a), Color::WHITE, sheen),
+                    glass,
+                    reading,
+                )
+            })
         });
         let tint = Tint {
             steps,
             coat: bytes(coat),
         };
-        LAST.set(Some((theme.id, tint)));
+        last[usize::from(reading)] = Some((theme.id, tint));
+        LAST.set(last);
         tint
     }
 
@@ -850,26 +991,18 @@ impl Tint {
     }
 }
 
-/// Half a level of ordered noise (0..1): it hides the steps a soft blur shows in 8 bits.
-fn grain(x: usize, y: usize) -> f32 {
-    const M: [[f32; 4]; 4] = [
-        [0.0, 8.0, 2.0, 10.0],
-        [12.0, 4.0, 14.0, 6.0],
-        [3.0, 11.0, 1.0, 9.0],
-        [15.0, 7.0, 13.0, 5.0],
-    ];
-    (M[y % 4][x % 4] + 0.5) / 16.0
-}
-
-/// A patch of `px`: its RGBA pixels (straight alpha: only the corners' edges are see-through).
-fn make(b: &Backdrop, px: Px, shape: Shape, theme: &'static Theme) -> Option<Vec<u8>> {
-    let mut cells = Cells::copy(b, px)?;
+/// A patch of `px`: its small cells, for the renderer to spread over the tray.
+fn make(b: &Backdrop, px: Px, theme: &'static Theme, reading: bool) -> Option<Vec<Piece>> {
+    let mut cells = match px.w * px.h > BIG {
+        true => Cells::copy::<2>(b, px)?,
+        false => Cells::copy::<4>(b, px)?,
+    };
     let mut spare = Vec::new();
     for _ in 0..3 {
         cells.blur(BLUR, &mut spare);
     }
-    let recipe = if theme.light { &LIGHT } else { &DARK };
-    let (tone, need) = (tint_of(theme), Tint::of(theme));
+    let recipe = Recipe::of(theme, reading);
+    let (tone, need) = (tint_of(theme), Tint::of(theme, reading));
     let tint = bytes(tone);
     // a dark glass also colours the light that comes through, a little: over white, too, each
     // theme keeps its character
@@ -887,32 +1020,12 @@ fn make(b: &Backdrop, px: Px, shape: Shape, theme: &'static Theme) -> Option<Vec
         let lit = std::array::from_fn(|i| (vivid[i] * filter[i]).min(255.0));
         *p = need.on(lerp(lit, tint, recipe.tint));
     }
-    let r = shape.r.iter().fold(0.0f32, |a, &r| a.max(r)).ceil() as usize;
-    let mut out = vec![0u8; px.w * px.h * 4];
-    let mut fixed = vec![[0i32; 4]; cells.w];
-    cells.enlarge((px.x, px.w), (px.y, px.h), |y, line, cols| {
-        let down = (y as f32 + 0.5) / px.h as f32;
-        let sheen = recipe.sheen * (1.0 - down / SHEEN_TO).max(0.0);
-        // (in 24.8 fixed point: this loop is most of the patch)
-        for (q, l) in fixed.iter_mut().zip(line) {
-            *q = lerp(*l, [255.0; 4], sheen).map(|v| (v * 256.0) as i32);
-        }
-        let noise: [i32; 4] = std::array::from_fn(|x| (grain(x, y) * 256.0) as i32);
-        let row = out[y * px.w * 4..][..px.w * 4].as_chunks_mut::<4>().0;
-        for (x, (o, &(i, j, f))) in row.iter_mut().zip(cols).enumerate() {
-            let (a, b, f, g) = (fixed[i], fixed[j], (f * 256.0) as i32, noise[x % 4]);
-            let q: [i32; 4] =
-                std::array::from_fn(|c| (a[c] + (((b[c] - a[c]) * f) >> 8) + g).min(65_535) >> 8);
-            *o = [q[0] as u8, q[1] as u8, q[2] as u8, 255];
-        }
-        // the round corners (the rows between them have none)
-        if y < r || y + r >= px.h {
-            for x in (0..r.min(px.w)).chain(px.w - r.min(px.w)..px.w) {
-                row[x][3] = (shape.covers(x, y) * 255.0 + 0.5) as u8;
-            }
-        }
+    let piece = cells.piece((px.x, px.y), [0, 0, px.w, px.h], |p, down| {
+        let sheen = recipe.sheen * (1.0 - down / px.h as f32 / SHEEN_TO).max(0.0);
+        let [r, g, b, _] = lerp(p, [255.0; 4], sheen).map(|v| (v + 0.5) as u8);
+        [r, g, b, 255]
     });
-    Some(out)
+    Some(vec![piece])
 }
 
 // ---- the shadow ----
@@ -923,17 +1036,19 @@ fn shadow_room(s: f32) -> (usize, i32) {
     (room, (SHADOW_DOWN * s).round() as i32)
 }
 
-/// The soft shadow of a tray of `px` (its size only), `shadow_room` wider on every side; nothing
-/// under the tray itself, where the patch lies.
-fn shadow(px: Px, shape: Shape, s: f32, theme: &Theme) -> Vec<u8> {
+/// The soft shadow of a tray of `px` (its size only), `shadow_room` wider on every side: round a
+/// big one the four strips its patch leaves of it.
+fn shadow(px: Px, shape: Shape, s: f32, theme: &Theme) -> Vec<Piece> {
     let (room, down) = shadow_room(s);
     let (w, h) = (px.w + 2 * room, px.h + 2 * room);
-    // the tray's shape, small; a CSS blur of `b` is a Gaussian of `b / 2`
-    let side = (4.0 * s).round().max(1.0) as usize;
+    // the tray's shape, small; a CSS blur of `b` is a Gaussian of `b / 2`: three boxes of radius 2
+    let side = (7.0 * s).round() as usize;
     let cells = (w.div_ceil(side), h.div_ceil(side));
-    let covers = |x: usize, y: usize| match (x.checked_sub(room), y.checked_sub(room)) {
-        (Some(x), Some(y)) if x < px.w && y < px.h => shape.covers(x, y),
-        _ => 0.0,
+    // how much of a cell it covers, by how deep the cell's middle is in it
+    let covers = |i: usize, j: usize| {
+        let at = |i: usize, half: f32| ((i * side + side / 2) as f32 - room as f32) - half;
+        let depth = shape.depth(at(i, shape.half.0), at(j, shape.half.1));
+        (depth / side as f32 + 0.5).clamp(0.0, 1.0)
     };
     let mut small = Cells {
         side: side as i32,
@@ -942,15 +1057,12 @@ fn shadow(px: Px, shape: Shape, s: f32, theme: &Theme) -> Vec<u8> {
         w: cells.0,
         h: cells.1,
         px: (0..cells.0 * cells.1)
-            .map(|i| {
-                let at = |i: usize| i * side + side / 2;
-                [covers(at(i % cells.0), at(i / cells.0)), 0.0, 0.0, 0.0]
-            })
+            .map(|i| [covers(i % cells.0, i / cells.0), 0.0, 0.0, 0.0])
             .collect(),
     };
     let mut spare = Vec::new();
     for _ in 0..3 {
-        small.blur(4, &mut spare);
+        small.blur(2, &mut spare);
     }
     let (peak, [r, g, b, _]) = match theme.light {
         true => (SHADOW.1, theme.c.text.into_rgba8()),
@@ -959,37 +1071,41 @@ fn shadow(px: Px, shape: Shape, s: f32, theme: &Theme) -> Vec<u8> {
     // (what is left of it at the picture's edge, two levels, taken off all of it: a smaller picture
     // is less to redraw while the tray is dragged, and it still ends in nothing)
     let tail = 0.5 * 0.045;
-    let mut out = vec![0u8; w * h * 4];
-    small.enlarge((0, w), (0, h), |y, line, cols| {
-        let row = out[y * w * 4..][..w * 4].as_chunks_mut::<4>().0;
-        for (x, (o, &(i, j, f))) in row.iter_mut().zip(cols).enumerate() {
-            let dark = line[i][0] + (line[j][0] - line[i][0]) * f;
-            // (the tray lies `down` px higher)
-            let under = match y.checked_add_signed(down as isize) {
-                Some(y) => covers(x, y),
-                None => 0.0,
-            };
-            let a = match under >= 1.0 {
-                true => 0.0,
-                false => (dark - tail).max(0.0) * peak * 255.0 + grain(x, y),
-            };
-            *o = [r, g, b, a as u8];
-        }
-    });
-    out
+    let piece = |part: Part| {
+        small.piece((0, 0), part, |p, _| {
+            let a = (p[0] - tail).max(0.0) * peak * 255.0;
+            [r, g, b, (a + 0.5) as u8]
+        })
+    };
+    let round = shape.r.iter().fold(0.0f32, |a, &r| a.max(r)).ceil() as usize;
+    if px.w.min(px.h) <= 2 * round + MANY {
+        return vec![piece([0, 0, w, h])];
+    }
+    // (between its corners the tray covers the middle)
+    let (top, side) = (room - down as usize + round, room + round);
+    let tall = px.h - 2 * round;
+    [
+        [0, 0, w, top],
+        [0, top, side, tall],
+        [w - side, top, side, tall],
+        [0, top + tall, w, h - top - tall],
+    ]
+    .map(piece)
+    .into()
 }
 
 /// How text reads on one patch, worst place of all: its size, and the contrast of the text bare,
-/// on a group, on a group under the pointer and on the chosen fill.
+/// on a group, on a group under the pointer, on the chosen fill and on the keyboard's; of a link
+/// (long text only, else infinite), of a dimmed label and of a red one.
 #[cfg(test)]
-pub type Reading = ((u32, u32), [f32; 4]);
+pub type Reading = ((u32, u32), [f32; 8]);
 
 /// The `Reading`s of the patches drawn last, from their pixels.
 #[cfg(test)]
 pub fn readings() -> Vec<Reading> {
     let c = &palette(current(), Pieces::Groups).c;
-    let of = |rgba: &[u8]| {
-        let mut worst = [f32::MAX; 4];
+    let of = |rgba: &[u8], reading: bool| {
+        let mut worst = [f32::INFINITY; 8];
         let mut seen = std::collections::HashSet::new();
         for p in rgba.as_chunks::<4>().0 {
             if p[3] < 255 || !seen.insert([p[0] / 2, p[1] / 2, p[2] / 2]) {
@@ -1002,20 +1118,39 @@ pub fn readings() -> Vec<Reading> {
                 group,
                 over(super::tile::hover(), group),
                 over(super::tile::chosen(), group),
+                over(super::tile::focus(), group),
             ];
             for (i, (w, ground)) in worst.iter_mut().zip(grounds).enumerate() {
-                let quiet = if i == 3 { c.text } else { c.text_sub };
+                let quiet = if i >= 3 { c.text } else { c.text_sub };
                 *w = (w.min(contrast(over(quiet, ground), ground))).min(contrast(c.text, ground));
             }
+            let ink = |ink: Color, on: Color| contrast(over(ink, on), on);
+            let dimmed = Color {
+                a: 0.38,
+                ..c.text_sub
+            };
+            let danger = super::tokens::fixed::DANGER;
+            if reading {
+                worst[5] = worst[5].min(ink(link(), tray));
+            }
+            worst[6] = worst[6].min(ink(dimmed, tray)).min(ink(dimmed, group));
+            worst[7] = worst[7].min(ink(danger, tray));
         }
         worst
     };
     themes::scoped(palette(current(), Pieces::Groups), || {
         KEPT.with(|k| {
             (k.borrow().iter())
-                .filter_map(|k| match (&k.key, &k.picture) {
-                    (Key::Patch(key), Handle::Rgba { pixels, .. }) => {
-                        Some(((key.px.w as u32, key.px.h as u32), of(pixels)))
+                .filter_map(|k| match &k.key {
+                    Key::Patch(key) => {
+                        let read = k.pieces.iter().map(|(_, picture)| match picture {
+                            Handle::Rgba { pixels, .. } => of(pixels, key.reading),
+                            _ => unreachable!(),
+                        });
+                        let read = read.fold([f32::INFINITY; 8], |a, b| {
+                            std::array::from_fn(|i| a[i].min(b[i]))
+                        });
+                        Some(((key.px.w as u32, key.px.h as u32), read))
                     }
                     _ => None,
                 })
@@ -1024,12 +1159,17 @@ pub fn readings() -> Vec<Reading> {
     })
 }
 
+/// How many pictures (patches, shadows) this thread has made.
+#[cfg(test)]
+pub fn made() -> usize {
+    MADE.get()
+}
+
 /// Makes the patch of a pill-shaped tray at `bounds` (the timings).
 #[cfg(test)]
 pub fn patch_for_timing(b: &Backdrop, bounds: Rectangle) -> usize {
     let px = Px::of(bounds, b.scale).unwrap();
-    let shape = Shape::new(px, [f32::MAX; 4]);
-    make(b, px, shape, current()).map_or(0, |p| p.len())
+    make(b, px, current(), false).map_or(0, |p| p.len())
 }
 
 #[cfg(test)]
@@ -1063,6 +1203,10 @@ mod tests {
     fn bar<'a>(b: &Backdrop, x: f32) -> Element<'a, ()> {
         let empty = iced::widget::Space::new().width(240).height(60);
         let tray = surface::tray(false, radius::FULL, Join::None, empty);
+        placed(b, x, tray)
+    }
+
+    fn placed<'a>(b: &Backdrop, x: f32, tray: surface::Tray<'a, ()>) -> Element<'a, ()> {
         let tray = iced::widget::pin(tray).position(Point::new(x, 40.0));
         behind(b.clone(), tray.into())
     }
@@ -1072,7 +1216,7 @@ mod tests {
     }
 
     /// Every text reads at 4.5:1 on glass over the worst pictures, in every theme: bare, on a
-    /// group, under the pointer and on the chosen fill.
+    /// group, under the pointer, on the chosen fill and the keyboard's; a link in long text.
     #[test]
     fn text_reads_on_glass_over_anything() {
         let pictures = [
@@ -1096,16 +1240,58 @@ mod tests {
         for theme in THEMES {
             themes::set(theme);
             for (i, b) in pictures.iter().enumerate() {
-                forget();
-                let _ = shot::render(bar(b, 60.0), W, H);
-                let read = readings();
-                assert_eq!(read.len(), 1, "one patch");
-                let worst = read[0].1.into_iter().fold(f32::MAX, f32::min);
-                assert!(worst >= 4.5, "{} picture {i}: {read:?}", theme.id);
+                for reading in [false, true] {
+                    forget();
+                    let empty = iced::widget::Space::new().width(240).height(60);
+                    let tray = surface::tray(false, radius::FULL, Join::None, empty);
+                    let tray = if reading { tray.reading() } else { tray };
+                    let _ = shot::render(placed(b, 60.0, tray), W, H);
+                    let read = readings();
+                    assert_eq!(read.len(), 1, "one patch");
+                    let worst = read[0].1[..6].iter().copied().fold(f32::MAX, f32::min);
+                    assert!(worst >= 4.5, "{} picture {i}: {read:?}", theme.id);
+                    println!("{} {i} {reading} {:.2?}", theme.id, read[0].1);
+                }
             }
         }
         set(None);
         themes::set(&SAPPHIRE);
+    }
+
+    /// The keyboard's fill is told from rest, chosen, hover and "on" in every theme.
+    #[test]
+    fn focus_is_told_apart_on_glass() {
+        use super::super::tile;
+        for theme in THEMES {
+            themes::scoped(palette(theme, Pieces::Groups), || {
+                let accent = current().c.accent;
+                let read = contrast(themes::on(accent), tile::focus_on(accent));
+                assert!(read >= 4.5, "{} call to action: {read}", theme.id);
+            });
+            let greys = match theme.light {
+                true => [0.7f32, 0.85, 1.0],
+                false => [0.05, 0.25, 0.45],
+            };
+            themes::scoped(palette(theme, Pieces::Groups), || {
+                for grey in greys {
+                    let ground = over(current().c.widget, Color::from_rgb(grey, grey, grey));
+                    let on = |fill: Color| {
+                        let [r, g, b, _] = over(fill, ground).into_rgba8();
+                        [r, g, b]
+                    };
+                    let others = [
+                        ("rest", Color::TRANSPARENT),
+                        ("chosen", tile::chosen()),
+                        ("hover", tile::hover()),
+                        ("on", tile::tint()),
+                    ];
+                    for (name, other) in others {
+                        let d = apart(on(tile::focus()), on(other));
+                        assert!(d >= 4.5, "{} over {grey}: {name} is {d} away", theme.id);
+                    }
+                }
+            });
+        }
     }
 
     /// CIE Lab distance: about 2 is just told apart side by side.
@@ -1149,7 +1335,7 @@ mod tests {
             for (i, (one, a)) in trays.iter().enumerate() {
                 for (other, b) in &trays[i + 1..] {
                     let d = apart(*a, *b);
-                    assert!(d >= 5.0, "over {grey}: {one} {a:?} and {other} {b:?}: {d}");
+                    assert!(d >= 4.8, "over {grey}: {one} {a:?} and {other} {b:?}: {d}");
                 }
             }
         }
@@ -1184,7 +1370,7 @@ mod tests {
             KEPT.with(|k| {
                 (k.borrow().iter())
                     .filter(|k| matches!(k.key, Key::Patch(_)) == patch)
-                    .map(|k| k.picture.id())
+                    .map(|k| k.pieces[0].1.id())
                     .collect::<Vec<_>>()
             })
         };

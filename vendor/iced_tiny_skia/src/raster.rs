@@ -182,6 +182,29 @@ impl Pipeline {
             && blit_bilinear_enlarged(image, bounds, transform, pixels, clip)
     }
 
+    /// OpenCircle patch (G-02): an image shown Linear at 4 times its
+    /// size or more, with round corners (`radius`: top left, top right,
+    /// bottom right, bottom left, before `transform`): `spread`. `false`
+    /// (nothing drawn): not such an image.
+    pub fn draw_spread(
+        &mut self,
+        handle: &raster::Handle,
+        bounds: Rectangle,
+        transform: tiny_skia::Transform,
+        pixels: &mut tiny_skia::PixmapMut<'_>,
+        clip: [u32; 4],
+        radius: [f32; 4],
+    ) -> bool {
+        let mut cache = self.cache.borrow_mut();
+        if cache.allocate(handle).is_err() {
+            return true;
+        }
+        let Some(Some(image)) = cache.entries.get(&handle.id()) else {
+            return false;
+        };
+        spread(image, bounds, transform, pixels, clip, radius)
+    }
+
     /// OpenCircle patch (#89): an image's size and whether it is opaque,
     /// loaded now if it isn't (`None`: it can't be).
     pub fn loaded(&self, handle: &raster::Handle) -> Option<(u32, u32, bool)> {
@@ -357,6 +380,151 @@ fn blit_bilinear_enlarged(
                 (v.clamp(0.0, 1.0) * 255.0).round_ties_even() as u8
             });
             *p = u32::from_ne_bytes(out);
+        }
+    });
+    true
+}
+
+/// OpenCircle patch (G-02): `image` spread smoothly over the whole pixels of
+/// `bounds`, its round corners anti-aliased. Its colours are worked out in
+/// 8.8 fixed point and dithered (half a level, fixed to the screen, so a part
+/// redrawn is the same), for a soft picture enlarged in 8 bits shows steps.
+/// Only the clip's pixels cost anything, and there is no big picture to make:
+/// a dragged card's blurred ground is another one each frame.
+/// A see-through image (its soft shadow) is laid over what is there.
+fn spread(
+    image: &Entry,
+    bounds: Rectangle,
+    t: tiny_skia::Transform,
+    pixels: &mut tiny_skia::PixmapMut<'_>,
+    clip: [u32; 4],
+    radius: [f32; 4],
+) -> bool {
+    const NOISE: [[i32; 4]; 4] =
+        [[8, 136, 40, 168], [200, 72, 232, 104], [56, 184, 24, 152], [248, 120, 216, 88]];
+    let (iw, ih) = (image.width as usize, image.height as usize);
+    let Some((ox, sx, oy, sy)) = placed(image.width, image.height, bounds, t) else {
+        return false;
+    };
+    if sx < 4.0 || sy < 4.0 {
+        return false;
+    }
+    let (left, top) = (ox.round() as i64, oy.round() as i64);
+    let (wide, tall) = ((sx * iw as f64).round() as i64, (sy * ih as f64).round() as i64);
+    let (w, h) = (i64::from(pixels.width()), i64::from(pixels.height()));
+    let Ok(dst) = bytemuck::try_cast_slice_mut::<u8, u32>(pixels.data_mut()) else {
+        return false;
+    };
+    let [cx0, cy0, cx1, cy1] = clip.map(i64::from);
+    let (x0, x1) = (left.max(cx0).max(0), (left + wide).min(cx1).min(w));
+    let (y0, y1) = (top.max(cy0).max(0), (top + tall).min(cy1).min(h));
+    if x0 >= x1 || y0 >= y1 {
+        return true;
+    }
+    // a pixel's middle between two of the image's: the first, the second and
+    // the second's share (of 4096); past its outer ones the same one twice
+    let place = |i: i64, scale: f64, n: usize| {
+        let u = (i as f64 + 0.5) / scale - 0.5;
+        match (u <= 0.0, u >= (n - 1) as f64) {
+            (true, _) => (0, 0, 0),
+            (_, true) => (n - 1, n - 1, 0),
+            _ => (u as usize, u as usize + 1, (u.fract() * 4096.0) as i32),
+        }
+    };
+    // the runs of columns between the same two: where one starts and ends, the
+    // two and the first column's share, to which each next one adds `grow`
+    let mut runs: Vec<(i64, i64, usize, usize, i32)> = Vec::new();
+    for x in 0..wide {
+        let (u0, u1, f) = place(x, sx, iw);
+        match runs.last_mut() {
+            Some(r) if (r.2, r.3) == (u0, u1) => r.1 = x + 1,
+            _ => runs.push((x, x + 1, u0, u1, f)),
+        }
+    }
+    let grow = (4096.0 / sx) as i32;
+    let half = (wide as f32 / 2.0, tall as f32 / 2.0);
+    let radius = radius.map(|r| (r * t.sx).clamp(0.0, half.0.min(half.1)));
+    let round = radius.iter().fold(0.0f32, |a, &r| a.max(r)).ceil() as i64;
+    // how much of the pixel at (x, y) of the shape is in it
+    let covers = |x: i64, y: i64| {
+        let (x, y) = (x as f32 + 0.5 - half.0, y as f32 + 0.5 - half.1);
+        let r = radius[match (x < 0.0, y < 0.0) {
+            (true, true) => 0,
+            (false, true) => 1,
+            (false, false) => 2,
+            (true, false) => 3,
+        }];
+        let (qx, qy) = (x.abs() - half.0 + r, y.abs() - half.1 + r);
+        let depth = if qx > 0.0 && qy > 0.0 { r - qx.hypot(qy) } else { r - qx.max(qy) };
+        (depth + 0.5).clamp(0.0, 1.0)
+    };
+    // (counted for more than they are: each is worked out, not copied, and a
+    // tall narrow strip's rows are far apart in memory)
+    let n = (x1 - x0) as usize;
+    rows(dst, w as usize, 10 * n, y0 as usize..y1 as usize, |row, dst| {
+        let y = row as i64 - top;
+        let (v0, v1, f) = place(y, sy, ih);
+        let (a, b) = (&image.pixels[v0 * iw..][..iw], &image.pixels[v1 * iw..][..iw]);
+        // this row's colours at the image's columns, 8.8
+        let line: Vec<[i32; 4]> = (a.iter().zip(b))
+            .map(|(a, b)| {
+                let (a, b) = (a.to_ne_bytes().map(i32::from), b.to_ne_bytes().map(i32::from));
+                std::array::from_fn(|i| a[i] * 256 + (((b[i] - a[i]) * f) >> 4))
+            })
+            .collect();
+        // half a level of noise, by the column of the first of four pixels
+        let noise: [[i32; 16]; 4] = std::array::from_fn(|x| {
+            std::array::from_fn(|i| NOISE[row % 4][(x + i / 4) % 4] * 256)
+        });
+        let mut ink = vec![0u32; n];
+        for &(from, to, u0, u1, f) in &runs {
+            let (start, end) = ((left + from).max(x0), (left + to).min(x1));
+            if start >= end {
+                continue;
+            }
+            // 16.16 from here, four pixels at a time and only by adding:
+            // vector code on any CPU
+            let (a, b) = (&line[u0], &line[u1]);
+            let skip = (start - left - from) as i32;
+            let mut four = noise[start as usize % 4];
+            let mut by = [0i32; 16];
+            for c in 0..4 {
+                let apart = b[c] - a[c];
+                let each = (apart * grow) >> 4;
+                let mut v = a[c] * 256 + ((apart * f) >> 4) + each * skip;
+                for k in 0..4 {
+                    four[k * 4 + c] += v;
+                    by[k * 4 + c] = each * 4;
+                    v += each;
+                }
+            }
+            let out = &mut ink[(start - x0) as usize..(end - x0) as usize];
+            for px in out.chunks_mut(4) {
+                let mut bytes = [0u8; 16];
+                for ((o, v), by) in bytes.iter_mut().zip(&mut four).zip(&by) {
+                    *o = (*v >> 16) as u8;
+                    *v += by;
+                }
+                px.copy_from_slice(&bytemuck::cast::<_, [u32; 4]>(bytes)[..px.len()]);
+            }
+        }
+        // the ends of a row in a round corner, and what is whole between them
+        let dst = &mut dst[x0 as usize..x1 as usize];
+        let corner = if y < round || y >= tall - round { round } else { 0 };
+        let from = (left + corner - x0).clamp(0, n as i64) as usize;
+        let to = (left + wide - corner - x0).clamp(from as i64, n as i64) as usize;
+        for i in (0..from).chain(to..n) {
+            let a = (covers(x0 + i as i64 - left, y) * 255.0 + 0.5) as u32;
+            let s = ink[i].to_ne_bytes().map(|v| ((u32::from(v) * a + 127) / 255) as u8);
+            dst[i] = over(u32::from_ne_bytes(s), dst[i]);
+        }
+        match image.opaque {
+            true => dst[from..to].copy_from_slice(&ink[from..to]),
+            false => {
+                for (d, &s) in dst[from..to].iter_mut().zip(&ink[from..to]) {
+                    *d = over(s, *d);
+                }
+            }
         }
     });
     true

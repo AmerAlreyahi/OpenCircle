@@ -8,12 +8,14 @@ use iced::{Element, Point, Rectangle, Size, Vector, window};
 
 use super::App;
 use super::frame_times::{Drawn, frames, report};
-use super::tests::{open_app, settle_bar, snipping_on};
+use super::tests::{drag, open_app, settle_bar, snipping_on};
 use crate::app::message::Message;
+use crate::features::ask_ai::screens::ai_chat::{self, AiChat};
 use crate::features::snip::annotate::{Menu, Message as E, Tool};
 use crate::features::snip::screens::snip_toolbar::toolbar;
 use crate::features::translate::screens::pill;
 use crate::shared::kit::glass::{self, Pieces};
+use crate::shared::kit::panel_frame::{Drag, Event};
 use crate::shared::kit::surface::Join;
 use crate::shared::kit::testing::{golden, shot};
 use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE, THEMES, Theme};
@@ -58,6 +60,38 @@ fn dragged(app: &mut App, n: u32, pixels: bool) -> Vec<Drawn> {
     })
 }
 
+/// The AI chat open over `picture` with a long answer on it, drawn by the overlay (as on Wayland
+/// and for Snip's quick question: elsewhere it has a window of its own).
+fn chatting(picture: image::Handle, (w, h): (u32, u32), scale: f32) -> App {
+    let size = Size::new(w as f32 / scale, h as f32 / scale);
+    let mut app = open_app(w, h, scale);
+    app.can_hide = false;
+    app.set_frame(picture, scale, Point::ORIGIN, size);
+    let k = size.width / 1920.0;
+    let at = |x: f32, y: f32| Point::new(x * k, y * k);
+    drag(&mut app, at(100.0, 100.0), at(400.0, 300.0), false);
+    let _ = app.update(Message::Run(&crate::features::ask_ai::ask::ACTION));
+    let id = app.o.ai_chat.as_ref().unwrap().0;
+    app.o.ai_chat = Some((id, ai_chat::tests::long_chat(false)));
+    settle_bar(&mut app);
+    app
+}
+
+/// The chat moved by its header, or resized by its inner edge, a step each frame.
+fn chat_dragged(app: &mut App, how: Drag, n: u32, pixels: bool) -> Vec<Drawn> {
+    let id = app.o.ai_chat.as_ref().unwrap().0;
+    let from = app.chat_card_at().position(); // (docked at the right)
+    frames(app, n, pixels, |app, i, _| {
+        if i == 0 {
+            let grab = Event::Grab(how);
+            let _ = app.update(Message::AiChat(id, ai_chat::Msg::Card(grab)));
+            let _ = app.update(Message::CardMoved(from));
+        }
+        let by = Vector::new(-7.0 * i as f32, 2.0 * i as f32);
+        let _ = app.update(Message::CardMoved(from + by));
+    })
+}
+
 /// A page of dark lines on a warm ground, a dark side and three colour fields.
 fn page(w: u32, h: u32) -> image::Handle {
     let rgba: Vec<u8> = (0..h)
@@ -99,6 +133,25 @@ fn a_dragged_glass_toolbar_leaves_no_trail() {
     let last = &drawn.last().unwrap().rgba;
     let off = last.iter().zip(&whole).filter(|(a, b)| a.abs_diff(**b) > 2);
     assert_eq!(off.count(), 0, "the redrawn frame is the frame");
+    glass::set(None);
+}
+
+/// The glass chat, too: moved (drawn a little bigger while held) and resized.
+#[test]
+fn a_dragged_glass_chat_leaves_no_trail() {
+    glass::set(Some(Pieces::Groups));
+    let (w, h) = (1280, 720);
+    for how in [Drag::Move, Drag::Resize] {
+        let mut app = chatting(page(w, h), (w, h), 1.0);
+        let made = glass::made();
+        let drawn = chat_dragged(&mut app, how, 6, true);
+        assert!(glass::made() >= made + 6, "a patch per place");
+        assert!(drawn.iter().all(|d| !d.damage.is_empty()), "it moves");
+        let whole = frames(&mut app, 1, true, |_, _, _| {}).remove(0).rgba;
+        let last = &drawn.last().unwrap().rgba;
+        let off = last.iter().zip(&whole).filter(|(a, b)| a.abs_diff(**b) > 2);
+        assert_eq!(off.count(), 0, "the redrawn frame is the frame");
+    }
     glass::set(None);
 }
 
@@ -259,6 +312,90 @@ fn one_piece_closes_the_gaps() {
         one[0] < groups[0] && one[1] < groups[1],
         "{one:?} {groups:?}"
     );
+}
+
+/// The AI chat (its follow-up still streaming) at `at` and the word card, on glass over `picture`.
+struct Cards {
+    window: window::Id,
+    chat: AiChat,
+    word: pill::Session,
+}
+
+impl Cards {
+    fn new(ar: bool) -> Cards {
+        Cards {
+            window: window::Id::unique(),
+            chat: ai_chat::tests::long_chat(ar),
+            word: pill::tests::word_card(),
+        }
+    }
+
+    fn view(&self, picture: &image::Handle, size: Size) -> Element<'_, ()> {
+        let under = glass::Backdrop {
+            window: self.window,
+            pictures: vec![(picture.clone(), Rectangle::with_size(size))],
+            scale: 1.0,
+            dim: 0.0,
+            clear: None,
+            glow: None,
+        };
+        let tall = size.height - 40.0;
+        let chat = Rectangle::new(Point::new(size.width - 520.0, 20.0), Size::new(480.0, tall));
+        let word = Rectangle::new(Point::new(40.0, 90.0), Size::new(420.0, tall - 70.0));
+        let view = glass::build(|| {
+            stack![
+                image(picture.clone()).width(size.width).height(size.height),
+                self.word.view(size, word, false).map(drop),
+                self.chat.view(chat, size, false).map(drop),
+            ]
+        });
+        glass::behind(under, view.into())
+    }
+}
+
+/// The AI chat and the word card in glass: English and Arabic, dark and light.
+#[test]
+fn the_glass_cards_match_their_golden_images() {
+    let size = Size::new(1040.0, 700.0);
+    let picture = page(1040, 700);
+    let mut failed = Vec::new();
+    glass::set(Some(Pieces::Groups));
+    for ar in [false, true] {
+        let _ar = ar.then(crate::shared::kit::testing::arabic);
+        let lang = if ar { "ar" } else { "en" };
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            let cards = Cards::new(ar);
+            let name = format!("glass-chat-{lang}-{}", theme.id);
+            failed.extend(golden::check("screens", &name, size, &[1.0], || {
+                cards.view(&picture, size)
+            }));
+        }
+    }
+    glass::set(None);
+    themes::set(&SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// While an answer streams, its glass is the same picture: nothing is blurred again per piece.
+#[test]
+fn a_streaming_answer_keeps_its_glass() {
+    glass::set(Some(Pieces::Groups));
+    let size = Size::new(1040.0, 700.0);
+    let picture = page(1040, 700);
+    let mut cards = Cards::new(false);
+    let shown = |cards: &Cards| {
+        let px = drawn(cards.view(&picture, size), (1040, 700), 1.0);
+        (px, glass::made())
+    };
+    let (before, made) = shown(&cards);
+    for piece in ["the light", " is low", " and the bird", " is hungry."] {
+        let _ = cards.chat.update(ai_chat::Msg::Delta(piece.into()));
+        let (px, now) = shown(&cards);
+        assert_ne!(px, before, "the answer grew");
+        assert_eq!(now, made, "no picture made anew");
+    }
+    glass::set(None);
 }
 
 // ---- by hand ----
@@ -425,6 +562,22 @@ fn glass_sheets() {
         sheet.put((2, row), one, &px, &format!("{} · Languages", theme.name));
     }
     sheet.save("menus.png");
+    // long text: the chat and the word card
+    let mut sheet = Sheet::new((2, 2), one);
+    for (row, ar) in [false, true].into_iter().enumerate() {
+        let _ar = ar.then(crate::shared::kit::testing::arabic);
+        for (col, theme) in [&SAPPHIRE, &DAYLIGHT].into_iter().enumerate() {
+            themes::set(theme);
+            let cards = Cards::new(ar);
+            let px = drawn(cards.view(&scene, size), (w, h), 1.0);
+            let lang = if ar { "Arabic" } else { "English" };
+            sheet.put((col, row), one, &px, &format!("{} · {lang}", theme.name));
+            for read in glass::readings() {
+                println!("chat {}: {read:.1?}", theme.id);
+            }
+        }
+    }
+    sheet.save("chat-and-card.png");
     glass::set(None);
     themes::set(&SAPPHIRE);
 }
@@ -479,6 +632,11 @@ fn glass_times() {
                 let size = app.o.screen;
                 let t = dragged(&mut app, 60, false);
                 report(&format!("drag {look:?}"), size, scale, &t);
+                for how in [Drag::Move, Drag::Resize] {
+                    let mut app = chatting(picture.clone(), (w, h), scale);
+                    let t = chat_dragged(&mut app, how, 60, false);
+                    report(&format!("chat {how:?} {look:?}"), size, scale, &t);
+                }
             }
             glass::set(None);
         }

@@ -300,7 +300,7 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
             border: Border::default()
                 .rounded(half(outer))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(super::glass::edge(c().divider)),
             ..container::Style::default()
         });
     let at = values.iter().position(|&v| v == chosen);
@@ -380,7 +380,7 @@ pub fn presets<'a, Message: Clone + 'a>(
             border: Border::default()
                 .rounded(half(radius::TRACK))
                 .width(len(1.0))
-                .color(c().divider),
+                .color(super::glass::edge(c().divider)),
             ..container::Style::default()
         });
     choices(track, half(radius::TRACK), 3, chosen, on)

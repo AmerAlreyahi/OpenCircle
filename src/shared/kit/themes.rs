@@ -152,6 +152,9 @@ pub fn resolve(mode: Mode, dark: &str, light: &str, os_dark: bool) -> &'static T
 
 /// The contrast of the text on a glass theme's chosen fill: deep enough to stand out from the brightest glass, too.
 const CHOSEN_READS: f32 = 5.6;
+/// The brightest a group on dark glass gets.
+pub(super) const BRIGHTEST: Color = Color::from_rgb(0.47, 0.47, 0.47);
+
 /// The tint of `theme`'s glass: its own surface tone turned up until it shows (a dark theme's
 /// widget colour brighter, a light one's stronger), with a breath of its accent. Every theme's is
 /// told from every other's, also over black and white (a test).
@@ -241,12 +244,11 @@ pub(super) fn glass_of(theme: &Theme, pieces: Pieces) -> Theme {
             let vivid = |v: f32| (grey + (v - grey) * k).clamp(0.0, 1.0);
             let chosen = Color::from_rgb(vivid(chosen.r), vivid(chosen.g), vivid(chosen.b));
             // (over the brightest glass there is, a little of it showing through)
-            let brightest = Color::from_rgb(0.47, 0.47, 0.47);
             let dark = |a: f32| Color {
                 a: 0.90,
                 ..mix(chosen, Color::BLACK, a)
             };
-            let a = least(|a| contrast(text, over(dark(a), brightest)) >= CHOSEN_READS);
+            let a = least(|a| contrast(text, over(dark(a), BRIGHTEST)) >= CHOSEN_READS);
             dark(a)
         }
     };

@@ -117,7 +117,17 @@ mod tests {
             let on = themes::on(t.c.accent);
             let got = contrast(on, t.c.accent);
             assert!(got >= 4.5, "{}: {got:.2}", t.id);
+            // with the keyboard on it, too, and on any other control
+            themes::set(t);
+            let got = contrast(on, super::tile::focus_on(t.c.accent));
+            assert!(got >= 4.5, "{} focused: {got:.2}", t.id);
+            let got = contrast(
+                t.c.text,
+                super::glass::over(super::tile::focus(), t.c.widget),
+            );
+            assert!(got >= 4.5, "{} focus: {got:.2}", t.id);
         }
+        themes::set(&SAPPHIRE);
         assert_eq!(themes::on(DAYLIGHT.c.accent), Color::WHITE);
         assert_eq!(themes::on(SAPPHIRE.c.accent), tokens::fixed::ON_ACCENT);
     }
