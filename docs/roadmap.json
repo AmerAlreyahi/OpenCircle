@@ -725,6 +725,11 @@
       "outcome": "One study per feature (how established tools do it on Windows and Linux, expected behaviour, what is not normal in OpenCircle today, options); the owner picks the adjustments.",
       "items": [
         {
+          "id": "B-20",
+          "title": "Slow drags on a 5120x1440 screen (seen in the owner's 1.1.0 log, 2026-12-25): the ruler (p95 29 to 238 ms a frame) and Snip's area (often 56 to 105 ms). Measure first, with glass on and off; pauses of the hand may be in the numbers",
+          "status": "todo"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"
