@@ -24,8 +24,8 @@ screen freezes and a glow around its edge shows it is captured. Then:
   `Shift+Enter` takes all screens as one picture). An area may cross screens.
 
 The capture widget, at the main bar's spot (bottom centre by default; drag it by
-its grip), chooses what the pick is for: **Picture | Video | Audio**, with **Back**,
-**Capture** (**Record** for Video and Audio) and a close **x**. Press `P`, `V` or
+its grip), chooses what the pick is for: **Picture | Video | Audio**, with
+**Capture** (**Record** for Video and Audio) and a close **x**; `Esc` goes back to the main bar. Press `P`, `V` or
 `A`, or `Tab` to go to the next one. Every pick starts on **Picture**. **Video** and **Audio** start a recording: see
 [Record video and audio](#record-video-and-audio).
 

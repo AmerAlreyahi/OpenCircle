@@ -210,6 +210,11 @@ one picture).
 
 **Settings > Appearance** has 12 theme cards (pick a card: it sets the theme and its light or dark mode; until you pick one, OpenCircle follows Windows) and the Active Look screen borders shown while OpenCircle is open (Sapphire Glow is the default; the same colours outline a snip area), or Custom: your own colours, glow, dim, corners and a screen edge per mode.
 
+**Glass** (same page): the bars, menus and cards show a soft blur of what is behind them, in your theme's colour. **How solid**
+goes from 0 % (see-through) to 100 % (solid colour); **Widget style** shows the buttons in groups or the whole bar as one piece.
+The record bar, messages and other small windows over your apps are glass on Windows 10 (version 1809 or later) and Windows 11,
+and solid on Linux, on battery saver, or with transparency turned off in Windows.
+
 **Settings > General > Tips**: turn one-time hints on or off (**Show tips**), or open the **What can I do?** card (also opened by `F1` in any OpenCircle window, or from the tray menu).
 
 Feature pages in Settings open with a live preview clip at the top; click **Bigger** for a larger view. **Settings > Translate** lists your installed language pairs with **Update** and **Add a language pair**.

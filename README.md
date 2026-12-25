@@ -56,6 +56,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 - The whole screen translated in place: the original is erased and the translation drawn with matching colour and size.
 - Offline after a one-time model download; 51 direct pairs, others go through English.
 - Built for games: text fits its button, names and numbers stay; a glossary per game that suggests names by itself.
+- Make a language your default with the star in the translate bar's list.
 - Show the original with one click; Snip the translated page as you see it.
 
 **Ask AI** (`Ctrl+Shift+E`)
@@ -66,7 +67,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 **Snip** (`Alt+A`)
 - Pick a window, an area or the full screen (several screens too); copy at the original size or drag it into another app.
 - Mark up: shapes, arrows, pen, text, callouts, numbered steps, spotlight, magnifier, Hide (frost or pixelate) and Redact.
-- Long capture, Steps strip, pins, colour picker, screen ruler, Share (Windows).
+- Long capture that grows up and down from anywhere in the page, Steps strip, pins, colour picker, screen ruler, Share (Windows).
 - Save the full screen with one key (`Alt+Shift+S`); HDR screens keep their colours (Windows).
 - From the picked area: Copy text, Ask AI, Translate, Open in Studio.
 
@@ -81,6 +82,7 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 
 **Everywhere**
 - English, Arabic (right to left), Spanish, French, German and Portuguese (Brazil); 12 themes, Sapphire Glow, widget sizes S to XL.
+- Glass bars and menus in your theme's colour, from see-through to solid (over other apps too on Windows), and short, soft motion.
 - Every action can have its own key; `F1` shows what OpenCircle can do; search Settings with `Ctrl+K`.
 - Signed automatic updates (opt-in); the Microsoft Store copy updates through the Store.
 - Labs (off by default): song search and live pins.
@@ -88,7 +90,6 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 ## Coming soon
 
 **Next**
-- Glass for the floating widgets.
 - Every feature compared with the tools people know, then polished to match what you expect.
 - Richer right-click menus and a tip for each feature.
 

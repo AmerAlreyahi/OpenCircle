@@ -8,7 +8,7 @@ Translate the whole screen in place, offline by default, with the words drawn wh
 
 ## How to
 
-1. The first-run setup asks for your language and makes it the target; change it in **Settings › Translate**. The picture shows English → Arabic.
+1. The first-run setup asks for your language and the one to **translate into**. Change it any time: open the target list in the translate bar and press the **star** beside a language, or use **Settings › Translate**. The picture shows English → Arabic.
 2. Leave the default setup for offline translation, or choose **Local** under **Engine** to keep translation on your PC even if you have set up AI.
 3. Show the page you want to read and press `Alt+Shift+T`.
 4. On first use, accept the model download. It is downloaded once for that language direction and reused.

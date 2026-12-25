@@ -1291,6 +1291,7 @@ production systems.
 - Store installs (owner, 2026-12-25: the app must open by itself): Windows lets no Store app open itself after an install from the Store app.
   What we do: the startup task is ON as installed (first sign-in shows the onboarding, once), links use `?mode=direct` where the app should
   open by itself, `winget install` opens it (`/quiet /launch`, not `--silent`). .deb / .rpm never start the app.
+- Glass over other apps on Windows 11: owner's yes on their own PC, 2026-12-25 ("yes it is fantastic"); on for every Windows from 10 1809.
 - Settings (owner, 2026-12-25): the title bar's search is big, filled, with no border and the cards' corners, as in Nyra; another colour theme
   and the big preview fade over (`kit::crossfade`), the demo folds open and closed.
 - A window made clear (alpha 0) lets the mouse through (`shape::opacity`): the pinned chat, clear above Snip, had held its crosshair back.

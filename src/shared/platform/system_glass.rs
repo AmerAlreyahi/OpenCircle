@@ -19,9 +19,6 @@ use iced::{Rectangle, Size};
 /// drew them in (all logical px); empty: it drew none.
 pub type Trays = (Size, Vec<(Rectangle, f32)>);
 
-/// Windows 11 gets it too. `false` until the owner has tried it there: solid.
-const ON_WINDOWS_11: bool = false;
-
 /// Floating widgets are glass now.
 static ON: AtomicBool = AtomicBool::new(false);
 
@@ -32,13 +29,11 @@ pub fn on() -> bool {
 /// The first Windows with all of it (10, version 1809: `CompositionGeometricClip`).
 #[cfg_attr(not(windows), allow(dead_code))]
 const FIRST: u32 = 17_763;
-#[cfg_attr(not(windows), allow(dead_code))]
-const WINDOWS_11: u32 = 22_000;
 
-/// The Windows of this `build` gets it (`eleven`: 11 does).
+/// The Windows of this `build` has it (11 too: owner's yes on their PC, 2026-12-25).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn runs_on(build: u32, eleven: bool) -> bool {
-    build >= FIRST && (build < WINDOWS_11 || eleven)
+fn runs_on(build: u32) -> bool {
+    build >= FIRST
 }
 
 /// Floating widgets are glass from now on if they are `wanted` so (the Glass switch) and the
@@ -47,7 +42,7 @@ pub fn set(wanted: bool, trays: fn() -> Trays) {
     #[cfg(windows)]
     win::set(wanted && win::usable(), trays);
     #[cfg(not(windows))]
-    let _ = (wanted, trays, ON_WINDOWS_11);
+    let _ = (wanted, trays);
 }
 
 /// A window that can be glass is open.
@@ -140,8 +135,7 @@ mod win {
     /// (`effects::plain`: transparency off, battery saver, high contrast, a remote session).
     pub fn usable() -> bool {
         static BUILD: LazyLock<bool> = LazyLock::new(|| {
-            crate::shared::platform::hotkey::windows_build()
-                .is_some_and(|build| super::runs_on(build, super::ON_WINDOWS_11))
+            crate::shared::platform::hotkey::windows_build().is_some_and(super::runs_on)
         });
         if !*BUILD || FAILED.get() || sys::effects::plain() || !dcomp::hardware() {
             return false;
@@ -347,19 +341,12 @@ mod win {
 mod tests {
     use super::*;
 
-    /// Windows 10 from 1809; Windows 11 by its one constant, which is this test's only business
-    /// with it: flipping it is the whole switch-over.
+    /// Windows 10 from 1809, and Windows 11.
     #[test]
-    fn it_runs_on_windows_10_and_on_11_only_when_told() {
-        for (build, on_10, on_11) in [
-            (17_134, false, false), // 1803
-            (17_763, true, true),   // 1809
-            (19_045, true, true),   // 22H2
-            (22_000, false, true),  // 11
-            (26_100, false, true),
-        ] {
-            assert_eq!(runs_on(build, false), on_10, "{build}");
-            assert_eq!(runs_on(build, true), on_11, "{build}");
+    fn it_runs_on_windows_10_from_1809_and_on_11() {
+        assert!(!runs_on(17_134), "1803");
+        for build in [17_763, 19_045, 22_000, 26_100] {
+            assert!(runs_on(build), "{build}");
         }
         #[cfg(not(windows))]
         {

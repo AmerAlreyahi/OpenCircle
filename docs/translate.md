@@ -30,7 +30,7 @@ Two ways in, all from the same bar or keys:
 
 Pick the languages in **Settings → Translate**: **Source** (what the text on
 screen is in; *Detect automatically* is the default) and **Target** (what it
-is translated into; the first-run setup's **Your language** step sets it, and
+is translated into; the first-run setup's **Translate into** sets it, the star beside a language in the translate bar's list changes it, and
 until then it is your system's language, or English). Right-to-left targets (Arabic,
 Persian, Urdu, Hebrew) are laid out right-aligned.
 

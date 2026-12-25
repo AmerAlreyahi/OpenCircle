@@ -657,22 +657,22 @@
         {
           "id": "B-16",
           "title": "OCR on a fresh Windows: the app carries its C runtime and the C++ DLLs ONNX Runtime needs, trusts Windows' certificates, and has a second source for the OCR files",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "B-17",
           "title": "Translating a language into itself shows a quiet line, not the error card",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "B-18",
           "title": "OpenRouter sign-in: Start again keeps the first tab valid; paste a code when the browser can't reach the app",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "B-19",
           "title": "Snip: one Ctrl+C over the outlined area copies and closes",
-          "status": "doing"
+          "status": "done"
         },
         {
           "id": "R-20",
@@ -681,28 +681,28 @@
         },
         {
           "id": "G-02",
-          "status": "todo",
+          "status": "done",
           "title": "Glass for every widget and Settings (owner 2026-12-22, links rustyfiles + Zed). Study done (docs/internal/glass-plan.md): frozen-screen widgets get their own blurred, bent patch, computed once, every OS; over other apps the system blurs (Windows, newer KDE / GNOME / niri), with real liquid glass as a Windows option after rustyfiles' rf-glass (MIT, credit it and tomacco/amazing-glass). No GPU renderer needed. Next: trial with measurements after F-04, sheet for the owner; which release: owner"
         },
         {
           "id": "G-03",
           "title": "Glass on the frozen screen: main bar, Snip toolbar, options row, translate pill, chat on the overlay: own blurred, softly bent patch, computed once per place, Windows and Linux alike",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "G-04",
           "title": "Glass over other apps and in Settings: the system's blur by default (Windows 10 / 11, KDE 6.7+, GNOME 51+, niri); solid look where it can't, on battery saver, reduced transparency and full-screen games; a switch in Settings > Appearance",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "G-05",
           "title": "\"Liquid\" option on Windows after rustyfiles' rf-glass (MIT; credit it and tomacco/amazing-glass): only if the G-02 trial shows it is light enough and never disturbs recording",
-          "status": "todo"
+          "status": "dropped"
         },
         {
           "id": "M-01",
           "title": "Smooth, clean motion (docs/internal/glass-plan.md): selection glides, hover fades, menus rise, options row crosses over, messages, Steps strip, Settings pages, record bar; 0.1 to 0.2 s, no bounce, a new click interrupts, off with the system's reduced motion; drawing, typing, dragging, scrolling and translated text stay instant. Owner 2026-12-23, after using 1.0.1 (\"everything goes without motion\"): page change, button hover / press, Settings search opening, and the sidebar's collapse like Nyra's",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "A-02",
