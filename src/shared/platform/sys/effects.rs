@@ -115,33 +115,24 @@ mod portal {
     }
 }
 
-/// Which of the system's blurs a floating widget is tried on (G-04, a trial).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(windows), allow(dead_code))]
-pub enum Blur {
-    /// Acrylic, the window cut to its round shape.
-    Round,
-    /// Acrylic, the window not cut.
-    Square,
-    /// The older, weaker blur, cut.
-    Weak,
-    /// Acrylic's blur as a brush of ours, in a smooth round shape (`host_blur`).
-    Host,
-}
-
-/// Test hook (Windows): the record result widget takes the system's blur (G-04, a trial):
-/// `OPENCIRCLE_TEST_ACRYLIC` = `square`, `weak`, `host`, or anything else for `Round`.
-pub fn system_blur() -> Option<Blur> {
-    let hook = super::test_hook("OPENCIRCLE_TEST_ACRYLIC").filter(|_| cfg!(windows))?;
-    // (`!` after it: also in a remote session, where a test machine has no other)
-    let (what, anyway) = match hook.to_str()? {
-        v if v.ends_with('!') => (&v[..v.len() - 1], true),
-        v => (v, false),
+/// The window `hwnd` hears when what `plain` answers may have changed: Windows tells every window
+/// about its settings, but the battery saver and the session only to those that ask.
+#[cfg(windows)]
+pub fn tell(hwnd: isize) {
+    use windows::Win32::Foundation::{HANDLE, HWND};
+    use windows::Win32::System::Power::RegisterPowerSettingNotification;
+    use windows::Win32::System::RemoteDesktop::{
+        NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
     };
-    (anyway || !plain()).then_some(match what {
-        "square" => Blur::Square,
-        "weak" => Blur::Weak,
-        "host" => Blur::Host,
-        _ => Blur::Round,
-    })
+    use windows::Win32::UI::WindowsAndMessaging::DEVICE_NOTIFY_WINDOW_HANDLE;
+    /// `GUID_POWER_SAVING_STATUS`.
+    const SAVER: windows::core::GUID =
+        windows::core::GUID::from_u128(0xe00958c0_c213_4ace_ac77_fecced2eeea5);
+    let hwnd = HWND(hwnd as *mut _);
+    // SAFETY: a live window of this process; the system drops both with the window.
+    unsafe {
+        let _ =
+            RegisterPowerSettingNotification(HANDLE(hwnd.0), &SAVER, DEVICE_NOTIFY_WINDOW_HANDLE);
+        let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+    }
 }

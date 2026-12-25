@@ -3189,23 +3189,42 @@ impl Windows {
                     Task::none()
                 }
             },
-            // the record result (the system's blur, G-04): opened, made bigger, closed
-            "chip" => {
-                use crate::features::snip::screens::record_result;
-                let wave = (0..60).map(|i| ((i * 37) % 50) as f32 / 50.0).collect();
-                let thumb = record_result::Thumb {
-                    wave,
+            // the floating widgets of glass (G-04), each opened, changed or closed by hand
+            "result" => {
+                use crate::features::snip::screens::record_result::Thumb;
+                let thumb = Thumb {
+                    wave: (0..60).map(|i| ((i * 37) % 50) as f32 / 50.0).collect(),
                     pinned: true,
-                    ..record_result::Thumb::new(true, std::time::Duration::from_secs(75))
+                    ..Thumb::new(true, std::time::Duration::from_secs(75))
+                };
+                self.show_record_thumb(thumb, Rectangle::with_size(Size::new(1280.0, 720.0)))
+            }
+            "result-grow" | "result-shrink" => {
+                let tall = if what == "result-grow" { 295.0 } else { 204.0 };
+                (self.record_thumb_window()).map_or_else(Task::none, |id| {
+                    platform::monitor::resize(id, Size::new(380.0, tall))
+                })
+            }
+            "result-close" => self.close_record_thumb(),
+            "bar" | "bar-menu" => {
+                use crate::features::snip::screens::record_bar::{Bar, Menu, Phase};
+                let bar = Bar {
+                    phase: Phase::Recording,
+                    elapsed: std::time::Duration::from_secs(42),
+                    menu: if what == "bar" {
+                        Menu::None
+                    } else {
+                        Menu::Options
+                    },
+                    ..Bar::new(false)
                 };
                 let screen = Rectangle::with_size(Size::new(1280.0, 720.0));
-                self.show_record_thumb(thumb, screen)
+                self.show_record_bar(bar, screen, None)
             }
-            "chip-grow" => match self.record_thumb_window() {
-                Some(id) => platform::monitor::resize(id, Size::new(380.0, 295.0)),
-                None => Task::none(),
-            },
-            "chip-close" => self.close_record_thumb(),
+            "pill" => self.update_pill(Some(update_pill::Pill::new(update_pill::Kind::Ready {
+                version: "9.9.9".into(),
+                how: crate::shared::update::How::Restart,
+            }))),
             "failure" => self.failure(failure::capture_failed("test".into())),
             // the wheel over the newest pin: it grows 10 % a notch, through `monitor::resize`
             "zoom" => match self.pins.last().map(|p| p.id) {
@@ -3262,7 +3281,10 @@ fn follow_language(old: &Config, new: &Config) -> bool {
 /// current, so `current()` can no longer tell what changed).
 fn apply_from(old: &Config, cfg: Config) {
     theme::apply(cfg.theme);
-    theme::apply_glass(&cfg);
+    match platform::system_glass::any() {
+        true => theme::apply_system_glass(&cfg),
+        false => theme::apply_glass(&cfg),
+    }
     if old.shortcut != cfg.shortcut
         || old.quick_actions != cfg.quick_actions
         || old.labs != cfg.labs

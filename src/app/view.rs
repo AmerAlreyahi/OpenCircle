@@ -102,7 +102,11 @@ impl App {
         let screen = self.o.screens.iter().find(|s| s.window == window);
         let ours = window == self.overlay || screen.is_some();
         let Some(frame) = (self.o.frame.as_ref()).filter(|_| ours && glass::wanted()) else {
-            return self.window_view(window);
+            let view = self.window_view(window);
+            return match crate::shared::platform::system_glass::any() {
+                true => glass::first(view),
+                false => view,
+            };
         };
         let under = match screen {
             Some(s) => {

@@ -370,7 +370,7 @@ pub fn muted<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
 
 /// `s` in `role`, in the theme's accent (a handle, a link-like name).
 pub fn accent<'a>(role: Role, s: impl IntoFragment<'a>) -> Text<'a> {
-    text(role, s).color(themes::current().c.accent)
+    text(role, s).color(super::glass::word())
 }
 
 /// `s` in `role`, in `DANGER` (what is wrong with a value).

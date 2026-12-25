@@ -102,10 +102,18 @@ pub fn gave_up() -> bool {
     GAVE_UP.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// An adapter with these DXGI numbers draws on the CPU: its flag says so, or it is Microsoft's
+/// Basic Render Driver (what a machine without a graphics driver has).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn software(flags: u32, vendor: u32, device: u32) -> bool {
+    const SOFTWARE: u32 = 2; // DXGI_ADAPTER_FLAG_SOFTWARE
+    flags & SOFTWARE != 0 || (vendor, device) == (0x1414, 0x8c)
+}
+
 #[cfg(all(windows, test))]
 pub use win::devices_made;
 #[cfg(windows)]
-pub use win::{forget, is_dcomp, prepare};
+pub use win::{clip, forget, hardware, is_dcomp, prepare, size};
 
 #[cfg(windows)]
 mod win {
@@ -113,7 +121,8 @@ mod win {
     use std::collections::HashMap;
     use std::sync::atomic::Ordering;
 
-    use super::{Failure, GAVE_UP, MadeOnce, Plan, gave_up, on_failure, plan};
+    use super::{Failure, GAVE_UP, MadeOnce, Plan, gave_up, on_failure, plan, software};
+    use crate::shared::platform::system_glass;
     use iced::window::raw_window_handle::RawWindowHandle;
     use iced_tiny_skia::window::compositor::DamageRect;
     use windows::Win32::Foundation::{HMODULE, HWND, POINT, RECT};
@@ -131,7 +140,7 @@ mod win {
     use windows::Win32::Graphics::Dxgi::Common::{
         DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_B8G8R8A8_UNORM,
     };
-    use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+    use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIDevice};
     use windows::Win32::UI::WindowsAndMessaging::{
         GWL_EXSTYLE, GetWindowLongPtrW, IsWindow, WS_EX_NOREDIRECTIONBITMAP,
     };
@@ -141,6 +150,8 @@ mod win {
         _d3d: ID3D11Device,
         ctx: ID3D11DeviceContext,
         dc: IDCompositionDevice,
+        /// On a graphics card (not Windows' software adapter).
+        hardware: bool,
     }
 
     struct Win {
@@ -190,7 +201,17 @@ mod win {
             unsafe { DCompositionCreateDevice(&dxgi) }.map_err(|e| e.to_string())?;
         // SAFETY: reading the immediate context of the device just made.
         let ctx = unsafe { d3d.GetImmediateContext() }.map_err(|e| e.to_string())?;
-        Ok(Devices { _d3d: d3d, ctx, dc })
+        // SAFETY: asking the DXGI device just made for its adapter.
+        let hardware = unsafe { dxgi.GetAdapter() }
+            .and_then(|a| a.cast::<IDXGIAdapter1>())
+            .and_then(|a| unsafe { a.GetDesc1() })
+            .is_ok_and(|d| !software(d.Flags, d.VendorId, d.DeviceId));
+        Ok(Devices {
+            _d3d: d3d,
+            ctx,
+            dc,
+            hardware,
+        })
     }
 
     /// Called right before a floating window opens: makes the devices when none exist, and
@@ -212,6 +233,57 @@ mod win {
             s.devices.get().is_some()
         });
         iced_winit::NO_REDIRECTION.store(ok, Ordering::Relaxed);
+    }
+
+    /// Floating windows have per-pixel alpha now and are drawn on a graphics card.
+    pub fn hardware() -> bool {
+        // (asked from a window's own messages too, which may come while one is being drawn)
+        let card = STATE.with(|s| match s.try_borrow() {
+            Ok(s) => s.devices.get().map(|d| d.hardware),
+            Err(_) => Some(true),
+        });
+        let card = card.unwrap_or_else(|| {
+            prepare();
+            STATE.with(|s| s.borrow().devices.get().is_some_and(|d| d.hardware))
+        });
+        card && iced_winit::NO_REDIRECTION.load(Ordering::Relaxed)
+    }
+
+    /// The size (px) of the picture `hwnd` has here; `None`: not drawn (yet).
+    pub fn size(hwnd: isize) -> Option<(u32, u32)> {
+        // (asked from the window's own messages, which may come while it is being drawn)
+        STATE.with(|s| Some(s.try_borrow().ok()?.windows.get(&hwnd)?.size))
+    }
+
+    /// Only the top left `size` px of `hwnd`'s picture show, with corners of `radius` px, until
+    /// its next new size: what a window about to shrink keeps for a frame.
+    pub fn clip(hwnd: isize, (w, h): (u32, u32), radius: f32) {
+        let done = STATE.with(|s| {
+            let s = s.try_borrow().ok()?;
+            let (d, win) = (s.devices.get()?, s.windows.get(&hwnd)?);
+            // SAFETY: COM calls on this thread's devices and a visual of theirs.
+            unsafe {
+                let clip = d.dc.CreateRectangleClip().ok()?;
+                // (an edge not set is infinitely far: nothing to round there)
+                clip.SetLeft2(0.0).ok()?;
+                clip.SetTop2(0.0).ok()?;
+                clip.SetRight2(w as f32).ok()?;
+                clip.SetBottom2(h as f32).ok()?;
+                clip.SetTopLeftRadiusX2(radius).ok()?;
+                clip.SetTopLeftRadiusY2(radius).ok()?;
+                clip.SetTopRightRadiusX2(radius).ok()?;
+                clip.SetTopRightRadiusY2(radius).ok()?;
+                clip.SetBottomLeftRadiusX2(radius).ok()?;
+                clip.SetBottomLeftRadiusY2(radius).ok()?;
+                clip.SetBottomRightRadiusX2(radius).ok()?;
+                clip.SetBottomRightRadiusY2(radius).ok()?;
+                win.visual.SetClip(&clip).ok()?;
+                d.dc.Commit().ok()
+            }
+        });
+        if done.is_none() {
+            crate::log!("[opencircle] DirectComposition: a shrinking widget was not clipped");
+        }
     }
 
     /// A window closed: its surface goes (and any other closed window's). The devices stay:
@@ -269,13 +341,14 @@ mod win {
         if w == 0 || h == 0 || px.len() < (w * h) as usize || !alive || !is_dcomp(hwnd) {
             return false;
         }
+        let trays = system_glass::drawn(w);
         STATE.with(|s| {
             let mut s = s.borrow_mut();
             let mut retried = false;
             loop {
                 let made = s.devices.get_or_make(devices).map(|_| ());
                 let tried = match made {
-                    Ok(()) => draw(&mut s, hwnd, px, (w, h), rects),
+                    Ok(()) => draw(&mut s, hwnd, px, (w, h), rects, &trays),
                     Err(e) => Err(e),
                 };
                 let Err(e) = tried else { return true };
@@ -308,6 +381,7 @@ mod win {
         px: &[u32],
         (w, h): (u32, u32),
         rects: Option<&[DamageRect]>,
+        trays: &[system_glass::Px],
     ) -> Result<(), String> {
         let e = |e: windows::core::Error| e.to_string();
         let State { devices, windows } = s;
@@ -344,6 +418,7 @@ mod win {
                     );
                 } else if let Some(win) = windows.get_mut(&hwnd) {
                     win.visual.SetContent(&surface).map_err(e)?;
+                    win.visual.SetClip(None).map_err(e)?; // (`clip`)
                     win.surface = surface;
                     win.size = (w, h);
                 }
@@ -391,6 +466,7 @@ mod win {
                 );
                 win.surface.EndDraw().map_err(e)?;
             }
+            system_glass::follow(hwnd, trays, step == Plan::NewSurface);
             d.dc.Commit().map_err(e)?;
         }
         Ok(())
@@ -400,6 +476,13 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_software_adapter_is_told() {
+        assert!(software(2, 0x10de, 0x2204), "by its flag");
+        assert!(software(0, 0x1414, 0x8c), "the Basic Render Driver");
+        assert!(!software(0, 0x15ad, 0x0405), "a virtual machine's card");
+    }
 
     #[test]
     fn a_resized_window_keeps_its_target_and_swaps_its_surface() {

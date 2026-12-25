@@ -184,6 +184,11 @@ thread_local! {
     #[cfg(test)]
     static MADE: Cell<usize> = const { Cell::new(0) };
     static PIECES: Cell<Option<Pieces>> = const { Cell::new(None) };
+    /// Whether the system blurs behind our floating windows now (`set_system`).
+    static SYSTEM: Cell<fn() -> bool> = const { Cell::new(|| false) };
+    /// The trays drawn over the system's blur since `first` (its bounds; each: radius).
+    static TRAYS: RefCell<Trays> = const { RefCell::new((Size::ZERO, Vec::new())) };
+    static SYSTEM_INKS: Inks = const { Inks(Cell::new(None)) };
     static UNDER: RefCell<Option<Under>> = const { RefCell::new(None) };
     static MOVED: Cell<Shift> = const { Cell::new(Shift::NONE) };
     static KEPT: RefCell<Vec<Kept>> = const { RefCell::new(Vec::new()) };
@@ -193,8 +198,50 @@ thread_local! {
 
 /// Glass from now on, its groups as `pieces`; or the solid look (`None`, as at start).
 pub fn set(pieces: Option<Pieces>) {
-    PIECES.set(pieces);
-    forget();
+    if PIECES.replace(pieces) != pieces {
+        forget();
+    }
+}
+
+/// Trays over the system's blur, each with its corners' radius, and the size of the window they
+/// were drawn in.
+pub type Trays = (Size, Vec<(Rectangle, f32)>);
+
+/// The trays the window drawn last drew over the system's blur; asked once.
+pub fn trays() -> Trays {
+    TRAYS.take()
+}
+
+/// A floating window's whole `view`: from its first draw on, `trays` are its own.
+pub fn first<'a, M: 'a>(view: Element<'a, M>) -> Element<'a, M> {
+    struct First;
+    impl<M> wrap::Hook<M> for First {
+        fn draw(
+            &self,
+            content: &Element<'_, M>,
+            tree: &Tree,
+            renderer: &mut iced::Renderer,
+            theme: &iced::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            TRAYS.set((viewport.size(), Vec::new()));
+            (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, viewport);
+        }
+    }
+    wrap::wrap(view, First)
+}
+
+/// Who says whether the system blurs what is behind a floating window now.
+pub fn set_system(now: fn() -> bool) {
+    SYSTEM.set(now);
+}
+
+/// A floating widget over other apps is glass now.
+pub fn system() -> bool {
+    wanted() && SYSTEM.get()()
 }
 
 /// Whether trays over a picture are glass.
@@ -303,9 +350,13 @@ pub fn behind<'a, M: 'a>(backdrop: Backdrop, content: Element<'a, M>) -> Element
     wrap::wrap(content, Behind(Under::Picture(Rc::new(backdrop))))
 }
 
-/// `content` in a window the system blurs the back of: its trays let that through.
-pub fn over_system<'a, M: 'a>(content: Element<'a, M>) -> Element<'a, M> {
-    wrap::wrap(content, Behind(Under::System))
+/// A widget `build`t for a window over other apps: glass while the system blurs the back of it,
+/// solid otherwise.
+pub fn over_system<'a, M: 'a>(widget: impl FnOnce() -> Element<'a, M>) -> Element<'a, M> {
+    match system() {
+        true => wrap::wrap(build(widget), Behind(Under::System)),
+        false => widget(),
+    }
 }
 
 /// `content` drawn `by` away from where it is laid out (iced's `float`), its trays over what lies
@@ -391,6 +442,9 @@ impl<M> wrap::Hook<M> for Behind {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        if let Under::System = &self.0 {
+            TRAYS.set((viewport.size(), Vec::new()));
+        }
         if let Under::Picture(b) = &self.0 {
             // (what no tray drew last time, here or in an overlay, is of a place left behind)
             KEPT.with(|k| {
@@ -463,7 +517,17 @@ impl<M> wrap::Hook<M> for Tray {
         match under {
             // (over the patch: a layer's pictures are drawn above its shapes)
             Under::Picture(_) => renderer.with_layer(layout.bounds(), content),
-            Under::System => content(renderer),
+            Under::System => {
+                let Shift { k, by } = MOVED.get();
+                let r = layout.bounds() * k + by;
+                let radius = <[f32; 4]>::from(self.corners)
+                    .into_iter()
+                    .fold(0.0, f32::max)
+                    * k;
+                let radius = radius.min(r.width.min(r.height) / 2.0);
+                TRAYS.with_borrow_mut(|t| t.1.push((r, radius)));
+                content(renderer);
+            }
         }
     }
 }
@@ -568,24 +632,58 @@ pub(super) fn tray_look(fill: Color, edge: Color) -> (Color, Color) {
     }
     let system = UNDER.with(|u| matches!(&*u.borrow(), Some(Under::System)));
     match system {
-        true => (veil_for_anything(current()), Color::TRANSPARENT),
+        true => (coat(current()), Color::TRANSPARENT),
         false => (Color::TRANSPARENT, Color::TRANSPARENT),
     }
 }
 
+/// The tint over the system's blur: how thick, and the inks that depend on it.
+const COAT: f32 = 0.70;
+
 /// What a tray over the system's blur is filled with: the theme's own tint, as deep (a light theme:
-/// as light) as the text needs over the worst that can be behind.
-fn veil_for_anything(glass: &'static Theme) -> Color {
-    const COAT: f32 = 0.70;
-    let own = themes::THEMES.into_iter().find(|t| t.id == glass.id);
-    let tone = tint_of(own.unwrap_or(glass));
-    let (worst, end) = match glass.light_mode() {
-        true => (Color::BLACK, Color::WHITE),
-        false => (Color::WHITE, Color::BLACK),
-    };
-    let coat = |k: f32| mix(tone, end, k);
-    let k = least(|k| reads(mix(worst, coat(k), COAT), glass, false));
-    Color { a: COAT, ..coat(k) }
+/// as light) as the text needs over the worst that can be behind. Opaque once the system draws no
+/// blur any more, whenever the widget was built.
+fn coat(glass: &'static Theme) -> Color {
+    Color {
+        a: if system() { COAT } else { 1.0 },
+        ..SYSTEM_INKS.with(|s| s.of(glass).0)
+    }
+}
+
+/// The ink of a word that acts, or is marked, in the accent (Save, Undo): on glass the accent only
+/// as strong as reads on the hardest ground there is.
+pub(super) fn word() -> Color {
+    match on() {
+        true => SYSTEM_INKS.with(|s| s.of(current()).1),
+        false => current().c.accent,
+    }
+}
+
+/// `coat`'s colour and `word`, worked out once per theme (every draw asks).
+struct Inks(Cell<Option<(&'static Theme, Color, Color)>>);
+
+impl Inks {
+    fn of(&self, glass: &'static Theme) -> (Color, Color) {
+        if let Some((_, coat, word)) = self.0.get().filter(|k| std::ptr::eq(k.0, glass)) {
+            return (coat, word);
+        }
+        let own = themes::THEMES.into_iter().find(|t| t.id == glass.id);
+        let tone = tint_of(own.unwrap_or(glass));
+        let (worst, end) = match glass.light_mode() {
+            true => (Color::BLACK, Color::WHITE),
+            false => (Color::WHITE, Color::BLACK),
+        };
+        let coat = |k: f32| mix(tone, end, k);
+        let k = least(|k| reads(mix(worst, coat(k), COAT), glass, false));
+        let (coat, ground) = (coat(k), mix(worst, coat(k), COAT));
+        let word = |a: f32| mix(glass.c.accent, glass.c.text, a);
+        let grounds = grounds(ground, glass);
+        let word = word(least(|a| {
+            (grounds.iter()).all(|on| contrast(word(a), *on) >= READS)
+        }));
+        self.0.set(Some((glass, coat, word)));
+        (coat, word)
+    }
 }
 
 /// The least share (0..1, in steps of 1/128) that `is_enough`, which holds from some share on.
@@ -616,11 +714,16 @@ fn reads(tray: Color, glass: &'static Theme, reading: bool) -> bool {
     if reading && contrast(link_on(glass), tray) < READS {
         return false;
     }
-    let group = over(c.widget, tray);
-    let hot = over(themes::scoped(glass, super::tile::hover), group);
-    [tray, group, hot].into_iter().all(|ground| {
+    grounds(tray, glass).into_iter().all(|ground| {
         contrast(over(c.text_sub, ground), ground) >= READS && contrast(c.text, ground) >= READS
     })
+}
+
+/// What a text can lie on in a `tray`: it, a group in it, that under the pointer.
+fn grounds(tray: Color, glass: &'static Theme) -> [Color; 3] {
+    let group = over(glass.c.widget, tray);
+    let hot = over(themes::scoped(glass, super::tile::hover), group);
+    [tray, group, hot]
 }
 
 // ---- the glass colours ----
@@ -1278,6 +1381,48 @@ mod tests {
     }
 
     /// The keyboard's fill is told from rest, chosen, hover and "on" in every theme.
+    /// Over other apps: whatever is behind, the texts and the words in the accent read at 4.5:1 in
+    /// every theme; the tray says where it is and how round, for the blur; and it is opaque as soon
+    /// as the system blurs no more, though built as glass.
+    #[test]
+    fn a_widget_over_other_apps_reads_and_is_never_bare() {
+        thread_local!(static BLURS: Cell<bool> = const { Cell::new(true) });
+        set_system(|| BLURS.get());
+        set(Some(Pieces::Groups));
+        for theme in THEMES {
+            BLURS.set(true);
+            themes::set(theme);
+            let build = || {
+                let empty = iced::widget::Space::new().width(200).height(40);
+                surface::tray(false, 30.0, Join::None, empty).into()
+            };
+            let widget: Element<'_, ()> = over_system(build);
+            let _ = shot::render(widget, W, H);
+            let (size, drawn) = trays();
+            assert_eq!(size, Size::new(W as f32, H as f32));
+            assert_eq!(drawn.len(), 1);
+            let (at, radius) = drawn[0];
+            assert!(radius > 0.0 && radius <= at.height / 2.0, "{radius} {at:?}");
+
+            let glass = palette(theme, Pieces::Groups);
+            let (coat, word) = themes::scoped(glass, || (coat(glass), word()));
+            assert!(coat.a < 1.0);
+            let mut worst = (f32::MAX, f32::MAX);
+            for behind in [Color::WHITE, Color::BLACK, Color::from_rgb8(255, 230, 0)] {
+                for ground in grounds(over(coat, behind), glass) {
+                    let sub = contrast(over(glass.c.text_sub, ground), ground);
+                    worst.0 = worst.0.min(sub).min(contrast(glass.c.text, ground));
+                    worst.1 = worst.1.min(contrast(word, ground));
+                }
+            }
+            println!("{} text {:.2} word {:.2}", theme.id, worst.0, worst.1);
+            assert!(worst.0 >= 4.5 && worst.1 >= 4.5, "{} {worst:?}", theme.id);
+
+            BLURS.set(false);
+            assert_eq!(themes::scoped(glass, || super::coat(glass).a), 1.0);
+        }
+    }
+
     #[test]
     fn focus_is_told_apart_on_glass() {
         use super::super::tile;

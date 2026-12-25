@@ -414,6 +414,12 @@ fn snipping_has_print_screen(read: &dyn Fn(Reg) -> Option<u32>) -> bool {
     }
 }
 
+/// This Windows' build number.
+#[cfg(windows)]
+pub fn windows_build() -> Option<u32> {
+    read_reg(Reg::Build)
+}
+
 #[cfg(windows)]
 fn read_reg(value: Reg) -> Option<u32> {
     use windows::Win32::System::Registry::{

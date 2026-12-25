@@ -82,6 +82,9 @@ pub struct Behaviours {
     pub composed: bool,
     /// Follows the W-02 widget size.
     pub sized: bool,
+    /// Glass over other apps where the system can (Windows, `platform::system_glass`), with the
+    /// Glass switch; else solid.
+    pub glass: bool,
 }
 
 impl Behaviours {
@@ -109,5 +112,6 @@ impl Behaviours {
         click_through: false,
         composed: true,
         sized: false,
+        glass: false,
     };
 }

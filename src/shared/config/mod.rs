@@ -5,7 +5,7 @@
 //! ```toml
 //! version = 12                      # schema version, written by save()
 //! theme = "system"                  # system | light | dark
-//! glass_effect = true               # the overlay's bars are glass over the frozen screen (false = solid)
+//! glass_effect = true               # the overlay's bars, and on Windows 10 the floating widgets, are glass (false = solid)
 //!                                   # (widget_theme: kept and written, unused)
 //! shortcut = "Ctrl+Shift+Space"     # global capture shortcut
 //!

@@ -565,6 +565,7 @@ pub fn forget(id: window::Id) {
         (HANDLES.lock().unwrap().iter()).find_map(|(w, raw)| (*w == id).then_some(*raw))
     {
         super::dcomp::forget(raw);
+        super::system_glass::forget(raw);
     }
     HANDLES.lock().unwrap().retain(|(w, _)| *w != id);
 }
@@ -891,28 +892,24 @@ pub fn no_backdrop<T: Send + 'static>(id: window::Id) -> Task<T> {
     .discard()
 }
 
-/// The system's blur behind the transparent window `id` (`super::shape::acrylic`).
-pub fn acrylic<T: Send + 'static>(
-    id: window::Id,
-    dark: bool,
-    blur: super::sys::effects::Blur,
-) -> Task<T> {
-    window::run(id, move |w| {
-        if let Ok(handle) = w.window_handle() {
-            super::shape::acrylic(handle.as_raw(), dark, blur);
-        }
+/// The floating window `id` is glass over other apps where the system can (`super::system_glass`).
+pub fn system_glass<T: Send + 'static>(id: window::Id) -> Task<T> {
+    on_hwnd(id, |_hwnd| {
+        #[cfg(windows)]
+        super::system_glass::mark(_hwnd);
     })
-    .discard()
 }
 
-/// No blur behind the window `id` any more: it is closing, and its picture goes first.
-pub fn unblur<T: Send + 'static>(id: window::Id) -> Task<T> {
-    window::run(id, |_w| {
-        #[cfg(windows)]
+/// Runs `f` with the window `id`'s handle (Windows; elsewhere nothing).
+fn on_hwnd<T: Send + 'static>(id: window::Id, f: fn(isize)) -> Task<T> {
+    if !cfg!(windows) {
+        return Task::none();
+    }
+    window::run(id, move |w| {
         if let Ok(iced::window::raw_window_handle::RawWindowHandle::Win32(h)) =
-            _w.window_handle().map(|h| h.as_raw())
+            w.window_handle().map(|h| h.as_raw())
         {
-            super::host_blur::forget(h.hwnd.get());
+            f(h.hwnd.get());
         }
     })
     .discard()

@@ -22,7 +22,7 @@ use iced::{Center, Element, Fill, Point, Rectangle, Size};
 use crate::shared::kit::button::{self, Kind};
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::icon_button;
-use crate::shared::kit::surface::{Material, surface};
+use crate::shared::kit::surface::{Material, hanging};
 use crate::shared::kit::thumb::{self, Look, STRIP_WELL};
 use crate::shared::kit::tokens::{radius, widget_e};
 use crate::shared::kit::tooltip::tip;
@@ -728,7 +728,7 @@ impl Strip {
         );
         let studio = tip(studio, t!(sn_studio_btn), Side::Top);
         let strip = column![top, thumbs, copy, studio].spacing(pad());
-        let strip = surface(Material::Widget, corners, strip)
+        let strip = hanging(Material::Widget, corners, strip)
             .padding(iced::Padding {
                 top: pad() + rim(),
                 bottom: pad() + rim(),

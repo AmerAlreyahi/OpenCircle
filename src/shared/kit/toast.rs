@@ -96,7 +96,7 @@ pub fn with_actions<'a, Message: Clone + 'a>(
         .style(|_, status| button::Style {
             text_color: match status {
                 button::Status::Hovered | button::Status::Pressed => c().text,
-                _ => c().accent,
+                _ => super::glass::word(),
             },
             ..button::Style::default()
         });

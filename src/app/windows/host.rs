@@ -4,7 +4,8 @@
 use iced::Task;
 use iced::window;
 
-use crate::shared::platform::windows::Motion;
+use crate::shared::kit::glass;
+use crate::shared::platform::windows::{Motion, system_glass};
 use crate::shared::widget::{
     Behaviours as B, Capture, Dock, Esc, Keys, OpenAt, Remember, dismiss, memory, scale, spawn,
 };
@@ -48,6 +49,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             dock: Dock::BesideArea,
             keys: Keys::Never,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -61,6 +63,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             keys: Keys::Never,
             dismiss: Some(dismiss::RESULT),
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -107,6 +110,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             over_snip: true,
             after_hand_off: true,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -127,6 +131,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             capture: Capture::OutUnpicked,
             keys: Keys::Never,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -167,6 +172,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             capture: Capture::In,
             keys: Keys::Never,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -244,14 +250,20 @@ pub fn sized<T>(kind: WidgetKind, build: impl FnOnce() -> T) -> T {
     }
 }
 
-/// `build`'s view at the Widget size when `kind` is `sized`, drawn at it too.
+/// `build`'s view at the Widget size when `kind` is `sized`, drawn at it too; glass over other
+/// apps when `kind` is `glass` and the system can.
 pub fn sized_view<'a, M: 'a>(
     kind: WidgetKind,
     build: impl FnOnce() -> iced::Element<'a, M>,
 ) -> iced::Element<'a, M> {
-    match behaviours(kind).sized {
+    let b = behaviours(kind);
+    let sized = || match b.sized {
         true => scale::sized_view(build),
         false => build(),
+    };
+    match b.glass {
+        true => glass::over_system(sized),
+        false => sized(),
     }
 }
 
@@ -263,7 +275,15 @@ pub fn open(
     radius: f32,
     how: Motion,
 ) -> (window::Id, Task<window::Id>) {
-    spawn::open(settings, radius, how, behaviours(kind))
+    let b = behaviours(kind);
+    if b.glass {
+        crate::shared::theme::apply_system_glass(&crate::shared::config::current());
+    }
+    let (id, open) = spawn::open(settings, radius, how, b);
+    match b.glass {
+        true => (id, open.then(|id| system_glass(id).chain(Task::done(id)))),
+        false => (id, open),
+    }
 }
 
 #[cfg(test)]
@@ -477,6 +497,20 @@ mod tests {
 
     fn sized_len(kind: WidgetKind) -> f32 {
         sized(kind, || crate::shared::kit::scale::len(34.0))
+    }
+
+    /// G-04: glass over other apps is these five; every other one stays solid.
+    #[test]
+    fn the_glass_widgets() {
+        use WidgetKind::*;
+        let glass: Vec<_> = (WIDGETS.iter())
+            .filter(|(_, b)| b.glass)
+            .map(|(k, _)| *k)
+            .collect();
+        assert_eq!(
+            glass,
+            [RecordBar, ResultWidget, StepsStrip, Toast, UpdatePill]
+        );
     }
 
     /// K7-1: what leaves a grab comes from `capture`: a new

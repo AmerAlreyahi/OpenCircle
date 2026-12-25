@@ -11,14 +11,13 @@ pub(crate) mod desktop_entry;
 pub(crate) mod encode;
 #[cfg(target_os = "linux")]
 pub(crate) mod gst;
-#[cfg(windows)]
-pub(crate) mod host_blur;
 pub(crate) mod hotkey;
 pub(crate) mod layer_shell;
 pub(crate) mod monitor;
 pub(crate) mod package;
 pub(crate) mod shape;
 pub(crate) mod sys;
+pub(crate) mod system_glass;
 pub(crate) mod tray;
 pub(crate) mod windows;
 

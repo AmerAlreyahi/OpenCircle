@@ -199,6 +199,15 @@ pub fn apply_glass(config: &config::Config) {
     }));
 }
 
+/// Glass over other apps, the same way (`platform::system_glass`): when such a widget opens, and at
+/// once when Settings changes it.
+pub fn apply_system_glass(config: &config::Config) {
+    use crate::shared::{kit::glass, platform::system_glass};
+    apply_glass(config);
+    glass::set_system(system_glass::on);
+    system_glass::set(glass::wanted(), glass::trays);
+}
+
 /// What the OS reports (at start, then on every change). "No preference" counts as dark.
 pub fn set_os(mode: iced::theme::Mode) {
     OS_DARK.with(|d| d.set(mode != iced::theme::Mode::Light));

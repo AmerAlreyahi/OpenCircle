@@ -830,7 +830,7 @@ pub fn result_button<'a, M: Clone + 'a>(label: String, on_press: M) -> Element<'
     let save = focus::press(
         super::tile::button(
             text::text(Role::NOTE, save)
-                .color(c().accent)
+                .color(super::glass::word())
                 .font(text::font(Role::NOTE))
                 .wrapping(iced::widget::text::Wrapping::None),
         )
@@ -1109,7 +1109,7 @@ pub fn hide_button<'a, M: Clone + 'a>(zones: usize, open: bool, on_press: M) -> 
     if zones > 0 {
         parts_row.push(
             text::text(HIDE_COUNT, zones.to_string())
-                .color(c().accent)
+                .color(super::glass::word())
                 .into(),
         );
     }

@@ -13,7 +13,7 @@ use crate::features::snip::screens::record_result::{self, Thumb};
 use crate::features::snip::screens::steps;
 use crate::features::snip::screens::trim_player::{self, TrimPlayer};
 use crate::shared::kit::scale::{half, len};
-use crate::shared::kit::{glass, popover, recording as parts};
+use crate::shared::kit::{popover, recording as parts};
 use crate::shared::widget::spot::{self, Corner, Spot};
 use crate::shared::widget::{click_through, drag, memory, screen, spawn};
 
@@ -522,16 +522,6 @@ impl Windows {
         );
         self.record_thumb = Some((id, thumb));
         self.thumb_at = Some(place.rect());
-        let open = match platform::sys::effects::system_blur() {
-            Some(blur) => {
-                glass::set(Some(glass::Pieces::Groups));
-                let dark = !crate::shared::kit::themes::current().light;
-                open.then(move |id| {
-                    platform::windows::acrylic(id, dark, blur).chain(Task::done(id))
-                })
-            }
-            None => open,
-        };
         Task::batch([gone, spawn::placed(id, open, Some(place), POPUP)])
     }
 
@@ -539,9 +529,6 @@ impl Windows {
         self.thumb_drag.release();
         let away = std::mem::take(&mut self.thumb_away);
         match self.record_thumb.take() {
-            Some((id, _)) if !away && platform::sys::effects::system_blur().is_some() => {
-                platform::windows::unblur(id).chain(close(id))
-            }
             Some((id, _)) if !away => close(id),
             _ => Task::none(),
         }
@@ -717,15 +704,9 @@ impl Windows {
             return Some(view.map(Msg::TrimPlayer));
         }
         let (_, thumb) = self.record_thumb.as_ref().filter(|(w, _)| *w == window)?;
-        let view = || {
-            host::sized_view(WidgetKind::ResultWidget, || {
-                thumb.view(shape::radius(thumb.radius()))
-            })
-        };
-        let view = match platform::sys::effects::system_blur() {
-            Some(_) => glass::over_system(glass::build(view)),
-            None => view(),
-        };
+        let view = host::sized_view(WidgetKind::ResultWidget, || {
+            thumb.view(shape::radius(thumb.radius()))
+        });
         Some(view.map(Msg::RecordResult))
     }
 
