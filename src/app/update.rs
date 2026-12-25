@@ -35,7 +35,7 @@ use super::capture::{TEST_SHOT, save_test_shot};
 use super::{App, BAR_MORPH, CAPTURE_TIMEOUT, GLIDE, REVEAL_WAIT, Reader, SHRINK_FRAMES, SHRUNK};
 
 /// Snip's toolbar rises this far from the area as it opens (the design).
-const RISE: f32 = 8.0;
+const RISE: f32 = 24.0;
 /// Snip's toolbar steps aside from a dragged handle this near (the design).
 const STEP_ASIDE: f32 = 12.0;
 
@@ -827,6 +827,20 @@ impl App {
                     None => Some((now, motion::done(now, now, overlay::APPEAR))),
                     done => done,
                 };
+                // whatever else now stands at the bar's spot arrives there
+                let dock = self.docked();
+                if self.changes_dock() {
+                    // (at its own place, not gliding there from the other's)
+                    (self.o.bar_now, self.o.bar_glide) = (None, None);
+                }
+                self.o.arrived = Some(match self.o.arrived {
+                    Some((d, at, t)) if d == dock && t >= 1.0 => (d, at, t),
+                    Some((d, at, _)) if d == dock => (d, at, motion::done(at, now, motion::ARRIVE)),
+                    Some(_) if !self.appearing() && dock.is_some() => {
+                        (dock, now, motion::done(now, now, motion::ARRIVE))
+                    }
+                    _ => (dock, now, 1.0), // (it slides in with the opening)
+                });
                 let (target, was) = (self.swap_target(), self.o.swap);
                 // to the toolbar (enter) or back to the bar (exit), from where it is
                 self.o.swap_at = match self.o.swap_at {
@@ -865,7 +879,7 @@ impl App {
                     // budget; the design: no jitter), unless the dragged
                     // handle comes within 12 px of it: then it jumps clear;
                     // let go, it glides to its dock (OPEN, expo-out). It rises
-                    // 8 px from the area on the pick.
+                    // `RISE` px from the area on the pick.
                     let snip = self.o.edit.as_ref().filter(|e| e.annotator.movable);
                     let held = snip.is_some_and(|e| e.annotator.area_held());
                     let size = self.dock_size();

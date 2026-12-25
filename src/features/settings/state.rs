@@ -903,6 +903,7 @@ pub enum Message {
     /// Appearance: the widgets over the frozen screen are glass, and its button groups (G-02).
     Glass(bool),
     ButtonGroups(crate::shared::config::ButtonGroups),
+    GlassSolid(u8),
     TouchButton(bool),
     /// ... and its size (A-02), `None` = Auto.
     TouchButtonSize(Option<crate::shared::config::WidgetSize>),
@@ -2310,6 +2311,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::SelectStyle(v) => state.draft.selection.style = v,
         Message::Glass(on) => state.draft.glass_effect = on,
         Message::ButtonGroups(groups) => state.draft.appearance.button_groups = groups,
+        Message::GlassSolid(solid) => state.draft.appearance.glass_solid = solid,
         Message::TouchButtonSize(size) => state.draft.general.touch_button_size = size,
         Message::TouchButton(on) => {
             state.draft.general.touch_button = match on {

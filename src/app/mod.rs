@@ -20,7 +20,7 @@ use crate::features::translate::pipeline::Cache;
 use self::background::triggers;
 use self::capture::overlay_window;
 use self::message::{Hiding, Message, Purpose};
-use self::opening::Open;
+use self::opening::{Dock, Open};
 use crate::features::{circle::screens::overlay, live_translate::screens::live_layer};
 use crate::shared::kit::motion;
 use crate::shared::platform::monitor::can_hide_windows;
@@ -427,6 +427,7 @@ impl App {
             || self.o.reveal.is_some()
             || self.appearing()
             || self.swapping()
+            || self.arrival() < 1.0
             || self.bar_gliding()
             || self.chat_opening()
             || self.o.chat_glide.is_some()
@@ -480,6 +481,31 @@ impl App {
         self.o
             .appear
             .map_or(0.0, |(_, t)| motion::Curve::Out.ease(t))
+    }
+
+    /// The bar at the bar's spot now.
+    pub(crate) fn docked(&self) -> Option<Dock> {
+        match (self.pick_switch_on(), self.bottom_bar_shown()) {
+            (true, _) => Some(Dock::Snip),
+            (_, true) => Some(Dock::Main),
+            _ => None,
+        }
+    }
+
+    /// A bar has just taken another's place: no frame of it yet.
+    pub(crate) fn changes_dock(&self) -> bool {
+        let was = self.o.arrived.and_then(|(dock, ..)| dock);
+        was.is_some() && self.docked().is_some() && was != self.docked()
+    }
+
+    /// How far the bar that took another's place has arrived (0..1, eased; 0 until its first frame).
+    pub(crate) fn arrival(&self) -> f32 {
+        match self.o.arrived {
+            _ if motion::reduced() || self.docked().is_none() || self.swapping() => 1.0,
+            Some((dock, _, t)) if dock == self.docked() => motion::Curve::Out.ease(t),
+            Some(_) if !self.appearing() => 0.0,
+            _ => 1.0,
+        }
     }
 
     /// A drawn stroke is still morphing into its box: the selection's actions

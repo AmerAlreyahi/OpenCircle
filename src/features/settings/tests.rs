@@ -2192,7 +2192,7 @@ fn a_page_change_runs_the_clock_once_then_it_stops() {
     assert!(s.moved.is_none());
 }
 
-/// M-01: a new page rises 6 px into place in 140 ms, a new click starts again, the clock stops,
+/// M-01: a new page rises into place in `PAGE_TURN`, a new click starts again, the clock stops,
 /// and with reduced motion it is simply there.
 #[test]
 fn m01_a_new_page_rises_into_place() {
@@ -2207,7 +2207,7 @@ fn m01_a_new_page_rises_into_place() {
     assert!(mid > 0.0 && mid < motion::PAGE_RISE * 0.8, "{mid}");
     super::update(&mut s, Message::Section(Section::General));
     assert!(s.page_rise() > mid, "the newer click");
-    s.moved = Some((Section::Labs, ago(140)));
+    s.moved = Some((Section::Labs, ago(motion::PAGE_TURN.as_millis() as u64)));
     assert_eq!(s.page_rise(), 0.0);
     super::update(&mut s, Message::Tick);
     assert_eq!(s.clock(), super::state::Clock::None);
@@ -8596,6 +8596,13 @@ fn g02_the_glass_rows_change_the_draft() {
     assert!(s.draft.glass_effect && shows(&s), "on by default");
     update(&mut s, Message::ButtonGroups(ButtonGroups::OnePiece));
     assert_eq!(s.draft.appearance.button_groups, ButtonGroups::OnePiece);
+    for solid in [0, 50, 100, 80] {
+        update(&mut s, Message::GlassSolid(solid));
+        assert_eq!(s.draft.appearance.glass_solid, solid);
+        let size = Size::new(900.0, 1500.0);
+        let page = pages::appearance::view(&s);
+        let _ = shot::save(&format!("glass-solid-{solid}"), page, size);
+    }
     update(&mut s, Message::Glass(false));
     assert!(!s.draft.glass_effect && !shows(&s), "nothing to group");
 }

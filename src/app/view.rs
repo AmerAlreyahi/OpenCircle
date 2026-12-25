@@ -403,7 +403,9 @@ impl App {
         layers = layers.push(top);
         // the capture widget, where the main bar sits (`bar_at`)
         if self.pick_switch_on() && self.bar_window() == self.overlay {
-            layers = layers.push(iced::widget::pin(self.capture_widget()).position(self.bar_at()));
+            let rise = (1.0 - self.appeared()) * SLIDE;
+            let at = self.bar_at() + Vector::new(0.0, rise);
+            layers = layers.push(self.arriving(self.capture_widget(), at));
         }
         if self.bottom_bar_shown() {
             // slides up into place as the overlay opens
@@ -413,7 +415,7 @@ impl App {
             if self.bar_window() == self.overlay {
                 layers = layers.push(match self.swapped() > 0.0 {
                     true => self.morphing_bar(at), // the toolbar turning back into it
-                    false => iced::widget::pin(self.bottom_bar()).position(at).into(),
+                    false => self.arriving(self.bottom_bar(), at),
                 });
                 if let Some(note) = self.reader_note() {
                     let bar = Rectangle::new(at, self.bar_size().1);
@@ -610,6 +612,20 @@ impl App {
             layers = layers.push(iced::widget::pin(opaque(chip)).position(at));
         }
         layers.into()
+    }
+}
+
+impl App {
+    /// The bar at `at`, or on its way there where it takes another's place.
+    pub(crate) fn arriving<'a>(
+        &self,
+        bar: Element<'a, Message>,
+        at: Point,
+    ) -> Element<'a, Message> {
+        let k = self.arrival();
+        let bar = grow(bar, Rectangle::new(at, self.dock_size()), k);
+        let rise = Vector::new(0.0, (1.0 - k) * motion::ARRIVE_RISE);
+        iced::widget::pin(bar).position(at + rise).into()
     }
 }
 

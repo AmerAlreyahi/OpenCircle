@@ -26,6 +26,9 @@ pub const OPEN: Duration = Duration::from_millis(210);
 pub const CLOSE: Duration = Duration::from_millis(150);
 /// The bar's body swapped in place (actions <-> editor).
 pub const MORPH: Duration = Duration::from_millis(190);
+/// A bar taking another's place (the main bar, Snip's): it grows and rises `ARRIVE_RISE` px.
+pub const ARRIVE: Duration = Duration::from_millis(200);
+pub const ARRIVE_RISE: f32 = 28.0;
 /// Something gliding to a new place (a thumb, a snapped box).
 pub const GLIDE: Duration = Duration::from_millis(200);
 /// A dragged widget let go: it settles into its place.
@@ -48,8 +51,8 @@ pub const PANEL_OPEN: Duration = Duration::from_millis(220);
 pub const PANEL_CLOSE: Duration = Duration::from_millis(180);
 /// Settings (M-01): a new page's head rises `PAGE_RISE` px into its place (the page itself
 /// is there at once: moving it whole took 20 to 30 ms a frame on a 3440x1440 screen).
-pub const PAGE_TURN: Duration = Duration::from_millis(140);
-pub const PAGE_RISE: f32 = 6.0;
+pub const PAGE_TURN: Duration = Duration::from_millis(180);
+pub const PAGE_RISE: f32 = 14.0;
 /// The sidebar widening and narrowing, Nyra's sidebar (never past its place) in our time.
 pub const SIDEBAR: Pace = Pace {
     open: (Duration::from_millis(200), Curve::Ease),
@@ -63,15 +66,16 @@ pub const UNFOLD: Pace = Pace {
 /// How a menu, list, panel or popover opens (M-01): `MENU_RISE` px up into its place in
 /// `MENU_OPEN`. It moves only (no fade: the CPU renderer has no alpha for a group) and closes at
 /// once: a move back down with nothing fading reads as a twitch.
-pub const MENU_RISE: f32 = 6.0;
-pub const MENU_OPEN: Duration = Duration::from_millis(140);
+pub const MENU_RISE: f32 = 12.0;
+pub const MENU_OPEN: Duration = Duration::from_millis(170);
 /// The options row's contents coming in for another tool.
 pub const ROW_CROSS: Duration = Duration::from_millis(120);
 
-/// The design's easing curves (cubic Béziers).
+/// The easing curves (cubic Béziers). `Out` and `Standard` are slower to start than the design's:
+/// those were over in the first 60 ms, before the eye saw them move (owner, 2026-12-25).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Curve {
-    /// Expo-out (open, page rise): a fast start, a soft landing.
+    /// Ease-out (open): a fast start, a soft landing.
     Out,
     /// Standard-out (glide, dock, drawer, card).
     Standard,
@@ -87,8 +91,8 @@ impl Curve {
     /// The control points of its cubic Bézier (x1, y1, x2, y2).
     fn points(self) -> [f32; 4] {
         match self {
-            Curve::Out => [0.16, 1.0, 0.3, 1.0],
-            Curve::Standard => [0.22, 1.0, 0.36, 1.0],
+            Curve::Out => [0.2, 0.6, 0.35, 1.0],
+            Curve::Standard => [0.3, 0.2, 0.2, 1.0],
             Curve::In => [0.4, 0.0, 1.0, 1.0],
             Curve::Ease => [0.4, 0.0, 0.2, 1.0],
             Curve::Pulse => [0.4, 0.0, 0.6, 1.0],
@@ -742,8 +746,9 @@ mod tests {
             }
             assert_eq!((curve.ease(0.0), curve.ease(1.0)), (0.0, 1.0));
         }
-        assert!(Curve::Out.ease(0.3) > 0.8);
-        assert!(Curve::Standard.ease(0.3) > 0.6);
+        // (a third of the way in time, a good part of the way is still to be seen)
+        assert!((0.45..0.7).contains(&Curve::Out.ease(0.3)));
+        assert!((0.3..0.55).contains(&Curve::Standard.ease(0.3)));
         assert!(Curve::In.ease(0.3) < 0.2);
         // cubic-bezier(0.4, 0, 0.2, 1) at half time (CSS: 0.78)
         assert!((Curve::Ease.ease(0.5) - 0.78).abs() < 0.02);
@@ -842,7 +847,7 @@ mod tests {
         assert!(!desktop_animates(gnome(false), kde("1")), "either says no");
     }
 
-    /// M-01: a menu rises into place in 140 ms and the clock stops; another one in the same
+    /// M-01: a menu rises into place in `MENU_OPEN` and the clock stops; another one in the same
     /// place rises too; a click during the rise lands on the row under it; reduced motion = it
     /// is simply there.
     #[test]
@@ -857,14 +862,14 @@ mod tests {
         let mut w = Window::new(Size::new(120.0, 60.0), 1.0);
         let start = w.frame(view(0), 0, None, &[]);
         let mid = w.frame(view(0), 60, None, &[]);
-        let end = w.frame(view(0), 140, None, &[]);
+        let end = w.frame(view(0), 180, None, &[]);
         assert!(start.moving && mid.moving && !end.moving);
         assert!(start.px != mid.px && mid.px != end.px);
         assert!(!w.frame(view(0), 500, None, &[]).moving, "once");
         // another in its place: again
         let next = w.frame(view(1), 1000, None, &[]);
         assert!(next.moving && next.px == start.px);
-        // a click on the row's top edge while it is still 5 px low: it is the row's
+        // a click on the row's top edge while it is still low: it is the row's
         let at = Some(iced::Point::new(50.0, 11.0));
         let click = |e| [iced::Event::Mouse(e)];
         let down = mouse::Event::ButtonPressed(mouse::Button::Left);

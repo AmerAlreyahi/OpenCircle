@@ -36,6 +36,13 @@ pub(crate) struct TranslatedView {
     pub(crate) purpose: Purpose,
 }
 
+/// A bar at the bar's spot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Dock {
+    Main,
+    Snip,
+}
+
 pub(crate) struct Opening {
     /// The frozen frame while the overlay is open; `None` = hidden, frame freed.
     /// Its RGBA bytes are also what actions crop (shared, never copied whole).
@@ -118,6 +125,8 @@ pub(crate) struct Opening {
     /// The opening animation (`overlay::APPEAR`): the latest frame's time and
     /// how far it is (0..1, linear); `None` until the first frame (t = 0).
     pub(crate) appear: Option<(Instant, f32)>,
+    /// What stands at the bar's spot, since when, and how far it has arrived (0..1, linear).
+    pub(crate) arrived: Option<(Option<Dock>, Instant, f32)>,
     /// The bar's highlighted pill: Search in browser at every opening, then the
     /// one last pressed (the new design's active pill).
     pub(crate) pill: BarButton,
@@ -328,6 +337,7 @@ impl Default for Opening {
             bar_now: None,
             bar_eased: None,
             bar_glide: None,
+            arrived: None,
             work_inset: 0.0,
             chat_drag: None,
             chat_sized: None,

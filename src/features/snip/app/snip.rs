@@ -49,7 +49,6 @@ impl App {
             return self.on_pick_mode(mode);
         }
         match msg {
-            pick::Msg::Back => return self.snip_back(),
             pick::Msg::Close => return self.cancel_snip(),
             pick::Msg::Record => return self.on_pick_record(),
             _ => {}
@@ -201,7 +200,6 @@ impl App {
             pick::Msg::Tool(_)
             | pick::Msg::Progress(_)
             | pick::Msg::Mode(_)
-            | pick::Msg::Back
             | pick::Msg::Close
             | pick::Msg::Record => Task::none(), // handled above
         }
@@ -500,9 +498,9 @@ impl App {
         }
     }
 
-    /// The widget's Back (and Esc on the pick): to the main bar when Snip came from it, in place
+    /// Esc on the pick: to the main bar when Snip came from it, in place
     /// over the same frozen screen (the bar is back at its spot, no new capture), else it
-    /// cancels like Esc.
+    /// cancels.
     pub(crate) fn snip_back(&mut self) -> Task<Message> {
         let from_bar = matches!(&self.o.purpose, Purpose::Snip(s) if s.from_bar)
             && self.o.translated_view.is_none();
@@ -539,7 +537,6 @@ impl App {
         };
         let send = widget::Send {
             grab: Message::BarGrab,
-            back: Message::Snip(pick::Msg::Back),
             close: Message::Snip(pick::Msg::Close),
             record: Message::Snip(pick::Msg::Record),
         };

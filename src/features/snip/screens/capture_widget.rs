@@ -1,15 +1,15 @@
 //! The capture widget (D-07 final): Picture | Video | Audio in one pill at the bar's spot
 //! (bottom centre by default, dragged by its grip, remembered with the main bar's spot).
-//! [grip] [Back] [Picture P | Video V | Audio A] [x]. The Back arrow is always at the start
-//! edge; the widget never grows (its size depends only on the words of the app language).
+//! [grip] [Picture P | Video V | Audio A] [Capture / Record] [x], straight on the tray: the switch
+//! is the only group. Esc goes back to the main bar. The widget never grows (its size depends only
+//! on the words of the app language).
 use iced::widget::container;
 use iced::{Center, Element, Size};
 
 use crate::features::snip::screens::pick::Mode;
-use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::scale::len;
-use crate::shared::kit::surface::{Join, segment_row, tray};
+use crate::shared::kit::surface::{Join, tray};
 use crate::shared::kit::text;
 use crate::shared::kit::tokens::{Role, radius, space, widget_e};
 use crate::shared::kit::tooltip::{Why, hint};
@@ -26,7 +26,7 @@ fn options() -> [(Mode, &'static str); 3] {
     ]
 }
 
-/// The side of the Back and close buttons.
+/// The side of the close button.
 const SIDE: f32 = widget_e::QUIET_X;
 
 /// The end slot's labels: Capture (Picture) and Record (Video, Audio).
@@ -45,23 +45,21 @@ fn slot() -> f32 {
     widest + 2.0 * len(14.0) + len(8.0) + len(7.0)
 }
 
-/// The widget's size (logical px): the main bar's height and tray padding, its parts in raised
-/// segments like the bar's.
+/// The room at the tray's ends: the same as over a group's buttons in the main bar.
+fn pad() -> f32 {
+    len(widget_e::TRAY_PAD_X) + len(widget_e::ROOM)
+}
+
+/// The widget's size (logical px), as high as the main bar.
 pub fn size() -> Size {
     scale::sized(|| {
-        let seg = 2.0 * len(widget_e::ROOM);
-        let lead = seg
-            + len(SIDE)
-            + segmented::keyed_width(&options())
-            + slot()
-            + 2.0 * len(widget_e::SEGMENT_GAP);
-        let tail = seg + len(SIDE);
         Size::new(
-            2.0 * len(widget_e::TRAY_PAD_X)
+            2.0 * pad()
                 + len(grip::SIZE.width)
-                + lead
-                + tail
-                + 2.0 * gap(len(space::GAP)),
+                + segmented::keyed_width(&options())
+                + slot()
+                + len(SIDE)
+                + 3.0 * len(space::GAP),
             len(widget_e::PILL_H) + 2.0 * len(widget_e::ROOM) + 2.0 * len(widget_e::TRAY_PAD_Y),
         )
     })
@@ -71,7 +69,6 @@ pub fn size() -> Size {
 pub struct Send<M> {
     /// A press on the grip: the drag starts.
     pub grab: M,
-    pub back: M,
     pub close: M,
     /// The end slot's start button (Picture: Capture; Video and Audio: Record).
     pub record: M,
@@ -96,12 +93,6 @@ fn view_sized<'a, M: Clone + 'a>(
         (Icon::Video, "V"),
         (Icon::Waveform, "A"),
     ];
-    let back = hint(
-        icon_button::quiet_close_with(Icon::Back.directed().glyph(), false, Some(send.back)),
-        t!(sn_capture_back),
-        Why::Keys("Esc"),
-        below,
-    );
     let close = hint(
         icon_button::quiet_close(false, Some(send.close)),
         t!(sn_close),
@@ -117,17 +108,17 @@ fn view_sized<'a, M: Clone + 'a>(
     };
     let grab = send.grab.clone();
     let end = container(start).width(slot()).center_x(slot());
-    let lead = segment_row(vec![
-        back,
+    let row = dir::row(vec![
+        grip::grip(send.grab),
         segmented::inline_keyed(&options(), &marks, mode, on_mode),
         end.into(),
-    ]);
-    let row = dir::row(vec![grip::grip(send.grab), lead, segment_row(vec![close])])
-        .spacing(gap(len(space::GAP)))
-        .align_y(Center);
+        close,
+    ])
+    .spacing(len(space::GAP))
+    .align_y(Center);
     let size = size();
     let tray = tray(false, radius::FULL, Join::None, row)
-        .padding([0.0, len(widget_e::TRAY_PAD_X)])
+        .padding([0.0, pad()])
         .width(size.width)
         .height(size.height)
         .align_y(Center);

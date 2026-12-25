@@ -1,4 +1,4 @@
-//! The capture widget (C-01): the Picture | Video | Audio switch (`pick::Mode`), its keys, Back,
+//! The capture widget (C-01): the Picture | Video | Audio switch (`pick::Mode`), its keys, Esc,
 //! its spot, and the 3-2-1 every start goes through (the R1 record bar, the audio Record).
 use iced::{Point, Rectangle};
 
@@ -35,7 +35,6 @@ fn widget_texts(mode: Mode) -> Vec<String> {
     use crate::features::snip::screens::capture_widget as w;
     let send = w::Send {
         grab: 0,
-        back: 1,
         close: 2,
         record: 3,
     };
@@ -274,12 +273,7 @@ fn c01_7_each_segment_shows_its_key() {
         assert!(t.iter().any(|x| x == key), "keycap {key} in {t:?}");
     }
     let tips = tests_support::shown();
-    for want in [
-        "Picture · P",
-        "Video · V",
-        "Audio · A",
-        "Back to the main bar · Esc",
-    ] {
+    for want in ["Picture · P", "Video · V", "Audio · A"] {
         assert!(tips.iter().any(|t| t == want), "{want} in {tips:?}");
     }
 }
@@ -313,39 +307,26 @@ fn c01_9_record_during_a_recording_keeps_the_pick() {
     assert_eq!(app.rec.state, State::Recording { audio_only: false });
 }
 
-/// C01-10: Back from the bar's Snip returns to the main bar (a new main capture); from Alt+A,
-/// Back and Esc cancel. The widget's Back also answers Esc on the pick.
+/// C01-10: Esc from the bar's Snip returns to the main bar; from Alt+A it cancels.
 #[test]
-fn c01_10_back_goes_to_the_main_bar_or_cancels() {
+fn c01_10_esc_goes_to_the_main_bar_or_cancels() {
     // from Alt+A: closes
     let mut alt = app();
     assert!(!snip(&alt).from_bar);
-    let _ = alt.update(Message::Snip(pick::Msg::Back));
+    let _ = alt.update(Message::Escape);
     assert!(alt.o.is_none(), "cancelled");
-    // from the main bar's Snip: Back is the main bar again, in place (no new capture)
+    // from the main bar's Snip: Esc is the main bar again, in place (no new capture)
     let mut barred = app();
     let Purpose::Snip(s) = &mut barred.o.purpose else {
         unreachable!()
     };
     s.from_bar = true;
-    let _ = barred.update(Message::Snip(pick::Msg::Back));
+    let _ = barred.update(Message::Escape);
     assert!(barred.o.frame.is_some(), "the same frozen screen");
     assert!(
         matches!(barred.o.purpose, Purpose::Search) && barred.bottom_bar_shown(),
         "the main bar is back"
     );
-    // Esc on the widget is its Back
-    let mut esc_bar = app();
-    let Purpose::Snip(s) = &mut esc_bar.o.purpose else {
-        unreachable!()
-    };
-    s.from_bar = true;
-    let _ = esc_bar.update(Message::Escape);
-    assert!(esc_bar.bottom_bar_shown(), "Esc: the main bar again");
-    // from Alt+A, Esc cancels
-    let mut esc = app();
-    let _ = esc.update(Message::Escape);
-    assert!(esc.o.is_none());
 }
 
 /// C01-11: the widget sits where the main bar sits, is dragged by its grip and the spot is
@@ -392,32 +373,27 @@ fn u06_7_the_widgets_grip_drags_it_and_remembers_the_spot() {
     let _ = app.update(Message::BarReleased);
     assert!(app.bar_target().y < first.y, "it moved to the top");
     let docked = app.o.bar_anchor;
-    // Back to the main bar: the bar sits where the widget was left (one remembered spot)
+    // Esc to the main bar: the bar sits where the widget was left (one remembered spot)
     let Purpose::Snip(s) = &mut app.o.purpose else {
         unreachable!()
     };
     s.from_bar = true;
-    let _ = app.update(Message::Snip(pick::Msg::Back));
+    let _ = app.update(Message::Escape);
     assert!(app.bottom_bar_shown());
     assert_eq!(app.o.bar_anchor, docked);
 }
 
-/// U-06 item 7: the real route: the main bar's Snip opens the widget, Back (and Esc) bring the
+/// U-06 item 7: the real route: the main bar's Snip opens the widget, Esc brings the
 /// main bar back over the same screen.
 #[test]
-fn u06_7_back_from_the_main_bars_snip_reopens_the_bar() {
-    for key in [false, true] {
-        let mut app = crate::app::tests::open_app(1280, 800, 1.0);
-        assert!(app.bottom_bar_shown());
-        let _ = app.snip_here(None);
-        assert!(app.pick_switch_on() && !app.bottom_bar_shown());
-        let _ = match key {
-            true => app.update(Message::Escape),
-            false => app.update(Message::Snip(pick::Msg::Back)),
-        };
-        assert!(app.o.frame.is_some(), "still the frozen screen");
-        assert!(app.bottom_bar_shown() && !app.pick_switch_on());
-    }
+fn u06_7_esc_from_the_main_bars_snip_reopens_the_bar() {
+    let mut app = crate::app::tests::open_app(1280, 800, 1.0);
+    assert!(app.bottom_bar_shown());
+    let _ = app.snip_here(None);
+    assert!(app.pick_switch_on() && !app.bottom_bar_shown());
+    let _ = app.update(Message::Escape);
+    assert!(app.o.frame.is_some(), "still the frozen screen");
+    assert!(app.bottom_bar_shown() && !app.pick_switch_on());
 }
 
 /// U-06 item 10: the end slot always holds a start button: Capture in Picture, Record in Video
@@ -435,7 +411,6 @@ fn u06_10_the_end_slot_always_has_a_start_button() {
             Mode::Picture,
             crate::features::snip::screens::capture_widget::Send {
                 grab: 0,
-                back: 1,
                 close: 2,
                 record: 3,
             },
@@ -532,12 +507,12 @@ fn u06_7_the_widget_lands_where_the_pointer_was_released() {
         "{at:?} vs {want:?}"
     );
     assert!(app.pick_switch_on());
-    // Back: the main bar sits at the remembered (nearest) spot
+    // Esc: the main bar sits at the remembered (nearest) spot
     let Purpose::Snip(s) = &mut app.o.purpose else {
         unreachable!()
     };
     s.from_bar = true;
-    let _ = app.update(Message::Snip(pick::Msg::Back));
+    let _ = app.update(Message::Escape);
     assert!(app.bottom_bar_shown() && app.o.bar_left.is_none());
 }
 
@@ -925,4 +900,56 @@ fn u07_esc_is_heard_during_the_countdown_without_an_overlay() {
     assert!(a.hears_escape_without_overlay());
     let idle = App::idle(iced::window::Id::unique());
     assert!(!idle.hears_escape_without_overlay());
+}
+
+/// The Snip bar arrives where the main bar was (and the main bar where it was): it starts low and
+/// small, only ever moves on, is in place after 0.2 s and asks for no more frames; at once with
+/// reduced motion.
+#[test]
+fn a_bar_that_takes_anothers_place_arrives() {
+    use crate::shared::kit::motion;
+    let run = |reduced: bool| {
+        motion::set_reduced(reduced);
+        let mut app = crate::app::tests::open_app(1280, 800, 1.0);
+        let t0 = std::time::Instant::now();
+        let ms = std::time::Duration::from_millis;
+        for i in 0..40 {
+            let _ = app.update(Message::Frame(t0 + ms(16 * i)));
+        }
+        assert_eq!(app.arrival(), 1.0, "it slid in with the opening");
+        let mut at = t0 + ms(1000);
+        [true, false].map(|to_snip| {
+            let _ = match to_snip {
+                true => app.snip_here(None),
+                false => app.update(Message::Escape),
+            };
+            assert_eq!(app.pick_switch_on(), to_snip);
+            let mut steps = vec![app.arrival()];
+            for _ in 0..16 {
+                let _ = app.update(Message::Frame(at));
+                steps.push(app.arrival());
+                assert_eq!(
+                    app.bar_at(),
+                    app.bar_target(),
+                    "straight up, at its own place"
+                );
+                at += ms(16);
+            }
+            assert!(!app.animating(), "still: {steps:?}");
+            steps
+        })
+    };
+    for steps in run(false) {
+        assert_eq!((steps[0], steps[1]), (0.0, 0.0), "{steps:?}");
+        assert!(steps.windows(2).all(|w| w[0] <= w[1]), "{steps:?}");
+        assert!(
+            steps[6] > 0.3 && steps[6] < 0.95,
+            "seen on its way: {steps:?}"
+        );
+        assert_eq!(steps[16], 1.0);
+    }
+    for steps in run(true) {
+        assert!(steps.iter().all(|&s| s == 1.0), "{steps:?}");
+    }
+    motion::set_reduced(false);
 }

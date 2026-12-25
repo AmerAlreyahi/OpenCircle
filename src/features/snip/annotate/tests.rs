@@ -4125,7 +4125,7 @@ fn m01_the_snip_panels_and_row_come_in() {
         let t = 1000 * (n as u64 + 1);
         e.update(Message::Menu(menu));
         let start = w.frame(toolbar::view(&e), t, None, &[]);
-        let end = w.frame(toolbar::view(&e), t + 160, None, &[]);
+        let end = w.frame(toolbar::view(&e), t + 200, None, &[]);
         assert!(start.moving && !end.moving, "{menu:?}");
         assert!(start.px != end.px, "{menu:?}");
         e.update(Message::Menu(menu));

@@ -198,7 +198,7 @@ mod tests {
         let m = menu_with(true, None);
         let mut w = Window::new(iced::Size::new(400.0, 300.0), 1.0);
         let start = w.frame(view(&m), 0, None, &[]);
-        let end = w.frame(view(&m), 160, None, &[]);
+        let end = w.frame(view(&m), 200, None, &[]);
         assert!(start.moving && !end.moving && start.px != end.px);
     }
 

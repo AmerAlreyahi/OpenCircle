@@ -8974,12 +8974,6 @@ strings! {
         | "Image"
         | "Bild"
         | "Imagem";
-    sn_capture_back: "Back to the main bar"
-        | "العودة إلى الشريط الرئيسي"
-        | "Volver a la barra principal"
-        | "Retour à la barre principale"
-        | "Zurück zur Hauptleiste"
-        | "Voltar à barra principal";
     sn_mode_video: "Video"
         | "فيديو"
         | "Video"
@@ -9100,6 +9094,18 @@ strings! {
         | "Les barres laissent voir, flouté, ce qui est derrière"
         | "Die Leisten zeigen weichgezeichnet, was dahinter liegt"
         | "As barras mostram, desfocado, o que está atrás";
+    gl_solid: "How solid"
+        | "درجة العتامة"
+        | "Opacidad"
+        | "Opacité"
+        | "Deckkraft"
+        | "Opacidade";
+    gl_solid_d: "0 % lets the most through, 100 % is a solid colour. Text always stays readable"
+        | "0 % هو الأكثر شفافية، و100 % لون مصمت. يبقى النص مقروءًا دائمًا"
+        | "0 % es lo más transparente, 100 % es un color sólido. El texto siempre se lee bien"
+        | "0 % est le plus transparent, 100 % est une couleur unie. Le texte reste toujours lisible"
+        | "0 % ist am durchsichtigsten, 100 % ist eine feste Farbe. Text bleibt immer lesbar"
+        | "0 % é o mais transparente, 100 % é uma cor sólida. O texto fica sempre legível";
     gl_groups: "Button groups"
         | "مجموعات الأزرار"
         | "Grupos de botones"

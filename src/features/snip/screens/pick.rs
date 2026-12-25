@@ -107,8 +107,6 @@ pub struct Again {
 pub enum Msg {
     /// The capture widget's switch: Picture / Video stay in this pick, Audio starts its 3-2-1.
     Mode(Mode),
-    /// The widget's Back arrow: to the main bar (from the bar's Snip), else cancel.
-    Back,
     /// The widget's x: cancel.
     Close,
     /// The widget's Record (Audio chosen): 3, 2, 1, then the audio recording.

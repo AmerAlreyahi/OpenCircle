@@ -291,9 +291,9 @@ fn a_gliding_bar_redraws_only_round_itself() {
     });
     let ys: Vec<f32> = boxes.iter().map(|r| r.y).collect();
     assert!(ys.windows(2).all(|w| w[1] <= w[0]), "one way: {ys:?}");
-    // 16 ms frames: eased out (the first steps longest), there by GLIDE
+    // 16 ms frames: eased out (a soft landing), there by GLIDE
     let steps: Vec<f32> = ys.windows(2).map(|w| w[0] - w[1]).collect();
-    assert!(steps[1] > steps[4] && steps[4] > steps[8], "{steps:?}");
+    assert!(steps[4] > steps[8] && steps[8] > steps[11], "{steps:?}");
     let there = (GLIDE.as_millis() / 16) as usize + 1;
     assert_eq!(boxes[there].y, boxes[16].y, "{ys:?}");
     assert!(boxes[there - 2].y > boxes[16].y, "{ys:?}");
@@ -314,8 +314,9 @@ fn a_gliding_bar_redraws_only_round_itself() {
     let last = drawn.last().unwrap();
     // the same frame drawn whole (a fresh window: no damage yet)
     let whole = frames(&mut app, 1, true, |_, _, _| {}).remove(0).rgba;
-    let off = (last.rgba.iter().zip(&whole)).filter(|(a, b)| a.abs_diff(**b) > 2);
-    assert_eq!(off.count(), 0, "the redrawn frame is the frame");
+    // (3 levels at most: a round edge redrawn in parts rounds its own way)
+    let off = (last.rgba.iter().zip(&whole)).map(|(a, b)| a.abs_diff(*b));
+    assert!(off.max() <= Some(3), "the redrawn frame is the frame");
 }
 
 /// The frozen frame as the overlay draws it (`overlay::Frozen`, blitted with

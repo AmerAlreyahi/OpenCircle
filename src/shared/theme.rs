@@ -7,6 +7,7 @@ use std::cell::Cell;
 use iced::Color;
 
 use crate::shared::config::{self, BracketColour, ButtonGroups, ColourSet, Look, Rgb, Theme};
+use crate::shared::kit::glass::{self, Pieces};
 
 /// The accent gradient of the Aurora / Spectrum looks (the selection stroke).
 const ACCENT_START: Color = Color::from_rgb8(0x8f, 0x80, 0xff);
@@ -191,18 +192,23 @@ pub fn os_dark() -> bool {
 /// The overlay's glass, as `config` and the system want it (`kit::glass`): when it opens, and at
 /// once when Settings changes it.
 pub fn apply_glass(config: &config::Config) {
-    use crate::shared::kit::glass::{self, Pieces};
     let on = config.glass_effect && !crate::shared::platform::sys::effects::plain();
-    glass::set(on.then_some(match config.appearance.button_groups {
+    glass::set_solid(config.appearance.glass_solid);
+    glass::set(on.then(|| pieces(&config.appearance)));
+}
+
+/// How `picks` want a glass bar's groups.
+pub fn pieces(picks: &config::AppearanceConfig) -> Pieces {
+    match picks.button_groups {
         ButtonGroups::Groups => Pieces::Groups,
         ButtonGroups::OnePiece => Pieces::One,
-    }));
+    }
 }
 
 /// Glass over other apps, the same way (`platform::system_glass`): when such a widget opens, and at
 /// once when Settings changes it.
 pub fn apply_system_glass(config: &config::Config) {
-    use crate::shared::{kit::glass, platform::system_glass};
+    use crate::shared::platform::system_glass;
     apply_glass(config);
     glass::set_system(system_glass::on);
     system_glass::set(glass::wanted(), glass::trays);

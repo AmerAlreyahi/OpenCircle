@@ -70,7 +70,7 @@ impl App {
 
     /// Where the bar is drawn now (top-left): on its way to `bar_target`.
     pub(crate) fn bar_at(&self) -> Point {
-        self.o.bar_now.unwrap_or_else(|| self.bar_target())
+        (self.o.bar_now.filter(|_| !self.changes_dock())).unwrap_or_else(|| self.bar_target())
     }
 
     /// Where the bar (or the toolbar in its place) goes: following the pointer

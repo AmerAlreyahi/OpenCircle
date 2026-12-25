@@ -699,7 +699,7 @@ mod tests {
             let t = 1000 * n as u64;
             p.update(Msg::Open(side));
             let start = w.frame(p.list().unwrap(), t, None, &[]);
-            let end = w.frame(p.list().unwrap(), t + 160, None, &[]);
+            let end = w.frame(p.list().unwrap(), t + 200, None, &[]);
             assert!(
                 start.moving && !end.moving && start.px != end.px,
                 "{side:?}"

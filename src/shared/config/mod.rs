@@ -17,6 +17,8 @@
 //! hidden_previews = []              # the Settings pages whose feature preview the user hid
 //! button_groups = "groups"          # the groups on a glass bar: groups | one_piece
 //!                                   # (written only when one_piece)
+//! glass_solid = 50                  # how solid glass is: 0 (see-through) to 100 (solid); written only
+//!                                   # when it isn't 50
 //!
 //! [general]
 //! default_action = "lens"           # Enter on the action bar: lens | ai | text | copy
@@ -262,6 +264,18 @@ pub struct AppearanceConfig {
     /// The button groups on a glass bar (`glass_effect`).
     #[serde(skip_serializing_if = "ButtonGroups::is_default")]
     pub button_groups: ButtonGroups,
+    /// How solid glass is (`GLASS_SOLID`).
+    #[serde(skip_serializing_if = "is_own_glass")]
+    pub glass_solid: u8,
+}
+
+/// `[appearance] glass_solid`: 0 (see-through) to 100 (solid).
+pub const GLASS_SOLID: std::ops::RangeInclusive<u8> = 0..=100;
+/// The glass as designed.
+const GLASS_OWN: u8 = 50;
+
+fn is_own_glass(solid: &u8) -> bool {
+    *solid == GLASS_OWN
 }
 
 /// `[appearance] button_groups`.
@@ -289,6 +303,7 @@ impl Default for AppearanceConfig {
             logo: Logo::Theme,
             hidden_previews: Vec::new(),
             button_groups: ButtonGroups::Groups,
+            glass_solid: GLASS_OWN,
         }
     }
 }

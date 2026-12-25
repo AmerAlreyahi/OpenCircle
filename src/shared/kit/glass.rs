@@ -13,6 +13,9 @@
 //! in use is the theme's glass one (`palette`): a group is a light veil, the chosen tool a clear
 //! accent-toned fill, no edges. "One piece" is the same palette with no veil, and no gaps (`gap`).
 //!
+//! How see-through it is, is the user's (`set_solid`): `SOLID_OWN` is the recipe as picked, below it
+//! the tint thins out, above it the tray fills up to its solid colour.
+//!
 //! Text reads at 4.5:1 everywhere: `Tint` darkens (light theme: lightens) a patch only where the
 //! blurred picture is too bright (too dark) for it, and only as far as it needs.
 use std::cell::{Cell, RefCell};
@@ -78,6 +81,18 @@ impl Recipe {
             false => recipe,
         }
     }
+}
+
+/// How solid glass is, 0 (see-through) to 100 (solid), as the owner picked it.
+pub const SOLID_OWN: u8 = 50;
+
+/// How far the glass is from its own look: towards see-through and towards solid, 0..1 each.
+fn away() -> (f32, f32) {
+    let (now, own) = (f32::from(SOLID.get().min(100)), f32::from(SOLID_OWN));
+    (
+        ((own - now) / own).max(0.0),
+        ((now - own) / (100.0 - own)).max(0.0),
+    )
 }
 
 /// How the button groups on a glass bar look.
@@ -147,6 +162,7 @@ enum Key {
 
 #[derive(PartialEq)]
 struct PatchKey {
+    solid: u8,
     pictures: Vec<(iced::advanced::image::Id, Rectangle)>,
     scale: f32,
     dim: f32,
@@ -184,6 +200,7 @@ thread_local! {
     #[cfg(test)]
     static MADE: Cell<usize> = const { Cell::new(0) };
     static PIECES: Cell<Option<Pieces>> = const { Cell::new(None) };
+    static SOLID: Cell<u8> = const { Cell::new(SOLID_OWN) };
     /// Whether the system blurs behind our floating windows now (`set_system`).
     static SYSTEM: Cell<fn() -> bool> = const { Cell::new(|| false) };
     /// The trays drawn over the system's blur since `first` (its bounds; each: radius).
@@ -201,6 +218,11 @@ pub fn set(pieces: Option<Pieces>) {
     if PIECES.replace(pieces) != pieces {
         forget();
     }
+}
+
+/// How solid glass is from now on (0..=100, `SOLID_OWN`: its own look).
+pub fn set_solid(solid: u8) {
+    SOLID.set(solid);
 }
 
 /// Trays over the system's blur, each with its corners' radius, and the size of the window they
@@ -394,6 +416,74 @@ pub fn scaled<'a, M: 'a>(
         .into()
 }
 
+/// A sample of the glass, for its settings: `content` in a tray over `picture`, `pieces` and `solid`
+/// as they would be. (In its own place in the `window`, so it scrolls with what is around it.)
+pub fn sample<'a, M: 'a>(
+    window: window::Id,
+    picture: Handle,
+    (pieces, solid): (Pieces, u8),
+    content: impl FnOnce() -> Element<'a, M>,
+) -> Element<'a, M> {
+    let content = with(&PIECES, Some(pieces), || {
+        with(&SOLID, solid, || build(content))
+    });
+    wrap::wrap(
+        content,
+        Sample {
+            window,
+            picture,
+            pieces,
+            solid,
+        },
+    )
+}
+
+struct Sample {
+    window: window::Id,
+    picture: Handle,
+    pieces: Pieces,
+    solid: u8,
+}
+
+impl<M> wrap::Hook<M> for Sample {
+    fn draw(
+        &self,
+        content: &Element<'_, M>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let at = layout.bounds();
+        let picture = Image {
+            filter_method: FilterMethod::Linear,
+            ..Image::new(self.picture.clone())
+        };
+        renderer.draw_image(picture, at, at);
+        let under = Behind(Under::Picture(Rc::new(Backdrop {
+            window: self.window,
+            pictures: vec![(self.picture.clone(), at)],
+            scale: 1.0,
+            dim: 0.0,
+            clear: None,
+            glow: None,
+        })));
+        with(&PIECES, Some(self.pieces), || {
+            with(&SOLID, self.solid, || {
+                // (the bar's shadow stays in the picture)
+                renderer.with_layer(at, |renderer| {
+                    wrap::Hook::<M>::draw(
+                        &under, content, tree, renderer, theme, style, layout, cursor, viewport,
+                    );
+                });
+            })
+        });
+    }
+}
+
 struct Moved(Rc<Cell<Shift>>);
 
 impl<M> wrap::Hook<M> for Moved {
@@ -547,6 +637,7 @@ impl Tray {
         };
         let shape = Shape::new(px, <[f32; 4]>::from(self.corners).map(|r| r * s * k));
         let key = PatchKey {
+            solid: SOLID.get(),
             pictures: (b.pictures.iter()).map(|(p, at)| (p.id(), *at)).collect(),
             scale: s,
             dim: b.dim,
@@ -637,15 +728,22 @@ pub(super) fn tray_look(fill: Color, edge: Color) -> (Color, Color) {
     }
 }
 
-/// The tint over the system's blur: how thick, and the inks that depend on it.
+/// The tint over the system's blur: how thick, and the inks that depend on it. (The text needs
+/// most of it: the thinnest is `COAT_THIN`.)
 const COAT: f32 = 0.70;
+const COAT_THIN: f32 = 0.63;
+
+fn coat_alpha() -> f32 {
+    let (clear, solid) = away();
+    COAT + (COAT_THIN - COAT) * clear + (1.0 - COAT) * solid
+}
 
 /// What a tray over the system's blur is filled with: the theme's own tint, as deep (a light theme:
 /// as light) as the text needs over the worst that can be behind. Opaque once the system draws no
 /// blur any more, whenever the widget was built.
 fn coat(glass: &'static Theme) -> Color {
     Color {
-        a: if system() { COAT } else { 1.0 },
+        a: if system() { coat_alpha() } else { 1.0 },
         ..SYSTEM_INKS.with(|s| s.of(glass).0)
     }
 }
@@ -659,12 +757,15 @@ pub(super) fn word() -> Color {
     }
 }
 
-/// `coat`'s colour and `word`, worked out once per theme (every draw asks).
-struct Inks(Cell<Option<(&'static Theme, Color, Color)>>);
+/// `coat`'s colour and `word`, worked out once per theme and solidity (every draw asks).
+struct Inks(Cell<Option<(&'static Theme, u8, Color, Color)>>);
 
 impl Inks {
     fn of(&self, glass: &'static Theme) -> (Color, Color) {
-        if let Some((_, coat, word)) = self.0.get().filter(|k| std::ptr::eq(k.0, glass)) {
+        let solid = SOLID.get();
+        let known =
+            |k: &(&'static Theme, u8, Color, Color)| std::ptr::eq(k.0, glass) && k.1 == solid;
+        if let Some((_, _, coat, word)) = self.0.get().filter(known) {
             return (coat, word);
         }
         let own = themes::THEMES.into_iter().find(|t| t.id == glass.id);
@@ -673,15 +774,16 @@ impl Inks {
             true => (Color::BLACK, Color::WHITE),
             false => (Color::WHITE, Color::BLACK),
         };
+        let thick = coat_alpha();
         let coat = |k: f32| mix(tone, end, k);
-        let k = least(|k| reads(mix(worst, coat(k), COAT), glass, false));
-        let (coat, ground) = (coat(k), mix(worst, coat(k), COAT));
+        let k = least(|k| reads(mix(worst, coat(k), thick), glass, false));
+        let (coat, ground) = (coat(k), mix(worst, coat(k), thick));
         let word = |a: f32| mix(glass.c.accent, glass.c.text, a);
         let grounds = grounds(ground, glass);
         let word = word(least(|a| {
             (grounds.iter()).all(|on| contrast(word(a), *on) >= READS)
         }));
-        self.0.set(Some((glass, coat, word)));
+        self.0.set(Some((glass, solid, coat, word)));
         (coat, word)
     }
 }
@@ -1112,16 +1214,17 @@ fn make(b: &Backdrop, px: Px, theme: &'static Theme, reading: bool) -> Option<Ve
     for _ in 0..3 {
         cells.blur(BLUR, &mut spare);
     }
-    let recipe = Recipe::of(theme, reading);
+    let (recipe, (clear, solid)) = (Recipe::of(theme, reading), away());
+    let full = bytes(deep(theme));
     let (tone, need) = (tint_of(theme), Tint::of(theme, reading));
     let tint = bytes(tone);
     // a dark glass also colours the light that comes through, a little: over white, too, each
     // theme keeps its character
     // (and its depth: charcoal lets less light through than slate, black less than both)
-    let clear = (2.7 * grey_of(tone)).powf(1.6).clamp(0.45, 1.0);
+    let through = (2.7 * grey_of(tone)).powf(1.6).clamp(0.45, 1.0);
     let filter = |v: f32| match theme.light {
         true => recipe.bright,
-        false => recipe.bright * clear * (1.0 + (v / grey_of(tone) - 1.0) * 0.22),
+        false => recipe.bright * through * (1.0 + (v / grey_of(tone) - 1.0) * 0.22),
     };
     let filter = [tone.r, tone.g, tone.b, 0.0].map(filter);
     for p in &mut cells.px {
@@ -1129,10 +1232,17 @@ fn make(b: &Backdrop, px: Px, theme: &'static Theme, reading: bool) -> Option<Ve
         // (each step ends in what a screen can show, as a browser's filters do)
         let vivid = p.map(|v| (grey + (v - grey) * recipe.vivid).clamp(0.0, 255.0));
         let lit = std::array::from_fn(|i| (vivid[i] * filter[i]).min(255.0));
-        *p = need.on(lerp(lit, tint, recipe.tint));
+        let own = lerp(lit, tint, recipe.tint);
+        // (see-through: the blurred picture as it is)
+        let mut seen = need.on(lerp(own, *p, clear));
+        if clear > 0.0 {
+            // (a strong colour, not yet toned down: the grey as bright asks for too little)
+            seen = need.on(seen);
+        }
+        *p = lerp(seen, full, solid);
     }
     let piece = cells.piece((px.x, px.y), [0, 0, px.w, px.h], |p, down| {
-        let sheen = recipe.sheen * (1.0 - down / px.h as f32 / SHEEN_TO).max(0.0);
+        let sheen = recipe.sheen * (1.0 - solid) * (1.0 - down / px.h as f32 / SHEEN_TO).max(0.0);
         let [r, g, b, _] = lerp(p, [255.0; 4], sheen).map(|v| (v + 0.5) as u8);
         [r, g, b, 255]
     });
@@ -1304,6 +1414,7 @@ mod tests {
 
     const W: u32 = 400;
     const H: u32 = 160;
+    const SOLIDS: [u8; 5] = [0, 25, SOLID_OWN, 75, 100];
 
     fn backdrop(pixel: impl Fn(u32, u32) -> [u8; 3]) -> Backdrop {
         let rgba = (0..W * H).flat_map(|i| {
@@ -1359,8 +1470,9 @@ mod tests {
             }),
         ];
         set(Some(Pieces::Groups));
-        for theme in THEMES {
+        for (theme, solid) in THEMES.into_iter().flat_map(|t| SOLIDS.map(|s| (t, s))) {
             themes::set(theme);
+            set_solid(solid);
             for (i, b) in pictures.iter().enumerate() {
                 for reading in [false, true] {
                     forget();
@@ -1371,12 +1483,48 @@ mod tests {
                     let read = readings();
                     assert_eq!(read.len(), 1, "one patch");
                     let worst = read[0].1[..6].iter().copied().fold(f32::MAX, f32::min);
-                    assert!(worst >= 4.5, "{} picture {i}: {read:?}", theme.id);
+                    assert!(worst >= 4.5, "{} {solid} % picture {i}: {read:?}", theme.id);
                     println!("{} {i} {reading} {:.2?}", theme.id, read[0].1);
                 }
             }
         }
         set(None);
+        set_solid(SOLID_OWN);
+        themes::set(&SAPPHIRE);
+    }
+
+    /// The scale does what it says: less of the picture shows with every step (where the text needs
+    /// no help), nothing of it at 100.
+    #[test]
+    fn the_scale_goes_from_see_through_to_solid() {
+        set(Some(Pieces::Groups));
+        for theme in THEMES {
+            themes::set(theme);
+            let shows = SOLIDS.map(|solid| {
+                set_solid(solid);
+                let grey = |v: u8| {
+                    let b = backdrop(|_, _| [v; 3]);
+                    f32::from(at(&shot::render(bar(&b, 60.0), W, H), 180, 88)[1])
+                };
+                match theme.light {
+                    true => grey(240) - grey(190),
+                    false => grey(70) - grey(20),
+                }
+            });
+            println!("{} {shows:?}", theme.id);
+            assert!(
+                shows.windows(2).all(|w| w[0] >= w[1]),
+                "{} {shows:?}",
+                theme.id
+            );
+            assert!(
+                shows[0] > shows[2] && shows[4] == 0.0,
+                "{} {shows:?}",
+                theme.id
+            );
+        }
+        set(None);
+        set_solid(SOLID_OWN);
         themes::set(&SAPPHIRE);
     }
 
@@ -1388,9 +1536,10 @@ mod tests {
         thread_local!(static BLURS: Cell<bool> = const { Cell::new(true) });
         set_system(|| BLURS.get());
         set(Some(Pieces::Groups));
-        for theme in THEMES {
+        for (theme, solid) in THEMES.into_iter().flat_map(|t| SOLIDS.map(|s| (t, s))) {
             BLURS.set(true);
             themes::set(theme);
+            set_solid(solid);
             let build = || {
                 let empty = iced::widget::Space::new().width(200).height(40);
                 surface::tray(false, 30.0, Join::None, empty).into()
@@ -1405,7 +1554,7 @@ mod tests {
 
             let glass = palette(theme, Pieces::Groups);
             let (coat, word) = themes::scoped(glass, || (coat(glass), word()));
-            assert!(coat.a < 1.0);
+            assert_eq!(coat.a == 1.0, solid == 100);
             let mut worst = (f32::MAX, f32::MAX);
             for behind in [Color::WHITE, Color::BLACK, Color::from_rgb8(255, 230, 0)] {
                 for ground in grounds(over(coat, behind), glass) {
@@ -1414,12 +1563,20 @@ mod tests {
                     worst.1 = worst.1.min(contrast(word, ground));
                 }
             }
-            println!("{} text {:.2} word {:.2}", theme.id, worst.0, worst.1);
-            assert!(worst.0 >= 4.5 && worst.1 >= 4.5, "{} {worst:?}", theme.id);
+            println!(
+                "{} {solid} text {:.2} word {:.2}",
+                theme.id, worst.0, worst.1
+            );
+            assert!(
+                worst.0 >= 4.5 && worst.1 >= 4.5,
+                "{} {solid} {worst:?}",
+                theme.id
+            );
 
             BLURS.set(false);
             assert_eq!(themes::scoped(glass, || super::coat(glass).a), 1.0);
         }
+        set_solid(SOLID_OWN);
     }
 
     /// The keyboard's fill is told from rest, chosen, hover and "on" in every theme.

@@ -2,25 +2,30 @@
 //! 12 theme cards (a card is a theme and its mode: owner, 2026-10-28, no OS
 //! mode or logo colour rows; a config that never picked one follows the OS)
 //! and the active look cards (the design's 10, or the user's own: its rows
-//! under the cards); between them the glass switch and its button groups.
+//! under the cards); between them the glass switch, how solid it is and its button groups.
 use crate::shared::app_language::{S, fmt, tr};
 use crate::t;
 use iced::Element;
-use iced::widget::column;
+use iced::widget::image::Handle;
+use iced::widget::{column, container};
 
 use super::super::state::{Message, State};
 use super::custom;
-use crate::shared::config::{ButtonGroups, Theme};
+use crate::shared::config::{ButtonGroups, GLASS_SOLID, Theme};
 use crate::shared::config::{LookTheme, PRESETS};
 use crate::shared::kit::card::{grid, grid_spaced, theme_card};
 use crate::shared::kit::chip::{Tone, status};
+use crate::shared::kit::glass::{self, Pieces};
 use crate::shared::kit::looks::{LOOKS, Look};
-use crate::shared::kit::motion;
 use crate::shared::kit::section::section;
 use crate::shared::kit::segmented::{boolean, segmented};
 use crate::shared::kit::setting_row::{self, title};
+use crate::shared::kit::slider::slider;
+use crate::shared::kit::surface::{Join, segment_row, tray};
 use crate::shared::kit::theme_preview::{look_mini_card, mode_card, theme_mini_card};
 use crate::shared::kit::themes::THEMES;
+use crate::shared::kit::tokens::{Role, radius, size, space};
+use crate::shared::kit::{motion, text, themes};
 use crate::shared::theme;
 
 /// The theme cards' columns (`sm:grid-cols-3`), the look cards' (`grid-cols-2`).
@@ -90,9 +95,65 @@ fn glass_rows(state: &State) -> Vec<Element<'_, Message>> {
         boolean(t!(gl_glass), [t!(c_off), t!(c_on)], on, Message::Glass),
     )];
     if on {
+        rows.push(solid_row(state));
         rows.push(button_groups_row(state));
     }
     rows
+}
+
+/// How solid the glass is, on a sample that follows the slider at once.
+fn solid_row(state: &State) -> Element<'_, Message> {
+    let picks = &state.draft.appearance;
+    let slider = slider(GLASS_SOLID, picks.glass_solid, " %", Message::GlassSolid);
+    let sample = glass_sample(theme::pieces(picks), picks.glass_solid);
+    setting_row::row(
+        title(t!(gl_solid)),
+        t!(gl_solid_d),
+        column![slider, sample].spacing(space::PAGE[1]),
+    )
+}
+
+/// The sample's size, logical px.
+const SAMPLE: iced::Size = iced::Size::new(size::CONTROL_COLUMN, 84.0);
+
+/// A small bar on glass over a photo (a quiet part of a bundled preview's still, decoded once).
+fn glass_sample<'a>(pieces: Pieces, solid: u8) -> Option<Element<'a, Message>> {
+    thread_local! {
+        static PHOTO: Option<(iced::window::Id, Handle)> = photo();
+    }
+    fn photo() -> Option<(iced::window::Id, Handle)> {
+        let still = super::super::previews::player::still("circle-2")?;
+        let still = image::load_from_memory_with_format(still, image::ImageFormat::WebP).ok()?;
+        let at = |share: f32| (still.width() as f32 * share) as u32;
+        let wide = at(0.45);
+        let high = (wide as f32 * SAMPLE.height / SAMPLE.width) as u32;
+        let mut part = still.crop_imm(at(0.36), at(0.05), wide, high).into_rgba8();
+        // round corners, in the picture itself (the renderer rounds only spread-out ones)
+        let r = radius::CARD * wide as f32 / SAMPLE.width;
+        for (x, y, pixel) in part.enumerate_pixels_mut() {
+            let past = |v: u32, n: u32| {
+                let v = v as f32 + 0.5;
+                (r - v).max(v - (n as f32 - r)).max(0.0)
+            };
+            let out = past(x, wide).hypot(past(y, high)) - r;
+            pixel[3] = ((0.5 - out).clamp(0.0, 1.0) * 255.0) as u8;
+        }
+        let photo = Handle::from_rgba(part.width(), part.height(), part.into_raw());
+        Some((iced::window::Id::unique(), photo))
+    }
+    let (window, photo) = PHOTO.with(Clone::clone)?;
+    Some(glass::sample(window, photo, (pieces, solid), || {
+        let word = |word| {
+            let word = text::text(Role::CONTROL, word).color(themes::c().text);
+            container(word).padding(space::CARD).into()
+        };
+        let group = segment_row([word(t!(sn_mode_picture)), word(t!(sn_mode_video))]);
+        container(tray(false, radius::FULL, Join::None, group).padding(space::BAR_PAD))
+            .center(iced::Fill)
+            .width(SAMPLE.width)
+            .height(SAMPLE.height)
+            .into()
+    }))
 }
 
 fn button_groups_row(state: &State) -> Element<'_, Message> {
