@@ -197,11 +197,14 @@ pub fn view(state: &State, beside: bool) -> Option<Element<'_, Message>> {
         .filter(|h| {
             beside
                 || !hidden(state, h)
+                || state.demo.is_some_and(|(k, _)| k == h.key)
                 || (chosen(h, &state.draft).is_empty()
                     && !state.players.iter().any(|(k, _)| *k == h.key))
         })
         .map(|h| {
-            let shown = !hidden(state, h);
+            // (closing: as it was, until it is gone)
+            let shown =
+                !hidden(state, h) || (!beside && state.demo.is_some_and(|(k, _)| k == h.key));
             let player = (state.players.iter()).find(|(k, _)| *k == h.key);
             let has_clip = player.is_some() || !chosen(h, &state.draft).is_empty();
             let on_disk = player.is_some_and(|(_, p)| p.on_disk());

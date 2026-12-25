@@ -10,7 +10,10 @@
 //! ring, Enter picks, Tab opens the other chip's list (Esc: the App closes
 //! the list first). Mirrored in a right-to-left view (`kit::dir`). From kit
 //! parts only (`option_list`).
-//! Picks last for the session and are remembered as recent (config).
+//! Picks last for the session and are remembered as recent (config). In the target list a star at
+//! a row's end makes that language the default one (`translate.target`): it shows on the current
+//! row, on the default's (in the accent) and on the one under the pointer; the list stays open, so the
+//! star is seen to move.
 use crate::shared::app_language::fold;
 use crate::shared::kit::scale::len;
 use iced::widget::{Space, column, container, mouse_area, row};
@@ -24,7 +27,7 @@ use crate::shared::kit::divider::divider;
 use crate::shared::kit::field;
 use crate::shared::kit::glass::gap;
 use crate::shared::kit::icon::{Icon, icon};
-use crate::shared::kit::option_list::{self, Look, choice, group, keyed, needs_ai, opener};
+use crate::shared::kit::option_list::{self, Look, group, keyed, needs_ai, opener};
 use crate::shared::kit::scroll;
 use crate::shared::kit::surface::{Join, tray};
 use crate::shared::kit::text::{muted, sub};
@@ -137,6 +140,8 @@ pub enum Msg {
     /// Enter: the ringed row, else the first.
     First,
     Pick(String),
+    /// A target row's star: translated into from now on, and the default for the next time.
+    Default(String),
     Key(Nav),
     /// The pointer is on this pick (index among the rows you can pick).
     Hover(Option<usize>),
@@ -179,7 +184,10 @@ pub struct Picker {
     top: usize,
     /// Recent picks per side, most recent first.
     recent: [Vec<String>; 2],
-    /// Picks are remembered as recent (config); onboarding writes nothing before Finish.
+    /// The language translated into unless picked otherwise (`translate.target`).
+    default: String,
+    /// Picks are remembered as recent (config) and a target can be made the default; onboarding
+    /// writes nothing before Finish.
     pub saves_recent: bool,
     /// Each language in its own name, its name in the app's language beside
     /// it in grey (onboarding's "Your language": a reader of any language
@@ -200,6 +208,7 @@ impl Picker {
             hover: None,
             top: 0,
             recent: [saved.recent_sources, saved.recent_targets],
+            default: saved.target,
             saves_recent: true,
             endonyms: false,
         }
@@ -255,6 +264,21 @@ impl Picker {
                 };
                 let changed = *slot != code;
                 *slot = code;
+                return changed;
+            }
+            Msg::Default(code) => {
+                if self.open != Some(Side::Target) || !self.saves_recent {
+                    return false;
+                }
+                self.remember(Side::Target, &code);
+                self.default.clone_from(&code);
+                #[cfg(not(test))]
+                {
+                    let code = code.clone();
+                    crate::shared::config::update_in_background(move |c| c.translate.target = code);
+                }
+                let changed = self.target != code;
+                self.target = code;
                 return changed;
             }
             Msg::Key(Nav::Tab) => {
@@ -352,9 +376,12 @@ impl Picker {
         let first = (current != AUTO).then_some(current).into_iter();
         let more = saved.iter().map(String::as_str);
         let english = suggested.then_some("en").into_iter();
-        for code in first.chain(more).chain(english) {
+        // (the default right after the current one: always at hand)
+        let default = (side == Side::Target && self.saves_recent).then_some(self.default.as_str());
+        let most = RECENT + usize::from(default.is_some_and(|d| d != current));
+        for code in first.chain(default).chain(more).chain(english) {
             let known = all.iter().any(|l| l.code == code);
-            if known && !recent.contains(&code) && recent.len() < RECENT {
+            if known && !recent.contains(&code) && recent.len() < most {
                 recent.push(code);
             }
         }
@@ -592,6 +619,9 @@ impl Picker {
                         needs_ai: self.needs_ai(code),
                         aside: None,
                     };
+                    let star = (self.open == Some(Side::Target) && self.saves_recent)
+                        .then(|| (*code == self.default, Msg::Default(code.clone())))
+                        .filter(|(on, _)| *on || look.current || look.hovered || look.ringed);
                     let (name, look) = match (self.endonyms, lang::find(code)) {
                         (true, Some(l)) => {
                             let ours = crate::shared::app_language::language_name(l.code);
@@ -612,7 +642,13 @@ impl Picker {
                     let bold = (name.to_lowercase().len() == name.len() && !q.is_empty())
                         .then(|| name.to_lowercase().find(&q).map(|a| (a, a + q.len())))
                         .flatten();
-                    let row = choice(name, bold, look, len(ROWS_W), Msg::Pick(code.clone()));
+                    let row = option_list::choice(
+                        (name, bold),
+                        look,
+                        len(ROWS_W),
+                        Msg::Pick(code.clone()),
+                        star.map(|(on, msg)| (on, msg, [t!(pk_default), t!(pk_make_default)])),
+                    );
                     let row = mouse_area(row)
                         .on_enter(Msg::Hover(Some(i)))
                         .on_exit(Msg::Hover(None));
@@ -707,6 +743,50 @@ mod tests {
         }
     }
 
+    /// The star (owner, 2026-12-25): a target made the default is translated into at once, the
+    /// list stays open with the star on it, and it stands near the top; another pick for this time
+    /// leaves the default alone. No star on the source's list, nor in onboarding.
+    #[test]
+    fn a_star_makes_a_target_the_default() {
+        let size = iced::Size::new(300.0, 380.0);
+        let mut p = Picker::new(AUTO, "en", false);
+        p.update(Msg::Open(Side::Target));
+        assert!(p.update(Msg::Default("es".into())), "translated into now");
+        assert_eq!((p.target.as_str(), p.default.as_str()), ("es", "es"));
+        assert!(p.is_open(), "seen to move");
+        assert!(!p.update(Msg::Default("es".into())), "nothing new");
+        assert!(p.update(Msg::Pick("fr".into())));
+        assert_eq!((p.target.as_str(), p.default.as_str()), ("fr", "es"));
+        p.update(Msg::Open(Side::Target));
+        assert_eq!(p.picks()[..2], ["fr", "es"], "this one, then the default");
+        // a press on the current row's star is the star's, not the row's
+        let row = 6.0 + 32.0 + 6.0 + 26.0 + 15.0;
+        let hits: Vec<_> = (0..60)
+            .map(|i| {
+                shot::click(
+                    p.list().unwrap(),
+                    size,
+                    iced::Point::new(180.0 + i as f32, row),
+                )
+            })
+            .filter(|m| m.iter().any(|m| matches!(m, Msg::Default(c) if c == "fr")))
+            .collect();
+        assert!(hits.len() > 15, "{}", hits.len());
+        let picks = |m: &Msg| matches!(m, Msg::Pick(_));
+        assert!(!hits.iter().flatten().any(picks), "{hits:?}");
+        p.update(Msg::Open(Side::Source));
+        assert!(!p.update(Msg::Default("de".into())));
+        p.update(Msg::Open(Side::Target));
+        p.saves_recent = false;
+        assert!(!p.update(Msg::Default("de".into())));
+        assert_eq!(p.default, "es");
+        for (name, code) in [("default", "es"), ("other", "fr")] {
+            p.saves_recent = true;
+            (p.target, p.hover) = (code.into(), Some(4));
+            let _ = shot::save(&format!("language-star-{name}"), p.list().unwrap(), size);
+        }
+    }
+
     /// F-04 (design `.mn` 264): the language list is as wide as the menu token family says.
     #[test]
     fn f04_the_language_list_is_drawn_264_wide() {
@@ -750,14 +830,14 @@ mod tests {
         p.update(Msg::Query("germ".into()));
         assert!(p.update(Msg::First));
         assert_eq!((p.target.as_str(), p.is_open()), ("de", false));
-        // Recent: the current one, then the picks, newest first (3 at most)
+        // Recent: the current one, the default (English), then the picks, newest first (3 at most)
         for code in ["ja", "fr", "es"] {
             p.update(Msg::Open(Side::Target));
             assert!(p.update(Msg::Pick(code.into())));
         }
         p.update(Msg::Open(Side::Target));
         assert_eq!(p.items()[0], Item::Group(S::pk_recent));
-        assert_eq!(p.picks()[..RECENT], ["es", "fr", "ja"]);
+        assert_eq!(p.picks()[..=RECENT], ["es", "en", "fr", "ja"]);
         assert!(
             !p.update(Msg::Pick("es".into())),
             "the same again: no change"

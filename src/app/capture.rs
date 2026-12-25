@@ -659,6 +659,7 @@ impl App {
         let Some(opening) = self.o.take() else {
             return Task::none(); // closed already
         };
+        self.windows.refresh_config(); // (a default language picked in the translate bar)
         if !cfg!(windows) {
             self.overlay_gone = Some(Instant::now()); // its windows fade out (`grab_wait`)
         }

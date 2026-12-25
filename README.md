@@ -115,7 +115,7 @@ Keys stay in your system's keyring; snips and recordings stay on your PC. [Priva
 
 ## Install
 
-- **Windows 10 / 11:** [Microsoft Store](https://apps.microsoft.com/detail/9P2SD5QMXQ35), or the setup / portable exe from
+- **Windows 10 / 11:** [Microsoft Store](https://apps.microsoft.com/detail/9P2SD5QMXQ35) ([install and open it in one go](https://apps.microsoft.com/detail/9P2SD5QMXQ35?mode=direct)), or the setup / portable exe from
   [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases/latest); winget and Scoop coming soon.
 - **Linux:** `.AppImage`, `.deb`, `.rpm` from [Releases](https://github.com/AmerAlreyahi/OpenCircle/releases/latest), or one
   command (no `sudo`, checks the signature):

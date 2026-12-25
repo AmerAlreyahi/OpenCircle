@@ -19,6 +19,7 @@ use super::screens::tray_menu;
 use crate::features::onboarding;
 use crate::features::snip::screens::steps::{self, Strip};
 use crate::shared::kit::chip;
+use crate::shared::kit::crossfade;
 use crate::shared::kit::header::{self as chrome, Caption};
 use crate::shared::kit::icon_button::{self, State};
 use crate::shared::kit::scale::{half, len};
@@ -98,6 +99,10 @@ pub enum Msg {
     Resized(window::Id, Size),
     /// Whether a normal window is maximised now (asked after every resize).
     Maximised(window::Id, bool),
+    /// Settings as it looked, before the change that gives it another look.
+    Restyle(window::Id, window::Screenshot, Box<settings::Message>),
+    /// The new look is there (the `n`th change's): its pictures are freed.
+    Restyled(u32),
     /// A normal window's scale (asked when it opens, again when it moves to another monitor).
     Rescaled(window::Id, f32),
     /// Test hook step (see `test_hook`).
@@ -223,6 +228,9 @@ pub struct Windows {
     /// Studio sends Quit), the restart goes on; Cancel clears this.
     restart_after_asking: bool,
     settings: Option<(window::Id, settings::State)>,
+    /// Settings going over into another look.
+    restyle: Option<(window::Id, crossfade::Fade)>,
+    restyles: u32,
     onboarding: Option<(window::Id, onboarding::State)>,
     permission: Option<(window::Id, onboarding::Access)>,
     pins: Vec<Pin>,
@@ -1320,7 +1328,14 @@ impl Windows {
                 // from now on the file exists, but onboarding is not over until its Finish
                 config::update_in_background(|c| c.general.onboarding_pending = true);
             }
-            tasks.push(self.open(Kind::Onboarding));
+            // (the Store copy started by Windows at sign-in: once, for who installed it and never
+            // opened it; closed before Finish, it waits for the user to open the app)
+            let nag = exists
+                && crate::shared::platform::package::packaged()
+                && crate::shared::platform::package::started_by_windows();
+            if !nag {
+                tasks.push(self.open(Kind::Onboarding));
+            }
         } else {
             tasks.push(self.taken_once(crate::shared::platform::hotkey::taken_shortcuts()));
         }
@@ -2180,6 +2195,22 @@ impl Windows {
         task
     }
 
+    /// `msg` changes how all of Settings looks: a colour theme, the big preview opening or closing.
+    fn fades(&self, msg: &settings::Message) -> bool {
+        use settings::Message as M;
+        let Some((_, s)) = &self.settings else {
+            return false;
+        };
+        let (now, picks) = (s.draft().theme, &s.draft().appearance);
+        let another = match msg {
+            M::Theme(t) => *t != now,
+            M::ThemePick(id) => *id != picks.dark && *id != picks.light,
+            M::PreviewMax(_) => true,
+            _ => false,
+        };
+        another && !crate::shared::kit::motion::reduced()
+    }
+
     fn handle(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::HistoryTidied(kept, _) => {
@@ -2193,6 +2224,35 @@ impl Windows {
             // a page key is Settings' only in Settings' window
             Msg::Settings(settings::Message::PageKey(at, _))
                 if self.id(Kind::Settings) != Some(at) => {}
+            // another look for the whole window, or the big preview over the page: first a picture
+            // of it as it is, which then goes over into the new one
+            Msg::Settings(msg) if self.fades(&msg) => {
+                let (Some(id), msg) = (self.id(Kind::Settings), Box::new(msg)) else {
+                    return Task::none();
+                };
+                let mut msg = Some(msg);
+                return window::screenshot(id).map(move |shot| {
+                    let msg = msg
+                        .take()
+                        .unwrap_or_else(|| Box::new(settings::Message::Tick));
+                    Msg::Restyle(id, shot, msg)
+                });
+            }
+            Msg::Restyle(id, shot, msg) => {
+                self.restyle = Some((id, crossfade::Fade::from(shot)));
+                self.restyles += 1;
+                let n = self.restyles;
+                let done = crate::app::background::background(|tx| {
+                    std::thread::sleep(crossfade::LONG + Duration::from_millis(200));
+                    let _ = tx.unbounded_send(());
+                });
+                return Task::batch([
+                    self.settings_message(*msg),
+                    done.map(move |()| Msg::Restyled(n)),
+                ]);
+            }
+            Msg::Restyled(n) if n == self.restyles => self.restyle = None,
+            Msg::Restyled(_) => {}
             Msg::Settings(msg) => {
                 // A new Widget size takes effect at once: the running config carries it (Settings
                 // saves it with the rest, through its own path below) and every open widget
@@ -2905,6 +2965,8 @@ impl Windows {
             // Settings draws the design's own header (logo, title, auto-save pill).
             let mode = self.mode(window);
             let page = settings::view(state, mode.maximised).map(Msg::Settings);
+            let fade = (self.restyle.as_ref()).filter(|(of, _)| *of == window);
+            let page = crossfade::through(page, fade.map(|(_, f)| f.clone()));
             return Some(chrome::with_edges(page, mode, move |e| {
                 Msg::Chrome(window, e)
             }));

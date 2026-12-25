@@ -108,6 +108,37 @@ fn a_saved_config_takes_effect_even_when_the_settings_window_is_gone() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Another colour theme goes over softly (owner, 2026-12-25): a picture of Settings first, then the
+/// change with the fade; its pictures are freed after it. A pick of the theme it has, and reduced
+/// motion, change at once.
+#[test]
+fn another_theme_fades_settings_over() {
+    use crate::shared::config::Theme;
+    crate::shared::kit::motion::set_reduced(false);
+    let mut windows = Windows::default();
+    let id = window::Id::unique();
+    windows.settings = Some((id, settings_state()));
+    let has = |w: &Windows| w.settings.as_ref().unwrap().1.draft().theme;
+    let (was, to) = (has(&windows), Theme::Light);
+    assert_ne!(was, to);
+    let msg = settings::Message::Theme(to);
+    let _ = windows.update(Msg::Settings(msg.clone()));
+    assert_eq!(has(&windows), was, "its picture first");
+    let shot = window::Screenshot::new(vec![0u8; 4], Size::new(1, 1), 1.0);
+    let _ = windows.update(Msg::Restyle(id, shot, Box::new(msg.clone())));
+    assert!(has(&windows) == to && windows.restyle.is_some());
+    assert!(!windows.fades(&msg), "the theme it has");
+    let _ = windows.update(Msg::Restyled(windows.restyles - 1));
+    assert!(windows.restyle.is_some(), "an earlier change's end");
+    let _ = windows.update(Msg::Restyled(windows.restyles));
+    assert!(windows.restyle.is_none());
+    crate::shared::kit::motion::set_reduced(true);
+    let _ = windows.update(Msg::Settings(settings::Message::Theme(was)));
+    assert_eq!(has(&windows), was, "at once");
+    crate::shared::kit::motion::set_reduced(false);
+    theme::apply(Theme::System);
+}
+
 /// Closing Settings mid-preview drops its state: the clock (its
 /// subscription) stops and the preview's memory is freed.
 #[test]

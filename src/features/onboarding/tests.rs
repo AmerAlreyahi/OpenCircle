@@ -320,6 +320,36 @@ fn your_language_comes_first_and_the_pick_lands_in_the_config() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// The two languages (owner, 2026-12-25): "Translate into" follows "Your language" until it is
+/// picked by itself; from then on each has its own.
+#[test]
+fn translate_into_is_a_language_of_its_own() {
+    let mut s = state(None);
+    let pick = |s: &mut State, code: &str| {
+        update(s, Message::Language(picker::Msg::Pick(code.into())));
+    };
+    let both = |s: &State| {
+        let c = s.config();
+        (c.general.language.clone(), c.translate.target.clone())
+    };
+    pick(&mut s, "de");
+    assert_eq!(both(&s), ("de".into(), "de".into()));
+    update(&mut s, Message::Into(true));
+    assert!(s.picker.is_open() && s.picker.target == "de");
+    pick(&mut s, "ja");
+    assert_eq!(both(&s), ("de".into(), "ja".into()));
+    update(&mut s, Message::Into(false));
+    assert_eq!(s.picker.target, "de", "its own again");
+    pick(&mut s, "en");
+    assert_eq!(both(&s), ("en".into(), "ja".into()), "left alone");
+    let t = texts(&s);
+    assert!(t.iter().any(|t| t == "Translate into"), "{t:?}");
+    assert!(t.iter().any(|t| t == "日本語"), "{t:?}");
+    // a press on its card
+    let press = shot::click(view(&s), WINDOW_SIZE, Point::new(120.0, 240.0));
+    assert!(matches!(press[..], [Message::Into(true)]), "{press:?}");
+}
+
 /// A config that already has a target keeps it: preselected, and written back
 /// as it was when the user just goes on.
 #[test]

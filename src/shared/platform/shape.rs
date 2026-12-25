@@ -584,7 +584,7 @@ mod win {
         WM_DWMCOLORIZATIONCOLORCHANGED, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY,
         WM_POWERBROADCAST, WM_SETICON, WM_SETTEXT, WM_SETTINGCHANGE, WM_STYLECHANGING,
         WM_WINDOWPOSCHANGED, WM_WINDOWPOSCHANGING, WM_WTSSESSION_CHANGE, WNDPROC, WS_EX_LAYERED,
-        WS_VISIBLE, WVR_VALIDRECTS,
+        WS_EX_TRANSPARENT, WS_VISIBLE, WVR_VALIDRECTS,
     };
     use windows::core::{PCWSTR, w};
 
@@ -625,6 +625,7 @@ mod win {
             if msg == WM_NCDESTROY {
                 let _ = RemovePropW(h, NEXT);
                 let _ = RemovePropW(h, LAYERED);
+                let _ = RemovePropW(h, CLEAR);
                 let _ = RemovePropW(h, TOOL);
                 let _ = RemovePropW(h, SHAPE);
             }
@@ -697,6 +698,9 @@ mod win {
             {
                 let style = &mut *(l.0 as *mut STYLESTRUCT);
                 style.styleNew |= WS_EX_LAYERED.0;
+                if !GetPropW(h, CLEAR).is_invalid() {
+                    style.styleNew |= WS_EX_TRANSPARENT.0;
+                }
             }
             // ... and a tool window stays one (no taskbar button, `no_taskbar`)
             if msg == WM_STYLECHANGING
@@ -814,6 +818,8 @@ mod win {
 
     /// Set on a window `opacity` made layered (`wndproc` keeps it so).
     const LAYERED: PCWSTR = w!("OpenCircle.layered");
+    /// Set on a window `opacity` made clear: the mouse goes through it (`wndproc` keeps it so).
+    const CLEAR: PCWSTR = w!("OpenCircle.clear");
     /// Set on a window `no_taskbar` made a tool window (`wndproc` keeps it so).
     const TOOL: PCWSTR = w!("OpenCircle.tool");
     /// Set on a window `apply` cut: its max radius in 1/100 logical px, plus 1
@@ -916,7 +922,6 @@ mod win {
             DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMSBT_NONE,
             DWMWA_SYSTEMBACKDROP_TYPE, DwmEnableBlurBehindWindow, DwmSetWindowAttribute,
         };
-        use windows::Win32::UI::WindowsAndMessaging::WS_EX_TRANSPARENT;
         let hwnd = HWND(hwnd as *mut _);
         // no accent (the blur / acrylic such a mod sets)
         let _ = accent(hwnd, Some((0, 0)));
@@ -973,7 +978,9 @@ mod win {
 
     /// A layered window (style set once) at `alpha`; GDI still paints into it
     /// as before (the system keeps its picture) and its region still cuts it.
-    /// A colour key already set (the live controller) stays.
+    /// A colour key already set (the live controller) stays. Clear (0), the mouse goes through it:
+    /// Windows still gives a window that shows nothing the pointer (the pinned chat, clear above
+    /// Snip, held Snip's crosshair back).
     pub fn opacity(hwnd: isize, alpha: f32) -> Result<(), String> {
         use windows::Win32::Foundation::COLORREF;
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -1000,7 +1007,20 @@ mod win {
                 flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
             }
             let flags = LWA_ALPHA | (flags & LWA_COLORKEY);
-            SetLayeredWindowAttributes(hwnd, key, alpha, flags).map_err(|e| e.to_string())
+            SetLayeredWindowAttributes(hwnd, key, alpha, flags).map_err(|e| e.to_string())?;
+            let was = !GetPropW(hwnd, CLEAR).is_invalid();
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            let through = WS_EX_TRANSPARENT.0 as isize;
+            // (a window that lets the mouse through anyway, the live layer, is left alone)
+            if alpha == 0 && !was && ex & through == 0 {
+                let set = SetPropW(hwnd, CLEAR, Some(HANDLE(std::ptr::dangling_mut())));
+                set.map_err(|e| e.to_string())?;
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | through);
+            } else if alpha > 0 && was {
+                let _ = RemovePropW(hwnd, CLEAR);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !through);
+            }
+            Ok(())
         }
     }
 
@@ -1739,6 +1759,44 @@ mod tests {
             let _ = DestroyWindow(hwnd);
         }
         assert_eq!(alpha, 0, "shown again after the clear");
+    }
+
+    /// A clear window lets the mouse through, also after winit rewrites its style, and takes it
+    /// again once it shows (the pinned chat, clear above Snip, took the pointer from it); a
+    /// window that always lets it through stays so.
+    #[cfg(windows)]
+    #[test]
+    fn a_clear_window_lets_the_mouse_through() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, GWL_EXSTYLE, GetWindowLongPtrW, SetWindowLongPtrW, WS_EX_TRANSPARENT,
+        };
+        let hwnd = test_window();
+        let raw = hwnd.0 as isize;
+        let bit = WS_EX_TRANSPARENT.0 as isize;
+        // SAFETY: the test's own window.
+        let ex = || unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
+        if win::opacity(raw, 1.0).is_err() {
+            eprintln!("skipped: no layered windows in this session");
+            // SAFETY: the test's own window.
+            let _ = unsafe { DestroyWindow(hwnd) };
+            return;
+        }
+        let shown = ex() & bit;
+        opacity_now(raw, 0.0);
+        let clear = ex() & bit;
+        // SAFETY: the test's own window.
+        unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex() & !bit) };
+        let kept = ex() & bit;
+        opacity_now(raw, 0.5);
+        let back = ex() & bit;
+        // SAFETY: the test's own window.
+        unsafe { SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex() | bit) };
+        opacity_now(raw, 0.0);
+        opacity_now(raw, 1.0);
+        let always = ex() & bit;
+        // SAFETY: the test's own window, destroyed at the end.
+        let _ = unsafe { DestroyWindow(hwnd) };
+        assert_eq!((shown, clear, kept, back, always), (0, bit, bit, 0, bit));
     }
 
     /// The owner's box behind the Copied pill: a cut window resized after its

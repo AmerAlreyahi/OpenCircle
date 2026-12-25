@@ -3,8 +3,8 @@
 //! renders (the tests' `testing::shot` renders the same way). The CPU renderer the windows use, so the pixels
 //! are the window's.
 use crate::shared::kit;
-use iced::advanced::{graphics::Viewport, mouse, renderer};
-use iced::{Color, Element, Rectangle, Size, Theme, widget::image};
+use iced::advanced::{mouse, renderer};
+use iced::{Color, Element, Size, Theme, widget::image};
 use iced_runtime::user_interface::{Cache, UserInterface};
 
 /// `view` (laid out in `width` x `height` physical px over `scale`) drawn on
@@ -23,21 +23,7 @@ pub fn paint<Message>(
         text_color: Color::WHITE,
     };
     ui.draw(renderer, &Theme::Dark, &style, mouse::Cursor::Unavailable);
-    let mut pixmap = tiny_skia::Pixmap::new(width, height).unwrap();
-    let mut mask = tiny_skia::Mask::new(width, height).unwrap();
-    let viewport = Viewport::with_physical_size(Size::new(width, height), scale);
-    let all = Rectangle::with_size(Size::new(width as f32, height as f32));
-    renderer.draw(
-        &mut pixmap.as_mut(),
-        &mut mask,
-        &viewport,
-        &[all],
-        background,
-    );
-    // iced draws B, G, R, A.
-    (pixmap.data().as_chunks::<4>().0.iter())
-        .flat_map(|p| [p[2], p[1], p[0], p[3]])
-        .collect()
+    kit::crossfade::pixels(renderer, (width, height), scale, background)
 }
 
 /// `view` alone on a clear ground, `px` physical px square over `scale`: RGBA, premultiplied

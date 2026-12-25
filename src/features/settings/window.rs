@@ -120,7 +120,7 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
 /// it; no keys drawn in it (the tooltip names them).
 fn search_field(state: &State) -> Element<'_, Message> {
     let query = state.search.as_ref().map_or("", |s| s.query.as_str());
-    let field = crate::shared::kit::field::search(t!(win_search_ph), query)
+    let field = crate::shared::kit::field::big_search(t!(win_search_ph), query)
         .id(super::search::FIELD)
         .on_input(Message::SearchInput)
         .on_submit(Message::SearchGo);
@@ -350,8 +350,12 @@ fn page(state: &State) -> Element<'_, Message> {
     };
     let body = column![]
         .push((!page.splash).then_some(head))
-        .push(above)
-        .push(
+        .push(column![
+            // (with its gap, so what is under it moves in one go)
+            above.map(|clip| {
+                let clip = container(clip).padding(Padding::ZERO.bottom(settings::SECTION_GAP));
+                motion::fold(clip, state.demo_open())
+            }),
             container(crate::shared::kit::setting_row::highlighting(
                 state.marked.as_deref(),
                 || match page.sectioned {
@@ -360,7 +364,7 @@ fn page(state: &State) -> Element<'_, Message> {
                 },
             ))
             .id(CONTENT_CARD_ID),
-        )
+        ])
         .spacing(settings::SECTION_GAP);
     // Content and (on wide windows) the preview column form ONE horizontally centred group. Only
     // the content scrolls: the preview column stays put beside it (sticky, design A5).

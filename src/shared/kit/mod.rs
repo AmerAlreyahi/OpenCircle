@@ -20,6 +20,7 @@ pub mod choice_card;
 pub mod code_colors;
 pub mod colour;
 pub mod colour_picker;
+pub mod crossfade;
 pub mod dir;
 pub mod divider;
 pub mod dotted;

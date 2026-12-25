@@ -2317,12 +2317,24 @@ strings! {
         | "Votre langue"
         | "Eigene Sprache"
         | "Seu idioma";
-    o_lang_desc: "OpenCircle translates text on your screen into it. You can change it any time in Settings > Translate."
-        | "يترجم OpenCircle النص على شاشتك إليها. يمكنك تغييرها متى شئت في الإعدادات، صفحة «الترجمة»."
-        | "OpenCircle traduce el texto en pantalla a este idioma. Puedes cambiarlo en Configuración > Traducir."
-        | "OpenCircle traduit le texte de votre écran dans cette langue. Modifiable dans Paramètres > Traduire."
-        | "OpenCircle übersetzt Bildschirmtext in diese Sprache. Jederzeit änderbar unter Einstellungen > Übersetzen."
-        | "O OpenCircle traduz o texto na tela para ele. Altere quando quiser em Configurações > Traduzir.";
+    o_lang_desc: "The app speaks it too, if it can."
+        | "يتحدث بها التطبيق أيضًا إن أمكن."
+        | "La app también la usa, si puede."
+        | "L’application la parle aussi, si possible."
+        | "Die App spricht sie auch, wenn möglich."
+        | "O app também a usa, se puder.";
+    o_into: "Translate into"
+        | "الترجمة إلى"
+        | "Traducir a"
+        | "Traduire en"
+        | "Übersetzen in"
+        | "Traduzir para";
+    o_into_desc: "Text on your screen is translated into it. Change it any time with the star in the translate bar's list."
+        | "يُترجَم النص على شاشتك إليها. غيّرها متى شئت بالنجمة في قائمة شريط الترجمة."
+        | "El texto en pantalla se traduce a este idioma. Cámbialo cuando quieras con la estrella de la lista de traducir."
+        | "Le texte à l’écran est traduit dans cette langue. Modifiable avec l’étoile dans la liste de traduction."
+        | "Bildschirmtext wird in diese Sprache übersetzt. Jederzeit änderbar mit dem Stern in der Übersetzen-Liste."
+        | "O texto na tela é traduzido para este idioma. Mude quando quiser com a estrela na lista de tradução.";
     o_model_en: "Text in another language is translated into English with that language's local model, downloaded the first time you translate it. Nothing is downloaded or sent before that."
         | "يُترجَم النص المكتوب بلغة أخرى إلى الإنجليزية بنموذج تلك اللغة المحلي، ويُنزَّل أول مرة تترجمها. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
         | "El texto en otro idioma se traduce al inglés con el modelo local de ese idioma, descargado la primera vez que lo traduces. Nada se descarga ni envía antes."
@@ -3974,6 +3986,18 @@ strings! {
         | "Aucune langue trouvée"
         | "Keine Sprache gefunden"
         | "Nenhum idioma encontrado";
+    pk_default: "Your default language"
+        | "لغتك الافتراضية"
+        | "Tu idioma predeterminado"
+        | "Votre langue par défaut"
+        | "Deine Standardsprache"
+        | "Seu idioma padrão";
+    pk_make_default: "Always translate into this"
+        | "الترجمة إليها دائمًا"
+        | "Traducir siempre a este idioma"
+        | "Toujours traduire dans cette langue"
+        | "Immer in diese Sprache übersetzen"
+        | "Sempre traduzir para este idioma";
     pk_needs_ai: "Needs AI · no local model yet"
         | "يحتاج الذكاء الاصطناعي · لا نموذج دون اتصال بعد"
         | "Requiere IA · aún sin modelo local"

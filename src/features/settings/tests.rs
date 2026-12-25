@@ -33,6 +33,7 @@ use crate::shared::secrets::MemoryStore;
 fn update(state: &mut State, message: Message) -> Outcome {
     let out = moving_update(state, message);
     (state.moved, state.played) = (None, None);
+    state.settle_demo();
     out
 }
 
@@ -2941,6 +2942,7 @@ fn hiding_a_preview_is_session_only_and_folds_it_into_the_play_row() {
     with_clip(&mut s);
     assert!(shot::texts(view(&s)).iter().any(|t| t == "Hide the demo"));
     moving_update(&mut s, Message::Preview("ai", false));
+    s.settle_demo(); // (folded away)
     assert!(!s.animating(), "hidden: no clock");
     update(&mut s, Message::Save);
     let saved = Config::load_from(&path).0.appearance.hidden_previews;
@@ -8581,6 +8583,48 @@ fn a01_the_touch_button_is_found_by_search_in_every_language() {
     }
     app_language::set(Lang::En);
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The demo opens and closes (owner, 2026-12-25): the page under it slides, it stays until it is
+/// closed, and turns back from where it is.
+#[test]
+fn the_demo_folds_open_and_closed() {
+    use crate::shared::kit::motion;
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    s.section = Section::Ai;
+    s.opened.clear(); // (every demo starts open)
+    s.players.clear();
+    let size = Size::new(1000.0, 900.0);
+    let below = |s: &State| {
+        let all = shot::texts_at(view(s), size);
+        let row = all.iter().find(|(_, t)| t == "Answers from");
+        row.expect("the page's first row").0.y
+    };
+    // (by the clock, and a busy machine is late: asked again until it is seen on its way)
+    let on_its_way = |s: &mut State, low: f32, high: f32| {
+        (0..100).any(|_| {
+            s.age(70);
+            let y = below(s);
+            y > low + 1.0 && y < high - 1.0
+        })
+    };
+    let shut = below(&s);
+    super::update(&mut s, Message::Preview("ai", true));
+    assert!(s.animating());
+    s.age(1000);
+    let open = below(&s);
+    assert!(open > shut + 100.0, "{shut} {open}");
+    assert!(on_its_way(&mut s, shut, open), "opening");
+    s.age(1000);
+    super::update(&mut s, Message::Tick);
+    assert!(s.demo.is_none() && below(&s) == open);
+    super::update(&mut s, Message::Preview("ai", false));
+    assert!(on_its_way(&mut s, shut, open), "closing");
+    assert!(!s.players.is_empty(), "its picture folds with it");
+    s.age(1000);
+    super::update(&mut s, Message::Tick);
+    assert!(s.players.is_empty() && below(&s) == shut);
 }
 
 /// G-02: Appearance has the glass switch; its button groups show while it is on, and both change

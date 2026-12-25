@@ -131,16 +131,21 @@ pub struct Look {
     pub aside: Option<&'static str>,
 }
 
+/// A star at a row's end: whether it is on (the accent), what a press on it sends, and what its
+/// tooltip says while on and off.
+pub type Star<'a, Message> = (bool, Message, [&'a str; 2]);
+
 /// A row of a list with a search (the language lists): `label` (12 px /
 /// 500, the `bold` byte range of it in 700: what was typed), `width` x
 /// `CHOICE_H`, radius 8, 10 px in; `look` says the rest. Mirrored in a
 /// right-to-left view (`kit::dir`).
+/// A press on its `star` (before its check) is the star's own, not the row's.
 pub fn choice<'a, Message: Clone + 'a>(
-    label: &str,
-    bold: Option<(usize, usize)>,
+    (label, bold): (&str, Option<(usize, usize)>),
     look: Look,
     width: f32,
     on_press: Message,
+    star: Option<Star<'a, Message>>,
 ) -> Element<'a, Message> {
     let rtl = super::dir::rtl();
     let role = Role::CONTROL;
@@ -192,6 +197,29 @@ pub fn choice<'a, Message: Clone + 'a>(
     let mut ends: Vec<Element<'a, Message>> = Vec::new();
     if look.needs_ai {
         ends.push(needs_ai(look.hovered || look.ringed));
+    }
+    if let Some((on, press, [is, make])) = star {
+        let star = icon(Icon::Star, len(size::ICON_SMALL));
+        let star = super::tile::button(container(star).center(Fill))
+            .width(CHOICE_H - 4.0)
+            .height(CHOICE_H - 4.0)
+            .padding(0.0)
+            .on_press(press) // mouse only: a side action of the row (Settings > Translate has it too)
+            .style(move |_, status| button::Style {
+                text_color: match on || matches!(status, button::Status::Hovered) {
+                    true => c().accent,
+                    false => c().text_sub,
+                },
+                ..button::Style::default()
+            });
+        let tip = if on { is } else { make };
+        let below = iced::widget::tooltip::Position::Bottom;
+        ends.push(super::tooltip::hint(
+            star,
+            tip,
+            super::tooltip::Why::Icon,
+            below,
+        ));
     }
     if look.current {
         ends.push(

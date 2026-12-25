@@ -1285,6 +1285,15 @@ production systems.
   the x stand straight on the tray, with no group round them; no Back arrow (Esc goes back to the main bar).
 - Glass scale (owner, 2026-12-25): Settings > Appearance > Glass has a slider, 0 % = see-through, 100 % = solid; 25 % is the
   default (owner's pick, "i liked it the most"), 50 % the recipe first approved. Text keeps 4.5:1 at every step.
+- Default translate language (owner, 2026-12-25, "super important"): in the translate bar's target list a star at a row's end makes that
+  language the default (`translate.target`); the list stays open. Onboarding's first step has two cards, "Your language" (the app's) and
+  "Translate into" (follows it until picked by itself).
+- Store installs (owner, 2026-12-25: the app must open by itself): Windows lets no Store app open itself after an install from the Store app.
+  What we do: the startup task is ON as installed (first sign-in shows the onboarding, once), links use `?mode=direct` where the app should
+  open by itself, `winget install` opens it (`/quiet /launch`, not `--silent`). .deb / .rpm never start the app.
+- Settings (owner, 2026-12-25): the title bar's search is big, filled, with no border and the cards' corners, as in Nyra; another colour theme
+  and the big preview fade over (`kit::crossfade`), the demo folds open and closed.
+- A window made clear (alpha 0) lets the mouse through (`shape::opacity`): the pinned chat, clear above Snip, had held its crosshair back.
 - Motion must be seen (owner, 2026-12-25, "i dont see motions yet"): a motion over in its first 60 ms, or of 6 px, counts as none. Every
   bar arrives (also when it takes another's place: main bar <-> Snip bar); still 0.1 to 0.2 s and no bounce.
 

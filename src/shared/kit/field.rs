@@ -80,6 +80,46 @@ pub fn search<'a, Message: Clone + 'a>(
         .align_x(align)
 }
 
+/// A window's own search (Settings' title bar; owner, 2026-12-25: as in Nyra): bigger, filled and
+/// with no edge, its corners the app's cards'. While it has the keyboard its fill is a step
+/// stronger.
+pub fn big_search<'a, Message: Clone + 'a>(
+    placeholder: &str,
+    value: &str,
+) -> text_input::TextInput<'a, Message> {
+    use super::text::LINE;
+    use super::tokens::{Role, settings::SEARCH_H, size};
+    let role = Role::ROW_TITLE;
+    let pad = (SEARCH_H - role.size * LINE) / 2.0;
+    search(placeholder, value)
+        .icon(text_input::Icon {
+            font: super::icon::FONT,
+            code_point: super::icon::Icon::Search.glyph(),
+            size: Some(size::ICON.into()),
+            spacing: 10.0,
+            side: match super::dir::rtl() {
+                true => text_input::Side::Right,
+                false => text_input::Side::Left,
+            },
+        })
+        .font(super::text::font(role))
+        .size(super::text::size(role))
+        .line_height(LINE)
+        .padding([pad, 14.0])
+        .style(|_, status| text_input::Style {
+            background: match status {
+                text_input::Status::Focused { .. } | text_input::Status::Hovered => tile::hover(),
+                _ => tile::veil(),
+            }
+            .into(),
+            border: Border::default().rounded(radius::CARD),
+            icon: c().text_sub,
+            placeholder: c().text_sub,
+            value: c().text,
+            selection: tile::tint(),
+        })
+}
+
 /// Mono 10.5 px on `track`, a rim edge that turns `accent` while focused. No
 /// `on_input` = read-only.
 pub fn field<'a, Message: Clone + 'a>(

@@ -110,6 +110,27 @@ fn dot<'a, Message: 'a>(colour: Color) -> Element<'a, Message> {
         .into()
 }
 
+/// A card that shows what it is set to and is picked to change it: `title`, the `value` large,
+/// `desc` under it (onboarding's two languages).
+pub fn value_card<'a, Message: Clone + 'a>(
+    title: &'a str,
+    value: &'a str,
+    desc: &'a str,
+    selected: bool,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let desc = sub(Role::ROW_DESC, desc).line_height(super::dir::line(1.5));
+    let lines = column![
+        sub(Role::ROW_DESC, title),
+        text(Role::CONCARD_OK_HEAD, value),
+        super::text::paragraph(desc),
+    ]
+    .spacing(LINE_GAP)
+    .width(Fill)
+    .align_x(super::dir::start());
+    pick(lines, selected, Some(on_press))
+}
+
 /// `ThemeCard`: the `name` (`CARD_TITLE`) and the theme's three dots, its
 /// `desc` (`CARD_DESC`, `text_sub`) under them (the words in the app's
 /// language: `theme.name` / `theme.desc` in English).

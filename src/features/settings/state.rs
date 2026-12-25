@@ -707,6 +707,8 @@ pub struct State {
     pub(super) nav: Option<Shown>,
     /// The search card unfolding, or folding back, while it moves.
     pub(super) unfold: Option<Shown>,
+    /// The page's demo opening, or closing (still there meanwhile), while it moves.
+    pub(super) demo: Option<(&'static str, Shown)>,
     /// The search just closed: its card folds back into the field.
     pub(super) folding: Option<super::search::Search>,
     /// Save or Discard answered: the shell closes the window now.
@@ -1415,6 +1417,7 @@ impl State {
             nav_collapsed: false,
             nav: None,
             unfold: None,
+            demo: None,
             folding: None,
             leaving: false,
             auto: false,
@@ -1549,10 +1552,14 @@ impl State {
         &self.problems
     }
 
-    /// Onboarding's "Your language": what text is translated into, and the
-    /// app language (shown from the multi-language release on).
-    pub fn set_language(&mut self, code: &str) {
+    /// Onboarding's "Translate into".
+    pub fn set_target(&mut self, code: &str) {
         self.draft.translate.target = code.into();
+        self.revalidate();
+    }
+
+    /// Onboarding's "Your language": the app language (if the app speaks it).
+    pub fn set_language(&mut self, code: &str) {
         self.draft.general.language = code.into();
         // picking Arabic turns the app (onboarding first) Arabic at once
         crate::shared::app_language::apply(&self.draft.general);
@@ -2124,6 +2131,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             if s == Section::General {
                 crate::shared::platform::package::refresh_startup();
             }
+            state.settle_demo();
             state.preview_max = None;
             state.pause(false);
             state.play();
@@ -2530,7 +2538,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::Save => return save(state),
         Message::Written(done) => return written(state, done),
         Message::Preview(key, show) => {
+            let was = state.opened.contains(&key);
             state.opened.retain(|k| *k != key);
+            state.turn_demo(key, was, show);
             // a folded preview stops; opened, it plays from the start (and downloads its
             // clips first when they are not on this PC: the click is the only trigger)
             match show {
@@ -2538,6 +2548,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                     state.opened.push(key);
                     state.play();
                 }
+                // (its last picture folds away with it)
+                false if state.demo.is_some() => {}
                 false => state.players.retain(|(k, _)| *k != key),
             }
             if !state.players.iter().any(|(_, p)| p.playing()) {
@@ -2638,6 +2650,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             let now = Instant::now();
             if state.nav.is_some_and(|s| !s.moving(now)) {
                 state.nav = None;
+            }
+            if state.demo.is_some_and(|(_, s)| !s.moving(now)) {
+                state.settle_demo();
             }
             if state.unfold.is_some_and(|s| !s.moving(now)) {
                 (state.unfold, state.folding) = (None, None);
@@ -2997,10 +3012,52 @@ impl State {
         self.moved.is_some()
             || self.nav.is_some()
             || self.unfold.is_some()
+            || self.demo.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
             || self.marked_at.is_some()
             || (self.sign_in.is_some() && !motion::reduced())
+    }
+
+    /// The demo `key` opens or closes from where it is (`was` open): a Replay moves nothing.
+    fn turn_demo(&mut self, key: &'static str, was: bool, show: bool) {
+        if was == show {
+            return;
+        }
+        motion::refresh();
+        if motion::reduced() {
+            self.demo = None;
+            return;
+        }
+        let now = Instant::now();
+        match &mut self.demo {
+            Some((k, s)) if *k == key && show => s.open(now),
+            Some((k, s)) if *k == key => s.close(now),
+            _ => {
+                let shown = match show {
+                    true => Shown::opening(motion::FOLD, now),
+                    false => Shown::closing(motion::FOLD, now),
+                };
+                self.demo = Some((key, shown));
+            }
+        }
+    }
+
+    /// The demo is where it was going: a closed one's pictures are freed.
+    pub(super) fn settle_demo(&mut self) {
+        if let Some((key, _)) = self.demo.take()
+            && !self.opened.contains(&key)
+        {
+            self.players.retain(|(k, _)| *k != key);
+            if !self.players.iter().any(|(_, p)| p.playing()) {
+                self.played = None; // (its clock stops with it)
+            }
+        }
+    }
+
+    /// How open the demo is that moves now (1: none does).
+    pub(super) fn demo_open(&self) -> f32 {
+        (self.demo).map_or(1.0, |(_, s)| s.at(Instant::now()))
     }
 
     /// Ctrl+B / Collapse: the sidebar moves to its other width from where it is.
@@ -3046,6 +3103,13 @@ impl State {
                 true => Shown::closing(motion::SIDEBAR, then),
                 false => Shown::opening(motion::SIDEBAR, then),
             });
+        }
+        if let Some((key, _)) = self.demo {
+            let shown = match self.opened.contains(&key) {
+                true => Shown::opening(motion::FOLD, then),
+                false => Shown::closing(motion::FOLD, then),
+            };
+            self.demo = Some((key, shown));
         }
         if self.unfold.is_some() {
             self.unfold = Some(match self.search.is_some() {

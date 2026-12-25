@@ -136,8 +136,12 @@ pub struct State {
     /// Wayland: the Screenshots step is shown.
     pub(super) wayland: bool,
     pub(super) access: Access,
-    /// The Language step's list (always open on the target side).
+    /// The Language step's list (always open on the target side), for the card chosen.
     pub(super) picker: Picker,
+    /// The Language step's cards: `true` = "Translate into" is chosen, else "Your language".
+    pub(super) into: bool,
+    /// "Translate into" has a pick of its own: "Your language" no longer moves it.
+    own_target: bool,
     pub(super) error: Option<String>,
     /// The Try it rows whose key was pressed.
     tried: [bool; 3],
@@ -169,6 +173,8 @@ pub enum Message {
     Allowed(Result<(), crate::shared::platform::capture::CaptureError>),
     /// The Language step's list.
     Language(picker::Msg),
+    /// The Language step's card ("Translate into", else "Your language"): the list is its.
+    Into(bool),
     /// A key pressed on the Try it step.
     Pressed(settings::Chord),
     /// A Settings row (the same messages as in Settings).
@@ -212,7 +218,8 @@ impl State {
         }
         let base_ai = base.ai.clone();
         let offline = base.translate.engine == Engine::Offline;
-        let mut picker = Picker::new(&base.translate.source, &base.translate.target, offline);
+        let own_target = base.general.language != base.translate.target;
+        let mut picker = Picker::new(&base.translate.source, &base.general.language, offline);
         picker.saves_recent = false;
         picker.endonyms = true;
         picker.update(picker::Msg::Open(Side::Target));
@@ -225,6 +232,8 @@ impl State {
             wayland: false,
             access: Access::Unasked,
             picker,
+            into: false,
+            own_target,
             error: None,
             tried: [false; 3],
             labels: Vec::new(),
@@ -331,14 +340,34 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
         Message::Language(picker::Msg::Key(picker::Nav::Tab)) => {}
         Message::Language(m) => {
             if state.picker.update(m) {
-                state.settings.set_language(&state.picker.target);
-                // the pick may be the app's language: the track speaks it
-                state.number();
+                let code = state.picker.target.clone();
+                if state.into {
+                    state.own_target = true;
+                    state.settings.set_target(&code);
+                } else {
+                    state.settings.set_language(&code);
+                    if !state.own_target {
+                        state.settings.set_target(&code);
+                    }
+                    // the pick may be the app's language: the track speaks it
+                    state.number();
+                }
             }
             // a pick closes the list: this step always shows it
             if !state.picker.is_open() {
                 state.picker.update(picker::Msg::Open(Side::Target));
             }
+        }
+        Message::Into(into) => {
+            let d = state.settings.draft();
+            let now = match into {
+                true => d.translate.target.clone(),
+                false => d.general.language.clone(),
+            };
+            state.into = into;
+            state.picker.target = now;
+            state.picker.close();
+            state.picker.update(picker::Msg::Open(Side::Target));
         }
         Message::Pressed(chord) => {
             if let Some(key) = chord.shortcut().filter(|_| state.trying()) {

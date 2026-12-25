@@ -61,8 +61,9 @@ pub mod settings {
     pub const ABOUT_W: f32 = 560.0;
     pub const ABOUT_TOP: f32 = 96.0;
     pub const ABOUT_LOGO: f32 = 112.0;
-    /// The title bar's search, at its widest.
-    pub const SEARCH_W: f32 = 560.0;
+    /// The title bar's search, at its widest, and its height (as tall as a sidebar row).
+    pub const SEARCH_W: f32 = 620.0;
+    pub const SEARCH_H: f32 = 36.0;
     /// The page header's icon tile.
     pub const TILE: f32 = 40.0;
     /// The window width from which a page's clip stands in a column beside the page, that

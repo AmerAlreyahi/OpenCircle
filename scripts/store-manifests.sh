@@ -53,8 +53,11 @@ if [ -n "$legacy" ]; then
 - InstallerReturnCode: 3010
   ReturnResponse: rebootRequiredToFinish'
 else
+  # From 1.1.0 a plain `winget install` opens the app when it is done (its onboarding); a silent
+  # one (`--silent`, IT) opens nothing.
+  if [ "$(printf '%s\n1.1.0\n' "$ver" | sort -V | head -1)" = 1.1.0 ]; then opens=' /launch'; else opens=; fi
   switches='  Silent: /quiet
-  SilentWithProgress: /quiet
+  SilentWithProgress: /quiet'$opens'
   InstallLocation: /dir="<INSTALLPATH>"'
   codes='- InstallerReturnCode: 1618
   ReturnResponse: installInProgress

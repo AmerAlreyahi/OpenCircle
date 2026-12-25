@@ -63,6 +63,11 @@ pub const UNFOLD: Pace = Pace {
     open: (Duration::from_millis(160), Curve::Standard),
     close: (Duration::from_millis(100), Curve::In),
 };
+/// A part of a page opening and closing (Settings' demo): what is under it slides down and up.
+pub const FOLD: Pace = Pace {
+    open: (Duration::from_millis(220), Curve::Standard),
+    close: (Duration::from_millis(180), Curve::Standard),
+};
 /// How a menu, list, panel or popover opens (M-01): `MENU_RISE` px up into its place in
 /// `MENU_OPEN`. It moves only (no fade: the CPU renderer has no alpha for a group) and closes at
 /// once: a move back down with nothing fading reads as a twitch.
@@ -567,6 +572,53 @@ pub fn unfold<'a, Message: 'a>(
     })
 }
 
+/// `content` as part of a page, open by `open` (0..1): it takes that share of its height, cut at
+/// its foot, and what is under it moves with it.
+pub fn fold<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    open: f32,
+) -> Element<'a, Message> {
+    struct Fold(f32);
+    impl<M> super::wrap::Hook<M> for Fold {
+        fn layout(
+            &mut self,
+            content: &mut Element<'_, M>,
+            tree: &mut Tree,
+            renderer: &iced::Renderer,
+            limits: &layout::Limits,
+        ) -> layout::Node {
+            let node = content.as_widget_mut().layout(tree, renderer, limits);
+            let full = node.size();
+            let shown = Size::new(full.width, (full.height * self.0).round());
+            layout::Node::with_children(shown, node.children().to_vec())
+        }
+        fn draw(
+            &self,
+            content: &Element<'_, M>,
+            tree: &Tree,
+            renderer: &mut iced::Renderer,
+            theme: &iced::Theme,
+            style: &renderer::Style,
+            layout: Layout<'_>,
+            cursor: mouse::Cursor,
+            viewport: &Rectangle,
+        ) {
+            use iced::advanced::Renderer as _;
+            let Some(shown) = layout.bounds().intersection(viewport) else {
+                return;
+            };
+            // (a layer inside it cuts at the viewport it is told, not at ours)
+            renderer.with_layer(shown, |renderer| {
+                (content.as_widget()).draw(tree, renderer, theme, style, layout, cursor, &shown);
+            });
+        }
+    }
+    match open < 1.0 {
+        true => super::wrap::wrap(content, Fold(open.max(0.0))),
+        false => content.into(),
+    }
+}
+
 struct Moved<'a, Message> {
     content: Element<'a, Message>,
     by: f32,
@@ -752,6 +804,26 @@ mod tests {
         assert!(Curve::In.ease(0.3) < 0.2);
         // cubic-bezier(0.4, 0, 0.2, 1) at half time (CSS: 0.78)
         assert!((Curve::Ease.ease(0.5) - 0.78).abs() < 0.02);
+    }
+
+    /// A folding part never shows below its cut, its inner layers neither (the demo's button and
+    /// bar stood over the row under it on Windows, 2026-12-25).
+    #[test]
+    fn a_folding_part_is_cut_at_its_foot() {
+        use iced::widget::{Space, column, container, stack};
+        let block = |grey: u8| {
+            let c = Color::from_rgb8(grey, grey, grey);
+            container(Space::new().width(40).height(40)).style(move |_| container::background(c))
+        };
+        let view = |open: f32| -> Element<'static, ()> {
+            let part = stack![block(200), stack![block(200), block(90)]];
+            column![fold(part, open), block(20)].into()
+        };
+        let row = |px: &[u8], y: usize| px[(y * 40 + 20) * 4];
+        let half = super::super::testing::shot::render(view(0.5), 40, 80);
+        assert_eq!((row(&half, 10), row(&half, 30)), (90, 20));
+        let open = super::super::testing::shot::render(view(1.0), 40, 80);
+        assert_eq!((row(&open, 30), row(&open, 50)), (90, 20));
     }
 
     /// The design's tokens (core/motion.js, ui-kit.css, app.js).

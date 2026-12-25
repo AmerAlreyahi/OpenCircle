@@ -729,7 +729,7 @@ fn option_list_sheet() {
                 false => ("Portuguese", bold),
             };
             let _dir = super::super::dir::scope(ar);
-            choice(name, bold, look, 180.0, ())
+            choice((name, bold), look, 180.0, (), None)
         }
     };
     let (current, ringed, needs_ai) = (
