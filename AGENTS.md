@@ -1281,10 +1281,10 @@ production systems.
   calm: no header, no status, no AI row. Picture: .claude/artifacts/design/tray-menu/.
 - One look per bar (owner, 2026-12-23): in a floating bar every group and readout has the same height and round ends in every state
   (the record bar's time and size too); no smaller chips beside full groups.
-- Snip bar (owner, 2026-12-25): in both glass looks the Picture | Video | Audio switch is the bar's only group; Capture / Record and
+- Snip bar (owner, 2026-12-25): the Picture | Video | Audio switch is the bar's only group, and in One piece it has no fill either; Capture / Record and
   the x stand straight on the tray, with no group round them; no Back arrow (Esc goes back to the main bar).
-- Glass scale (owner, 2026-12-25): Settings > Appearance > Glass has a slider, 0 % = see-through, 100 % = solid; 50 % is the approved
-  look and the default. Text keeps 4.5:1 at every step.
+- Glass scale (owner, 2026-12-25): Settings > Appearance > Glass has a slider, 0 % = see-through, 100 % = solid; 25 % is the
+  default (owner's pick, "i liked it the most"), 50 % the recipe first approved. Text keeps 4.5:1 at every step.
 - Motion must be seen (owner, 2026-12-25, "i dont see motions yet"): a motion over in its first 60 ms, or of 6 px, counts as none. Every
   bar arrives (also when it takes another's place: main bar <-> Snip bar); still 0.1 to 0.2 s and no bounce.
 
@@ -2371,6 +2371,6 @@ Owner style selection, 2026-11-03: **A — minimal**, chosen after reviewing the
   in any order; the wheel is paced both ways (Windows).
 - Glass look (owner approved, 2026-12-24, design board "OpenCircle 1.1.0 glass ideas"; narrows "Glass and motion"): glassy, not see-through:
   a strong blur with a light tint, the button groups inside are glass too (a light veil, never a dark fill), and NO borders anywhere on
-  glass (no outline, rim or ring; the chosen tool is a fill). Settings > Appearance > Button groups: Groups (default) or One piece (the
+  glass (no outline, rim or ring; the chosen tool is a fill). Settings > Appearance > Widget style (was "Button groups"): Groups (default) or One piece (the
   groups take the bar's own glass). The glass takes its colour from the THEME: changing the theme changes the glass, at once. Glass off =
   the solid look. Text stays at 4.5:1 or better. No "liquid" bending.

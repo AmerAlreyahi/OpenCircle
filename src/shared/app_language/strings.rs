@@ -9106,18 +9106,18 @@ strings! {
         | "0 % est le plus transparent, 100 % est une couleur unie. Le texte reste toujours lisible"
         | "0 % ist am durchsichtigsten, 100 % ist eine feste Farbe. Text bleibt immer lesbar"
         | "0 % é o mais transparente, 100 % é uma cor sólida. O texto fica sempre legível";
-    gl_groups: "Button groups"
-        | "مجموعات الأزرار"
-        | "Grupos de botones"
-        | "Groupes de boutons"
-        | "Tastengruppen"
-        | "Grupos de botões";
-    gl_groups_d: "Each group of buttons stands out a little, or the whole bar is one piece"
-        | "تبرز كل مجموعة أزرار قليلًا، أو يكون الشريط قطعة واحدة"
-        | "Cada grupo de botones resalta un poco, o toda la barra es una sola pieza"
-        | "Chaque groupe de boutons ressort un peu, ou la barre est d’une seule pièce"
-        | "Jede Tastengruppe hebt sich etwas ab, oder die ganze Leiste ist ein Stück"
-        | "Cada grupo de botões se destaca um pouco, ou a barra toda é uma só peça";
+    gl_groups: "Widget style"
+        | "شكل الأدوات"
+        | "Estilo de los widgets"
+        | "Style des widgets"
+        | "Widget-Stil"
+        | "Estilo dos widgets";
+    gl_groups_d: "How floating bars look: buttons in groups, or the whole bar as one piece"
+        | "شكل الأشرطة العائمة: أزرار في مجموعات، أو الشريط كله قطعة واحدة"
+        | "Cómo se ven las barras flotantes: botones en grupos o toda la barra en una pieza"
+        | "L’aspect des barres flottantes : boutons en groupes, ou toute la barre d’une pièce"
+        | "So sehen schwebende Leisten aus: Tasten in Gruppen oder die ganze Leiste als ein Stück"
+        | "Como são as barras flutuantes: botões em grupos ou a barra toda em uma só peça";
     gl_in_groups: "Groups"
         | "مجموعات"
         | "Grupos"

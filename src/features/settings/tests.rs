@@ -8591,7 +8591,7 @@ fn g02_the_glass_rows_change_the_draft() {
     let (mut s, _) = state(None);
     let shows = |s: &State| {
         let words = shot::texts(pages::appearance::view(s));
-        words.iter().any(|w| w == "Button groups")
+        words.iter().any(|w| w == "Widget style")
     };
     assert!(s.draft.glass_effect && shows(&s), "on by default");
     update(&mut s, Message::ButtonGroups(ButtonGroups::OnePiece));

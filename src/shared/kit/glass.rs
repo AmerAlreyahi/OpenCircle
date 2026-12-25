@@ -83,7 +83,7 @@ impl Recipe {
     }
 }
 
-/// How solid glass is, 0 (see-through) to 100 (solid), as the owner picked it.
+/// How solid the recipe is, 0 (see-through) to 100 (solid). (The setting starts at 25.)
 pub const SOLID_OWN: u8 = 50;
 
 /// How far the glass is from its own look: towards see-through and towards solid, 0..1 each.
@@ -294,6 +294,14 @@ pub(super) fn on() -> bool {
 pub(super) fn well(own: Color) -> Color {
     match on() {
         true => current().c.track_glass,
+        false => own,
+    }
+}
+
+/// The fill of a switch that is a bar's own group: `own`, none in one piece.
+pub(super) fn group(own: Color) -> Color {
+    match on() && current().c.widget.a == 0.0 {
+        true => Color::TRANSPARENT,
         false => own,
     }
 }

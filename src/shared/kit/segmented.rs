@@ -232,10 +232,14 @@ fn track<'a, Message: Clone + 'a, T: Copy + PartialEq + 'a>(
     let pills = row(pills).spacing(len(GAP)).height(len(h));
     let at = values.iter().position(|&v| v == chosen);
     let pill = tile::Pill::tile(half(inner));
+    let in_bar = !marks.is_empty();
     let track = container(tile::glide(pills, at, pill))
         .padding(len(space::TRACK_PAD))
         .style(move |_| container::Style {
-            background: Some(c().track.into()),
+            background: match in_bar {
+                true => Some(super::glass::group(c().track).into()),
+                false => Some(c().track.into()),
+            },
             border: Border::default()
                 .rounded(half(outer))
                 .width(len(1.0))

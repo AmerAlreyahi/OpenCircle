@@ -288,6 +288,50 @@ fn the_glass_bars_match_their_golden_images() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// The Snip bar on glass: its switch is a group of its own, and in one piece has no fill either.
+#[test]
+fn the_snip_bar_is_one_piece_too() {
+    use crate::features::snip::screens::{capture_widget, pick::Mode};
+    let bar = capture_widget::size();
+    let size = Size::new(bar.width + 40.0, bar.height + 60.0);
+    let mut failed = Vec::new();
+    for (pieces, kind) in [(Pieces::Groups, "groups"), (Pieces::One, "one")] {
+        for theme in [&SAPPHIRE, &DAYLIGHT] {
+            themes::set(theme);
+            glass::set(Some(pieces));
+            let picture = page(size.width as u32, size.height as u32);
+            let window = window::Id::unique();
+            let name = format!("glass-snip-bar-{kind}-{}", theme.id);
+            failed.extend(golden::check("screens", &name, size, &[1.0], || {
+                let backdrop = glass::Backdrop {
+                    window,
+                    pictures: vec![(picture.clone(), Rectangle::with_size(size))],
+                    scale: 1.0,
+                    dim: 0.0,
+                    clear: None,
+                    glow: None,
+                };
+                let send = capture_widget::Send {
+                    grab: (),
+                    close: (),
+                    record: (),
+                };
+                let view = glass::build(|| {
+                    let bar = capture_widget::view(Mode::Picture, send, |_| ());
+                    stack![
+                        image(picture.clone()).width(size.width).height(size.height),
+                        pin(bar).position(Point::new(20.0, 20.0)),
+                    ]
+                });
+                glass::behind(backdrop, view.into())
+            }));
+        }
+    }
+    glass::set(None);
+    themes::set(&SAPPHIRE);
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
 /// One piece closes the gaps, and what the app says a bar's size is stays what it draws.
 #[test]
 fn one_piece_closes_the_gaps() {

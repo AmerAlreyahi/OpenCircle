@@ -17,8 +17,8 @@
 //! hidden_previews = []              # the Settings pages whose feature preview the user hid
 //! button_groups = "groups"          # the groups on a glass bar: groups | one_piece
 //!                                   # (written only when one_piece)
-//! glass_solid = 50                  # how solid glass is: 0 (see-through) to 100 (solid); written only
-//!                                   # when it isn't 50
+//! glass_solid = 25                  # how solid glass is: 0 (see-through) to 100 (solid); written only
+//!                                   # when it isn't 25
 //!
 //! [general]
 //! default_action = "lens"           # Enter on the action bar: lens | ai | text | copy
@@ -271,8 +271,8 @@ pub struct AppearanceConfig {
 
 /// `[appearance] glass_solid`: 0 (see-through) to 100 (solid).
 pub const GLASS_SOLID: std::ops::RangeInclusive<u8> = 0..=100;
-/// The glass as designed.
-const GLASS_OWN: u8 = 50;
+/// The owner's pick (a little clearer than the recipe, `glass::SOLID_OWN`).
+const GLASS_OWN: u8 = 25;
 
 fn is_own_glass(solid: &u8) -> bool {
     *solid == GLASS_OWN
