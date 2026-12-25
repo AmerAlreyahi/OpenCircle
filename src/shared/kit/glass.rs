@@ -1380,7 +1380,6 @@ mod tests {
         themes::set(&SAPPHIRE);
     }
 
-    /// The keyboard's fill is told from rest, chosen, hover and "on" in every theme.
     /// Over other apps: whatever is behind, the texts and the words in the accent read at 4.5:1 in
     /// every theme; the tray says where it is and how round, for the blur; and it is opaque as soon
     /// as the system blurs no more, though built as glass.
@@ -1423,6 +1422,7 @@ mod tests {
         }
     }
 
+    /// The keyboard's fill is told from rest, chosen, hover and "on" in every theme.
     #[test]
     fn focus_is_told_apart_on_glass() {
         use super::super::tile;
