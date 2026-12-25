@@ -8,7 +8,7 @@ scrolling; arrows, text, blur, steps; copy, save, pin). Stack: **pure Rust,
 one binary, UI in `iced`** (no web view — lightweight is a hard
 requirement). Spikes live in `spikes/` (throwaway). The plan is the private
 master roadmap (see CLAUDE.local.md; older docs/internal plans are superseded), the UI/UX spec in `docs/internal/DESIGN.md`
-(both local only). Status: **v0.2.0 "Game translation" published (2026-11-15: game mode, per-game glossary + name suggester, Portuguese, Alt+Shift+T/L, Linux part read, Sapphire icon); next: Live translation (0.3.0).**
+(both local only). Status: **v1.1.0 "Glass, motion and fixes for new users" published (2026-12-25); next: 1.2.0 Normaliser (docs/roadmap.json).**
 
 **Start of every session: read `AGENTS.local.md`** (gitignored, beside this
 file): logins and machine-specific notes. Then `docs/internal/NEXT_SESSION.md`,
@@ -133,6 +133,11 @@ where they differ.
   tray, touch button, recording, German, uninstall), Store 1.0.0 -> test package 1.0.1 PASS. Published assets byte-identical to
   the gated draft, SHA256SUMS OK, latest = v1.0.1. NOT run: Windows 11, HDR and a running Ubuntu desktop on the final files.
   The Store package was handed to the owner the same day.
+  v1.1.0 "Glass, motion and fixes for new users" published 2026-12-25 19:37 UTC on tag v1.1.0 (a6ee2e28) by the lead on the owner's
+  "Yes, publish". Windows update gate on the signed draft PASS (Setup + portable 1.0.1 -> 1.1.0, What's new, Snip, uninstall), Store
+  1.0.0 / 1.0.1 -> test package PASS, Ubuntu GNOME Wayland basic pass (AppImage of the dry run). Published assets byte-identical to
+  the gated draft, SHA256SUMS + minisig OK, latest = v1.1.0. ci on the tag green on its second try (one test's own clock). NOT run:
+  recording and long capture on Ubuntu, KDE, X11. The Store served 1.0.1 since the same day; 1.1.0's package was handed to the owner.
 - Frozen contracts (since v0.1.0): the CLI (`opencircle capture …`, `run …`,
   `quit`) and the config file format: migrate, never break. The update channel
   (GitHub release assets, SHA256SUMS.txt + .minisig, trusted comment

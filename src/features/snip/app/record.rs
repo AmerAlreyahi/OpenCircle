@@ -4064,12 +4064,13 @@ mod tests {
         std::fs::write(&blocker, b"x").unwrap();
         std::fs::write(&temp, b"film").unwrap();
         // five older leftovers beside it: the keep-5 cap will want the oldest of the six gone
+        // (aged from one moment: a slow machine's pause between two of them must not turn them round)
+        let now = std::time::SystemTime::now();
         for n in 0..5 {
             let old = dir.join(format!("rec-old{n}.mp4"));
             std::fs::write(&old, b"x").unwrap();
             let f = std::fs::OpenOptions::new().write(true).open(&old).unwrap();
-            f.set_modified(std::time::SystemTime::now() - Duration::from_secs(3600 + n))
-                .unwrap();
+            f.set_modified(now - Duration::from_secs(3600 + n)).unwrap();
         }
         let mut app = app();
         let _ = app.record_start_on(false, Target::Area, true);

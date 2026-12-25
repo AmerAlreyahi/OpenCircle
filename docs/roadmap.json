@@ -650,7 +650,7 @@
     {
       "version": "1.1.0",
       "name": "Glass, motion and fixes for new users",
-      "status": "active",
+      "status": "shipped",
       "why": "Owner 2026-12-22: glass on every widget and Settings plus smooth, clean motion, as the next release after 1.0.1; the later versions move back by one.",
       "outcome": "Widgets and Settings are glass where the system can do it, today's solid look elsewhere; short, quiet motion; idle memory and processor use stay at today's level by default.",
       "items": [
@@ -714,7 +714,8 @@
           "title": "Record video key with a Snip timer set opens Snip in picture mode and nothing records (since 1.0.0; app/capture.rs: the timer captures again and record_next is cleared)",
           "status": "done"
         }
-      ]
+      ],
+      "shipped": "2026-12-25"
     },
     {
       "version": "1.2.0",
