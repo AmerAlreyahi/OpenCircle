@@ -1328,14 +1328,7 @@ impl Windows {
                 // from now on the file exists, but onboarding is not over until its Finish
                 config::update_in_background(|c| c.general.onboarding_pending = true);
             }
-            // (the Store copy started by Windows at sign-in: once, for who installed it and never
-            // opened it; closed before Finish, it waits for the user to open the app)
-            let nag = exists
-                && crate::shared::platform::package::packaged()
-                && crate::shared::platform::package::started_by_windows();
-            if !nag {
-                tasks.push(self.open(Kind::Onboarding));
-            }
+            tasks.push(self.open(Kind::Onboarding));
         } else {
             tasks.push(self.taken_once(crate::shared::platform::hotkey::taken_shortcuts()));
         }

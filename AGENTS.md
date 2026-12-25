@@ -1289,8 +1289,8 @@ production systems.
   language the default (`translate.target`); the list stays open. Onboarding's first step has two cards, "Your language" (the app's) and
   "Translate into" (follows it until picked by itself).
 - Store installs (owner, 2026-12-25: the app must open by itself): Windows lets no Store app open itself after an install from the Store app.
-  What we do: the startup task is ON as installed (first sign-in shows the onboarding, once), links use `?mode=direct` where the app should
-  open by itself, `winget install` opens it (`/quiet /launch`, not `--silent`). .deb / .rpm never start the app.
+  Tried on the Windows 10 VM and dropped: the startup task ON as installed (a copy nobody opened is skipped at sign-in, twice).
+  What we do: links use `?mode=direct` where the app should open by itself (Microsoft's word, not tried), `winget install` opens it (`/quiet /launch`, not `--silent`). .deb / .rpm never start the app.
 - Glass over other apps on Windows 11: owner's yes on their own PC, 2026-12-25 ("yes it is fantastic"); on for every Windows from 10 1809.
 - Settings (owner, 2026-12-25): the title bar's search is big, filled, with no border and the cards' corners, as in Nyra; another colour theme
   and the big preview fade over (`kit::crossfade`), the demo folds open and closed.

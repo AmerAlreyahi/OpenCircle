@@ -45,12 +45,11 @@
             <desktop:ExecutionAlias Alias="opencircle.exe" />
           </uap3:AppExecutionAlias>
         </uap3:Extension>
-        <!-- Start with Windows: on as installed, so a copy installed from the Store (which opens
-             nothing) shows its onboarding at the next sign-in; from the onboarding's Finish on it
-             follows the app's own setting -->
+        <!-- Start with Windows: off until the app's own setting (onboarding, Settings) turns it on.
+             (On would not open a copy nobody has opened yet: Windows 10 skips it, tried 2026-12-25) -->
         <uap5:Extension Category="windows.startupTask" Executable="opencircle.exe"
                         EntryPoint="Windows.FullTrustApplication">
-          <uap5:StartupTask TaskId="OpenCircleStartup" Enabled="true" DisplayName="Open Circle" />
+          <uap5:StartupTask TaskId="OpenCircleStartup" Enabled="false" DisplayName="Open Circle" />
         </uap5:Extension>
       </Extensions>
     </Application>
