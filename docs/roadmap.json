@@ -730,6 +730,116 @@
           "status": "todo"
         },
         {
+          "id": "B-21",
+          "title": "The app freezes after a video recording is stopped (OpenCircle #173, 2026-12-28: 1.1.0, Windows build 26300, a 2880x1800 screen at scale 2 left of the main one; the log ends at the saved line, no result card fade after it). Cause not known: reproduce first",
+          "status": "todo"
+        },
+        {
+          "id": "B-22",
+          "title": "Long capture on a big page (owner, 2026-12-28): it lagged, stopped capturing on the way up, and the page could not be scrolled until Copy or close. Suspect, from the code: at the height limit (20,000 px) the grab loop stops but the wheel stays paced (scroll.rs run, pace.rs), so the page gets one notch per 150 ms. Seen on the owner's laptop, not the 5120x1440 PC. Owner 2026-12-28: raise the limit from 20,000 to about 100,000 px. That is 0.8 GB of raw picture at 1920 px wide and 2 GB at 5120, and finish() holds it more than once: needs a memory limit too; JPEG ends at 65,535 px, WebP at 16,384. Also measure the lag of a tall capture. Reproduce first",
+          "status": "todo"
+        },
+        {
+          "id": "S-07",
+          "title": "The Store copy tells the user that a new version is out, with a button that opens its Store page (owner, 2026-12-28; it never checks today: update/mod.rs run_store). Only once the Store itself serves that version",
+          "status": "todo"
+        },
+        {
+          "id": "L-02",
+          "title": "Paste or drop an image into the AI chat (#203). Paste and drop already work through arboard + iced; Wayland has no drop",
+          "status": "todo"
+        },
+        {
+          "id": "L-14",
+          "title": "More languages (OpenCircle #172; owner yes, 2026-12-28): Bangla as a translate language; Korean and Bangla for the app's own menus",
+          "status": "todo"
+        },
+        {
+          "id": "S-08",
+          "title": "A shortcut for the touch button (owner, 2026-12-28); its name is open",
+          "status": "todo"
+        },
+        {
+          "id": "S-09",
+          "title": "Settings sidebar (owner, 2026-12-28): no Collapse (and no Ctrl+B), About under Privacy & data in the same group; Help alone at the foot (owner, 2026-12-28). Icons, groups and the selected look stay; the sidebar is Open (no card behind it, no lines; his pick 3), and Appearance > Widgets and motion > Sidebar offers With names (App / Tools / You; his pick 1). Which one is the default: Open (lead reading, he may flip it). The content card stays as it is. No search in the title bar (Help has the one search). Extensions and Labs are hidden until something in them is ready. General and Appearance: today's layout and cards stay (round 2 with colour circles and one box per choice rejected, 2026-12-28); General approved (owner, 2026-12-28) with Default action = Search or Ask AI only (Copy text and Copy image go; whoever has one of them keeps it until they pick another, lead default). Appearance: three tabs, Theme / Screen border / Widgets and motion (kit choice_card::choice_tabs, shared with the Capture page, no second design for the same idea; choice_tabs itself becomes shorter on both pages: 64 px, the icon beside the title and its line: owner, 2026-12-28), all themes kept, waits for the owner",
+          "status": "todo"
+        },
+        {
+          "id": "S-10",
+          "title": "Final AI chat widget and AI features (owner, 2026-12-28); design approved by the owner, 2026-12-28",
+          "status": "todo"
+        },
+        {
+          "id": "R-21",
+          "title": "Auto-scroll for long capture (owner yes, 2026-12-28; changes \"the user scrolls by hand\"): one button, Stop at any time, by hand stays. Capability table for Windows, X11 and Wayland first",
+          "status": "todo"
+        },
+        {
+          "id": "R-22",
+          "title": "Table to Excel (owner yes, 2026-12-28; was idea X-03): a circled table opens as a sheet or is copied",
+          "status": "todo"
+        },
+        {
+          "id": "S-11",
+          "title": "Help on F1 instead of the shortcuts card: search, how-to steps, clip, Try it now, common problems (design approved by the owner, 2026-12-28); its search finds options too",
+          "status": "todo"
+        },
+        {
+          "id": "S-12",
+          "title": "The main window is called OpenCircle, not Settings (owner, 2026-12-28)",
+          "status": "todo"
+        },
+        {
+          "id": "S-13",
+          "title": "Live pin leaves Labs (owner, 2026-12-28): on for everyone where it exists (Windows today), first brought to a finished state; song search stays hidden with Labs, and stays on for whoever turned it on (lead default)",
+          "status": "todo"
+        },
+        {
+          "id": "S-14",
+          "title": "Circle to Search page: the Selection section goes (owner, 2026-12-28), both the Snap to box / As drawn choice and the link to Appearance. Snap to box stays the default; whoever chose As drawn keeps it (lead default)",
+          "status": "todo"
+        },
+        {
+          "id": "S-15",
+          "title": "Percentages and amounts are sliders, not lists (owner, 2026-12-28): chat text size (80 to 160 %), long capture limit, Studio picture quality, Studio interface size. S / M / L / XL too (Quick button size with an Auto button, Widget size: owner, 2026-12-28); frames a second stay buttons (lead)",
+          "status": "todo"
+        },
+        {
+          "id": "S-16",
+          "title": "Privacy & data page redrawn: the answer first, short groups, links to docs/privacy.md, SECURITY.md and the source, as on About (design approved by the owner, 2026-12-28). Correct docs/privacy.md where it names the sidebar's Report a problem and the Store copy's new check",
+          "status": "todo"
+        },
+        {
+          "id": "S-17",
+          "title": "Notifications (owner, 2026-12-28): a glass panel, no lines, no separate Update button, not in the sidebar, noticeable, Report a problem beside it. The wide blue bar with a dimmed dialog was REJECTED, and the six quick access panels were dropped. APPROVED (owner, 2026-12-28): it opens under the bell at the title bar's right end, its top and right edges on the content card's; the bell is filled with the accent and carries a count while something is new. Beside it: Report a problem (Help stays in the sidebar). The list holds: update ready, a file saved, a download, and things that need the user; kept in memory only, never sent (lead default)",
+          "status": "todo"
+        },
+        {
+          "id": "S-18",
+          "title": "Changing page in the main window moves as in Nyra's Settings (owner, 2026-12-28; SUPERSEDES the rising page head, M-01): 40 px sideways with a fade, a 260 ms spring, from the side the new page lies on in the list; the old page is gone in the first half. Measure first: moving a whole page took 20 to 30 ms a frame at 3440x1440 on our CPU renderer (Nyra draws on the GPU); try moving two finished pictures of the pages. Off with reduced motion",
+          "status": "todo"
+        },
+        {
+          "id": "S-19",
+          "title": "AI and Search page as the other pages (owner, 2026-12-28): the three sources are the short tab cards on top (Browser, OpenRouter with its real logo from Simple Icons, Your own key), the chosen one's settings are plain rows under them, no green card. Drawn, waits for his yes",
+          "status": "todo"
+        },
+        {
+          "id": "S-20",
+          "title": "The main content without outlines and divider lines (owner's wish, 2026-12-28): APPROVED: soft boxes (owner, 2026-12-28), a fill a little lighter than the content card, from the theme (Sapphire #172b52 on #101f3d); the layout does not change; the chosen card keeps its accent outline. Every page of the main window; drawn on all of them",
+          "status": "todo"
+        },
+        {
+          "id": "R-23",
+          "title": "Circle to Search: the drawn box finds boxes as Snip does (owner's idea, 2026-12-28): a box drawn near a window, picture or control settles on it, and the wheel steps to the next smaller or bigger one. Reuse Snip's walk (pick.rs, uia.rs); today the wheel zooms the frozen screen, so it steps only over the drawn box and zooms elsewhere. Capability table first: Windows has controls, X11 windows, Wayland neither. R-13 (boxes from pixels alone) failed at 11 to 16 %: controls and windows only",
+          "status": "todo"
+        },
+        {
+          "id": "S-21",
+          "title": "Snip bar: a group's button keeps ONE icon (Shapes, Draw, Text, Hide) instead of turning into the last tool used; the row under it shows the tools with the open one marked; a press still takes the group's last tool at once (owner's yes, 2026-12-28). Icons must read without zooming (his word): the bar's layout does not change (his word: no names under the icons, no bigger buttons; the hover tooltip names the tool): same order, groups and 34 px buttons, with the icons drawn at 22 px, 2 px lines: one square for Shapes (his pick), a solid pencil, a heavy T, a mosaic for Hide, whose tooltip should say Blur; APPROVED (owner, 2026-12-28; Shapes is the one square, number 3); the corner mark that says more is inside STAYS on Shapes, Draw, Text and Hide (his word). SUPERSEDES \"a group shows its last-used tool\", 2026-11-02",
+          "status": "todo"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"
@@ -787,11 +897,6 @@
           "depends": [
             "L-11"
           ]
-        },
-        {
-          "id": "L-02",
-          "title": "Paste or drop an image into the AI chat (#203). Paste and drop already work through arboard + iced; Wayland has no drop",
-          "status": "todo"
         }
       ],
       "gate": [

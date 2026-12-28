@@ -1302,6 +1302,22 @@ production systems.
 - A window made clear (alpha 0) lets the mouse through (`shape::opacity`): the pinned chat, clear above Snip, had held its crosshair back.
 - Motion must be seen (owner, 2026-12-25, "i dont see motions yet"): a motion over in its first 60 ms, or of 6 px, counts as none. Every
   bar arrives (also when it takes another's place: main bar <-> Snip bar); still 0.1 to 0.2 s and no bounce.
+- 1.2.0 window and AI (owner, 2026-12-28): the main window is called OpenCircle, not Settings. No Collapse (SUPERSEDES Ctrl+B) and no search in the
+  title bar (SUPERSEDES the big centred search): Help (F1) holds the one search and replaces the shortcuts card. Help sits at the
+  sidebar's foot, About under Privacy & data; notifications open from the title bar as a glass
+  panel with no lines and no separate Update button under the bell at its right end (approved; a wide accent bar was rejected). Extensions and Labs are hidden until something in them is ready. Live pin leaves Labs. The AI widget and Help designs are approved.
+  The theme cards (mini windows), the screen border cards and General's layout stay as they are in 1.1.0: colour circles, renamed themes and one box per
+  choice were rejected.
+  General approved, with Default action = Search or Ask AI only (SUPERSEDES F10's "Copy text" choice; Copy image goes too).
+- 1.2.0 look (owner, 2026-12-28): the main window's sections are soft boxes (a fill a little lighter than the content card, no outline) with no divider
+  lines between rows; the layout stays. The sidebar is open (no card behind it, no lines), with group names as an option in Appearance. View tabs are ONE
+  kit part on every page (64 px cards, the icon beside the words). Sizes and percentages are sliders. Never a second design for a kind of control the
+  app already has. Changing page moves as in Nyra's Settings.
+  The glass sample's backdrop uses the theme's own colours, never loud ones.
+- Snip bar (owner, 2026-12-28; SUPERSEDES "a group shows its last-used tool"): each group's button keeps one icon, readable at real size (22 px); the bar's layout and
+  button size do not change, and names stay in the hover tooltip only; the tools are in the
+  row under the bar, a press takes the group's last tool at once, and the corner mark (more inside) stays on every group of more than one tool.
+- Long capture (owner, 2026-12-28): an auto-scroll button joins scrolling by hand (SUPERSEDES "the user scrolls BY HAND" only); the height limit goes to about 100,000 px.
 
 ## Domain quirks
 

@@ -303,6 +303,41 @@ fn stitch_cost() {
     );
 }
 
+/// The slow frames of a real capture (owner's laptop, 2026-12-28: 230-640 ms each): short lines
+/// on a wide screen differ in few places, so no wrong offset is given up early; worst where
+/// the page went too far to be found (`cargo test --release sparse_cost -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn sparse_cost() {
+    use super::synth;
+    let (w, vh) = (1920, 1080);
+    let mut rng = synth::Rng::new(5);
+    let mut page = synth::Img::white(w, 9000);
+    for y in (10..8980).step_by(24) {
+        let mut x = 300;
+        for _ in 0..rng.range(8, 40) {
+            let cw = rng.range(3, 9) as usize;
+            page.fill(x, y, cw, rng.range(8, 13) as usize, [40, 40, 50]);
+            x += cw + 3;
+        }
+    }
+    let frame = |s: usize| &page.px[s * w * 4..(s + vh) * w * 4];
+    for (name, step) in [("steps of 100", 100), ("too far", 1030)] {
+        let mut st = BothWays::new(w as u32, vh as u32);
+        let (mut all, mut n) = (Duration::ZERO, 0);
+        for s in (0..7000).step_by(step) {
+            let t = Instant::now();
+            let push = st.push(frame(s));
+            (all, n) = (all + t.elapsed(), n + 1);
+            assert_eq!(push == Push::Rejected, step > vh * 9 / 10 && s > 0, "{s}");
+        }
+        println!(
+            "{name}: {:.1} ms a frame",
+            all.as_secs_f64() * 1000.0 / f64::from(n)
+        );
+    }
+}
+
 /// Where each frame of a recording lands (all of them found).
 fn places(tape: &Tape) -> Vec<isize> {
     let mut st = BothWays::new(tape.w as u32, tape.h as u32);
