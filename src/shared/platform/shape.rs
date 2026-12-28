@@ -980,8 +980,18 @@ mod win {
     /// as before (the system keeps its picture) and its region still cuts it.
     /// A colour key already set (the live controller) stays. Clear (0), the mouse goes through it:
     /// Windows still gives a window that shows nothing the pointer (the pinned chat, clear above
-    /// Snip, held Snip's crosshair back).
+    /// Snip, held Snip's crosshair back). On the window's own thread (`mouse_through`).
     pub fn opacity(hwnd: isize, alpha: f32) -> Result<(), String> {
+        blend(hwnd, alpha)?;
+        // (a picture window keeps its own style)
+        match crate::shared::platform::alpha_window::is_picture(hwnd) {
+            true => Ok(()),
+            false => mouse_through(hwnd, (alpha.clamp(0.0, 1.0) * 255.0).round() == 0.0),
+        }
+    }
+
+    /// `opacity`'s picture part alone: from any thread (a fade's steps).
+    fn blend(hwnd: isize, alpha: f32) -> Result<(), String> {
         use windows::Win32::Foundation::COLORREF;
         use windows::Win32::UI::WindowsAndMessaging::{
             GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY,
@@ -1007,21 +1017,30 @@ mod win {
                 flags = LAYERED_WINDOW_ATTRIBUTES_FLAGS(0);
             }
             let flags = LWA_ALPHA | (flags & LWA_COLORKEY);
-            SetLayeredWindowAttributes(hwnd, key, alpha, flags).map_err(|e| e.to_string())?;
+            SetLayeredWindowAttributes(hwnd, key, alpha, flags).map_err(|e| e.to_string())
+        }
+    }
+
+    /// The mouse goes through `hwnd` while it is `clear`, and stops at it again after. Only on the
+    /// window's own thread: a style changed from another one waits for that thread to answer.
+    fn mouse_through(hwnd: isize, clear: bool) -> Result<(), String> {
+        let hwnd = HWND(hwnd as *mut _);
+        // SAFETY: a live window of this thread; its extended style and a property of ours.
+        unsafe {
             let was = !GetPropW(hwnd, CLEAR).is_invalid();
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let through = WS_EX_TRANSPARENT.0 as isize;
             // (a window that lets the mouse through anyway, the live layer, is left alone)
-            if alpha == 0 && !was && ex & through == 0 {
+            if clear && !was && ex & through == 0 {
                 let set = SetPropW(hwnd, CLEAR, Some(HANDLE(std::ptr::dangling_mut())));
                 set.map_err(|e| e.to_string())?;
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | through);
-            } else if alpha > 0 && was {
+            } else if !clear && was {
                 let _ = RemovePropW(hwnd, CLEAR);
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex & !through);
             }
-            Ok(())
         }
+        Ok(())
     }
 
     /// The latest fade of each window: an older one still running stops (a
@@ -1039,6 +1058,13 @@ mod win {
         // would let a stopped fade run on)
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let me = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // here, on the window's own thread, before the lock: a step that did it held the lock
+        // and waited for this thread, which waited for the lock (#173, frozen after a recording)
+        if shown.is_open()
+            && let Err(e) = mouse_through(hwnd, false)
+        {
+            crate::log!("[opencircle] window fade: {e}");
+        }
         {
             let mut latest = LATEST.lock().unwrap();
             latest.retain(|(w, _)| *w != hwnd);
@@ -1069,12 +1095,13 @@ mod win {
                 let a = shown.at(step);
                 // checked and stepped under the lock: never after a `clear_now`
                 // (the window is already layered, `appear` made it so on the UI
-                // thread: no style change here, so nothing waits on that thread)
+                // thread: no style change here, so nothing waits on that thread;
+                // `blend`, never `opacity`)
                 let latest = LATEST.lock().unwrap();
                 if !latest.contains(&(hwnd, me)) {
                     break;
                 }
-                if let Err(e) = opacity(hwnd, a) {
+                if let Err(e) = blend(hwnd, a) {
                     crate::log!("[opencircle] window fade: {e}");
                     break;
                 }
@@ -1759,6 +1786,51 @@ mod tests {
             let _ = DestroyWindow(hwnd);
         }
         assert_eq!(alpha, 0, "shown again after the clear");
+    }
+
+    /// #173 (1.1.0 froze after a recording): a fade never waits for the window's own thread. That
+    /// thread may be starting the next window's fade, which waits for the lock this one holds.
+    /// Here it answers no message at all while the fade runs.
+    #[cfg(windows)]
+    #[test]
+    fn b21_a_fade_never_waits_for_the_windows_own_thread() {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+        };
+        let hwnd = test_window();
+        let raw = hwnd.0 as isize;
+        if win::opacity(raw, 0.0).is_err() {
+            eprintln!("skipped: no layered windows in this session");
+            // SAFETY: the test's own window.
+            let _ = unsafe { DestroyWindow(hwnd) };
+            return;
+        }
+        let now = std::time::Instant::now();
+        let shown =
+            crate::shared::kit::motion::Shown::opening(crate::shared::kit::motion::WIDGET, now);
+        let fade_in = fade(raw, shown, 0.0);
+        let (done, ended) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            fade_in();
+            let _ = done.send(());
+        });
+        let free = ended
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .is_ok();
+        // (answers what a waiting fade asked, so the test ends when it fails too)
+        while !thread.is_finished() {
+            let mut msg = MSG::default();
+            // SAFETY: the messages of the test's own window, on its thread.
+            unsafe {
+                if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        // SAFETY: the test's own window, destroyed at the end.
+        let _ = unsafe { DestroyWindow(hwnd) };
+        assert!(free, "the fade waited for a thread that was busy");
     }
 
     /// A clear window lets the mouse through, also after winit rewrites its style, and takes it
