@@ -616,13 +616,13 @@ mod tests {
         assert!(bad.is_empty(), "{bad:#?}");
     }
 
-    /// L-01: the menu as drawn in each new language.
+    /// L-01, L-14: the menu as drawn in each new language.
     #[test]
     fn l01_the_tray_menu_matches_its_golden_images_in_the_new_languages() {
         use crate::shared::app_language::{self, Lang};
         use crate::shared::kit::testing::golden;
         let mut failed = Vec::new();
-        for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt] {
+        for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt, Lang::Ko, Lang::Bn] {
             app_language::set(lang);
             let m = Menu::new(&all_on(), &Config::default(), true).with_click_pins();
             let file = format!("tray-menu-{}", lang.code());

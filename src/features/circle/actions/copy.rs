@@ -54,6 +54,14 @@ pub fn text(text: String) -> Result<(), String> {
     with_clipboard(|clipboard| clipboard.set_text(text))
 }
 
+/// Puts a table on the clipboard: `html` (a sheet pastes it as cells) with `plain`
+/// (tab-separated) beside it; `Err` is `COPY_FAILED`.
+pub fn table(html: String, plain: String) -> Result<(), String> {
+    #[cfg(test)]
+    copied::set_text(plain.clone());
+    with_clipboard(|clipboard| clipboard.set().html(html, Some(plain)))
+}
+
 /// Puts `files` on the clipboard as a file list (a recording: Explorer, the file managers and chat
 /// apps paste the file itself); `Err` is `COPY_FAILED`.
 pub fn files(files: &[std::path::PathBuf]) -> Result<(), String> {
@@ -92,6 +100,26 @@ pub fn read_image() -> Option<Crop> {
             rgba: picture.bytes.into_owned(),
         })
     })
+}
+
+/// The pictures on the clipboard, for a paste into the AI chat: the copied
+/// picture, or else the copied files (not opened here: the caller takes what it
+/// has room for). Neither while it holds text (a copied range of cells holds
+/// both, and it is the words that are meant).
+pub fn read_pictures() -> (Option<Crop>, Vec<std::path::PathBuf>) {
+    if read_text().is_some_and(|t| !t.is_empty()) {
+        return (None, Vec::new());
+    }
+    if let Some(picture) = read_image() {
+        return (Some(picture), Vec::new());
+    }
+    #[cfg(test)]
+    return (None, Vec::new());
+    #[cfg(not(test))]
+    (
+        None,
+        read_with(|c| c.get().file_list().ok()).unwrap_or_default(),
+    )
 }
 
 /// The picture, unless it has no pixels (an empty clipboard image is "no picture": the
@@ -138,6 +166,20 @@ fn an_empty_clipboard_picture_is_none() {
         rgba: vec![0; 4],
     });
     assert!(read_image().is_some());
+}
+
+/// L-02: a paste takes the clipboard's picture only while it holds no text.
+#[test]
+fn l02_a_pasted_picture_only_without_text() {
+    let picture = || Crop {
+        width: 1,
+        height: 1,
+        rgba: vec![0; 4],
+    };
+    copied::set_paste("cells");
+    copied::set_paste_picture(picture());
+    assert!(read_pictures().0.is_none(), "the words are meant");
+    assert!(read_pictures().0.is_some());
 }
 
 #[test]

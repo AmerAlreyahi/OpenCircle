@@ -49,11 +49,11 @@ can turn it off there or later in Settings. See
 ## App language
 
 OpenCircle's windows, menus, tray, pills and setup are in English, Arabic,
-Spanish, French, German or Portuguese (Brazil).
+Spanish, French, German, Portuguese (Brazil), Korean or Bangla.
 **Settings > General > App language** chooses: *Your language* follows the
 language you picked at the first start (or your system's language if you picked
 none; English when the app does not have it), or pick English, العربية, Español,
-Français, Deutsch or Português yourself. In Arabic the whole layout is mirrored,
+Français, Deutsch, Português, 한국어 or বাংলা yourself. In Arabic the whole layout is mirrored,
 right to left. Any other language picked at the first start sets the translate
 target only.
 
@@ -170,6 +170,8 @@ on (the default) the selected area goes with it; off sends only your question.
 Pick the languages in **Settings > Translate**. The target is the language you
 chose in the first-run setup. The translate pill's Snip button takes the
 translated page into Snip.
+OpenCircle translates into Bangla (with Online or AI; there is no offline model), but it cannot read Bangla
+text off the screen yet.
 Translation runs on your PC by default (Settings > Translate > Engine: Local); choose AI there to send page text to your AI provider. See [Translate](translate.md).
 
 ## Snip and annotate

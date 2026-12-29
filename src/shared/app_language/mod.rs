@@ -1,5 +1,5 @@
 //! App language (owner, 2026-11-11): the UI's words in English, Arabic,
-//! Spanish, French, German and Portuguese (Brazil) from ONE table (`strings.rs`), and the language the app speaks.
+//! Spanish, French, German, Portuguese (Brazil), Korean and Bangla from ONE table (`strings.rs`), and the language the app speaks.
 //!
 //! A string is a key of `S` (`tr(S::g_lang)`, or `t!(g_lang)`): a missing
 //! key does not compile, a missing translation does not compile, and a
@@ -32,10 +32,21 @@ pub enum Lang {
     De = 4,
     /// Brazilian Portuguese (a "pt-PT" system gets it too).
     Pt = 5,
+    Ko = 6,
+    Bn = 7,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 6] = [Lang::En, Lang::Ar, Lang::Es, Lang::Fr, Lang::De, Lang::Pt];
+    pub const ALL: [Lang; 8] = [
+        Lang::En,
+        Lang::Ar,
+        Lang::Es,
+        Lang::Fr,
+        Lang::De,
+        Lang::Pt,
+        Lang::Ko,
+        Lang::Bn,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
@@ -45,6 +56,8 @@ impl Lang {
             Lang::Fr => "fr",
             Lang::De => "de",
             Lang::Pt => "pt",
+            Lang::Ko => "ko",
+            Lang::Bn => "bn",
         }
     }
 
@@ -70,6 +83,8 @@ impl Lang {
             Lang::Fr => S::lang_fr,
             Lang::De => S::lang_de,
             Lang::Pt => S::lang_pt,
+            Lang::Ko => S::lang_ko,
+            Lang::Bn => S::lang_bn,
         }
     }
 
@@ -148,7 +163,7 @@ thread_local! {
 pub struct Choice(pub &'static str);
 
 /// The App language list: your language, then each language in its own name.
-pub const CHOICES: [Choice; 7] = [
+pub const CHOICES: [Choice; 9] = [
     Choice(""),
     Choice("en"),
     Choice("ar"),
@@ -156,6 +171,8 @@ pub const CHOICES: [Choice; 7] = [
     Choice("fr"),
     Choice("de"),
     Choice("pt"),
+    Choice("ko"),
+    Choice("bn"),
 ];
 
 impl std::fmt::Display for Choice {
@@ -347,6 +364,7 @@ pub fn language_name(code: &str) -> &'static str {
         "th" => S::lang_th,
         "ja" => S::lang_ja,
         "ko" => S::lang_ko,
+        "bn" => S::lang_bn,
         "zh" => S::lang_zh,
         "zh-Hant" => S::lang_zh_hant,
         _ => return crate::features::translate::lang::find(code).map_or("", |l| l.name),

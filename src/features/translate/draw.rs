@@ -12,14 +12,17 @@ use cosmic_text::{
 
 const LATIN: &str = "Inter";
 const ARABIC: &str = "Noto Sans Arabic";
+const BENGALI: &str = "Noto Sans Bengali";
 
 /// Bundled OFL fonts (assets/fonts, licences beside them). Variable weight
 /// 400-700, subset to Latin-1 / the Arabic block with fontTools:
 /// instancer (Inter opsz=14, Noto wdth=100, wght 400:700), then subset with
-/// the default layout features.
-static FONT_DATA: [&[u8]; 2] = [
+/// the default layout features. Korean and Bengali: `assets/fonts/subset.sh`.
+static FONT_DATA: [&[u8]; 4] = [
     include_bytes!("../../../assets/fonts/Inter.ttf"),
     include_bytes!("../../../assets/fonts/NotoSansArabic.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansBengali.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansKR.ttf"),
 ];
 
 pub struct Fonts {
@@ -29,9 +32,10 @@ pub struct Fonts {
     system: bool,
 }
 
-/// What the bundled fonts draw: Latin-1, punctuation, Arabic.
+/// What the bundled fonts draw: Latin-1, punctuation, Arabic, Bengali. (Hangul
+/// has only the common syllables bundled: the system's fonts are loaded too.)
 fn bundled(c: char) -> bool {
-    matches!(c, '\0'..='\u{00FF}' | '\u{2000}'..='\u{206F}' | '\u{0600}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
+    matches!(c, '\0'..='\u{00FF}' | '\u{2000}'..='\u{206F}' | '\u{0964}'..='\u{0965}' | '\u{0980}'..='\u{09FF}' | '\u{0600}'..='\u{08FF}' | '\u{FB50}'..='\u{FDFF}' | '\u{FE70}'..='\u{FEFF}')
 }
 
 impl Fonts {
@@ -97,14 +101,15 @@ pub fn parse_marked(s: &str, color: [u8; 3], accent: [u8; 3]) -> Vec<Span> {
     spans
 }
 
-/// `s` cut into runs of Arabic-script text (true) and other letters, in
-/// order. Spaces, digits and punctuation stay in the run they're in (both
+/// `s` cut into runs of Arabic-script, Bengali and other letters (each with
+/// its bundled font's name), in order. Spaces, digits and punctuation stay in the run they're in (both
 /// fonts have them): moved to Inter in an Arabic line they lost their
 /// right-to-left order and mirroring ("( مع" drawn as "مع(").
-fn runs(s: &str) -> impl Iterator<Item = (&str, bool)> {
+fn runs(s: &str) -> impl Iterator<Item = (&str, &'static str)> {
     let kind = |c: char| match c {
-        c if Script::Arabic.has(c) => Some(true),
-        c if c.is_alphabetic() => Some(false),
+        c if Script::Arabic.has(c) => Some(ARABIC),
+        c if Script::Bengali.has(c) => Some(BENGALI),
+        c if c.is_alphabetic() => Some(LATIN),
         _ => None,
     };
     let mut rest = s;
@@ -112,7 +117,7 @@ fn runs(s: &str) -> impl Iterator<Item = (&str, bool)> {
         if rest.is_empty() {
             return None;
         }
-        let own = rest.chars().find_map(kind).unwrap_or(false);
+        let own = rest.chars().find_map(kind).unwrap_or(LATIN);
         let end = (rest.char_indices())
             .find(|&(_, c)| kind(c).is_some_and(|k| k != own))
             .map_or(rest.len(), |(i, _)| i);
@@ -154,21 +159,14 @@ impl Fonts {
         let base = Attrs::new()
             .family(Family::Name(if rtl { ARABIC } else { LATIN }))
             .weight(Weight(weight));
-        // Each letter names its own bundled font: Arabic in Noto, the rest in
-        // Inter. Left to cosmic-text's fallback, Latin in an Arabic line went
+        // Each letter names its own bundled font: Arabic and Bengali in Noto,
+        // the rest in Inter. Left to cosmic-text's fallback, Latin in an Arabic line went
         // to the first system face of the exact weight once the system's
         // fonts were loaded: on Windows the symbol font Marlett (a kept French
         // sentence drawn as rows of ticks and boxes).
         let rich = spans.iter().flat_map(|(t, c)| {
             let attrs = base.clone().color(Color::rgb(c[0], c[1], c[2]));
-            runs(t).map(move |(r, arabic)| {
-                (
-                    r,
-                    attrs
-                        .clone()
-                        .family(Family::Name(if arabic { ARABIC } else { LATIN })),
-                )
-            })
+            runs(t).map(move |(r, font)| (r, attrs.clone().family(Family::Name(font))))
         });
         buf.set_rich_text(fs, rich, &base, Shaping::Advanced, Some(align));
         buf.shape_until_scroll(fs, false);
@@ -609,6 +607,33 @@ mod tests {
         }
     }
 
+    /// L-14: Bangla is shaped by the bundled Bengali face (no system fonts
+    /// needed), its vowel sign drawn before the consonant it follows.
+    #[test]
+    fn l14_bangla_is_drawn_by_the_bundled_face() {
+        let mut fonts = Fonts::new();
+        let spans = [("বাংলা PC কি".to_string(), [0, 0, 0])];
+        let buf = fonts.layout(
+            &spans,
+            false,
+            Metrics::new(20.0, 30.0),
+            600,
+            None,
+            Align::Left,
+        );
+        assert!(!fonts.system, "no system fonts for Bangla");
+        let glyphs: Vec<_> = buf.layout_runs().flat_map(|r| r.glyphs.iter()).collect();
+        for g in &glyphs {
+            assert_ne!(g.glyph_id, 0, "a missing glyph");
+        }
+        // "কি" is stored as ক + ি and drawn sign first: one cluster, two glyphs
+        let ki: Vec<_> = (glyphs.iter())
+            .filter(|g| g.start >= spans[0].0.find('ক').unwrap())
+            .collect();
+        assert_eq!(ki.len(), 2);
+        assert_eq!(ki[0].start, ki[1].start, "not shaped");
+    }
+
     #[test]
     fn rtl_is_right_aligned_to_the_block_and_fits_inside() {
         let p = placement([100.0, 50.0, 500.0, 40.0], 1, true);
@@ -833,7 +858,7 @@ mod tests {
             }
         }
         let r: Vec<_> = runs("ب ج E (x) د.").collect();
-        assert_eq!(r, [("ب ج ", true), ("E (x) ", false), ("د.", true)]);
+        assert_eq!(r, [("ب ج ", ARABIC), ("E (x) ", LATIN), ("د.", ARABIC)]);
     }
 
     #[test]

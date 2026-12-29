@@ -1,5 +1,6 @@
 //! The result cards' behaviour and looks (Search, Ask AI).
 use super::*;
+use crate::features::ask_ai::ask::Picture;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::panel_frame;
 use crate::shared::kit::panel_frame::Event;
@@ -126,11 +127,12 @@ fn not_blank(px: &[u8]) -> bool {
 }
 
 #[test]
-fn ask_panel_offers_the_six_presets() {
+fn a_new_chat_offers_the_suggestions_until_the_first_question() {
     let mut panel = panel_in(State::ask(Chat::default()));
     let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
-    for preset in PRESETS {
+    // (all but the table: the browser hand-off can't bring one back)
+    for preset in PRESETS.iter().filter(|p| p.label != S::pre_table) {
         assert!(
             texts
                 .iter()
@@ -149,7 +151,7 @@ fn ask_panel_offers_the_six_presets() {
     };
     chat.ask("Explain", &[]);
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
-    assert!(!texts.iter().any(|t| t == "Fact-check"), "{texts:?}");
+    assert!(!texts.iter().any(|t| t == "What about this?"), "{texts:?}");
 }
 
 /// The result cards in Sapphire and Daylight: Search (Lens) and Ask AI's suggestions.
@@ -182,6 +184,8 @@ fn every_result_card_matches_its_golden_image() {
 /// the answer is fed in as `Delta`s, as the stream's thread sends them).
 fn api_chat() -> AiChat {
     let mut panel = panel_in(State::ask(Chat::default()));
+    let (big, small) = shots(&sample_crop()).unwrap();
+    let _ = panel.update(Msg::Shot(big, small));
     let setup = ask::tests::local_setup("http://127.0.0.1:9/v1".into());
     let _ = panel.update(Msg::Ready(Ok(Arc::new(setup))));
     panel
@@ -410,7 +414,7 @@ fn an_error_is_a_calm_card_with_its_fix() {
     assert!(matches!(view::fix(ask_ai::Fix::Retry), Msg::Regenerate));
     // Choose another model: the drawer's Settings tab, its Model list opened once drawn
     let _ = panel.update(view::fix(ask_ai::Fix::Model));
-    assert_eq!(panel.drawer, Some(Tab::Settings), "the drawer's Model list");
+    assert!(panel.drawer, "the drawer's Model list");
 }
 
 #[test]
@@ -497,9 +501,7 @@ fn the_chat_matches_its_golden_images() {
             "answer",
             Box::new(move || {
                 let mut p = answered("What are the keys?", "", None);
-                p.state = State::ask(Chat::default());
-                let setup = ask::tests::local_setup("http://127.0.0.1:9/v1".into());
-                let _ = p.update(Msg::Ready(Ok(Arc::new(setup))));
+                let _ = p.update(Msg::NewChat);
                 ask(&mut p, "What are the keys?");
                 let _ = p.update(Msg::Delta(String::new())); // it thinks: the logo chip
                 let _ = p.update(Msg::Delta(ANSWER.into()));
@@ -573,38 +575,24 @@ fn the_chat_matches_its_golden_images() {
         (
             "history",
             Box::new(|| {
+                // (a Wednesday noon, so the picture is the same every day)
+                chats::NOW.set(Some(1_798_632_000));
                 let now = chats::now();
-                let entry = |id: &str, title: &str, ago: u64, star, crop| chats::Entry {
+                let entry = |id: &str, title: &str, ago: u64, questions| chats::Entry {
                     id: id.into(),
                     title: title.into(),
                     updated: now - ago,
-                    star,
-                    crop,
+                    star: false,
+                    questions,
                 };
                 let mut p = api_chat();
-                let _ = p.update(Msg::Drawer(Some(Tab::History)));
+                let _ = p.update(Msg::History);
+                // (days, not hours: the groups must not move with the clock)
+                let day = 86_400;
                 let _ = p.update(Msg::Listed(vec![
-                    entry(
-                        "1-0",
-                        "Windows 11 DWM glass flicker",
-                        5,
-                        true,
-                        Some((420, 260)),
-                    ),
-                    entry(
-                        "2-0",
-                        "Translate Japanese RPG dialogue in-place",
-                        18 * 60,
-                        true,
-                        Some((680, 190)),
-                    ),
-                    entry(
-                        "3-0",
-                        "Extract table from PDF chart to Markdown",
-                        26 * 3600,
-                        false,
-                        None,
-                    ),
+                    entry("1-0", "Which item costs the most?", 3 * day, 2),
+                    entry("2-0", "Translate this invoice", 4 * day, 1),
+                    entry("3-0", "Explain this error message", 40 * day, 5),
                 ]));
                 if let State::Ask { chat, .. } = &mut p.state {
                     chat.id = Some("1-0".into());
@@ -616,7 +604,55 @@ fn the_chat_matches_its_golden_images() {
             "settings",
             Box::new(|| {
                 let mut p = api_chat();
-                let _ = p.update(Msg::Drawer(Some(Tab::Settings)));
+                let _ = p.update(Msg::Drawer(true));
+                p
+            }),
+        ),
+        (
+            "drop",
+            Box::new(|| {
+                let mut p = api_chat();
+                for (name, colour) in [
+                    ("a.png", [215, 190, 160, 255]),
+                    ("b.png", [240, 244, 250, 255]),
+                ] {
+                    let _ = p.update(Msg::FileHovered(name.into()));
+                    let (_, small) = shots(&flat(110, 80, colour)).unwrap();
+                    let _ = p.update(Msg::Preview(name.into(), small));
+                }
+                p
+            }),
+        ),
+        (
+            "pictures",
+            Box::new(move || {
+                let mut p = api_chat();
+                added(&mut p, [215, 190, 160, 255]);
+                ask(
+                    &mut p,
+                    "Which item costs the most? Is that lamp a fair price?",
+                );
+                answer(&mut p, "The **desk lamps** cost the most.");
+                added(&mut p, [215, 190, 160, 255]);
+                added(&mut p, [120, 150, 230, 255]);
+                p
+            }),
+        ),
+        (
+            "table",
+            Box::new(move || {
+                let mut p = api_chat();
+                ask(&mut p, "Which item costs the most?");
+                let text = format!("The **desk lamps** cost the most.\n\n{TABLE}");
+                answer(&mut p, &text);
+                let hit = |title: &str| crate::features::ask_ai::web::Hit {
+                    title: title.into(),
+                    url: "https://example.org/x".into(),
+                    snippet: String::new(),
+                };
+                if let State::Ask { chat, .. } = &mut p.state {
+                    chat.turns[0].sources = vec![hit("Lamp price guide"), hit("Office shop")];
+                }
                 p
             }),
         ),
@@ -728,7 +764,7 @@ fn the_pin_looks_different_once_pinned() {
     shot::save("chat-header-open", panel.view(header, SCREEN, false), size);
     crate::shared::kit::tooltip::SHOWN.with(|s| s.borrow_mut().clear());
     assert_eq!(glyphs(&panel), (true, false), "open: the plain pin");
-    assert!(shown().iter().any(|t| t == "Pin chat"));
+    assert!(shown().iter().any(|t| t == "Keep on top"));
     let _ = panel.update(Msg::Pin);
     crate::shared::kit::tooltip::SHOWN.with(|s| s.borrow_mut().clear());
     assert_eq!(glyphs(&panel), (false, true), "pinned: pin-off");
@@ -813,52 +849,37 @@ fn a_new_crop_goes_with_the_next_question_into_the_same_chat() {
     assert_eq!(chat(&panel).turns.len(), 2);
 }
 
-/// The composer as the design: the attached screen's chip only while a
-/// picture goes with the next message, the field, then Include screen and
-/// Send; no web search control (AI online) and no privacy line under it.
+/// The composer's controls (the design's): Screen, Web, the model, Send last;
+/// a new capture asked into an old chat shows as a picture that can be removed.
 #[test]
-fn the_composer_is_chip_field_then_controls() {
+fn the_composer_shows_the_next_picture_then_the_controls() {
     let texts =
         |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let x = Icon::Close.glyph().to_string();
+    let crosses = |p: &AiChat| texts(p).iter().filter(|t| **t == x).count();
     let mut panel = api_chat();
     let t = texts(&panel);
-    let chip = t.iter().position(|t| t == "Screen selection attached");
-    let size = t.iter().position(|t| t == "240×120 px");
-    let switch = t.iter().position(|t| t == "Include screen");
-    assert!(chip.is_some() && size == chip.map(|c| c + 1), "{t:?}");
-    assert!(chip < switch, "chip, then the controls: {t:?}");
+    let screen = t.iter().position(|t| t == "Screen");
+    let web = t.iter().position(|t| t == "Web");
+    let model = t.iter().position(|t| t == "stub");
+    assert!(screen < web && web < model, "{t:?}");
     assert_eq!(t.last(), Some(&Icon::Send.glyph().to_string()), "Send last");
-    for gone in [
-        "Auto",
-        "Off",
-        "Only this selection is sent, and only to the provider you chose.",
-    ] {
-        assert!(!t.iter().any(|t| t == gone), "{gone}: {t:?}");
-    }
-    // Include screen off: no chip
-    let _ = panel.update(Msg::IncludeScreen);
-    assert!(
-        !texts(&panel)
-            .iter()
-            .any(|t| t == "Screen selection attached")
-    );
-    let _ = panel.update(Msg::IncludeScreen);
+    assert_eq!(crosses(&panel), 1, "a new chat: only the header's x");
     // asked and answered: the picture went, so the follow-up carries none
     ask(&mut panel, "What is this?");
     answer(&mut panel, "A cat");
-    let t = texts(&panel);
-    assert!(!t.iter().any(|t| t == "Screen selection attached"), "{t:?}");
+    assert_eq!(crosses(&panel), 1);
     // a new crop (a new capture into this chat) goes with the next one
     let _ = panel.ask_about(sample_crop_of(90), None, true);
-    let setup = ask::tests::local_setup("http://127.0.0.1:9/v1".into());
-    let mut setup = setup;
+    let (big, small) = shots(&sample_crop_of(90)).unwrap();
+    let _ = panel.update(Msg::Shot(big, small));
+    let mut setup = ask::tests::local_setup("http://127.0.0.1:9/v1".into());
     setup.png = vec![9; 4];
     let _ = panel.update(Msg::Ready(Ok(Arc::new(setup))));
-    assert!(
-        texts(&panel)
-            .iter()
-            .any(|t| t == "Screen selection attached")
-    );
+    assert_eq!(crosses(&panel), 2, "its picture, with a remove button");
+    // removed: Screen goes off
+    let _ = panel.update(Msg::IncludeScreen);
+    assert_eq!(crosses(&panel), 1);
 }
 
 fn sample_crop_of(height: u32) -> Crop {
@@ -873,31 +894,198 @@ fn sample_crop_of(height: u32) -> Crop {
 #[test]
 fn the_placeholder_turns_into_a_follow_up() {
     let mut panel = api_chat();
-    assert_eq!(view::placeholder(chat(&panel)), "Message OpenCircle AI…");
+    assert_eq!(view::placeholder(chat(&panel)), "Ask about this");
     ask(&mut panel, "Hi");
     answer(&mut panel, "Hello");
-    assert_eq!(view::placeholder(chat(&panel)), "Ask a follow-up…");
+    assert_eq!(view::placeholder(chat(&panel)), "Ask a follow-up");
 }
 
-/// The drawer opens from the logo on History, switches to Settings, closes.
+/// A flat picture of `colour`, `width` x `height`.
+fn flat(width: u32, height: u32, colour: [u8; 4]) -> Crop {
+    Crop {
+        width,
+        height,
+        rgba: colour.repeat((width * height) as usize),
+    }
+}
+
+fn added(panel: &mut AiChat, colour: [u8; 4]) {
+    let picture = Picture::new(&flat(96, 64, colour), 2048).unwrap();
+    let _ = panel.update(Msg::Pictures(0, Ok(vec![picture])));
+}
+
+/// L-02: added pictures show in the composer with a remove button, go with
+/// the question after the screen's, and go again when it is asked again.
 #[test]
-fn the_drawer_opens_on_history_and_shows_the_chat_settings() {
+fn l02_added_pictures_go_with_the_question() {
+    let x = Icon::Close.glyph().to_string();
+    let crosses = |p: &AiChat| {
+        let texts = crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+        texts.iter().filter(|t| **t == x).count()
+    };
+    let mut panel = api_chat();
+    added(&mut panel, [200, 80, 30, 255]);
+    added(&mut panel, [30, 80, 200, 255]);
+    assert_eq!(crosses(&panel), 3, "the header's and one per picture");
+    assert!(chat(&panel).turns.is_empty(), "nothing is sent by adding");
+    let _ = panel.update(Msg::RemovePicture(0));
+    assert_eq!(panel.pictures.len(), 1);
+    ask(&mut panel, "What is this?");
+    let turn = &chat(&panel).turns[0];
+    assert_eq!((turn.screen, turn.pictures.len()), (true, 1));
+    assert!(panel.pictures.is_empty(), "they left the composer");
+    answer(&mut panel, "A square");
+    added(&mut panel, [1, 2, 3, 255]); // a draft for the next question
+    let _ = panel.update(Msg::Regenerate);
+    assert_eq!(chat(&panel).turns[0].pictures.len(), 1, "its own picture");
+    assert_eq!(panel.pictures.len(), 1, "the draft stays");
+}
+
+#[test]
+fn l02_a_message_carries_the_screen_then_the_pictures() {
+    let picture = Picture::new(&flat(4000, 2000, [9, 9, 9, 255]), 2048).unwrap();
+    let read = ::image::load_from_memory(&picture.bytes).unwrap();
+    assert_eq!((read.width(), read.height()), (2048, 1024), "fitted");
+    let mut chat = Chat::default();
+    let sent = chat
+        .ask_with("Which?", b"png", std::slice::from_ref(&picture))
+        .unwrap();
+    let images = &sent.last().unwrap().images;
+    assert_eq!(images.len(), 2);
+    assert_eq!(
+        (&images[0][..], &images[1][..]),
+        (&b"png"[..], &picture.bytes[..])
+    );
+    // Screen off: the pictures alone, and History notes there was one (text only)
+    let mut chat = Chat::default();
+    let sent = chat.ask_with("Which?", &[], &[picture]).unwrap();
+    assert_eq!(sent.last().unwrap().images.len(), 1);
+    assert!(chat.saved().turns[0].screen);
+}
+
+/// L-02: files held over the chat show the drop zone; the browser hand-off
+/// carries no pictures, so it offers none.
+#[test]
+fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let mut panel = api_chat();
+    let plus = Icon::Plus.glyph().to_string();
+    let pluses = |t: &[String]| t.iter().filter(|t| **t == plus).count();
+    assert_eq!(pluses(&texts(&panel)), 2, "New chat and Add pictures");
+    let _ = panel.update(Msg::FileHovered("notes.txt".into()));
+    assert!(panel.held_files.is_empty(), "not a picture");
+    for name in ["a.PNG", "b.jpg", "c.webp"] {
+        let _ = panel.update(Msg::FileHovered(name.into()));
+    }
+    let t = texts(&panel);
+    assert!(t.iter().any(|t| t == "Drop to add 3 pictures"), "{t:?}");
+    let _ = panel.update(Msg::FilesLeft);
+    assert!(!texts(&panel).iter().any(|t| t.starts_with("Drop to add")));
+
+    let mut panel = panel_in(State::ask(Chat::default()));
+    let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
+    assert_eq!(pluses(&texts(&panel)), 1, "New chat only");
+    added(&mut panel, [0, 0, 0, 255]);
+    let _ = panel.update(Msg::FileHovered("a.png".into()));
+    assert!(panel.pictures.is_empty() && panel.held_files.is_empty());
+}
+
+/// A page can title itself after another site: the chip's tooltip still names
+/// the host the link goes to, and hidden direction characters are dropped.
+#[test]
+fn a_source_titled_like_another_site_still_shows_its_host() {
+    use crate::shared::kit::tooltip::TIPS;
+    let mut panel = api_chat();
+    ask(&mut panel, "Is my bank open?");
+    let hit = crate::features::ask_ai::web::Hit {
+        title: "yourbank.com\u{202E}\u{0007}".into(),
+        url: "https://evil.example/login".into(),
+        snippet: String::new(),
+    };
+    let _ = panel.update(Msg::Web(crate::features::ask_ai::web::Web::Sources(vec![
+        hit,
+    ])));
+    answer(&mut panel, "Yes.");
+    TIPS.with(|t| t.borrow_mut().clear());
+    let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
+    assert!(texts.iter().any(|t| t == "yourbank.com"), "{texts:?}");
+    TIPS.with(|t| assert!(t.borrow().iter().any(|t| t == "evil.example")));
+}
+
+/// L-02: only as many files are opened as there are places for, however many are
+/// pasted or dropped (a drop sends one event a file).
+#[test]
+fn l02_no_more_files_are_opened_than_the_free_places() {
+    let dir = crate::shared::paths::test_dir("chat-picture-count");
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("a.png");
+    crate::shared::picture::write_png(&real, 1, 1, &[0; 4]).unwrap();
+    // (the third would fail if it were opened)
+    let files = [real.clone(), real, dir.join("missing.png")];
+    assert_eq!(fit_files(&files, 2, 2048).unwrap().len(), 2);
+    let mut panel = api_chat();
+    added(&mut panel, [0, 0, 0, 255]);
+    for _ in 0..200 {
+        let _ = panel.update(Msg::FileDropped("photo.jpg".into()));
+    }
+    assert_eq!(panel.reading, MAX_PICTURES - 1);
+    let _ = panel.update(Msg::Pictures(MAX_PICTURES - 1, Ok(Vec::new())));
+    assert_eq!(panel.reading, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const TABLE: &str = "| Item | Qty | Total |\n|---|---|---|\n| Desk lamp | 4 | 180.00 |\n\
+    | Monitor arm | 2 | 150.00 |\n| =cmd | 10 | 60.00 |\n";
+
+/// R-22: a table in an answer has "Open in Excel" and "Copy table" once the
+/// answer is whole; "Table to Excel" sends the picture only when pressed, and
+/// the browser hand-off doesn't offer it.
+#[test]
+fn r22_a_table_can_be_opened_or_copied() {
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let mut panel = api_chat();
+    assert!(texts(&panel).iter().any(|t| t == "Table to Excel"));
+    let _ = panel.update(Msg::IncludeScreen);
+    assert!(chat(&panel).turns.is_empty(), "nothing by itself");
+    let card = PRESETS
+        .iter()
+        .position(|p| p.label == S::pre_table)
+        .unwrap();
+    let _ = panel.update(Msg::Preset(card));
+    assert_eq!(panel.include(), Some(true));
+    assert!(chat(&panel).turns[0].screen && panel.sheet_next);
+    let _ = panel.update(Msg::Delta(TABLE.into()));
+    assert!(
+        !texts(&panel).iter().any(|t| t == "Open in Excel"),
+        "still coming"
+    );
+    let _ = panel.update(Msg::Answered(Ok(())));
+    assert!(!panel.sheet_next, "used once");
+    let t = texts(&panel);
+    for want in ["Desk lamp", "180.00", "Open in Excel", "Copy table"] {
+        assert!(t.iter().any(|t| t == want), "{want}: {t:?}");
+    }
+    assert_eq!(panel.tables[0][0][3], ["=cmd", "10", "60.00"]);
+    // a typed question later never opens a sheet by itself
+    ask(&mut panel, "And the total?");
+    assert!(!panel.sheet_next);
+
+    let mut panel = panel_in(State::ask(Chat::default()));
+    let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
+    assert!(!texts(&panel).iter().any(|t| t == "Table to Excel"));
+}
+
+/// The logo (and the model button) open the settings drawer, and close it.
+#[test]
+fn the_drawer_shows_the_chat_settings() {
     let mut panel = api_chat();
     let _ = panel.update(Msg::Card(Event::Menu));
-    assert_eq!(panel.drawer, Some(Tab::History));
+    assert!(panel.drawer);
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
     for want in [
         "Workspace",
-        "Search chats…",
-        "+ New",
-        "Local on this PC",
-        "Clear all",
-    ] {
-        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
-    }
-    let _ = panel.update(Msg::Drawer(Some(Tab::Settings)));
-    let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
-    for want in [
         "AI chat stays open",
         "After a follow-up",
         "Always",
@@ -906,72 +1094,75 @@ fn the_drawer_opens_on_history_and_shows_the_chat_settings() {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
     let _ = panel.update(Msg::Card(Event::Menu));
-    assert_eq!(panel.drawer, None, "the logo again closes it");
+    assert!(!panel.drawer, "the logo again closes it");
 }
 
-/// History's cards: star + title, "time ago · size", Del; the open chat
-/// selected; the search's no-match line; a star at once on its card.
+/// History takes the card's place: search, rows by day with their questions,
+/// delete on the row under the cursor, a star at once, the no-match line.
 #[test]
-fn history_cards_show_star_time_size_and_filter() {
+fn history_rows_show_day_time_and_questions_and_filter() {
     let now = chats::now();
-    let entry = |id: &str, title: &str, ago: u64, star, crop| chats::Entry {
+    let entry = |id: &str, title: &str, ago: u64, questions| chats::Entry {
         id: id.into(),
         title: title.into(),
         updated: now - ago,
-        star,
-        crop,
+        star: false,
+        questions,
     };
     let mut panel = api_chat();
-    let _ = panel.update(Msg::Drawer(Some(Tab::History)));
+    let _ = panel.update(Msg::History);
     let _ = panel.update(Msg::Listed(vec![
-        entry(
-            "1-0",
-            "Windows 11 DWM glass flicker",
-            5,
-            true,
-            Some((420, 260)),
-        ),
-        entry("2-0", "Extract table", 18 * 60, false, None),
+        entry("1-0", "Which item costs the most?", 0, 2),
+        entry("2-0", "Extract table", 40 * 86_400, 1),
     ]));
-    let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let t = texts(&panel);
     for want in [
-        "Windows 11 DWM glass flicker",
-        "Just now",
-        "420×260 px",
-        "18m ago",
-        "Del",
+        "Search your chats",
+        "Today",
+        "Which item costs the most?",
+        "Older",
+        "Kept on this PC, text only",
+        "Clear all",
     ] {
-        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
+        assert!(t.iter().any(|t| t == want), "{want}: {t:?}");
     }
-    assert_eq!(texts.iter().filter(|t| *t == "Del").count(), 2);
+    assert!(t.iter().any(|t| t.ends_with(", 2 questions")), "{t:?}");
+    assert!(t.iter().any(|t| t.ends_with(", 1 question")), "{t:?}");
+    let trash = Icon::Trash.glyph().to_string();
+    assert!(!t.contains(&trash), "no delete until a row is pointed at");
+    let _ = panel.update(Msg::HoverRow(Some("2-0".into())));
+    assert_eq!(texts(&panel).iter().filter(|t| **t == trash).count(), 1);
     let _ = panel.update(Msg::Star("2-0".into(), true));
     assert!(panel.listed[1].star, "starred at once");
     let _ = panel.update(Msg::Find("zzz".into()));
     assert_eq!(panel.find, "zzz");
     let _ = panel.update(Msg::Listed(Vec::new()));
-    let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
-    assert!(
-        texts.iter().any(|t| t == "No matching conversations"),
-        "{texts:?}"
-    );
+    let t = texts(&panel);
+    assert!(t.iter().any(|t| t == "No matching conversations"), "{t:?}");
+    let _ = panel.update(Msg::History);
+    assert!(!panel.history, "History again: back to the chat");
 }
 
 #[test]
-fn history_says_how_long_ago() {
+fn history_groups_chats_by_local_day() {
+    use view::Group;
     let day = 24 * 3600;
-    let now = 100 * day;
-    assert_eq!(view::ago(now - 10, now), "Just now");
-    assert_eq!(view::ago(now - 18 * 60, now), "18m ago");
-    assert_eq!(view::ago(now - 3 * 3600, now), "3h ago");
-    assert_eq!(view::ago(now - day - 5, now), "Yesterday");
+    let now = 100 * day + 3600; // 01:00 on a Saturday (UTC)
+    let at = |then, offset| view::when(then, now, offset);
+    assert_eq!(at(now - 60, 0), (Group::Today, "00:59".into()));
+    assert_eq!(at(now - 2 * 3600, 0), (Group::Yesterday, "23:00".into()));
+    // the same moment is still today two hours east of Greenwich
+    assert_eq!(at(now - 2 * 3600, 2 * 3600), (Group::Today, "01:00".into()));
+    assert_eq!(at(now - 3 * day, 0), (Group::Week, "Wednesday".into()));
+    let old = now - 30 * day;
+    assert_eq!(at(old, 0), (Group::Older, crate::shared::log::date(old)));
+    assert_eq!(view::utc_offset("03-00-00", 100 * day), 3 * 3600);
+    assert_eq!(view::utc_offset("22-00-00", 100 * day + 3600), -3 * 3600);
     assert_eq!(
-        view::ago(now - 3 * day, now),
-        crate::shared::log::date(now - 3 * day)
-    );
-    assert_eq!(
-        view::ago(now + 5, now),
-        "Just now",
-        "a clock that went back"
+        view::utc_offset("01-00-00", 100 * day + 13 * 3600),
+        12 * 3600
     );
 }
 
@@ -1059,8 +1250,9 @@ fn answered_chats_are_saved_as_text_only_and_off_writes_nothing() {
         })
         .expect("saved on its thread");
     assert_eq!(saved.title, "What is this?");
-    assert_eq!(saved.crop, Some((240, 120)), "the crop's size, as text");
+    assert_eq!(saved.questions, 1);
     let back = chats::load(&db, &saved.id).unwrap();
+    assert_eq!(back.crop, Some((240, 120)), "the crop's size, as text");
     assert!(back.turns[0].screen && back.turns[0].answer == "A cat");
     let mut bytes = std::fs::read(&db).unwrap();
     bytes.extend(std::fs::read(db.with_extension("db-wal")).unwrap_or_default());
@@ -1127,8 +1319,10 @@ fn the_copy_under_the_user_s_message_copies_it() {
         unreachable!()
     };
     chat.ask("who is this?", &[]);
+    let _ = panel.update(Msg::HoverTurn(Some(0)));
     let texts = shot::texts_at(panel.view(at(SCREEN), SCREEN, false), SCREEN);
-    let copy = texts.iter().find(|(_, t)| t == "Copy").expect("a Copy");
+    let glyph = Icon::Copy.glyph().to_string();
+    let copy = texts.iter().find(|(_, t)| *t == glyph).expect("a Copy");
     let msgs = shot::click(
         panel.view(at(SCREEN), SCREEN, false),
         SCREEN,

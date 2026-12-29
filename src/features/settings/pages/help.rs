@@ -32,7 +32,7 @@ pub struct Task {
 }
 
 /// Most wanted first.
-pub const TASKS: [Task; 5] = [
+pub const TASKS: [Task; 6] = [
     Task {
         glyph: Icon::CircleArrowOut,
         title: S::hs_t,
@@ -52,6 +52,16 @@ pub const TASKS: [Task; 5] = [
         clip: "snip-long",
         steps: &[S::hp_2, S::hp_3, S::hp_4],
         questions: [(S::hp_q1, S::hp_a1), (S::hp_q2, S::hp_a2)],
+    },
+    Task {
+        glyph: Icon::Table,
+        title: S::hx_t,
+        line: S::hx_d,
+        entry: Entry::Circle,
+        hero: "ai",
+        clip: "ai-chat",
+        steps: &[S::hx_2, S::hx_3, S::hx_4],
+        questions: [(S::hx_q1, S::hx_a1), (S::hx_q2, S::hx_a2)],
     },
     Task {
         glyph: Icon::Translate,
@@ -267,7 +277,8 @@ mod tests {
             assert!(previews::HEROES.iter().any(|h| h.key == t.hero));
         }
         assert_eq!(tasks("mouse wheel"), [1]);
-        assert_eq!(tasks("PDF"), [4]);
+        assert_eq!(tasks("PDF"), [5]);
+        assert_eq!(tasks("excel table"), [2]);
         assert!(tasks("zzz").is_empty());
     }
 }

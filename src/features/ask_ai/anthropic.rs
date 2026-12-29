@@ -117,8 +117,8 @@ pub(crate) fn build_request(
         }
         turns.push({
             let mut content = Vec::new();
-            // Image first, then text.
-            if let Some(png) = &m.image_png {
+            // Images first, then text.
+            for png in &m.images {
                 content.push(json!({"type": "image", "source": {"type": "base64", "media_type": image_mime(png), "data": png_b64(png)}}));
             }
             if !m.text.is_empty() {

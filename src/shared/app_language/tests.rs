@@ -159,6 +159,45 @@ fn l01_the_four_new_languages_are_app_languages() {
     set(Lang::En);
 }
 
+/// L-14: Korean and Bangla are app languages: picked, written left to right,
+/// listed in their own names, with one and many counts.
+#[test]
+fn l14_korean_and_bangla_are_app_languages() {
+    let g = |picked: &str| crate::shared::config::GeneralConfig {
+        language: picked.into(),
+        ..Default::default()
+    };
+    let forms = [
+        S::win_pill_one,
+        S::win_pill_two,
+        S::win_pill_few,
+        S::win_pill_many,
+    ];
+    for (tag, lang, name) in [("ko-KR", Lang::Ko, "한국어"), ("bn-BD", Lang::Bn, "বাংলা")]
+    {
+        assert_eq!(Lang::of(tag), Some(lang));
+        assert_eq!(of_config(&g(lang.code())), lang);
+        assert_eq!(lang.endonym(), name);
+        assert!(!lang.rtl());
+        assert!(CHOICES.contains(&Choice(lang.code())));
+        set(lang);
+        assert!(count(3, forms).contains('3'), "{}", count(3, forms));
+        assert!(count(1, forms).contains('1'));
+        assert_eq!(file_size(2_621_440), "2.5 MB");
+        assert_eq!(
+            crate::shared::config::Config::parse(&format!(
+                "[general]\napp_language = \"{}\"\n",
+                lang.code()
+            ))
+            .0
+            .general
+            .app_language,
+            lang.code()
+        );
+    }
+    set(Lang::En);
+}
+
 /// L-01: search ignores case and accents in every language.
 #[test]
 fn l01_folding_ignores_accents() {
@@ -665,7 +704,8 @@ const UNCONVERTED: &[&str] = &[
 ];
 
 /// Every character the table's strings use has a glyph in the bundled fonts
-/// (Noto Sans Arabic for the Arabic, Inter for the Latin, the accents and signs): a
+/// (Noto Sans Arabic, KR and Bengali for their scripts, Inter for the Latin, the
+/// accents and signs): a
 /// missing one would fall to whatever face the OS has, unjoined or boxed.
 #[test]
 fn every_character_of_the_table_has_a_bundled_glyph() {
@@ -676,12 +716,19 @@ fn every_character_of_the_table_has_a_bundled_glyph() {
     .unwrap();
     let inter =
         ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/Inter.ttf"), 0).unwrap();
+    let kr =
+        ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/NotoSansKR.ttf"), 0).unwrap();
+    let bengali = ttf_parser::Face::parse(
+        include_bytes!("../../../assets/fonts/NotoSansBengali.ttf"),
+        0,
+    )
+    .unwrap();
     let mut missing = std::collections::BTreeSet::new();
     for text in TABLE.iter().flatten() {
         for c in text.chars() {
             let control = matches!(c, '\u{200F}' | '\u{2066}'..='\u{2069}') || c == '\n';
             let has = |f: &ttf_parser::Face| f.glyph_index(c).is_some();
-            if !control && !has(&noto) && !has(&inter) {
+            if !control && ![&noto, &inter, &kr, &bengali].into_iter().any(has) {
                 missing.insert(c);
             }
         }
@@ -704,11 +751,17 @@ fn the_language_names_the_pickers_show_are_covered_or_listed() {
     .unwrap();
     let inter =
         ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/Inter.ttf"), 0).unwrap();
+    let kr =
+        ttf_parser::Face::parse(include_bytes!("../../../assets/fonts/NotoSansKR.ttf"), 0).unwrap();
+    let bengali = ttf_parser::Face::parse(
+        include_bytes!("../../../assets/fonts/NotoSansBengali.ttf"),
+        0,
+    )
+    .unwrap();
     let covered = |s: &str| {
         s.chars().all(|c| {
             matches!(c, '\u{200F}' | '\u{2066}'..='\u{2069}')
-                || noto.glyph_index(c).is_some()
-                || inter.glyph_index(c).is_some()
+                || ([&noto, &inter, &kr, &bengali].iter()).any(|f| f.glyph_index(c).is_some())
         })
     };
     let mut uncovered = Vec::new();
@@ -719,7 +772,8 @@ fn the_language_names_the_pickers_show_are_covered_or_listed() {
         }
     }
     uncovered.sort_unstable();
-    // Latin and Arabic-script names (Urdu, Persian included) are bundled; these
+    // Latin, Arabic-script (Urdu, Persian included), Korean and Bangla names are
+    // bundled; these
     // draw from the system's own fonts until a face is bundled for them
     assert_eq!(
         uncovered, UNCOVERED,
@@ -737,9 +791,7 @@ fn language_name_in(code: &str, lang: Lang) -> &'static str {
 }
 
 /// Languages whose native name the bundled fonts don't cover (see above).
-const UNCOVERED: &[&str] = &[
-    "he", "hi", "ja", "ko", "ru", "th", "uk", "vi", "zh", "zh-Hant",
-];
+const UNCOVERED: &[&str] = &["he", "hi", "ja", "ru", "th", "uk", "vi", "zh", "zh-Hant"];
 
 /// L-01: a config written by 1.0.0 (no App language) follows the language picked
 /// at setup after the upgrade; an explicit App language stays.
@@ -783,9 +835,10 @@ fn l01_the_os_tag_gives_the_app_language() {
 #[test]
 fn l01_key_names_and_line_breaks_match_english() {
     let shape = |s: &str| {
-        // (Arabic glues "and" onto a Latin key name: its letters split words too)
-        let arabic = |c| ('\u{600}'..='\u{6FF}').contains(&c);
-        let words: Vec<&str> = s.split(|c: char| !c.is_alphabetic() || arabic(c)).collect();
+        // (Arabic glues "and", Korean its particles, onto a Latin key name:
+        // their letters split words too, and so do Bengali's)
+        let glued = |c| matches!(c, '\u{600}'..='\u{6FF}' | '\u{980}'..='\u{9FF}' | '\u{AC00}'..='\u{D7A3}');
+        let words: Vec<&str> = s.split(|c: char| !c.is_alphabetic() || glued(c)).collect();
         let keys = ["Ctrl", "Shift", "Alt", "Esc", "PaddleOCR"]
             .map(|k| words.iter().filter(|w| **w == k).count());
         let named: Vec<&str> = (s.match_indices('{'))

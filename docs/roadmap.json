@@ -747,12 +747,12 @@
         {
           "id": "L-02",
           "title": "Paste or drop an image into the AI chat (#203). Paste and drop already work through arboard + iced; Wayland has no drop",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "L-14",
           "title": "More languages (OpenCircle #172; owner yes, 2026-12-28): Bangla as a translate language; Korean and Bangla for the app's own menus",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-08",
@@ -767,7 +767,7 @@
         {
           "id": "S-10",
           "title": "Final AI chat widget and AI features (owner, 2026-12-28); design approved by the owner, 2026-12-28",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "R-21",
@@ -777,7 +777,7 @@
         {
           "id": "R-22",
           "title": "Table to Excel (owner yes, 2026-12-28; was idea X-03): a circled table opens as a sheet or is copied",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-11",
