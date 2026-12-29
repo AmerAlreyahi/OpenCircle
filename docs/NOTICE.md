@@ -22,6 +22,8 @@ Downloaded on first use, under their own licences. Settings > About > Credits op
 | OpenRouter mark (from Simple Icons) | OpenRouter; Simple Icons contributors | CC0-1.0 (the file; the mark is OpenRouter's) |
 | Inter font | Rasmus Andersson | OFL-1.1 |
 | Noto Sans Arabic | Google | OFL-1.1 |
+| Noto Sans KR | Google, Adobe | OFL-1.1 |
+| Noto Sans Bengali | Google | OFL-1.1 |
 | JetBrains Mono | JetBrains | OFL-1.1 |
 | HDR screen capture code | Piik, TNTcraft and Piik contributors | MIT |
 
@@ -213,9 +215,11 @@ distributable code.
 
 ## Bundled fonts
 
-Inter by Rasmus Andersson, Noto Sans Arabic by Google and JetBrains Mono by
-JetBrains, all under the SIL Open Font License 1.1 (assets/fonts/OFL-Inter.txt,
-OFL-NotoSansArabic.txt, OFL-JetBrainsMono.txt), subset. Lucide icons (ISC,
+Inter by Rasmus Andersson, Noto Sans Arabic and Noto Sans Bengali by Google,
+Noto Sans KR by Google and Adobe, and JetBrains Mono by JetBrains, all under
+the SIL Open Font License 1.1 (assets/fonts/OFL-Inter.txt,
+OFL-NotoSansArabic.txt, OFL-NotoSansBengali.txt, OFL-NotoSansKR.txt,
+OFL-JetBrainsMono.txt), subset. Lucide icons (ISC,
 assets/lucide/LICENSE), subset.
 
 ## Renderer

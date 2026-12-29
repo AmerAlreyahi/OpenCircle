@@ -124,7 +124,7 @@ impl Config {
                 d.general.app_language,
                 &mut w,
                 |s: &String| match s.as_str() {
-                    "" | "en" | "ar" | "es" | "fr" | "de" | "pt" => Ok(()),
+                    "" | "en" | "ar" | "es" | "fr" | "de" | "pt" | "ko" | "bn" => Ok(()),
                     _ => Err("expected \"en\", \"ar\", \"es\", \"fr\", \"de\" or \"pt\"".into()),
                 },
             );

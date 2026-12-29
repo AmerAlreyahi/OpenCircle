@@ -3430,7 +3430,9 @@ fn the_app_language_switches_live_both_ways() {
             "Español",
             "Français",
             "Deutsch",
-            "Português"
+            "Português",
+            "한국어",
+            "বাংলা"
         ]
     );
     assert!(shot::texts(view(&s)).iter().any(|t| t == "App language"));
@@ -7929,7 +7931,7 @@ fn r17s_video_tab_shows_resolution_fps_quality_and_search_finds_them() {
     }
 }
 
-/// L-01: Settings > General as drawn in each new language, in Sapphire.
+/// L-01, L-14: Settings > General as drawn in each new language, in Sapphire.
 #[test]
 fn l01_settings_general_matches_its_golden_images_in_the_new_languages() {
     use crate::shared::app_language::{self, Lang};
@@ -7937,7 +7939,7 @@ fn l01_settings_general_matches_its_golden_images_in_the_new_languages() {
     use crate::shared::kit::themes::{self, SAPPHIRE};
     let mut failed = Vec::new();
     themes::set(&SAPPHIRE);
-    for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt] {
+    for lang in [Lang::Es, Lang::Fr, Lang::De, Lang::Pt, Lang::Ko, Lang::Bn] {
         let (mut s, _) = state(None);
         let choice = crate::shared::app_language::Choice(lang.code());
         update(&mut s, Message::AppLanguage(choice));
@@ -8070,7 +8072,7 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
     };
     let mut scrolled_pages = 0;
     at_small_sizes(
-        &["en", "ar", "es", "fr", "de", "pt"],
+        &["en", "ar", "es", "fr", "de", "pt", "ko", "bn"],
         3,
         |s, _, size, at| {
             let mut r = shot::renderer();

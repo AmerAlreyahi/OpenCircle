@@ -808,7 +808,7 @@ mod tests {
         assert!(p.picks().is_empty() && !p.is_open(), "closed: nothing");
         p.update(Msg::Open(Side::Target));
         // Suggested (no picks yet): the current one, English; then A–Z
-        assert_eq!(p.picks()[..4], ["ar", "en", "ar", "zh"]);
+        assert_eq!(p.picks()[..4], ["ar", "en", "ar", "bn"]);
         assert_eq!(p.items()[0], Item::Group(S::pk_suggested));
         assert_eq!(
             p.items()[1],

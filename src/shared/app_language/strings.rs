@@ -1,5 +1,5 @@
 //! THE string table: every word the app shows, in English (the source),
-//! Arabic, Spanish, French, German and Portuguese (Brazil). One entry per
+//! Arabic, Spanish, French, German, Portuguese (Brazil), Korean and Bangla. One entry per
 //! string, the languages in `Lang`'s order:
 //!
 //!     key: "English"
@@ -7,7 +7,9 @@
 //!         | "Spanish"
 //!         | "French"
 //!         | "German"
-//!         | "Portuguese";
+//!         | "Portuguese"
+//!         | "Korean"
+//!         | "Bangla";
 //!
 //! To correct a wording, change its text here (nothing else). `{}` is a value
 //! filled in at run time (`app_language::fmt`). Keep the keys: code names them.
@@ -15,20 +17,22 @@
 //! in Latin (ARABIC_UI_SPEC.md §6). Seeded from the approved design table
 //! (ARABIC_STRINGS.md, 2026-11-11). The other four: `strings-translated-1.0.1.json`
 //! (2026-12-22), Brazilian Portuguese, product and technical names in Latin.
+//! Korean (polite style) and Bangla (Bangladesh, formal "আপনি"): Western digits,
+//! product and technical names in Latin; not yet checked by a native reader.
 
 /// Builds `S` (one key per entry) and the table (one string per `Lang` per
 /// key; every Arabic string led by a right-to-left mark). A key without all
-/// six does not compile.
+/// eight does not compile.
 macro_rules! strings {
-    ($($key:ident: $en:literal | $ar:literal | $es:literal | $fr:literal | $de:literal | $pt:literal;)*) => {
+    ($($key:ident: $en:literal | $ar:literal | $es:literal | $fr:literal | $de:literal | $pt:literal | $ko:literal | $bn:literal;)*) => {
         /// A string of the table (`app_language::tr`).
         #[allow(non_camel_case_types)]
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         #[repr(u16)]
         pub enum S { $($key),* }
 
-        pub(super) const TABLE: &[[&str; 6]] =
-            &[$([$en, concat!("\u{200F}", $ar), $es, $fr, $de, $pt]),*];
+        pub(super) const TABLE: &[[&str; 8]] =
+            &[$([$en, concat!("\u{200F}", $ar), $es, $fr, $de, $pt, $ko, $bn]),*];
 
         /// Every key's name, in table order (the tests).
         #[cfg(test)]
@@ -42,63 +46,85 @@ strings! {
         | "Notificaciones"
         | "Notifications"
         | "Mitteilungen"
-        | "Notificações";
+        | "Notificações"
+        | "알림"
+        | "বিজ্ঞপ্তি";
     no_clear: "Clear all"
         | "مسح الكل"
         | "Borrar todo"
         | "Tout effacer"
         | "Alle löschen"
-        | "Limpar tudo";
-    no_where: "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}";
+        | "Limpar tudo"
+        | "모두 지우기"
+        | "সব মুছুন";
+    no_where: "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}" | "{} · {}";
     no_none: "All caught up"
         | "لا جديد"
         | "Todo al día"
         | "Rien de nouveau"
         | "Alles erledigt"
-        | "Tudo em dia";
+        | "Tudo em dia"
+        | "모두 확인했습니다"
+        | "সব দেখা হয়ে গেছে";
     no_none_d: "Updates, downloads and saved files show here"
         | "تظهر هنا التحديثات والتنزيلات والملفات المحفوظة"
         | "Aquí aparecen actualizaciones, descargas y archivos guardados"
         | "Les mises à jour, téléchargements et fichiers enregistrés s’affichent ici"
         | "Hier erscheinen Updates, Downloads und gespeicherte Dateien"
-        | "Atualizações, downloads e arquivos salvos aparecem aqui";
+        | "Atualizações, downloads e arquivos salvos aparecem aqui"
+        | "업데이트, 다운로드, 저장한 파일이 여기에 표시됩니다"
+        | "আপডেট, ডাউনলোড ও সেভ করা ফাইল এখানে দেখা যাবে";
     no_picture: "Picture saved"
         | "حُفظت الصورة"
         | "Imagen guardada"
         | "Image enregistrée"
         | "Bild gespeichert"
-        | "Imagem salva";
+        | "Imagem salva"
+        | "사진 저장됨"
+        | "ছবি সেভ হয়েছে";
     no_video: "Video saved"
         | "حُفظ الفيديو"
         | "Vídeo guardado"
         | "Vidéo enregistrée"
         | "Video gespeichert"
-        | "Vídeo salvo";
+        | "Vídeo salvo"
+        | "동영상 저장됨"
+        | "ভিডিও সেভ হয়েছে";
     no_audio: "Audio saved"
         | "حُفظ الصوت"
         | "Audio guardado"
         | "Audio enregistré"
         | "Audio gespeichert"
-        | "Áudio salvo";
+        | "Áudio salvo"
+        | "오디오 저장됨"
+        | "অডিও সেভ হয়েছে";
     no_file: "File saved"
         | "حُفظ الملف"
         | "Archivo guardado"
         | "Fichier enregistré"
         | "Datei gespeichert"
-        | "Arquivo salvo";
+        | "Arquivo salvo"
+        | "파일 저장됨"
+        | "ফাইল সেভ হয়েছে";
     no_loading: "Downloading {}"
         | "جارٍ تنزيل {}"
         | "Descargando {}"
         | "Téléchargement de {}"
         | "{} wird geladen"
-        | "Baixando {}";
+        | "Baixando {}"
+        | "{} 다운로드 중"
+        | "{} ডাউনলোড হচ্ছে";
     no_updating: "Updating languages"
         | "جارٍ تحديث اللغات"
         | "Actualizando idiomas"
         | "Mise à jour des langues"
         | "Sprachen werden aktualisiert"
-        | "Atualizando idiomas";
+        | "Atualizando idiomas"
+        | "언어 업데이트 중"
+        | "ভাষা আপডেট হচ্ছে";
     no_share: "{} %"
+        | "{} %"
+        | "{} %"
         | "{} %"
         | "{} %"
         | "{} %"
@@ -109,266 +135,356 @@ strings! {
         | "Mostrar el botón rápido"
         | "Afficher le bouton rapide"
         | "Schnelltaste anzeigen"
-        | "Mostrar o botão rápido";
+        | "Mostrar o botão rápido"
+        | "빠른 버튼 표시"
+        | "দ্রুত বোতাম দেখান";
     ap_t_theme_d: "Light, dark and colours"
         | "فاتح وداكن وألوان"
         | "Claro, oscuro y colores"
         | "Clair, sombre et couleurs"
         | "Hell, dunkel und Farben"
-        | "Claro, escuro e cores";
+        | "Claro, escuro e cores"
+        | "밝게, 어둡게, 색상"
+        | "লাইট, ডার্ক ও রং";
     ap_t_border_d: "The glow while it is open"
         | "التوهج أثناء فتحه"
         | "El brillo mientras está abierto"
         | "La lueur quand il est ouvert"
         | "Das Leuchten, solange es offen ist"
-        | "O brilho enquanto está aberto";
+        | "O brilho enquanto está aberto"
+        | "열려 있는 동안의 빛"
+        | "খোলা থাকাকালীন আভা";
     ap_t_widgets: "Widgets and motion"
         | "الأدوات العائمة والحركة"
         | "Widgets y movimiento"
         | "Widgets et animations"
         | "Widgets und Bewegung"
-        | "Widgets e movimento";
+        | "Widgets e movimento"
+        | "위젯과 움직임"
+        | "উইজেট ও অ্যানিমেশন";
     ap_t_widgets_d: "Size, glass and style"
         | "الحجم والزجاج والنمط"
         | "Tamaño, cristal y estilo"
         | "Taille, verre et style"
         | "Größe, Glas und Stil"
-        | "Tamanho, vidro e estilo";
+        | "Tamanho, vidro e estilo"
+        | "크기, 유리, 스타일"
+        | "আকার, গ্লাস ও স্টাইল";
     sec_floating: "Floating widgets"
         | "الأدوات العائمة"
         | "Widgets flotantes"
         | "Widgets flottants"
         | "Schwebende Widgets"
-        | "Widgets flutuantes";
+        | "Widgets flutuantes"
+        | "플로팅 위젯"
+        | "ভাসমান উইজেট";
     sec_window: "This window"
         | "هذه النافذة"
         | "Esta ventana"
         | "Cette fenêtre"
         | "Dieses Fenster"
-        | "Esta janela";
+        | "Esta janela"
+        | "이 창"
+        | "এই উইন্ডো";
     ai_t_browser_d: "Google AI Mode, no setup"
         | "وضع Google AI، بلا إعداد"
         | "Modo IA de Google, sin configurar"
         | "Mode IA de Google, sans réglage"
         | "Google KI-Modus, ohne Einrichtung"
-        | "Modo IA do Google, sem configurar";
+        | "Modo IA do Google, sem configurar"
+        | "Google AI Mode, 설정 불필요"
+        | "Google AI Mode, সেটআপ লাগে না";
     ai_t_or_d: "Sign in once, many models"
         | "تسجيل دخول واحد ونماذج كثيرة"
         | "Inicia sesión una vez, muchos modelos"
         | "Une connexion, de nombreux modèles"
         | "Einmal anmelden, viele Modelle"
-        | "Entre uma vez, muitos modelos";
+        | "Entre uma vez, muitos modelos"
+        | "한 번 로그인, 다양한 모델"
+        | "একবার সাইন ইন, অনেক মডেল";
     ai_t_own: "Your own key"
         | "مفتاحك الخاص"
         | "Tu propia clave"
         | "Votre propre clé"
         | "Ihr eigener Schlüssel"
-        | "Sua própria chave";
+        | "Sua própria chave"
+        | "내 API 키"
+        | "নিজের কী";
     ai_t_own_d: "OpenAI, Gemini, local"
         | "OpenAI وGemini ومحلي"
         | "OpenAI, Gemini, local"
         | "OpenAI, Gemini, local"
         | "OpenAI, Gemini, lokal"
-        | "OpenAI, Gemini, local";
+        | "OpenAI, Gemini, local"
+        | "OpenAI, Gemini, 로컬"
+        | "OpenAI, Gemini, লোকাল";
     ai_account: "Account"
         | "الحساب"
         | "Cuenta"
         | "Compte"
         | "Konto"
-        | "Conta";
+        | "Conta"
+        | "계정"
+        | "অ্যাকাউন্ট";
     ai_account_d: "Connected. The key is saved on this PC"
         | "متصل. المفتاح محفوظ على هذا الجهاز"
         | "Conectado. La clave está guardada en este equipo"
         | "Connecté. La clé est enregistrée sur ce PC"
         | "Verbunden. Der Schlüssel ist auf diesem PC gespeichert"
-        | "Conectado. A chave está salva neste PC";
+        | "Conectado. A chave está salva neste PC"
+        | "연결됨. 키는 이 PC에 저장됩니다"
+        | "সংযুক্ত। কী এই PC-তে সেভ করা আছে";
     ai_sign_out: "Sign out"
         | "تسجيل الخروج"
         | "Cerrar sesión"
         | "Se déconnecter"
         | "Abmelden"
-        | "Sair";
+        | "Sair"
+        | "로그아웃"
+        | "সাইন আউট";
     ai_zoom_sample: "This is how your answers will look."
         | "هكذا ستظهر الإجابات."
         | "Así se verán las respuestas."
         | "Voici à quoi ressembleront les réponses."
         | "So werden die Antworten aussehen."
-        | "É assim que as respostas vão aparecer.";
+        | "É assim que as respostas vão aparecer."
+        | "답변은 이렇게 표시됩니다."
+        | "আপনার উত্তরগুলো এমন দেখাবে।";
     pv_head: "Your screen stays yours"
         | "شاشتك تبقى لك"
         | "Tu pantalla sigue siendo tuya"
         | "Votre écran reste à vous"
         | "Ihr Bildschirm bleibt Ihrer"
-        | "Sua tela continua sendo sua";
+        | "Sua tela continua sendo sua"
+        | "화면은 오직 내 것"
+        | "আপনার স্ক্রিন আপনারই থাকে";
     pv_line: "Nothing leaves your PC until you choose an action. No telemetry, no analytics, no account."
         | "لا يغادر شيء جهازك حتى تختار إجراءً. لا قياس عن بُعد ولا تحليلات ولا حساب."
         | "Nada sale de tu equipo hasta que eliges una acción. Sin telemetría, sin análisis, sin cuenta."
         | "Rien ne quitte votre PC tant que vous n’avez pas choisi une action. Pas de télémétrie, pas d’analyse, pas de compte."
         | "Nichts verlässt Ihren PC, bis Sie eine Aktion wählen. Keine Telemetrie, keine Analyse, kein Konto."
-        | "Nada sai do seu PC até você escolher uma ação. Sem telemetria, sem análises, sem conta.";
+        | "Nada sai do seu PC até você escolher uma ação. Sem telemetria, sem análises, sem conta."
+        | "작업을 선택하기 전에는 아무것도 PC를 벗어나지 않습니다. 원격 분석, 통계 수집, 계정이 없습니다."
+        | "আপনি কোনো কাজ বেছে না নেওয়া পর্যন্ত PC থেকে কিছুই বাইরে যায় না। কোনো টেলিমেট্রি, অ্যানালিটিক্স বা অ্যাকাউন্ট নেই।";
     pv_detail: "Privacy in detail"
         | "الخصوصية بالتفصيل"
         | "Privacidad en detalle"
         | "La vie privée en détail"
         | "Datenschutz im Detail"
-        | "Privacidade em detalhes";
+        | "Privacidade em detalhes"
+        | "개인정보 자세히 보기"
+        | "গোপনীয়তার বিস্তারিত";
     pv_security: "Security"
         | "الأمان"
         | "Seguridad"
         | "Sécurité"
         | "Sicherheit"
-        | "Segurança";
+        | "Segurança"
+        | "보안"
+        | "নিরাপত্তা";
     pv_never: "Never leaves this PC"
         | "لا يغادر هذا الجهاز أبدًا"
         | "Nunca sale de este equipo"
         | "Ne quitte jamais ce PC"
         | "Verlässt diesen PC nie"
-        | "Nunca sai deste PC";
+        | "Nunca sai deste PC"
+        | "이 PC를 벗어나지 않음"
+        | "কখনো এই PC থেকে বাইরে যায় না";
     pv_n1: "Reading text"
         | "قراءة النص"
         | "Leer texto"
         | "Lire le texte"
         | "Text lesen"
-        | "Ler texto";
+        | "Ler texto"
+        | "텍스트 읽기"
+        | "লেখা পড়া";
     pv_n1d: "From pictures, videos and games"
         | "من الصور والفيديو والألعاب"
         | "De imágenes, vídeos y juegos"
         | "Des images, vidéos et jeux"
         | "Aus Bildern, Videos und Spielen"
-        | "De imagens, vídeos e jogos";
+        | "De imagens, vídeos e jogos"
+        | "사진, 동영상, 게임에서"
+        | "ছবি, ভিডিও ও গেম থেকে";
     pv_n2: "Local translate"
         | "الترجمة المحلية"
         | "Traducción local"
         | "Traduction locale"
         | "Lokales Übersetzen"
-        | "Tradução local";
+        | "Tradução local"
+        | "로컬 번역"
+        | "লোকাল অনুবাদ";
     pv_n2d: "With the languages you downloaded"
         | "باللغات التي نزّلتها"
         | "Con los idiomas que descargaste"
         | "Avec les langues téléchargées"
         | "Mit den geladenen Sprachen"
-        | "Com os idiomas que você baixou";
+        | "Com os idiomas que você baixou"
+        | "다운로드한 언어로"
+        | "আপনার ডাউনলোড করা ভাষা দিয়ে";
     pv_n3: "Captures and recordings"
         | "اللقطات والتسجيلات"
         | "Capturas y grabaciones"
         | "Captures et enregistrements"
         | "Aufnahmen"
-        | "Capturas e gravações";
+        | "Capturas e gravações"
+        | "캡처와 녹화"
+        | "ক্যাপচার ও রেকর্ডিং";
     pv_n3d: "They stay here unless you share them"
         | "تبقى هنا ما لم تشاركها"
         | "Se quedan aquí salvo que las compartas"
         | "Ils restent ici sauf si vous les partagez"
         | "Sie bleiben hier, außer Sie teilen sie"
-        | "Ficam aqui, a menos que você compartilhe";
+        | "Ficam aqui, a menos que você compartilhe"
+        | "공유하지 않으면 PC에 남습니다"
+        | "আপনি শেয়ার না করলে এখানেই থাকে";
     pv_sent: "Sent only when you use it"
         | "يُرسل فقط عند استخدامك"
         | "Se envía solo cuando lo usas"
         | "Envoyé seulement quand vous l’utilisez"
         | "Nur gesendet, wenn Sie es nutzen"
-        | "Enviado só quando você usa";
+        | "Enviado só quando você usa"
+        | "사용할 때만 전송"
+        | "শুধু ব্যবহার করলে পাঠানো হয়";
     pv_s1: "Search"
         | "البحث"
         | "Buscar"
         | "Recherche"
         | "Suche"
-        | "Pesquisa";
+        | "Pesquisa"
+        | "검색"
+        | "সার্চ";
     pv_s1b: "The part you selected, or only its text"
         | "الجزء الذي حددته، أو نصه فقط"
         | "La parte seleccionada, o solo su texto"
         | "La partie sélectionnée, ou seulement son texte"
         | "Der gewählte Teil oder nur sein Text"
-        | "A parte selecionada ou só o texto dela";
+        | "A parte selecionada ou só o texto dela"
+        | "선택한 부분 또는 그 텍스트만"
+        | "আপনার বাছাই করা অংশ, বা শুধু তার লেখা";
     pv_s1c: "Google, in your browser"
         | "Google، في متصفحك"
         | "Google, en tu navegador"
         | "Google, dans votre navigateur"
         | "Google, in Ihrem Browser"
-        | "Google, no seu navegador";
+        | "Google, no seu navegador"
+        | "내 브라우저의 Google"
+        | "আপনার ব্রাউজারে Google";
     pv_s2: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
         | "Preguntar a la IA"
         | "Demander à l’IA"
         | "KI fragen"
-        | "Perguntar à IA";
+        | "Perguntar à IA"
+        | "AI에게 묻기"
+        | "AI-কে জিজ্ঞাসা";
     pv_s2b: "Your question, and the pictures you include"
         | "سؤالك والصور التي ترفقها"
         | "Tu pregunta y las imágenes que incluyas"
         | "Votre question et les images que vous joignez"
         | "Ihre Frage und die Bilder, die Sie beifügen"
-        | "Sua pergunta e as imagens que você incluir";
+        | "Sua pergunta e as imagens que você incluir"
+        | "질문과 함께 넣은 사진"
+        | "আপনার প্রশ্ন ও আপনার যোগ করা ছবি";
     pv_s2c: "Your AI provider, or Google in your browser"
         | "مزوّد الذكاء الاصطناعي لديك، أو Google في متصفحك"
         | "Tu proveedor de IA, o Google en tu navegador"
         | "Votre fournisseur d’IA, ou Google dans votre navigateur"
         | "Ihr KI-Anbieter oder Google im Browser"
-        | "Seu provedor de IA, ou o Google no navegador";
+        | "Seu provedor de IA, ou o Google no navegador"
+        | "내 AI 제공업체 또는 브라우저의 Google"
+        | "আপনার AI প্রোভাইডার, বা ব্রাউজারে Google";
     pv_s3: "AI web search"
         | "بحث الذكاء الاصطناعي في الويب"
         | "Búsqueda web de la IA"
         | "Recherche web de l’IA"
         | "KI-Websuche"
-        | "Pesquisa na web da IA";
+        | "Pesquisa na web da IA"
+        | "AI 웹 검색"
+        | "AI ওয়েব সার্চ";
     pv_s3b: "The search words, never your screen"
         | "كلمات البحث، وليس شاشتك أبدًا"
         | "Las palabras de búsqueda, nunca tu pantalla"
         | "Les mots recherchés, jamais votre écran"
         | "Die Suchwörter, nie Ihr Bildschirm"
-        | "As palavras pesquisadas, nunca a sua tela";
+        | "As palavras pesquisadas, nunca a sua tela"
+        | "검색어만, 화면은 보내지 않음"
+        | "শুধু সার্চের শব্দ, আপনার স্ক্রিন কখনো নয়";
     pv_s3c: "DuckDuckGo, Wikipedia and the pages it opens"
         | "DuckDuckGo وWikipedia والصفحات التي يفتحها"
         | "DuckDuckGo, Wikipedia y las páginas que abre"
         | "DuckDuckGo, Wikipédia et les pages ouvertes"
         | "DuckDuckGo, Wikipedia und die geöffneten Seiten"
-        | "DuckDuckGo, Wikipedia e as páginas que ela abre";
+        | "DuckDuckGo, Wikipedia e as páginas que ela abre"
+        | "DuckDuckGo, Wikipedia 및 열어 본 페이지"
+        | "DuckDuckGo, Wikipedia ও যেসব পেজ খোলে";
     pv_s4: "Online translate"
         | "الترجمة عبر الإنترنت"
         | "Traducción en línea"
         | "Traduction en ligne"
         | "Online-Übersetzung"
-        | "Tradução online";
+        | "Tradução online"
+        | "온라인 번역"
+        | "অনলাইন অনুবাদ";
     pv_s4b: "The text, never the picture"
         | "النص، وليس الصورة أبدًا"
         | "El texto, nunca la imagen"
         | "Le texte, jamais l’image"
         | "Der Text, nie das Bild"
-        | "O texto, nunca a imagem";
+        | "O texto, nunca a imagem"
+        | "텍스트만, 사진은 보내지 않음"
+        | "শুধু লেখা, ছবি কখনো নয়";
     pv_s4c: "Google, or your AI provider"
         | "Google أو مزوّد الذكاء الاصطناعي لديك"
         | "Google, o tu proveedor de IA"
         | "Google, ou votre fournisseur d’IA"
         | "Google oder Ihr KI-Anbieter"
-        | "Google, ou seu provedor de IA";
+        | "Google, ou seu provedor de IA"
+        | "Google 또는 내 AI 제공업체"
+        | "Google, বা আপনার AI প্রোভাইডার";
     pv_s5: "Downloads"
         | "التنزيلات"
         | "Descargas"
         | "Téléchargements"
         | "Downloads"
-        | "Downloads";
+        | "Downloads"
+        | "다운로드"
+        | "ডাউনলোড";
     pv_s5b: "Nothing of yours. Language files, after you agree"
         | "لا شيء يخصك. ملفات اللغات بعد موافقتك"
         | "Nada tuyo. Archivos de idioma, si aceptas"
         | "Rien de vous. Des fichiers de langue, avec votre accord"
         | "Nichts von Ihnen. Sprachdateien, nach Ihrer Zustimmung"
-        | "Nada seu. Arquivos de idioma, depois que você aceita";
+        | "Nada seu. Arquivos de idioma, depois que você aceita"
+        | "내 데이터는 없음. 동의한 뒤 언어 파일만"
+        | "আপনার কিছুই নয়। আপনি রাজি হলে ভাষার ফাইল";
     pv_s5c: "GitHub and Hugging Face"
         | "GitHub وHugging Face"
         | "GitHub y Hugging Face"
         | "GitHub et Hugging Face"
         | "GitHub und Hugging Face"
-        | "GitHub e Hugging Face";
+        | "GitHub e Hugging Face"
+        | "GitHub 및 Hugging Face"
+        | "GitHub ও Hugging Face";
     pv_s6: "Updates"
         | "التحديثات"
         | "Actualizaciones"
         | "Mises à jour"
         | "Updates"
-        | "Atualizações";
+        | "Atualizações"
+        | "업데이트"
+        | "আপডেট";
     pv_s6b: "Only a version request, while updates are on"
         | "طلب رقم الإصدار فقط، ما دامت التحديثات مفعّلة"
         | "Solo una consulta de versión, con las actualizaciones activas"
         | "Une simple demande de version, si les mises à jour sont activées"
         | "Nur eine Versionsabfrage, solange Updates an sind"
-        | "Só uma consulta de versão, com as atualizações ligadas";
+        | "Só uma consulta de versão, com as atualizações ligadas"
+        | "업데이트가 켜진 동안 버전 확인 요청만"
+        | "আপডেট চালু থাকলে শুধু ভার্সন জানার অনুরোধ";
     pv_s6c: "GitHub"
+        | "GitHub"
+        | "GitHub"
         | "GitHub"
         | "GitHub"
         | "GitHub"
@@ -379,423 +495,565 @@ strings! {
         | "Ayuda"
         | "Aide"
         | "Hilfe"
-        | "Ajuda";
+        | "Ajuda"
+        | "도움말"
+        | "সাহায্য";
     pg_help: "Tell us what you want to do. Works without internet."
         | "أخبرنا بما تريد فعله. تعمل من دون إنترنت."
         | "Dinos qué quieres hacer. Funciona sin internet."
         | "Dites ce que vous voulez faire. Fonctionne sans internet."
         | "Sagen Sie, was Sie tun möchten. Funktioniert ohne Internet."
-        | "Diga o que você quer fazer. Funciona sem internet.";
+        | "Diga o que você quer fazer. Funciona sem internet."
+        | "하려는 일을 알려 주세요. 인터넷 없이 작동합니다."
+        | "কী করতে চান বলুন। ইন্টারনেট ছাড়াই কাজ করে।";
     he_ph: "What do you want to do?"
         | "ماذا تريد أن تفعل؟"
         | "¿Qué quieres hacer?"
         | "Que voulez-vous faire ?"
         | "Was möchten Sie tun?"
-        | "O que você quer fazer?";
+        | "O que você quer fazer?"
+        | "무엇을 하고 싶으세요?"
+        | "আপনি কী করতে চান?";
     he_popular: "Popular"
         | "الأكثر طلبًا"
         | "Lo más usado"
         | "Populaire"
         | "Beliebt"
-        | "Populares";
+        | "Populares"
+        | "자주 찾는 항목"
+        | "জনপ্রিয়";
     he_found: "Settings"
         | "الإعدادات"
         | "Ajustes"
         | "Réglages"
         | "Einstellungen"
-        | "Configurações";
+        | "Configurações"
+        | "설정"
+        | "সেটিংস";
     he_none: "Nothing found. Try another word."
         | "لا توجد نتائج. جرّب كلمة أخرى."
         | "No hay resultados. Prueba con otra palabra."
         | "Aucun résultat. Essayez un autre mot."
         | "Nichts gefunden. Versuchen Sie ein anderes Wort."
-        | "Nada encontrado. Tente outra palavra.";
+        | "Nada encontrado. Tente outra palavra."
+        | "결과가 없습니다. 다른 단어를 입력해 보세요."
+        | "কিছু পাওয়া যায়নি। অন্য শব্দ দিয়ে চেষ্টা করুন।";
     he_keys: "All shortcuts on one page"
         | "كل الاختصارات في صفحة واحدة"
         | "Todos los atajos en una página"
         | "Tous les raccourcis sur une page"
         | "Alle Tastenkürzel auf einer Seite"
-        | "Todos os atalhos em uma página";
+        | "Todos os atalhos em uma página"
+        | "모든 바로 가기 키를 한 페이지에"
+        | "সব শর্টকাট এক পেজে";
     he_watch: "Watch"
         | "شاهد"
         | "Ver"
         | "Regarder"
         | "Ansehen"
-        | "Assistir";
+        | "Assistir"
+        | "영상 보기"
+        | "দেখুন";
     he_try: "Try it now"
         | "جرّبها الآن"
         | "Pruébalo ahora"
         | "Essayer maintenant"
         | "Jetzt ausprobieren"
-        | "Experimente agora";
+        | "Experimente agora"
+        | "지금 해 보기"
+        | "এখনই চেষ্টা করুন";
     he_wrong: "If something goes wrong"
         | "إذا حدث خطأ ما"
         | "Si algo sale mal"
         | "En cas de problème"
         | "Wenn etwas nicht klappt"
-        | "Se algo der errado";
+        | "Se algo der errado"
+        | "문제가 생기면"
+        | "কিছু ভুল হলে";
     he_stuck: "Still stuck?"
         | "ما زلت تواجه مشكلة؟"
         | "¿Sigues con problemas?"
         | "Toujours bloqué ?"
         | "Kommen Sie nicht weiter?"
-        | "Ainda com problemas?";
+        | "Ainda com problemas?"
+        | "해결되지 않았나요?"
+        | "এখনো আটকে আছেন?";
     he_stuck_d: "Tell us what happened. You see everything before it is sent"
         | "أخبرنا بما حدث. سترى كل شيء قبل إرساله"
         | "Cuéntanos qué pasó. Verás todo antes de enviarlo"
         | "Dites-nous ce qui s’est passé. Vous voyez tout avant l’envoi"
         | "Sagen Sie uns, was passiert ist. Sie sehen alles vor dem Senden"
-        | "Conte o que aconteceu. Você vê tudo antes de enviar";
+        | "Conte o que aconteceu. Você vê tudo antes de enviar"
+        | "무슨 일이 있었는지 알려 주세요. 보내기 전에 모든 내용을 확인할 수 있습니다"
+        | "কী হয়েছে আমাদের জানান। পাঠানোর আগে সবকিছু দেখতে পাবেন";
     he_press: "Press {}."
         | "اضغط {}."
         | "Pulsa {}."
         | "Appuyez sur {}."
         | "Drücken Sie {}."
-        | "Pressione {}.";
+        | "Pressione {}."
+        | "{} 키를 누르세요."
+        | "{} চাপুন।";
     he_tray: "Click the OpenCircle icon in the tray and choose it there."
         | "انقر أيقونة OpenCircle في شريط المهام واخترها من هناك."
         | "Haz clic en el icono de OpenCircle en la bandeja y elígelo allí."
         | "Cliquez sur l’icône OpenCircle dans la zone de notification et choisissez-la."
         | "Klicken Sie auf das OpenCircle-Symbol im Infobereich und wählen Sie es dort."
-        | "Clique no ícone do OpenCircle na bandeja e escolha lá.";
+        | "Clique no ícone do OpenCircle na bandeja e escolha lá."
+        | "트레이의 OpenCircle 아이콘을 클릭하고 거기서 선택하세요."
+        | "ট্রেতে OpenCircle আইকনে ক্লিক করে সেখান থেকে বেছে নিন।";
     hs_t: "Search anything on screen"
         | "ابحث عن أي شيء على الشاشة"
         | "Busca cualquier cosa en pantalla"
         | "Rechercher ce que vous voyez"
         | "Alles auf dem Bildschirm suchen"
-        | "Pesquise qualquer coisa na tela";
+        | "Pesquise qualquer coisa na tela"
+        | "화면의 무엇이든 검색"
+        | "স্ক্রিনের যেকোনো কিছু সার্চ করুন";
     hs_d: "Circle it, and results open in your browser"
         | "ارسم دائرة حوله فتفتح النتائج في متصفحك"
         | "Rodéalo y los resultados se abren en tu navegador"
         | "Entourez-le, les résultats s’ouvrent dans votre navigateur"
         | "Einkreisen, und die Ergebnisse öffnen sich im Browser"
-        | "Circule e os resultados abrem no navegador";
+        | "Circule e os resultados abrem no navegador"
+        | "동그라미를 치면 브라우저에 결과가 열립니다"
+        | "গোল দাগ দিন, ফলাফল ব্রাউজারে খুলবে";
     hs_2: "Circle it, or drag a box around it."
         | "ارسم دائرة حوله أو اسحب مربعًا حوله."
         | "Rodéalo o arrastra un recuadro alrededor."
         | "Entourez-le ou tracez un cadre autour."
         | "Kreisen Sie es ein oder ziehen Sie einen Rahmen darum."
-        | "Circule ou arraste uma caixa em volta.";
+        | "Circule ou arraste uma caixa em volta."
+        | "동그라미를 치거나 네모로 끌어서 선택하세요."
+        | "গোল দাগ দিন, বা টেনে একটি বক্স আঁকুন।";
     hs_3: "Press Enter, or Search in browser in the bar."
         | "اضغط Enter أو زر البحث في المتصفح في الشريط."
         | "Pulsa Enter o Buscar en el navegador en la barra."
         | "Appuyez sur Entrée, ou sur Rechercher dans le navigateur dans la barre."
         | "Drücken Sie die Eingabetaste oder „Im Browser suchen“ in der Leiste."
-        | "Pressione Enter ou Pesquisar no navegador na barra.";
+        | "Pressione Enter ou Pesquisar no navegador na barra."
+        | "Enter를 누르거나 막대의 ‘브라우저에서 검색’을 누르세요."
+        | "Enter চাপুন, বা বারে ‘ব্রাউজারে সার্চ’ চাপুন।";
     hs_q1: "Nothing opens in the browser"
         | "لا يفتح شيء في المتصفح"
         | "No se abre nada en el navegador"
         | "Rien ne s’ouvre dans le navigateur"
         | "Im Browser öffnet sich nichts"
-        | "Nada abre no navegador";
+        | "Nada abre no navegador"
+        | "브라우저에 아무것도 열리지 않음"
+        | "ব্রাউজারে কিছু খোলে না";
     hs_a1: "OpenCircle uses your default browser. Choose one in your system's settings, then try again."
         | "يستخدم OpenCircle متصفحك الافتراضي. اختر واحدًا من إعدادات النظام ثم أعد المحاولة."
         | "OpenCircle usa tu navegador predeterminado. Elige uno en los ajustes del sistema e inténtalo de nuevo."
         | "OpenCircle utilise votre navigateur par défaut. Choisissez-en un dans les réglages du système, puis réessayez."
         | "OpenCircle nutzt Ihren Standardbrowser. Wählen Sie einen in den Systemeinstellungen und versuchen Sie es erneut."
-        | "O OpenCircle usa seu navegador padrão. Escolha um nas configurações do sistema e tente de novo.";
+        | "O OpenCircle usa seu navegador padrão. Escolha um nas configurações do sistema e tente de novo."
+        | "OpenCircle은 기본 브라우저를 사용합니다. 시스템 설정에서 기본 브라우저를 선택한 뒤 다시 시도하세요."
+        | "OpenCircle আপনার ডিফল্ট ব্রাউজার ব্যবহার করে। সিস্টেমের সেটিংসে একটি বেছে নিন, তারপর আবার চেষ্টা করুন।";
     hs_q2: "The box is not where I want it"
         | "المربع ليس في المكان الذي أريده"
         | "El recuadro no está donde quiero"
         | "Le cadre n’est pas où je veux"
         | "Der Rahmen sitzt nicht richtig"
-        | "A caixa não está onde eu quero";
+        | "A caixa não está onde eu quero"
+        | "상자가 원하는 위치에 없음"
+        | "বক্সটি যেখানে চাই সেখানে নেই";
     hs_a2: "Drag its edges or corners. With the pointer over the box, the mouse wheel steps to a bigger or smaller item."
         | "اسحب حوافه أو زواياه. وعندما يكون المؤشر فوق المربع تنتقل عجلة الفأرة إلى عنصر أكبر أو أصغر."
         | "Arrastra sus bordes o esquinas. Con el puntero sobre el recuadro, la rueda del ratón pasa a un elemento mayor o menor."
         | "Faites glisser ses bords ou ses coins. Avec le pointeur sur le cadre, la molette passe à un élément plus grand ou plus petit."
         | "Ziehen Sie an Kanten oder Ecken. Liegt der Zeiger über dem Rahmen, wechselt das Mausrad zu einem größeren oder kleineren Element."
-        | "Arraste as bordas ou os cantos. Com o ponteiro sobre a caixa, a roda do mouse passa para um item maior ou menor.";
+        | "Arraste as bordas ou os cantos. Com o ponteiro sobre a caixa, a roda do mouse passa para um item maior ou menor."
+        | "가장자리나 모서리를 끌어 조절하세요. 상자 위에서 마우스 휠을 돌리면 더 크거나 작은 항목이 선택됩니다."
+        | "এর ধার বা কোণ ধরে টানুন। বক্সের ওপর পয়েন্টার রেখে মাউসের চাকা ঘোরালে বড় বা ছোট অংশ বাছাই হয়।";
     hp_t: "Capture a whole page"
         | "التقط صفحة كاملة"
         | "Captura una página entera"
         | "Capturer une page entière"
         | "Eine ganze Seite aufnehmen"
-        | "Capture uma página inteira";
+        | "Capture uma página inteira"
+        | "전체 페이지 캡처"
+        | "পুরো পেজ ক্যাপচার";
     hp_d: "You scroll, and the picture grows"
         | "مرّر أنت، والصورة تكبر"
         | "Tú desplazas y la imagen crece"
         | "Vous faites défiler, l’image s’allonge"
         | "Sie scrollen, und das Bild wächst"
-        | "Você rola e a imagem cresce";
+        | "Você rola e a imagem cresce"
+        | "스크롤하면 사진이 길어집니다"
+        | "আপনি স্ক্রল করেন, ছবি লম্বা হতে থাকে";
     hp_2: "Drag over the part that scrolls, then press Long capture in the bar."
         | "اسحب فوق الجزء الذي يُمرَّر، ثم اضغط لقطة طويلة في الشريط."
         | "Arrastra sobre la parte que se desplaza y pulsa Captura larga en la barra."
         | "Faites glisser sur la partie qui défile, puis appuyez sur Capture longue dans la barre."
         | "Ziehen Sie über den scrollbaren Teil und drücken Sie „Lange Erfassung“ in der Leiste."
-        | "Arraste sobre a parte que rola e pressione Captura longa na barra.";
+        | "Arraste sobre a parte que rola e pressione Captura longa na barra."
+        | "스크롤되는 부분을 끌어 선택한 뒤 막대의 ‘긴 캡처’를 누르세요."
+        | "যে অংশ স্ক্রল হয় তার ওপর টানুন, তারপর বারে ‘লম্বা ক্যাপচার’ চাপুন।";
     hp_3: "Scroll the page with your mouse wheel, up or down."
         | "مرّر الصفحة بعجلة الفأرة، لأعلى أو لأسفل."
         | "Desplaza la página con la rueda del ratón, arriba o abajo."
         | "Faites défiler la page avec la molette, vers le haut ou le bas."
         | "Scrollen Sie die Seite mit dem Mausrad, nach oben oder unten."
-        | "Role a página com a roda do mouse, para cima ou para baixo.";
+        | "Role a página com a roda do mouse, para cima ou para baixo."
+        | "마우스 휠로 페이지를 위나 아래로 스크롤하세요."
+        | "মাউসের চাকা দিয়ে পেজ ওপরে বা নিচে স্ক্রল করুন।";
     hp_4: "Press Copy or Save when you have enough."
         | "اضغط نسخ أو حفظ عندما تكتفي."
         | "Pulsa Copiar o Guardar cuando tengas suficiente."
         | "Appuyez sur Copier ou Enregistrer quand cela suffit."
         | "Drücken Sie „Kopieren“ oder „Speichern“, wenn es reicht."
-        | "Pressione Copiar ou Salvar quando for suficiente.";
+        | "Pressione Copiar ou Salvar quando for suficiente."
+        | "충분하면 복사 또는 저장을 누르세요."
+        | "যথেষ্ট হলে কপি বা সেভ চাপুন।";
     hp_q1: "A part of the page is missing"
         | "جزء من الصفحة مفقود"
         | "Falta una parte de la página"
         | "Une partie de la page manque"
         | "Ein Teil der Seite fehlt"
-        | "Falta uma parte da página";
+        | "Falta uma parte da página"
+        | "페이지 일부가 빠짐"
+        | "পেজের একটি অংশ বাদ পড়েছে";
     hp_a1: "Scroll back a little until the picture grows again. Long jumps, like the End key, skip the page."
         | "مرّر للخلف قليلًا حتى تعود الصورة إلى النمو. القفزات الطويلة، كمفتاح End، تتخطى أجزاء من الصفحة."
         | "Retrocede un poco hasta que la imagen vuelva a crecer. Los saltos largos, como la tecla Fin, se saltan la página."
         | "Revenez un peu en arrière jusqu’à ce que l’image s’allonge à nouveau. Les grands sauts, comme la touche Fin, sautent des parties."
         | "Scrollen Sie etwas zurück, bis das Bild wieder wächst. Große Sprünge, etwa mit der Taste Ende, überspringen die Seite."
-        | "Volte um pouco até a imagem crescer de novo. Saltos longos, como a tecla End, pulam a página.";
+        | "Volte um pouco até a imagem crescer de novo. Saltos longos, como a tecla End, pulam a página."
+        | "사진이 다시 길어질 때까지 조금 위로 스크롤하세요. End 키처럼 크게 건너뛰면 페이지가 빠집니다."
+        | "ছবি আবার লম্বা হওয়া পর্যন্ত একটু পেছনে স্ক্রল করুন। End কী-এর মতো বড় লাফ দিলে পেজ বাদ পড়ে।";
     hp_q2: "How tall can it get?"
         | "ما أقصى طول لها؟"
         | "¿Qué altura puede tener?"
         | "Quelle hauteur maximale ?"
         | "Wie hoch kann es werden?"
-        | "Qual a altura máxima?";
+        | "Qual a altura máxima?"
+        | "얼마나 길게 캡처할 수 있나요?"
+        | "কত লম্বা হতে পারে?";
     hp_a2: "Up to 100,000 px; you set the limit in Capture. Very wide screens stop a little earlier."
         | "حتى 100,000 بكسل، وتضبط الحد من صفحة الالتقاط. تتوقف الشاشات العريضة جدًا قبل ذلك بقليل."
         | "Hasta 100 000 px; el límite se ajusta en Captura. Las pantallas muy anchas paran un poco antes."
         | "Jusqu’à 100 000 px ; la limite se règle dans Capture. Les écrans très larges s’arrêtent un peu avant."
         | "Bis zu 100.000 px; die Grenze stellen Sie unter „Aufnahme“ ein. Sehr breite Bildschirme enden etwas früher."
-        | "Até 100.000 px; o limite é ajustado em Captura. Telas muito largas param um pouco antes.";
+        | "Até 100.000 px; o limite é ajustado em Captura. Telas muito largas param um pouco antes."
+        | "최대 100,000 px이며, 한도는 ‘캡처’에서 정합니다. 아주 넓은 화면은 조금 더 일찍 멈춥니다."
+        | "সর্বোচ্চ 100,000 px; সীমা ঠিক করেন ‘ক্যাপচার’-এ। খুব চওড়া স্ক্রিনে একটু আগেই থামে।";
     ht_t: "Translate the screen"
         | "ترجم الشاشة"
         | "Traduce la pantalla"
         | "Traduire l’écran"
         | "Den Bildschirm übersetzen"
-        | "Traduza a tela";
+        | "Traduza a tela"
+        | "화면 번역"
+        | "স্ক্রিন অনুবাদ";
     ht_d: "The words change in place"
         | "تتغيّر الكلمات في مكانها"
         | "Las palabras cambian en su sitio"
         | "Les mots changent sur place"
         | "Die Wörter ändern sich an Ort und Stelle"
-        | "As palavras mudam no lugar";
+        | "As palavras mudam no lugar"
+        | "글자가 그 자리에서 바뀝니다"
+        | "লেখা নিজ জায়গাতেই বদলে যায়";
     ht_2: "Wait a moment: the text is replaced where it stands."
         | "انتظر لحظة: يُستبدل النص في مكانه."
         | "Espera un momento: el texto se sustituye donde está."
         | "Patientez un instant : le texte est remplacé sur place."
         | "Einen Moment: Der Text wird an seiner Stelle ersetzt."
-        | "Aguarde um momento: o texto é substituído onde está.";
+        | "Aguarde um momento: o texto é substituído onde está."
+        | "잠시 기다리면 원래 자리의 텍스트가 바뀝니다."
+        | "একটু অপেক্ষা করুন: লেখাটি যেখানে আছে সেখানেই বদলে যাবে।";
     ht_3: "Pick another language at the top, or press Original to compare."
         | "اختر لغة أخرى من الأعلى، أو اضغط الأصل للمقارنة."
         | "Elige otro idioma arriba o pulsa Original para comparar."
         | "Choisissez une autre langue en haut, ou appuyez sur Original pour comparer."
         | "Wählen Sie oben eine andere Sprache oder drücken Sie „Original“ zum Vergleichen."
-        | "Escolha outro idioma no topo ou pressione Original para comparar.";
+        | "Escolha outro idioma no topo ou pressione Original para comparar."
+        | "위에서 다른 언어를 고르거나 ‘원문’을 눌러 비교하세요."
+        | "ওপরে অন্য ভাষা বাছুন, বা তুলনা করতে ‘মূল’ চাপুন।";
     ht_q1: "My language needs a download"
         | "لغتي تحتاج إلى تنزيل"
         | "Mi idioma necesita una descarga"
         | "Ma langue doit être téléchargée"
         | "Meine Sprache muss geladen werden"
-        | "Meu idioma precisa de download";
+        | "Meu idioma precisa de download"
+        | "내 언어는 다운로드가 필요함"
+        | "আমার ভাষার জন্য ডাউনলোড লাগছে";
     ht_a1: "Each language is downloaded once, then it works without internet. Translate lists them all."
         | "تُنزَّل كل لغة مرة واحدة، ثم تعمل من دون إنترنت. تجدها كلها في صفحة الترجمة."
         | "Cada idioma se descarga una vez y luego funciona sin internet. Traducir los muestra todos."
         | "Chaque langue est téléchargée une fois, puis fonctionne sans internet. La page Traduire les liste toutes."
         | "Jede Sprache wird einmal geladen und funktioniert dann ohne Internet. „Übersetzen“ listet alle auf."
-        | "Cada idioma é baixado uma vez e depois funciona sem internet. Traduzir mostra todos.";
+        | "Cada idioma é baixado uma vez e depois funciona sem internet. Traduzir mostra todos."
+        | "각 언어는 한 번만 다운로드하면 이후 인터넷 없이 작동합니다. ‘번역’에 모두 나열되어 있습니다."
+        | "প্রতিটি ভাষা একবার ডাউনলোড হয়, তারপর ইন্টারনেট ছাড়াই চলে। ‘অনুবাদ’-এ সবগুলোর তালিকা আছে।";
     ht_q2: "Some text stays as it was"
         | "بعض النص يبقى كما هو"
         | "Parte del texto no cambia"
         | "Une partie du texte ne change pas"
         | "Manche Texte bleiben unverändert"
-        | "Parte do texto não muda";
+        | "Parte do texto não muda"
+        | "일부 텍스트가 그대로 남음"
+        | "কিছু লেখা আগের মতোই থেকে গেছে";
     ht_a2: "Names, numbers and very small text are left alone. Zooming the page in often helps."
         | "تُترك الأسماء والأرقام والنصوص الصغيرة جدًا كما هي. تكبير الصفحة يساعد غالبًا."
         | "Los nombres, los números y el texto muy pequeño se dejan igual. Ampliar la página suele ayudar."
         | "Les noms, les nombres et les très petits textes restent tels quels. Agrandir la page aide souvent."
         | "Namen, Zahlen und sehr kleiner Text bleiben, wie sie sind. Die Seite zu vergrößern hilft oft."
-        | "Nomes, números e textos muito pequenos ficam como estão. Ampliar a página costuma ajudar.";
+        | "Nomes, números e textos muito pequenos ficam como estão. Ampliar a página costuma ajudar."
+        | "이름, 숫자, 아주 작은 글자는 그대로 둡니다. 페이지를 확대하면 대개 도움이 됩니다."
+        | "নাম, সংখ্যা ও খুব ছোট লেখা বাদ রাখা হয়। পেজ জুম করলে প্রায়ই কাজ হয়।";
     hr_t: "Record the screen"
         | "سجّل الشاشة"
         | "Graba la pantalla"
         | "Enregistrer l’écran"
         | "Den Bildschirm aufzeichnen"
-        | "Grave a tela";
+        | "Grave a tela"
+        | "화면 녹화"
+        | "স্ক্রিন রেকর্ড করুন";
     hr_d: "An area, a window or everything, with sound"
         | "منطقة أو نافذة أو كل الشاشة، مع الصوت"
         | "Una zona, una ventana o todo, con sonido"
         | "Une zone, une fenêtre ou tout, avec le son"
         | "Ein Bereich, ein Fenster oder alles, mit Ton"
-        | "Uma área, uma janela ou tudo, com som";
+        | "Uma área, uma janela ou tudo, com som"
+        | "영역, 창 또는 전체 화면을 소리와 함께"
+        | "একটি অংশ, উইন্ডো বা পুরোটা, শব্দসহ";
     hr_2: "Drag over an area, click a window, or press Enter for the whole screen."
         | "اسحب فوق منطقة، أو انقر نافذة، أو اضغط Enter للشاشة كاملة."
         | "Arrastra sobre una zona, haz clic en una ventana o pulsa Enter para toda la pantalla."
         | "Faites glisser sur une zone, cliquez sur une fenêtre ou appuyez sur Entrée pour tout l’écran."
         | "Ziehen Sie einen Bereich, klicken Sie auf ein Fenster oder drücken Sie die Eingabetaste für alles."
-        | "Arraste sobre uma área, clique em uma janela ou pressione Enter para a tela toda.";
+        | "Arraste sobre uma área, clique em uma janela ou pressione Enter para a tela toda."
+        | "영역을 끌어 선택하거나 창을 클릭하거나, 전체 화면은 Enter를 누르세요."
+        | "একটি অংশ টেনে নিন, কোনো উইন্ডোতে ক্লিক করুন, বা পুরো স্ক্রিনের জন্য Enter চাপুন।";
     hr_3: "Press Record, then Stop when you are done."
         | "اضغط تسجيل، ثم إيقاف عند الانتهاء."
         | "Pulsa Grabar y luego Detener al terminar."
         | "Appuyez sur Enregistrer, puis sur Arrêter à la fin."
         | "Drücken Sie „Aufnehmen“ und am Ende „Stopp“."
-        | "Pressione Gravar e depois Parar ao terminar.";
+        | "Pressione Gravar e depois Parar ao terminar."
+        | "‘녹화’를 누르고, 끝나면 ‘중지’를 누르세요."
+        | "‘রেকর্ড’ চাপুন, শেষ হলে ‘থামান’ চাপুন।";
     hr_q1: "The recording has no sound"
         | "التسجيل بلا صوت"
         | "La grabación no tiene sonido"
         | "L’enregistrement n’a pas de son"
         | "Die Aufnahme hat keinen Ton"
-        | "A gravação está sem som";
+        | "A gravação está sem som"
+        | "녹화에 소리가 없음"
+        | "রেকর্ডিংয়ে শব্দ নেই";
     hr_a1: "Turn on the microphone or the computer's sound in the recording bar before you start."
         | "فعّل الميكروفون أو صوت الحاسوب من شريط التسجيل قبل أن تبدأ."
         | "Activa el micrófono o el sonido del equipo en la barra de grabación antes de empezar."
         | "Activez le micro ou le son de l’ordinateur dans la barre d’enregistrement avant de commencer."
         | "Schalten Sie Mikrofon oder Computerton in der Aufnahmeleiste ein, bevor Sie beginnen."
-        | "Ative o microfone ou o som do computador na barra de gravação antes de começar.";
+        | "Ative o microfone ou o som do computador na barra de gravação antes de começar."
+        | "시작하기 전에 녹화 막대에서 마이크나 컴퓨터 소리를 켜세요."
+        | "শুরু করার আগে রেকর্ডিং বারে মাইক্রোফোন বা কম্পিউটারের শব্দ চালু করুন।";
     hr_q2: "Where is my recording?"
         | "أين تسجيلي؟"
         | "¿Dónde está mi grabación?"
         | "Où est mon enregistrement ?"
         | "Wo ist meine Aufnahme?"
-        | "Onde está minha gravação?";
+        | "Onde está minha gravação?"
+        | "녹화 파일은 어디에 있나요?"
+        | "আমার রেকর্ডিং কোথায়?";
     hr_a2: "In the folder shown in Capture, under Saving. You can change it there."
         | "في المجلد الظاهر في صفحة الالتقاط ضمن قسم الحفظ. يمكنك تغييره من هناك."
         | "En la carpeta que aparece en Captura, en Guardado. Puedes cambiarla allí."
         | "Dans le dossier indiqué dans Capture, sous Enregistrement. Vous pouvez le changer là."
         | "In dem Ordner, der unter „Aufnahme“ bei „Speichern“ steht. Dort können Sie ihn ändern."
-        | "Na pasta mostrada em Captura, em Salvamento. Você pode mudá-la lá.";
+        | "Na pasta mostrada em Captura, em Salvamento. Você pode mudá-la lá."
+        | "‘캡처’의 ‘저장’에 표시된 폴더에 있습니다. 거기서 바꿀 수 있습니다."
+        | "‘ক্যাপচার’-এর ‘সেভ করা’ অংশে দেখানো ফোল্ডারে। সেখানেই বদলাতে পারবেন।";
     hc_t: "Copy text from a picture"
         | "انسخ النص من صورة"
         | "Copia texto de una imagen"
         | "Copier le texte d’une image"
         | "Text aus einem Bild kopieren"
-        | "Copie texto de uma imagem";
+        | "Copie texto de uma imagem"
+        | "사진에서 텍스트 복사"
+        | "ছবি থেকে লেখা কপি করুন";
     hc_d: "Works on photos, videos and PDFs"
         | "يعمل مع الصور والفيديو وملفات PDF"
         | "Funciona con fotos, vídeos y PDF"
         | "Fonctionne avec les photos, vidéos et PDF"
         | "Funktioniert mit Fotos, Videos und PDFs"
-        | "Funciona com fotos, vídeos e PDFs";
+        | "Funciona com fotos, vídeos e PDFs"
+        | "사진, 동영상, PDF에서 작동"
+        | "ছবি, ভিডিও ও PDF-এ কাজ করে";
     hc_2: "Drag over the words, as in a document. A double-click takes one word."
         | "اسحب فوق الكلمات كما في مستند. النقر المزدوج يحدد كلمة واحدة."
         | "Arrastra sobre las palabras, como en un documento. Un doble clic toma una palabra."
         | "Faites glisser sur les mots, comme dans un document. Un double-clic prend un mot."
         | "Ziehen Sie über die Wörter wie in einem Dokument. Ein Doppelklick nimmt ein Wort."
-        | "Arraste sobre as palavras, como em um documento. Um clique duplo pega uma palavra.";
+        | "Arraste sobre as palavras, como em um documento. Um clique duplo pega uma palavra."
+        | "문서처럼 글자 위를 끌어 선택하세요. 두 번 클릭하면 단어 하나가 선택됩니다."
+        | "ডকুমেন্টের মতো শব্দের ওপর টানুন। ডাবল-ক্লিকে একটি শব্দ বাছাই হয়।";
     hc_3: "Press Ctrl+C, then paste it anywhere."
         | "اضغط Ctrl+C ثم الصقه في أي مكان."
         | "Pulsa Ctrl+C y pégalo donde quieras."
         | "Appuyez sur Ctrl+C, puis collez où vous voulez."
         | "Drücken Sie Ctrl+C und fügen Sie es ein, wo Sie wollen."
-        | "Pressione Ctrl+C e cole onde quiser.";
+        | "Pressione Ctrl+C e cole onde quiser."
+        | "Ctrl+C를 누른 뒤 원하는 곳에 붙여 넣으세요."
+        | "Ctrl+C চাপুন, তারপর যেকোনো জায়গায় পেস্ট করুন।";
     hc_q1: "Some letters are wrong"
         | "بعض الحروف خاطئة"
         | "Algunas letras están mal"
         | "Certaines lettres sont fausses"
         | "Manche Buchstaben sind falsch"
-        | "Algumas letras estão erradas";
+        | "Algumas letras estão erradas"
+        | "일부 글자가 틀림"
+        | "কিছু অক্ষর ভুল";
     hc_a1: "Make the text bigger on screen first, then try again. Small or blurred letters are hard to read."
         | "كبّر النص على الشاشة أولًا ثم أعد المحاولة. الحروف الصغيرة أو غير الواضحة تصعب قراءتها."
         | "Primero agranda el texto en pantalla y prueba de nuevo. Las letras pequeñas o borrosas cuestan de leer."
         | "Agrandissez d’abord le texte à l’écran, puis réessayez. Les lettres petites ou floues se lisent mal."
         | "Vergrößern Sie den Text zuerst auf dem Bildschirm und versuchen Sie es erneut. Kleine oder unscharfe Buchstaben sind schwer zu lesen."
-        | "Primeiro aumente o texto na tela e tente de novo. Letras pequenas ou borradas são difíceis de ler.";
+        | "Primeiro aumente o texto na tela e tente de novo. Letras pequenas ou borradas são difíceis de ler."
+        | "화면에서 글자를 먼저 크게 한 뒤 다시 시도하세요. 작거나 흐린 글자는 읽기 어렵습니다."
+        | "আগে স্ক্রিনে লেখা বড় করুন, তারপর আবার চেষ্টা করুন। ছোট বা ঝাপসা অক্ষর পড়া কঠিন।";
     hc_q2: "I want all the text at once"
         | "أريد النص كله دفعة واحدة"
         | "Quiero todo el texto de una vez"
         | "Je veux tout le texte d’un coup"
         | "Ich will den ganzen Text auf einmal"
-        | "Quero todo o texto de uma vez";
+        | "Quero todo o texto de uma vez"
+        | "모든 텍스트를 한 번에 가져오기"
+        | "সব লেখা একসাথে চাই";
     hc_a2: "Press Ctrl+A on the frozen screen, then Ctrl+C."
         | "اضغط Ctrl+A على الشاشة المجمّدة ثم Ctrl+C."
         | "Pulsa Ctrl+A en la pantalla congelada y luego Ctrl+C."
         | "Appuyez sur Ctrl+A sur l’écran figé, puis sur Ctrl+C."
         | "Drücken Sie auf dem eingefrorenen Bildschirm Ctrl+A, dann Ctrl+C."
-        | "Pressione Ctrl+A na tela congelada e depois Ctrl+C.";
+        | "Pressione Ctrl+A na tela congelada e depois Ctrl+C."
+        | "멈춘 화면에서 Ctrl+A를 누른 다음 Ctrl+C를 누르세요."
+        | "স্থির স্ক্রিনে Ctrl+A চাপুন, তারপর Ctrl+C।";
     ap_names: "With names"
         | "بأسماء"
         | "Con nombres"
         | "Avec noms"
         | "Mit Namen"
-        | "Com nomes";
+        | "Com nomes"
+        | "이름 표시"
+        | "নামসহ";
     ap_open: "Open"
         | "مفتوح"
         | "Abierta"
         | "Ouverte"
         | "Offen"
-        | "Aberta";
+        | "Aberta"
+        | "펼침"
+        | "খোলা";
     ap_side: "Sidebar"
         | "الشريط الجانبي"
         | "Barra lateral"
         | "Barre latérale"
         | "Seitenleiste"
-        | "Barra lateral";
+        | "Barra lateral"
+        | "사이드바"
+        | "সাইডবার";
     ap_side_d: "Open, or with a name over each group"
         | "مفتوح، أو باسم فوق كل مجموعة"
         | "Abierta, o con un nombre sobre cada grupo"
         | "Ouverte, ou avec un nom au-dessus de chaque groupe"
         | "Offen oder mit einem Namen über jeder Gruppe"
-        | "Aberta ou com um nome sobre cada grupo";
+        | "Aberta ou com um nome sobre cada grupo"
+        | "펼치거나 그룹마다 이름 표시"
+        | "খোলা, বা প্রতিটি গ্রুপের ওপরে নাম";
     gr_app: "App"
         | "التطبيق"
         | "Aplicación"
         | "Application"
         | "App"
-        | "Aplicativo";
+        | "Aplicativo"
+        | "앱"
+        | "অ্যাপ";
     gr_tools: "Tools"
         | "الأدوات"
         | "Herramientas"
         | "Outils"
         | "Werkzeuge"
-        | "Ferramentas";
+        | "Ferramentas"
+        | "도구"
+        | "টুল";
     gr_you: "You"
         | "أنت"
         | "Tú"
         | "Vous"
         | "Sie"
-        | "Você";
+        | "Você"
+        | "내 정보"
+        | "আপনি";
     win_pill_one: "1 problem to fix before saving"
         | "مشكلة واحدة يجب إصلاحها قبل الحفظ"
         | "1 problema por corregir antes de guardar"
         | "1 problème à corriger avant d’enregistrer"
         | "1 Problem vor dem Speichern beheben"
-        | "1 problema para corrigir antes de salvar";
+        | "1 problema para corrigir antes de salvar"
+        | "저장하기 전에 문제 1개를 해결하세요"
+        | "সেভের আগে 1টি সমস্যা ঠিক করুন";
     win_pill_two: "2 problems to fix before saving"
         | "مشكلتان يجب إصلاحهما قبل الحفظ"
         | "2 problemas por corregir antes de guardar"
         | "2 problèmes à corriger avant d’enregistrer"
         | "2 Probleme vor dem Speichern beheben"
-        | "2 problemas para corrigir antes de salvar";
+        | "2 problemas para corrigir antes de salvar"
+        | "저장하기 전에 문제 2개를 해결하세요"
+        | "সেভের আগে 2টি সমস্যা ঠিক করুন";
     nav_general: "General"
         | "عام"
         | "General"
         | "Général"
         | "Allgemein"
-        | "Geral";
+        | "Geral"
+        | "일반"
+        | "সাধারণ";
     nav_appearance: "Appearance"
         | "المظهر"
         | "Apariencia"
         | "Apparence"
         | "Darstellung"
-        | "Aparência";
+        | "Aparência"
+        | "모양"
+        | "চেহারা";
     nav_look: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
         | "Entourer pour rechercher"
         | "Circle to Search"
-        | "Circule para Pesquisar";
+        | "Circule para Pesquisar"
+        | "서클 투 서치"
+        | "সার্কেল টু সার্চ";
     nav_ai: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
         | "Preguntar a la IA"
         | "Demander à l’IA"
         | "KI fragen"
-        | "Perguntar à IA";
+        | "Perguntar à IA"
+        | "AI에게 묻기"
+        | "AI-কে জিজ্ঞাসা";
     nav_text: "Text reading"
         | "قراءة النص"
         | "Lectura de texto"
         | "Lecture de texte"
         | "Texterkennung"
-        | "Leitura de texto";
+        | "Leitura de texto"
+        | "텍스트 읽기"
+        | "লেখা পড়া";
     nav_translate: "Translate"
         | "الترجمة"
         | "Traducir"
         | "Traduire"
         | "Übersetzen"
-        | "Traduzir";
+        | "Traduzir"
+        | "번역"
+        | "অনুবাদ";
     nav_snip: "Snip"
         | "لقطة الشاشة"
+        | "Snip"
+        | "Snip"
         | "Snip"
         | "Snip"
         | "Snip"
@@ -805,27 +1063,37 @@ strings! {
         | "Historial"
         | "Historique"
         | "Verlauf"
-        | "Histórico";
+        | "Histórico"
+        | "기록"
+        | "হিস্ট্রি";
     nav_shortcuts: "Shortcuts"
         | "الاختصارات"
         | "Atajos"
         | "Raccourcis"
         | "Tastenkürzel"
-        | "Atalhos";
+        | "Atalhos"
+        | "바로 가기 키"
+        | "শর্টকাট";
     nav_privacy: "Privacy & data"
         | "الخصوصية والبيانات"
         | "Privacidad y datos"
         | "Confidentialité et données"
         | "Datenschutz & Daten"
-        | "Privacidade e dados";
+        | "Privacidade e dados"
+        | "개인정보 및 데이터"
+        | "গোপনীয়তা ও ডেটা";
     nav_about: "About"
         | "حول"
         | "Acerca de"
         | "À propos"
         | "Über"
-        | "Sobre";
+        | "Sobre"
+        | "정보"
+        | "পরিচিতি";
     nav_labs: "Labs"
         | "ميزات تجريبية"
+        | "Labs"
+        | "Labs"
         | "Labs"
         | "Labs"
         | "Labs"
@@ -835,92 +1103,124 @@ strings! {
         | "Exp"
         | "Exp"
         | "Exp"
+        | "Exp"
+        | "Exp"
         | "Exp";
     c_off: "Off"
         | "إيقاف"
         | "Desactivado"
         | "Désactivé"
         | "Aus"
-        | "Desativado";
+        | "Desativado"
+        | "끔"
+        | "বন্ধ";
     c_on: "On"
         | "تشغيل"
         | "Activado"
         | "Activé"
         | "Ein"
-        | "Ativado";
+        | "Ativado"
+        | "켬"
+        | "চালু";
     c_browse: "Browse…"
         | "استعراض…"
         | "Examinar…"
         | "Parcourir…"
         | "Durchsuchen…"
-        | "Procurar…";
+        | "Procurar…"
+        | "찾아보기…"
+        | "ব্রাউজ…";
     c_reset: "Reset"
         | "إعادة تعيين"
         | "Restablecer"
         | "Réinitialiser"
         | "Zurücksetzen"
-        | "Redefinir";
+        | "Redefinir"
+        | "초기화"
+        | "রিসেট";
     c_open_history: "Open History"
         | "فتح السجل"
         | "Abrir historial"
         | "Ouvrir l’Historique"
         | "Verlauf öffnen"
-        | "Abrir Histórico";
+        | "Abrir Histórico"
+        | "기록 열기"
+        | "হিস্ট্রি খুলুন";
     c_play_preview: "Play preview"
         | "تشغيل المعاينة"
         | "Ver vista previa"
         | "Lire l’aperçu"
         | "Vorschau abspielen"
-        | "Reproduzir prévia";
+        | "Reproduzir prévia"
+        | "미리보기 재생"
+        | "প্রিভিউ চালান";
     c_preview: "Preview"
         | "معاينة"
         | "Vista previa"
         | "Aperçu"
         | "Vorschau"
-        | "Prévia";
+        | "Prévia"
+        | "미리보기"
+        | "প্রিভিউ";
     c_prev_preview: "Previous preview"
         | "المعاينة السابقة"
         | "Vista previa anterior"
         | "Aperçu précédent"
         | "Vorherige Vorschau"
-        | "Prévia anterior";
+        | "Prévia anterior"
+        | "이전 미리보기"
+        | "আগের প্রিভিউ";
     c_next_preview: "Next preview"
         | "المعاينة التالية"
         | "Vista previa siguiente"
         | "Aperçu suivant"
         | "Nächste Vorschau"
-        | "Próxima prévia";
+        | "Próxima prévia"
+        | "다음 미리보기"
+        | "পরের প্রিভিউ";
     c_not_set: "Not set"
         | "غير معيّن"
         | "Sin definir"
         | "Non défini"
         | "Nicht festgelegt"
-        | "Não definido";
+        | "Não definido"
+        | "설정 안 됨"
+        | "সেট করা নেই";
     c_press_keys: "Press keys…"
         | "اضغط المفاتيح…"
         | "Presiona teclas…"
         | "Appuyez sur les touches…"
         | "Tasten drücken…"
-        | "Pressione as teclas…";
+        | "Pressione as teclas…"
+        | "키를 누르세요…"
+        | "কী চাপুন…";
     g_lang: "App language"
         | "لغة التطبيق"
         | "Idioma de la app"
         | "Langue de l’application"
         | "App-Sprache"
-        | "Idioma do app";
+        | "Idioma do app"
+        | "앱 언어"
+        | "অ্যাপের ভাষা";
     g_lang_desc: "The language of OpenCircle’s windows and menus. Your language is the one you picked in setup"
         | "لغة نوافذ OpenCircle وقوائمه. «لغتك» هي التي اخترتها عند الإعداد"
         | "El idioma de ventanas y menús de OpenCircle. Tu idioma es el elegido en la configuración inicial"
         | "Langue des fenêtres et menus d’OpenCircle. Votre langue est celle choisie à la configuration initiale"
         | "Sprache der Fenster und Menüs von OpenCircle. „Eigene Sprache“ ist die bei der Einrichtung gewählte"
-        | "O idioma das janelas e menus do OpenCircle. Seu idioma é o escolhido na configuração inicial";
+        | "O idioma das janelas e menus do OpenCircle. Seu idioma é o escolhido na configuração inicial"
+        | "OpenCircle 창과 메뉴의 언어입니다. ‘내 언어’는 설치할 때 고른 언어입니다"
+        | "OpenCircle-এর উইন্ডো ও মেনুর ভাষা। ‘আপনার ভাষা’ হলো সেটআপে বাছা ভাষা";
     g_widget_size: "Widget size"
         | "حجم الأدوات"
         | "Tamaño de widgets"
         | "Taille des widgets"
         | "Widget-Größe"
-        | "Tamanho dos widgets";
+        | "Tamanho dos widgets"
+        | "위젯 크기"
+        | "উইজেটের আকার";
     g_size_s: "S"
+        | "S"
+        | "S"
         | "S"
         | "S"
         | "S"
@@ -931,8 +1231,12 @@ strings! {
         | "M"
         | "M"
         | "M"
+        | "M"
+        | "M"
         | "M";
     g_size_l: "L"
+        | "L"
+        | "L"
         | "L"
         | "L"
         | "L"
@@ -943,13 +1247,17 @@ strings! {
         | "XL"
         | "XL"
         | "XL"
+        | "XL"
+        | "XL"
         | "XL";
     g_widget_size_d: "How big the floating bars, toolbars and cards are"
         | "حجم الأشرطة وأدوات الالتقاط والبطاقات العائمة"
         | "Tamaño de barras flotantes, herramientas y tarjetas"
         | "Taille des barres flottantes, barres d’outils et cartes"
         | "Größe der schwebenden Leisten, Werkzeugleisten und Karten"
-        | "Tamanho das barras flutuantes, ferramentas e cartões";
+        | "Tamanho das barras flutuantes, ferramentas e cartões"
+        | "플로팅 막대, 도구 모음, 카드의 크기"
+        | "ভাসমান বার, টুলবার ও কার্ড কত বড় হবে";
     // the App language list: "your language" names the language it is now,
     // then each UI language in its own name (`Lang::endonym`: lang_en, lang_ar)
     g_lang_yours: "Your language ({})"
@@ -957,555 +1265,741 @@ strings! {
         | "Tu idioma ({})"
         | "Votre langue ({})"
         | "Eigene Sprache ({})"
-        | "Seu idioma ({})";
+        | "Seu idioma ({})"
+        | "내 언어({})"
+        | "আপনার ভাষা ({})";
     g_default: "Default action"
         | "الإجراء الافتراضي"
         | "Acción predeterminada"
         | "Action par défaut"
         | "Standardaktion"
-        | "Ação padrão";
+        | "Ação padrão"
+        | "기본 동작"
+        | "ডিফল্ট কাজ";
     g_default_desc: "What Enter does after you select something"
         | "ما يفعله Enter بعد أن تحدد شيئًا"
         | "Qué hace Enter tras seleccionar algo"
         | "Action de la touche Enter après une sélection"
         | "Aktion für Enter nach einer Auswahl"
-        | "O que Enter faz após você selecionar algo";
+        | "O que Enter faz após você selecionar algo"
+        | "무언가를 선택한 뒤 Enter가 하는 동작"
+        | "কিছু বাছাইয়ের পর Enter যা করে";
     g_default_search: "Search"
         | "بحث"
         | "Buscar"
         | "Rechercher"
         | "Suchen"
-        | "Pesquisar";
+        | "Pesquisar"
+        | "검색"
+        | "সার্চ";
     g_default_ai: "Ask AI"
         | "الذكاء الاصطناعي"
         | "Preguntar a la IA"
         | "Demander à l’IA"
         | "KI fragen"
-        | "Perguntar à IA";
+        | "Perguntar à IA"
+        | "AI에게 묻기"
+        | "AI-কে জিজ্ঞাসা";
     g_default_copy: "Copy image"
         | "نسخ الصورة"
         | "Copiar imagen"
         | "Copier l’image"
         | "Bild kopieren"
-        | "Copiar imagem";
+        | "Copiar imagem"
+        | "이미지 복사"
+        | "ছবি কপি";
     g_start_win: "Start OpenCircle when Windows starts"
         | "تشغيل OpenCircle عند بدء Windows"
         | "Iniciar OpenCircle con Windows"
         | "Lancer OpenCircle au démarrage de Windows"
         | "OpenCircle mit Windows starten"
-        | "Iniciar o OpenCircle com o Windows";
+        | "Iniciar o OpenCircle com o Windows"
+        | "Windows 시작 시 OpenCircle 실행"
+        | "Windows চালু হলে OpenCircle চালু করুন";
     g_start_linux: "Start OpenCircle when you log in"
         | "تشغيل OpenCircle عند تسجيل الدخول"
         | "Iniciar OpenCircle al iniciar sesión"
         | "Lancer OpenCircle à la connexion"
         | "OpenCircle bei Anmeldung starten"
-        | "Iniciar o OpenCircle ao fazer login";
+        | "Iniciar o OpenCircle ao fazer login"
+        | "로그인할 때 OpenCircle 실행"
+        | "লগ ইন করলে OpenCircle চালু করুন";
     g_start_desc: "OpenCircle waits in the tray, with no window"
         | "ينتظر OpenCircle في علبة النظام دون أي نافذة"
         | "OpenCircle espera en la bandeja del sistema, sin ventana"
         | "OpenCircle reste dans la zone de notification, sans fenêtre"
         | "OpenCircle wartet ohne Fenster im Infobereich"
-        | "O OpenCircle fica na bandeja do sistema, sem janela";
+        | "O OpenCircle fica na bandeja do sistema, sem janela"
+        | "OpenCircle은 창 없이 트레이에서 대기합니다"
+        | "OpenCircle কোনো উইন্ডো ছাড়াই ট্রেতে অপেক্ষা করে";
     g_folder: "Save folder"
         | "مجلد الحفظ"
         | "Carpeta de guardado"
         | "Dossier d’enregistrement"
         | "Speicherordner"
-        | "Pasta de salvamento";
+        | "Pasta de salvamento"
+        | "저장 폴더"
+        | "সেভ ফোল্ডার";
     g_folder_tip_browse: "Choose the save folder"
         | "اختيار مجلد الحفظ"
         | "Elegir carpeta de guardado"
         | "Choisir le dossier d’enregistrement"
         | "Speicherordner wählen"
-        | "Escolher pasta de salvamento";
+        | "Escolher pasta de salvamento"
+        | "저장 폴더 선택"
+        | "সেভ ফোল্ডার বাছুন";
     g_update: "Keep OpenCircle up to date"
         | "إبقاء OpenCircle محدّثًا"
         | "Mantener OpenCircle actualizado"
         | "Maintenir OpenCircle à jour"
         | "OpenCircle aktuell halten"
-        | "Manter o OpenCircle atualizado";
+        | "Manter o OpenCircle atualizado"
+        | "OpenCircle 최신 상태 유지"
+        | "OpenCircle হালনাগাদ রাখুন";
     g_update_desc: "Downloads new versions in the background; they install when OpenCircle restarts. Sends only the version request: nothing about you or your screen"
         | "ينزّل الإصدارات الجديدة في الخلفية، وتُثبَّت عند إعادة تشغيل OpenCircle. لا يُرسل سوى طلب الإصدار: لا شيء عنك أو عن شاشتك"
         | "Descarga versiones nuevas en segundo plano; se instalan al reiniciar OpenCircle. Solo envía la consulta de versión: nada sobre ti ni tu pantalla"
         | "Télécharge les nouvelles versions en arrière-plan ; installation au redémarrage d’OpenCircle. N’envoie que la demande de version : rien sur vous ni votre écran"
         | "Lädt neue Versionen im Hintergrund; Installation beim Neustart. Sendet nur die Versionsanfrage: keine persönlichen oder Bildschirmdaten"
-        | "Baixa novas versões em segundo plano; elas são instaladas ao reiniciar o OpenCircle. Envia só o pedido de versão: nada sobre você ou sua tela";
+        | "Baixa novas versões em segundo plano; elas são instaladas ao reiniciar o OpenCircle. Envia só o pedido de versão: nada sobre você ou sua tela"
+        | "새 버전을 백그라운드에서 다운로드하고 OpenCircle을 다시 시작할 때 설치합니다. 버전 요청만 보내며 사용자나 화면 정보는 보내지 않습니다"
+        | "নতুন ভার্সন পেছনে ডাউনলোড হয়; OpenCircle আবার চালু হলে ইনস্টল হয়। শুধু ভার্সনের অনুরোধ পাঠায়: আপনার বা স্ক্রিনের কিছুই নয়";
     g_updates_check: "Check now"
         | "التحقق الآن"
         | "Buscar ahora"
         | "Vérifier"
         | "Jetzt prüfen"
-        | "Verificar agora";
+        | "Verificar agora"
+        | "지금 확인"
+        | "এখনই দেখুন";
     a_reduce: "Reduce animations"
         | "تقليل الحركة"
         | "Reducir animaciones"
         | "Réduire les animations"
         | "Animationen reduzieren"
-        | "Reduzir animações";
+        | "Reduzir animações"
+        | "애니메이션 줄이기"
+        | "অ্যানিমেশন কমান";
     a_reduce_off: "Off"
         | "متوقف"
         | "Desactivado"
         | "Désactivé"
         | "Aus"
-        | "Desativado";
+        | "Desativado"
+        | "끔"
+        | "বন্ধ";
     a_themes: "App and widget themes (12 palettes)"
         | "سمات التطبيق والأدوات (12 لوحة ألوان)"
         | "Temas de la app y widgets (12 paletas)"
         | "Thèmes d’application et widgets (12 palettes)"
         | "App- & Widget-Designs (12 Paletten)"
-        | "Temas do app e widgets (12 paletas)";
+        | "Temas do app e widgets (12 paletas)"
+        | "앱 및 위젯 테마(12가지 팔레트)"
+        | "অ্যাপ ও উইজেট থিম (12টি প্যালেট)";
     a_themes_desc: "This app and every floating widget; a light card turns light mode on"
         | "هذا التطبيق وكل أداة عائمة؛ البطاقة الفاتحة تفعّل الوضع الفاتح"
         | "La aplicación y cada widget flotante; una tarjeta clara activa el modo claro"
         | "L’application et tous les widgets flottants ; une carte claire active le mode clair"
         | "Die App und alle schwebenden Widgets; eine helle Karte aktiviert den hellen Modus"
-        | "O aplicativo e todo widget flutuante; um cartão claro ativa o modo claro";
+        | "O aplicativo e todo widget flutuante; um cartão claro ativa o modo claro"
+        | "이 앱과 모든 플로팅 위젯에 적용되며, 밝은 카드를 고르면 밝은 모드가 켜집니다"
+        | "এই অ্যাপ ও সব ভাসমান উইজেটে; হালকা কার্ড বাছলে লাইট মোড চালু হয়";
     th_sapphire: "Sapphire"
         | "الياقوت"
         | "Zafiro"
         | "Saphir"
         | "Saphir"
-        | "Safira";
+        | "Safira"
+        | "사파이어"
+        | "স্যাফায়ার";
     th_sapphire_d: "Deep cobalt blue"
         | "أزرق كوبالتي عميق"
         | "Azul cobalto intenso"
         | "Bleu cobalt profond"
         | "Tiefes Kobaltblau"
-        | "Azul-cobalto profundo";
+        | "Azul-cobalto profundo"
+        | "짙은 코발트 블루"
+        | "গাঢ় কোবাল্ট নীল";
     th_obsidian: "Obsidian"
         | "السَّبَج"
         | "Obsidiana"
         | "Obsidienne"
         | "Obsidian"
-        | "Obsidiana";
+        | "Obsidiana"
+        | "흑요석"
+        | "অবসিডিয়ান";
     th_obsidian_d: "Smoked dark charcoal"
         | "فحمي داكن مدخّن"
         | "Carbón oscuro ahumado"
         | "Anthracite sombre fumé"
         | "Rauchiges Anthrazit"
-        | "Carvão escuro fumê";
+        | "Carvão escuro fumê"
+        | "스모키 다크 차콜"
+        | "ধোঁয়াটে গাঢ় চারকোল";
     th_mica: "Mica Slate"
         | "الأردواز"
         | "Pizarra Mica"
         | "Ardoise Mica"
         | "Mica-Schiefer"
-        | "Mica Ardósia";
+        | "Mica Ardósia"
+        | "미카 슬레이트"
+        | "মাইকা স্লেট";
     th_mica_d: "Cool slate grey"
         | "رمادي أردوازي بارد"
         | "Gris pizarra frío"
         | "Gris ardoise froid"
         | "Kühles Schiefergrau"
-        | "Cinza-ardósia frio";
+        | "Cinza-ardósia frio"
+        | "차가운 슬레이트 그레이"
+        | "শীতল স্লেট ধূসর";
     th_titanium: "Titanium"
         | "التيتانيوم"
         | "Titanio"
         | "Titane"
         | "Titan"
-        | "Titânio";
+        | "Titânio"
+        | "티타늄"
+        | "টাইটানিয়াম";
     th_titanium_d: "Warm brushed gunmetal"
         | "معدني مصقول دافئ"
         | "Acero cepillado cálido"
         | "Métal brossé chaud"
         | "Warmes gebürstetes Metall"
-        | "Grafite escovado quente";
+        | "Grafite escovado quente"
+        | "따뜻한 브러시드 건메탈"
+        | "উষ্ণ ব্রাশড গানমেটাল";
     th_amethyst: "Amethyst"
         | "الجَمَشت"
         | "Amatista"
         | "Améthyste"
         | "Amethyst"
-        | "Ametista";
+        | "Ametista"
+        | "자수정"
+        | "অ্যামেথিস্ট";
     th_amethyst_d: "Velvet iris & violet"
         | "بنفسجي مخملي"
         | "Iris y violeta aterciopelado"
         | "Iris velours et violet"
         | "Samtiges Iris & Violett"
-        | "Íris e violeta aveludado";
+        | "Íris e violeta aveludado"
+        | "벨벳 아이리스와 바이올렛"
+        | "ভেলভেট আইরিস ও বেগুনি";
     th_emerald: "Emerald"
         | "الزمرّد"
         | "Esmeralda"
         | "Émeraude"
         | "Smaragd"
-        | "Esmeralda";
+        | "Esmeralda"
+        | "에메랄드"
+        | "পান্না";
     th_emerald_d: "Deep forest jade"
         | "أخضر يشمي عميق"
         | "Jade bosque profundo"
         | "Jade forêt profond"
         | "Tiefes Wald-Jade"
-        | "Verde-jade profundo";
+        | "Verde-jade profundo"
+        | "짙은 숲의 비취색"
+        | "গভীর বনের জেড সবুজ";
     th_rose: "Rose Quartz"
         | "الكوارتز الوردي"
         | "Cuarzo rosa"
         | "Quartz rose"
         | "Rosenquarz"
-        | "Quartzo Rosa";
+        | "Quartzo Rosa"
+        | "로즈 쿼츠"
+        | "রোজ কোয়ার্টজ";
     th_rose_d: "Warm dusk crimson"
         | "قرمزي كالغسق"
         | "Carmesí cálido al ocaso"
         | "Cramoisi crépusculaire"
         | "Warmes Abendrot-Karmin"
-        | "Carmesim quente";
+        | "Carmesim quente"
+        | "따뜻한 노을빛 크림슨"
+        | "উষ্ণ গোধূলির লাল";
     th_graphite: "Graphite"
         | "الجرافيت"
         | "Grafito"
         | "Graphite"
         | "Graphit"
-        | "Grafite";
+        | "Grafite"
+        | "그라파이트"
+        | "গ্রাফাইট";
     th_graphite_d: "Calm neutral carbon"
         | "كربوني محايد هادئ"
         | "Carbón neutro sereno"
         | "Carbone neutre et calme"
         | "Ruhiges neutrales Carbon"
-        | "Carbono neutro suave";
+        | "Carbono neutro suave"
+        | "차분한 중성 카본"
+        | "শান্ত নিরপেক্ষ কার্বন";
     th_midnight: "Midnight OLED"
         | "منتصف الليل OLED"
         | "Medianoche OLED"
         | "Minuit OLED"
         | "Mitternacht OLED"
-        | "Meia-noite OLED";
+        | "Meia-noite OLED"
+        | "미드나이트 OLED"
+        | "মিডনাইট OLED";
     th_midnight_d: "Pitch-black high contrast"
         | "أسود حالك بتباين عالٍ"
         | "Negro puro de alto contraste"
         | "Noir absolu contrasté"
         | "Tiefschwarz mit hohem Kontrast"
-        | "Preto absoluto alto contraste";
+        | "Preto absoluto alto contraste"
+        | "칠흑색 고대비"
+        | "মিশকালো উচ্চ কনট্রাস্ট";
     th_frost: "Arctic Frost"
         | "الصقيع القطبي"
         | "Escarcha ártica"
         | "Givre arctique"
         | "Arktischer Frost"
-        | "Gelo Ártico";
+        | "Gelo Ártico"
+        | "북극 서리"
+        | "আর্কটিক ফ্রস্ট";
     th_frost_d: "Pale icy blue"
         | "أزرق جليدي فاتح"
         | "Azul hielo pálido"
         | "Bleu glacé pâle"
         | "Blasses Eisblau"
-        | "Azul-gelo claro";
+        | "Azul-gelo claro"
+        | "옅은 얼음빛 파랑"
+        | "ফ্যাকাশে বরফ-নীল";
     th_daylight: "Daylight"
         | "ضوء النهار"
         | "Luz de día"
         | "Lumière du jour"
         | "Tageslicht"
-        | "Luz do Dia";
+        | "Luz do Dia"
+        | "데이라이트"
+        | "ডেলাইট";
     th_daylight_d: "Crisp alabaster light"
         | "فاتح مرمري ناصع"
         | "Claro alabastro nítido"
         | "Clair albâtre net"
         | "Klares Alabaster-Hell"
-        | "Alabastro claro nítido";
+        | "Alabastro claro nítido"
+        | "선명한 설화석고빛"
+        | "ঝকঝকে অ্যালাবাস্টার আলো";
     th_sandstone: "Sandstone"
         | "الحجر الرملي"
         | "Arenisca"
         | "Grès"
         | "Sandstein"
-        | "Arenito";
+        | "Arenito"
+        | "사암"
+        | "স্যান্ডস্টোন";
     th_sandstone_d: "Warm paper & dune ivory"
         | "عاجي دافئ كالورق"
         | "Marfil cálido papel y duna"
         | "Papier chaud et ivoire"
         | "Warmes Papier & Dünen-Elfenbein"
-        | "Papel quente e marfim";
+        | "Papel quente e marfim"
+        | "따뜻한 종이와 모래 아이보리"
+        | "উষ্ণ কাগজ ও বালুর আইভরি";
     a_looks: "Active look screen borders"
         | "حواف الشاشة أثناء العمل"
         | "Bordes de pantalla activos"
         | "Bordures d’écran actives"
         | "Aktive Bildschirmränder"
-        | "Bordas de tela ativas";
+        | "Bordas de tela ativas"
+        | "활성 화면 테두리 스타일"
+        | "সক্রিয় স্ক্রিন বর্ডার";
     a_looks_desc: "The screen edge and the accent while OpenCircle is open"
         | "حافة الشاشة ولون التمييز أثناء فتح OpenCircle"
         | "El borde de pantalla y el acento mientras OpenCircle está abierto"
         | "Bord d’écran et accentuation quand OpenCircle est ouvert"
         | "Bildschirmrand und Akzent bei geöffnetem OpenCircle"
-        | "A borda da tela e a cor de destaque com o OpenCircle aberto";
+        | "A borda da tela e a cor de destaque com o OpenCircle aberto"
+        | "OpenCircle이 열려 있을 때의 화면 가장자리와 강조색"
+        | "OpenCircle খোলা থাকলে স্ক্রিনের ধার ও অ্যাকসেন্ট রং";
     lk_glow: "Sapphire Glow"
         | "توهّج الياقوت"
         | "Brillo zafiro"
         | "Lueur Saphir"
         | "Saphir-Leuchten"
-        | "Brilho Safira";
+        | "Brilho Safira"
+        | "사파이어 글로우"
+        | "স্যাফায়ার আভা";
     lk_glow_d: "Sapphire blue to indigo glow round the screen"
         | "توهّج من الأزرق الياقوتي إلى النيلي حول الشاشة"
         | "Brillo de azul zafiro a índigo alrededor de la pantalla"
         | "Lueur bleu saphir à indigo autour de l’écran"
         | "Saphirblau bis Indigo rund um den Bildschirm"
-        | "Brilho de azul-safira a índigo ao redor da tela";
+        | "Brilho de azul-safira a índigo ao redor da tela"
+        | "화면을 두르는 사파이어 블루에서 인디고로의 빛"
+        | "স্ক্রিন ঘিরে স্যাফায়ার নীল থেকে ইন্ডিগো আভা";
     lk_glow_b: "Default"
         | "افتراضي"
         | "Predeterminado"
         | "Par défaut"
         | "Standard"
-        | "Padrão";
+        | "Padrão"
+        | "기본"
+        | "ডিফল্ট";
     lk_spectrum: "Spectrum"
         | "الطيف"
         | "Espectro"
         | "Spectre"
         | "Spektrum"
-        | "Espectro";
+        | "Espectro"
+        | "스펙트럼"
+        | "স্পেকট্রাম";
     lk_spectrum_d: "Multi-colour rainbow glow"
         | "توهّج بألوان قوس قزح"
         | "Brillo arcoíris multicolor"
         | "Lueur arc-en-ciel multicolore"
         | "Mehrfarbiges Regenbogen-Leuchten"
-        | "Brilho arco-íris multicolorido";
+        | "Brilho arco-íris multicolorido"
+        | "여러 색의 무지개 빛"
+        | "বহুরঙা রংধনু আভা";
     lk_spectrum_b: "Vivid"
         | "زاهٍ"
         | "Vívido"
         | "Vif"
         | "Lebhaft"
-        | "Vívido";
+        | "Vívido"
+        | "화려함"
+        | "উজ্জ্বল";
     lk_aurora: "Aurora Borealis"
         | "الشفق القطبي"
         | "Aurora boreal"
         | "Aurore boréale"
         | "Aurora Borealis"
-        | "Aurora Boreal";
+        | "Aurora Boreal"
+        | "오로라"
+        | "অরোরা বোরিয়ালিস";
     lk_aurora_d: "Northern emerald, teal & violet ribbon"
         | "شريط زمردي وفيروزي وبنفسجي"
         | "Cinta nórdica esmeralda, turquesa y violeta"
         | "Ruban émeraude, sarcelle et violet"
         | "Nordlichtband in Smaragd, Petrol & Violett"
-        | "Faixa esmeralda, azul-petróleo e violeta";
+        | "Faixa esmeralda, azul-petróleo e violeta"
+        | "북극의 에메랄드, 청록, 보라 리본"
+        | "উত্তরের পান্না, টিল ও বেগুনি ফিতা";
     lk_aurora_b: "New"
         | "جديد"
         | "Nuevo"
         | "Nouveau"
         | "Neu"
-        | "Novo";
+        | "Novo"
+        | "신규"
+        | "নতুন";
     lk_horizon: "Horizon Pulse"
         | "نبض الأفق"
         | "Pulso horizonte"
         | "Pulse Horizon"
         | "Horizont-Puls"
-        | "Pulso do Horizonte";
+        | "Pulso do Horizonte"
+        | "호라이즌 펄스"
+        | "হরাইজন পালস";
     lk_horizon_d: "Soft light along the top & bottom"
         | "ضوء ناعم على الحافتين العليا والسفلى"
         | "Luz suave arriba y abajo"
         | "Lumière douce en haut et en bas"
         | "Sanftes Licht oben & unten"
-        | "Luz suave no topo e na base";
+        | "Luz suave no topo e na base"
+        | "위아래를 따라 은은한 빛"
+        | "ওপরে ও নিচে নরম আলো";
     lk_horizon_b: "Calm"
         | "هادئ"
         | "Sereno"
         | "Calme"
         | "Ruhig"
-        | "Calmo";
+        | "Calmo"
+        | "차분함"
+        | "শান্ত";
     lk_sunset: "Sunset Flare"
         | "وهج الغروب"
         | "Destello ocaso"
         | "Éclat du couchant"
         | "Abendrot"
-        | "Luz do Pôr do Sol";
+        | "Luz do Pôr do Sol"
+        | "선셋 플레어"
+        | "সানসেট ফ্লেয়ার";
     lk_sunset_d: "Warm amber, coral & magenta horizon"
         | "أفق كهرماني ومرجاني وأرجواني دافئ"
         | "Horizonte ámbar, coral y magenta"
         | "Horizon ambre, corail et magenta"
         | "Warmer Bernstein-, Korallen- & Magenta-Horizont"
-        | "Horizonte âmbar, coral e magenta";
+        | "Horizonte âmbar, coral e magenta"
+        | "따뜻한 호박색, 산호색, 자홍색 지평선"
+        | "উষ্ণ অ্যাম্বার, কোরাল ও ম্যাজেন্টা দিগন্ত";
     lk_sunset_b: "Warm"
         | "دافئ"
         | "Cálido"
         | "Chaud"
         | "Warm"
-        | "Quente";
+        | "Quente"
+        | "따뜻함"
+        | "উষ্ণ";
     lk_ocean: "Ocean Ripple"
         | "تموّج المحيط"
         | "Ola oceánica"
         | "Onde océane"
         | "Ozeanwelle"
-        | "Onda do Oceano";
+        | "Onda do Oceano"
+        | "오션 리플"
+        | "ওশান রিপল";
     lk_ocean_d: "Bioluminescent aqua & deep azure"
         | "أزرق مائي متلألئ ولازوردي عميق"
         | "Aguamarina bioluminiscente y azul profundo"
         | "Aqua bioluminescent et azur profond"
         | "Leuchtendes Aqua & tiefes Azur"
-        | "Água bioluminescente e azul profundo";
+        | "Água bioluminescente e azul profundo"
+        | "생물 발광의 아쿠아와 짙은 하늘색"
+        | "জ্বলজ্বলে অ্যাকোয়া ও গভীর নীল";
     lk_ocean_b: "Cool"
         | "بارد"
         | "Frío"
         | "Frais"
         | "Kühl"
-        | "Frio";
+        | "Frio"
+        | "시원함"
+        | "শীতল";
     lk_neon: "Cyber Neon"
         | "نيون رقمي"
         | "Neón cibernético"
         | "Cyber Néon"
         | "Cyber-Neon"
-        | "Cyber Neon";
+        | "Cyber Neon"
+        | "사이버 네온"
+        | "সাইবার নিয়ন";
     lk_neon_d: "High-energy electric cyan & hot pink"
         | "سماوي كهربائي ووردي متّقد"
         | "Cian eléctrico y rosa intenso"
         | "Cyan électrique et rose vif"
         | "Intensives Cyan & grelles Pink"
-        | "Ciano elétrico e rosa vibrante";
+        | "Ciano elétrico e rosa vibrante"
+        | "강렬한 일렉트릭 시안과 핫핑크"
+        | "তীব্র ইলেকট্রিক সায়ান ও হট পিঙ্ক";
     lk_neon_b: "Vibrant"
         | "نابض"
         | "Vibrante"
         | "Vibrant"
         | "Kräftig"
-        | "Vibrante";
+        | "Vibrante"
+        | "강렬함"
+        | "প্রাণবন্ত";
     lk_solar: "Solar Gold"
         | "الذهب الشمسي"
         | "Oro solar"
         | "Or solaire"
         | "Sonnengold"
-        | "Ouro Solar";
+        | "Ouro Solar"
+        | "솔라 골드"
+        | "সোলার গোল্ড";
     lk_solar_d: "Champagne gold & warm white lustre"
         | "ذهبي شمباني بلمعان أبيض دافئ"
         | "Oro champán y brillo blanco cálido"
         | "Or champagne et blanc chaud"
         | "Champagnergold & warmweißer Glanz"
-        | "Dourado champanhe e brilho branco quente";
+        | "Dourado champanhe e brilho branco quente"
+        | "샴페인 골드와 따뜻한 흰 광택"
+        | "শ্যাম্পেন সোনালি ও উষ্ণ সাদা ঝিলিক";
     lk_solar_b: "Luxury"
         | "فاخر"
         | "Lujo"
         | "Luxe"
         | "Edel"
-        | "Luxo";
+        | "Luxo"
+        | "고급"
+        | "বিলাসী";
     lk_hud: "Optical HUD"
         | "محدِّد التصويب"
         | "HUD óptico"
         | "HUD optique"
         | "Optisches HUD"
-        | "HUD Óptico";
+        | "HUD Óptico"
+        | "광학 HUD"
+        | "অপটিক্যাল HUD";
     lk_hud_d: "Precision viewfinder corner brackets"
         | "أقواس زوايا دقيقة كعدسة الكاميرا"
         | "Esquinas de visor de precisión"
         | "Coins de viseur de précision"
         | "Präzise Sucher-Eckklammern"
-        | "Cantos de precisão estilo visor";
+        | "Cantos de precisão estilo visor"
+        | "정밀 뷰파인더 모서리 괄호"
+        | "নিখুঁত ভিউফাইন্ডার কোণ-বন্ধনী";
     lk_hud_b: "Minimal"
         | "بسيط"
         | "Minimalista"
         | "Minimal"
         | "Minimal"
-        | "Minimal";
+        | "Minimal"
+        | "미니멀"
+        | "মিনিমাল";
     lk_custom: "Custom"
         | "مخصّص"
         | "Propio"
         | "Perso"
         | "Eigene"
-        | "Próprio";
+        | "Próprio"
+        | "사용자 지정"
+        | "কাস্টম";
     cu_colours: "Colours"
         | "الألوان"
         | "Colores"
         | "Couleurs"
         | "Farben"
-        | "Cores";
+        | "Cores"
+        | "색상"
+        | "রং";
     cu_colours_desc: "The screen edge, selection and buttons"
         | "حافة الشاشة والتحديد والأزرار"
         | "Borde de pantalla, selección y botones"
         | "Bord d’écran, sélection et boutons"
         | "Bildschirmrand, Auswahl und Schaltflächen"
-        | "A borda da tela, seleção e botões";
+        | "A borda da tela, seleção e botões"
+        | "화면 가장자리, 선택 영역, 버튼"
+        | "স্ক্রিনের ধার, বাছাই ও বোতাম";
     cu_colours_two: "Two colours of my own"
         | "لونان من اختياري"
         | "Dos colores propios"
         | "Mes deux couleurs"
         | "Zwei eigene Farben"
-        | "Duas cores próprias";
+        | "Duas cores próprias"
+        | "직접 고른 두 가지 색"
+        | "আমার নিজের দুটি রং";
     cu_two: "Your two colours"
         | "لوناك"
         | "Tus dos colores"
         | "Vos deux couleurs"
         | "Eigene zwei Farben"
-        | "Suas duas cores";
+        | "Suas duas cores"
+        | "내 두 가지 색"
+        | "আপনার দুটি রং";
     cu_two_desc: "From the top-left corner round to the opposite one"
         | "من الزاوية العليا اليسرى حتى الزاوية المقابلة"
         | "De la esquina superior izquierda a la opuesta"
         | "Du coin supérieur gauche jusqu’au coin opposé"
         | "Von oben links bis zur gegenüberliegenden Ecke"
-        | "Do canto superior esquerdo ao canto oposto";
+        | "Do canto superior esquerdo ao canto oposto"
+        | "왼쪽 위 모서리에서 반대쪽 모서리까지"
+        | "ওপরের বাঁ কোণ থেকে বিপরীত কোণ পর্যন্ত";
     cu_glow: "Glow strength"
         | "شدّة التوهّج"
         | "Intensidad del brillo"
         | "Intensité de la lueur"
         | "Leuchtstärke"
-        | "Força do brilho";
+        | "Força do brilho"
+        | "빛 세기"
+        | "আভার তীব্রতা";
     cu_glow_desc: "How bright the edge glow is"
         | "مدى سطوع توهّج الحافة"
         | "Qué tan intenso es el brillo del borde"
         | "Luminosité de la lueur de bordure"
         | "Helligkeit des Randleuchtens"
-        | "Intensidade do brilho na borda";
+        | "Intensidade do brilho na borda"
+        | "가장자리 빛의 밝기"
+        | "ধারের আভা কত উজ্জ্বল";
     cu_dim: "Dim"
         | "التعتيم"
         | "Atenuación"
         | "Assombrissement"
         | "Abdunklung"
-        | "Escurecimento";
+        | "Escurecimento"
+        | "어둡게"
+        | "আবছা";
     cu_dim_desc: "How much the frozen screen darkens"
         | "مقدار إعتام الشاشة المجمّدة"
         | "Cuánto se oscurece la pantalla congelada"
         | "Degré d’assombrissement de l’écran figé"
         | "Wie stark der eingefrorene Bildschirm abdunkelt"
-        | "Quanto a tela congelada escurece";
+        | "Quanto a tela congelada escurece"
+        | "멈춘 화면이 어두워지는 정도"
+        | "স্থির স্ক্রিন কতটা অন্ধকার হবে";
     cu_corners: "Selection corners"
         | "زوايا التحديد"
         | "Esquinas de selección"
         | "Coins de sélection"
         | "Auswahlecken"
-        | "Cantos da seleção";
+        | "Cantos da seleção"
+        | "선택 모서리"
+        | "বাছাইয়ের কোণ";
     cu_corners_desc: "The brackets on a snapped box"
         | "الأقواس على المربع الملتقط"
         | "Las marcas en un recuadro ajustado"
         | "Repères d’angle sur un cadre aimanté"
         | "Klammern am eingerasteten Rahmen"
-        | "Os colchetes na caixa ajustada";
+        | "Os colchetes na caixa ajustada"
+        | "맞춰진 상자의 괄호 표시"
+        | "ধরা বক্সের বন্ধনী";
     cu_white: "White"
         | "أبيض"
         | "Blanco"
         | "Blanc"
         | "Weiß"
-        | "Branco";
+        | "Branco"
+        | "흰색"
+        | "সাদা";
     cu_accent: "Accent"
         | "لون التمييز"
         | "Acento"
         | "Accent"
         | "Akzent"
-        | "Destaque";
+        | "Destaque"
+        | "강조색"
+        | "অ্যাকসেন্ট";
     cu_style: "Corner style"
         | "شكل الزوايا"
         | "Estilo de esquinas"
         | "Style des coins"
         | "Eckstil"
-        | "Estilo dos cantos";
+        | "Estilo dos cantos"
+        | "모서리 스타일"
+        | "কোণের স্টাইল";
     cu_style_desc: "Four corners, or a frame all round"
         | "أربع زوايا، أو إطار كامل"
         | "Cuatro esquinas o marco completo"
         | "Quatre coins ou un cadre complet"
         | "Vier Ecken oder geschlossener Rahmen"
-        | "Quatro cantos ou uma moldura completa";
+        | "Quatro cantos ou uma moldura completa"
+        | "네 모서리 또는 전체 테두리"
+        | "চারটি কোণ, বা চারদিকে ফ্রেম";
     cu_corners_opt: "Corners"
         | "زوايا"
         | "Esquinas"
         | "Coins"
         | "Ecken"
-        | "Cantos";
+        | "Cantos"
+        | "모서리"
+        | "কোণ";
     cu_frame: "Frame"
         | "إطار"
         | "Marco"
         | "Cadre"
         | "Rahmen"
-        | "Moldura";
+        | "Moldura"
+        | "테두리"
+        | "ফ্রেম";
     cu_edge_for: "Screen edge for"
         | "حافة الشاشة في"
         | "Borde de pantalla para"
         | "Bord d’écran pour"
         | "Bildschirmrand für"
-        | "Borda da tela para";
+        | "Borda da tela para"
+        | "화면 가장자리 적용 대상"
+        | "স্ক্রিনের ধার যার জন্য";
     cu_edge_for_desc: "Each mode has its own edge"
         | "لكل وضع حافته"
         | "Cada modo tiene su propio borde"
         | "Chaque mode a sa propre bordure"
         | "Jeder Modus hat einen eigenen Rand"
-        | "Cada modo tem sua própria borda";
+        | "Cada modo tem sua própria borda"
+        | "모드마다 가장자리가 따로 있습니다"
+        | "প্রতিটি মোডের আলাদা ধার";
     cu_circle: "Circle"
         | "الدائرة"
         | "Círculo"
         | "Cercle"
         | "Kreis"
-        | "Círculo";
+        | "Círculo"
+        | "서클"
+        | "সার্কেল";
     cu_snip: "Snip"
         | "اللقطة"
+        | "Snip"
+        | "Snip"
         | "Snip"
         | "Snip"
         | "Snip"
@@ -1515,104 +2009,140 @@ strings! {
         | "Estilo de borde"
         | "Style de bord"
         | "Randstil"
-        | "Estilo da borda";
+        | "Estilo da borda"
+        | "가장자리 스타일"
+        | "ধারের স্টাইল";
     cu_edge_desc: "A soft glow along the screen edge, or none"
         | "توهّج ناعم على حافة الشاشة، أو بدونه"
         | "Brillo suave en el borde de la pantalla o ninguno"
         | "Lueur douce le long de l’écran, ou aucune"
         | "Sanftes Leuchten am Bildschirmrand oder keins"
-        | "Um brilho suave na borda da tela, ou nenhum";
+        | "Um brilho suave na borda da tela, ou nenhum"
+        | "화면 가장자리의 은은한 빛 또는 없음"
+        | "স্ক্রিনের ধারে নরম আভা, বা কিছু না";
     cu_glow_opt: "Glow"
         | "توهّج"
         | "Brillo"
         | "Lueur"
         | "Leuchten"
-        | "Brilho";
+        | "Brilho"
+        | "빛"
+        | "আভা";
     cu_none: "None"
         | "بلا"
         | "Ninguno"
         | "Aucun"
         | "Keiner"
-        | "Nenhum";
+        | "Nenhum"
+        | "없음"
+        | "নেই";
     l_hero: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
         | "Entourer pour rechercher"
         | "Circle to Search"
-        | "Circule para Pesquisar";
+        | "Circule para Pesquisar"
+        | "서클 투 서치"
+        | "সার্কেল টু সার্চ";
     l_hero_desc: "Circle anything and search in your browser."
         | "أحِط أي شيء بدائرة وابحث عنه في متصفحك."
         | "Rodea cualquier elemento y búscalo en tu navegador."
         | "Entourez n’importe quoi et recherchez dans votre navigateur."
         | "Beliebigen Bereich einkreisen und im Browser suchen."
-        | "Circule qualquer coisa e pesquise no navegador.";
+        | "Circule qualquer coisa e pesquise no navegador."
+        | "무엇이든 동그라미를 치고 브라우저에서 검색하세요."
+        | "যেকোনো কিছু গোল দাগ দিয়ে ব্রাউজারে সার্চ করুন।";
     ai_hero_desc: "Ask a question about what is on your screen."
         | "اطرح سؤالًا عمّا تعرضه شاشتك."
         | "Haz una pregunta sobre lo que aparece en tu pantalla."
         | "Posez une question sur ce qui s’affiche à l’écran."
         | "Fragen zum aktuellen Bildschirminhalt stellen."
-        | "Faça uma pergunta sobre o que está na sua tela.";
+        | "Faça uma pergunta sobre o que está na sua tela."
+        | "화면에 있는 것에 대해 질문하세요."
+        | "স্ক্রিনে যা আছে তা নিয়ে প্রশ্ন করুন।";
     ai_from: "Answers from"
         | "مصدر الإجابات"
         | "Respuestas de"
         | "Réponses depuis"
         | "Antworten von"
-        | "Respostas de";
+        | "Respostas de"
+        | "답변 제공"
+        | "উত্তর দেয়";
     ai_from_browser: "Google AI Mode in your browser. No key"
         | "Google AI Mode في متصفحك، دون مفتاح"
         | "Google AI Mode en tu navegador. Sin clave"
         | "Google AI Mode dans votre navigateur. Sans clé"
         | "Google AI Mode im Browser. Kein Schlüssel"
-        | "Google AI Mode no navegador. Sem chave";
+        | "Google AI Mode no navegador. Sem chave"
+        | "브라우저의 Google AI Mode. 키 불필요"
+        | "আপনার ব্রাউজারে Google AI Mode। কী লাগে না";
     ai_from_desc: "Who answers your questions"
         | "من يجيب عن أسئلتك"
         | "Quién responde a tus preguntas"
         | "Qui répond à vos questions"
         | "Wer die Fragen beantwortet"
-        | "Quem responde às suas perguntas";
+        | "Quem responde às suas perguntas"
+        | "질문에 답하는 주체"
+        | "আপনার প্রশ্নের উত্তর কে দেবে";
     ai_browser: "Browser"
         | "المتصفح"
         | "Navegador"
         | "Navigateur"
         | "Browser"
-        | "Navegador";
+        | "Navegador"
+        | "브라우저"
+        | "ব্রাউজার";
     ai_provider: "AI provider"
         | "مزوّد ذكاء اصطناعي"
         | "Proveedor de IA"
         | "Fournisseur d’IA"
         | "KI-Anbieter"
-        | "Provedor de IA";
+        | "Provedor de IA"
+        | "AI 제공업체"
+        | "AI প্রোভাইডার";
     ai_prov: "Provider"
         | "المزوّد"
         | "Proveedor"
         | "Fournisseur"
         | "Anbieter"
-        | "Provedor";
+        | "Provedor"
+        | "제공업체"
+        | "প্রোভাইডার";
     ai_prov_desc: "The service that answers, with your key"
         | "الخدمة التي تجيب، بمفتاحك"
         | "El servicio que responde, con tu clave"
         | "Le service qui répond, avec votre clé"
         | "Dienst, der mit eigenem Schlüssel antwortet"
-        | "O serviço que responde, com sua chave";
+        | "O serviço que responde, com sua chave"
+        | "내 키로 답변하는 서비스"
+        | "যে সেবা আপনার কী দিয়ে উত্তর দেয়";
     ai_prov_choose: "Choose a provider"
         | "اختر مزوّدًا"
         | "Elige un proveedor"
         | "Choisir un fournisseur"
         | "Anbieter wählen"
-        | "Escolher provedor";
+        | "Escolher provedor"
+        | "제공업체 선택"
+        | "প্রোভাইডার বাছুন";
     ai_url: "Server URL"
         | "عنوان الخادم"
         | "URL del servidor"
         | "URL du serveur"
         | "Server-URL"
-        | "URL do servidor";
+        | "URL do servidor"
+        | "서버 URL"
+        | "সার্ভার URL";
     ai_url_desc: "Your own server or any compatible API"
         | "خادمك الخاص أو أي واجهة API متوافقة"
         | "Tu propio servidor o cualquier API compatible"
         | "Votre propre serveur ou toute API compatible"
         | "Eigener Server oder kompatible API"
-        | "Seu servidor ou qualquer API compatível";
+        | "Seu servidor ou qualquer API compatível"
+        | "내 서버 또는 호환 API"
+        | "আপনার নিজের সার্ভার বা যেকোনো সামঞ্জস্যপূর্ণ API";
     ai_url_ph: "https://my-server.example/v1"
+        | "https://my-server.example/v1"
+        | "https://my-server.example/v1"
         | "https://my-server.example/v1"
         | "https://my-server.example/v1"
         | "https://my-server.example/v1"
@@ -1623,428 +2153,580 @@ strings! {
         | "Modelo"
         | "Modèle"
         | "Modell"
-        | "Modelo";
+        | "Modelo"
+        | "모델"
+        | "মডেল";
     ai_model_desc: "The model id sent to the provider"
         | "معرّف النموذج الذي يُرسَل إلى المزوّد"
         | "ID del modelo enviado al proveedor"
         | "L’identifiant du modèle envoyé au fournisseur"
         | "An den Anbieter gesendete Modell-ID"
-        | "O ID do modelo enviado ao provedor";
+        | "O ID do modelo enviado ao provedor"
+        | "제공업체에 보내는 모델 ID"
+        | "প্রোভাইডারকে পাঠানো মডেল আইডি";
     ai_model_eg: "e.g. {}"
         | "مثل {}"
         | "p. ej. {}"
         | "ex. {}"
         | "z. B. {}"
-        | "ex.: {}";
+        | "ex.: {}"
+        | "예: {}"
+        | "যেমন {}";
     ai_key: "API key"
         | "مفتاح API"
         | "Clave de API"
         | "Clé API"
         | "API-Schlüssel"
-        | "Chave de API";
+        | "Chave de API"
+        | "API 키"
+        | "API কী";
     ai_key_desc: "Kept in your system keyring, never in a file"
         | "يُحفظ في مخزن مفاتيح النظام، ولا يُكتب في ملف أبدًا"
         | "Guardada en el llavero del sistema, nunca en un archivo"
         | "Conservée dans le trousseau système, jamais dans un fichier"
         | "Im System-Schlüsselbund gespeichert, nie in einer Datei"
-        | "Salva no chaveiro do sistema, nunca em arquivo";
+        | "Salva no chaveiro do sistema, nunca em arquivo"
+        | "파일이 아닌 시스템 키링에 보관됩니다"
+        | "সিস্টেম কী-রিংয়ে থাকে, কোনো ফাইলে নয়";
     ai_key_local: "Not needed for a server on this PC"
         | "غير مطلوب لخادم على هذا الجهاز"
         | "No es necesaria para un servidor en este PC"
         | "Inutile pour un serveur sur ce PC"
         | "Für einen Server auf diesem PC nicht nötig"
-        | "Desnecessária para servidor neste PC";
+        | "Desnecessária para servidor neste PC"
+        | "이 PC의 서버에는 필요 없음"
+        | "এই PC-র সার্ভারের জন্য লাগে না";
     ai_key_ph: "Paste your API key"
         | "الصق مفتاح API"
         | "Pega tu clave de API"
         | "Collez votre clé API"
         | "API-Schlüssel einfügen"
-        | "Cole sua chave de API";
+        | "Cole sua chave de API"
+        | "API 키를 붙여 넣으세요"
+        | "আপনার API কী পেস্ট করুন";
     ai_key_save: "Save key"
         | "حفظ المفتاح"
         | "Guardar clave"
         | "Enregistrer la clé"
         | "Schlüssel speichern"
-        | "Salvar chave";
+        | "Salvar chave"
+        | "키 저장"
+        | "কী সেভ";
     ai_key_replace: "Replace"
         | "استبدال"
         | "Reemplazar"
         | "Remplacer"
         | "Ersetzen"
-        | "Substituir";
+        | "Substituir"
+        | "교체"
+        | "বদলান";
     ai_key_remove: "Remove"
         | "إزالة"
         | "Quitar"
         | "Supprimer"
         | "Entfernen"
-        | "Remover";
+        | "Remover"
+        | "삭제"
+        | "সরান";
     ai_stays: "AI chat stays open"
         | "إبقاء محادثة الذكاء الاصطناعي مفتوحة"
         | "Mantener abierto el chat de IA"
         | "Garder le chat IA ouvert"
         | "KI-Chat bleibt offen"
-        | "Manter chat de IA aberto";
+        | "Manter chat de IA aberto"
+        | "AI 채팅창 유지"
+        | "AI চ্যাট খোলা থাকবে";
     ai_stays_desc: "Keep the chat above other apps. Its pin unpins and closes it"
         | "تبقى المحادثة فوق التطبيقات الأخرى، ودبّوسها يلغي التثبيت ويغلقها"
         | "Mantiene el chat sobre otras apps. El botón de fijar lo desfija y lo cierra"
         | "Garde le chat au-dessus des apps. Son épingle le détache et le ferme"
         | "Chat über anderen Apps halten. Der Pin löst und schließt ihn"
-        | "Mantém o chat sobre outros apps. O botão de fixar solta e fecha o chat";
+        | "Mantém o chat sobre outros apps. O botão de fixar solta e fecha o chat"
+        | "채팅창을 다른 앱 위에 유지합니다. 고정 핀을 누르면 해제되고 닫힙니다"
+        | "চ্যাট অন্য অ্যাপের ওপরে রাখে। পিন চাপলে আনপিন হয়ে বন্ধ হয়";
     ai_stays_follow: "After a follow-up"
         | "بعد سؤال متابعة"
         | "Tras otra pregunta"
         | "Après une question de suivi"
         | "Nach Rückfrage"
-        | "Após pergunta seguinte";
+        | "Após pergunta seguinte"
+        | "후속 질문 후"
+        | "ফলো-আপের পর";
     ai_stays_always: "Always"
         | "دائمًا"
         | "Siempre"
         | "Toujours"
         | "Immer"
-        | "Sempre";
+        | "Sempre"
+        | "항상"
+        | "সবসময়";
     ai_zoom: "Chat text size"
         | "حجم نص المحادثة"
         | "Tamaño del texto del chat"
         | "Taille du texte"
         | "Chat-Textgröße"
-        | "Fonte do chat";
+        | "Fonte do chat"
+        | "채팅 글자 크기"
+        | "চ্যাটের লেখার আকার";
     ai_zoom_desc: "Also Ctrl+= larger, Ctrl+- smaller, Ctrl+0 back to 100 % in the chat"
         | "أو Ctrl+= للتكبير وCtrl+- للتصغير وCtrl+0 للعودة إلى 100 % داخل المحادثة"
         | "También Ctrl+= aumenta, Ctrl+- reduce, Ctrl+0 vuelve al 100 %"
         | "Aussi Ctrl+= agrandir, Ctrl+- réduire, Ctrl+0 pour 100 % dans le chat"
         | "Im Chat auch Ctrl+= größer, Ctrl+- kleiner, Ctrl+0 für 100 %"
-        | "Também Ctrl+= aumenta, Ctrl+- diminui, Ctrl+0 volta a 100 % no chat";
+        | "Também Ctrl+= aumenta, Ctrl+- diminui, Ctrl+0 volta a 100 % no chat"
+        | "채팅에서 Ctrl+=로 크게, Ctrl+-로 작게, Ctrl+0으로 100 %"
+        | "চ্যাটে Ctrl+= বড়, Ctrl+- ছোট, Ctrl+0 আবার 100 %";
     ai_web: "Web search"
         | "البحث في الويب"
         | "Búsqueda web"
         | "Recherche web"
         | "Websuche"
-        | "Pesquisa na web";
+        | "Pesquisa na web"
+        | "웹 검색"
+        | "ওয়েব সার্চ";
     ai_web_desc: "The AI can search DuckDuckGo and Wikipedia for recent facts. Only the search words are sent, never your screen"
         | "يمكن للذكاء الاصطناعي البحث في DuckDuckGo وWikipedia عن أحدث المعلومات. تُرسل كلمات البحث فقط، ولا تُرسل شاشتك أبدًا"
         | "La IA puede buscar datos recientes en DuckDuckGo y Wikipedia. Solo se envían las palabras de búsqueda, nunca tu pantalla"
         | "L’IA peut rechercher sur DuckDuckGo et Wikipedia. Seuls les mots-clés sont envoyés, jamais votre écran"
         | "Die KI kann DuckDuckGo und Wikipedia nach Aktuellem durchsuchen. Nur Suchbegriffe werden gesendet, nie der Bildschirm"
-        | "A IA pode pesquisar fatos recentes no DuckDuckGo e Wikipedia. Só os termos são enviados, nunca sua tela";
+        | "A IA pode pesquisar fatos recentes no DuckDuckGo e Wikipedia. Só os termos são enviados, nunca sua tela"
+        | "AI가 최신 정보를 DuckDuckGo와 Wikipedia에서 검색할 수 있습니다. 검색어만 보내며 화면은 보내지 않습니다"
+        | "AI সাম্প্রতিক তথ্যের জন্য DuckDuckGo ও Wikipedia-তে খুঁজতে পারে। শুধু সার্চের শব্দ পাঠানো হয়, স্ক্রিন কখনো নয়";
     ai_hist: "Chat history"
         | "سجل المحادثات"
         | "Historial de chats"
         | "Historique des chats"
         | "Chat-Verlauf"
-        | "Histórico de chats";
+        | "Histórico de chats"
+        | "채팅 기록"
+        | "চ্যাট হিস্ট্রি";
     ai_hist_on: "On: chats, text only, kept on this PC. Kept and cleared in History"
         | "مفعّل: المحادثات نصًّا فقط، محفوظة على هذا الجهاز. تُدار وتُمسح من «السجل»"
         | "Activado: chats solo texto en este PC. Se gestiona y borra en Historial"
         | "Activé : chats texte seul, sur ce PC. Gérés et effacés dans Historique"
         | "Ein: Nur Text auf diesem PC. Verwalt- und leerbar im Verlauf"
-        | "Ativado: chats, só texto, neste PC. Gerenciado e limpo em Histórico";
+        | "Ativado: chats, só texto, neste PC. Gerenciado e limpo em Histórico"
+        | "켬: 채팅 텍스트만 이 PC에 보관합니다. ‘기록’에서 보관하고 지웁니다"
+        | "চালু: চ্যাট, শুধু লেখা, এই PC-তে থাকে। ‘হিস্ট্রি’-তে রাখা ও মোছা যায়";
     t_hero_desc: "Select screen text and copy it into any app."
         | "حدّد نص الشاشة وانسخه إلى أي تطبيق."
         | "Selecciona texto en pantalla y cópialo en cualquier app."
         | "Sélectionnez du texte à l’écran et copiez-le partout."
         | "Bildschirmtext markieren und in jede App kopieren."
-        | "Selecione texto na tela e copie para qualquer app.";
+        | "Selecione texto na tela e copie para qualquer app."
+        | "화면의 텍스트를 선택해 어떤 앱에든 복사하세요."
+        | "স্ক্রিনের লেখা বাছাই করে যেকোনো অ্যাপে কপি করুন।";
     t_engine: "Engine"
         | "المحرّك"
         | "Motor"
         | "Moteur"
         | "Engine"
-        | "Mecanismo";
+        | "Mecanismo"
+        | "엔진"
+        | "ইঞ্জিন";
     t_auto: "Auto"
         | "تلقائي"
         | "Automático"
         | "Auto"
         | "Automatisch"
-        | "Automático";
+        | "Automático"
+        | "자동"
+        | "অটো";
     t_fast: "Fast"
         | "سريع"
         | "Rápido"
         | "Rapide"
         | "Schnell"
-        | "Rápido";
+        | "Rápido"
+        | "빠름"
+        | "দ্রুত";
     t_accurate: "Accurate"
         | "دقيق"
         | "Preciso"
         | "Précis"
         | "Genau"
-        | "Preciso";
+        | "Preciso"
+        | "정확"
+        | "নির্ভুল";
     t_add: "Add in Windows"
         | "إضافة في Windows"
         | "Añadir en Windows"
         | "Ajouter dans Windows"
         | "In Windows hinzufügen"
-        | "Adicionar no Windows";
+        | "Adicionar no Windows"
+        | "Windows에서 추가"
+        | "Windows-এ যোগ করুন";
     tr_hero_desc: "Read your screen in your language, in place."
         | "اقرأ شاشتك بلغتك، في مكانها."
         | "Lee tu pantalla en tu idioma, en el mismo lugar."
         | "Lisez votre écran dans votre langue, sur place."
         | "Bildschirmtext direkt an Ort und Stelle übersetzen."
-        | "Leia sua tela no seu idioma, no mesmo lugar.";
+        | "Leia sua tela no seu idioma, no mesmo lugar."
+        | "화면을 내 언어로, 그 자리에서 읽으세요."
+        | "স্ক্রিন পড়ুন আপনার ভাষায়, ঠিক জায়গাতেই।";
     tr_engine: "Engine"
         | "المحرّك"
         | "Motor"
         | "Moteur"
         | "Engine"
-        | "Mecanismo";
+        | "Mecanismo"
+        | "엔진"
+        | "ইঞ্জিন";
     tr_engine_local: "The fastest; no key, nothing leaves your PC; more literal than AI"
         | "الأسرع؛ بلا مفتاح، ولا يغادر جهازك شيء؛ أكثر حرفية من الذكاء الاصطناعي"
         | "El más rápido; sin clave, nada sale de tu PC; más literal que la IA"
         | "Le plus rapide ; sans clé, rien ne quitte votre PC ; plus littéral que l’IA"
         | "Am schnellsten; kein Schlüssel, nichts verlässt den PC; wörtlicher als die KI"
-        | "O mais rápido; sem chave, nada sai do PC; mais literal que a IA";
+        | "O mais rápido; sem chave, nada sai do PC; mais literal que a IA"
+        | "가장 빠름. 키 불필요, PC 밖으로 나가지 않음. AI보다 직역에 가까움"
+        | "সবচেয়ে দ্রুত; কী লাগে না, PC থেকে কিছু বাইরে যায় না; AI-এর চেয়ে আক্ষরিক";
     tr_ai: "AI"
         | "الذكاء الاصطناعي"
         | "IA"
         | "IA"
         | "KI"
-        | "IA";
+        | "IA"
+        | "AI"
+        | "AI";
     tr_local: "Local"
         | "محلي"
         | "Local"
         | "Local"
         | "Lokal"
-        | "Local";
+        | "Local"
+        | "로컬"
+        | "লোকাল";
     tr_online: "Online"
         | "عبر الإنترنت"
         | "En línea"
         | "En ligne"
         | "Online"
-        | "Online";
+        | "Online"
+        | "온라인"
+        | "অনলাইন";
     tr_engine_online: "Google Translate, free, needs internet; only the text is sent"
         | "Google Translate، مجاني ويحتاج إلى الإنترنت؛ يُرسل النص فقط"
         | "Google Translate, gratis, requiere internet; solo se envía el texto"
         | "Google Translate, gratuit, nécessite Internet ; seul le texte est envoyé"
         | "Google Translate, kostenlos, braucht Internet; nur der Text wird gesendet"
-        | "Google Translate, grátis, requer internet; só o texto é enviado";
+        | "Google Translate, grátis, requer internet; só o texto é enviado"
+        | "무료 Google 번역, 인터넷 필요. 텍스트만 전송"
+        | "Google Translate, বিনামূল্যে, ইন্টারনেট লাগে; শুধু লেখা পাঠানো হয়";
     tr_source: "Source language"
         | "لغة المصدر"
         | "Idioma de origen"
         | "Langue source"
         | "Ausgangssprache"
-        | "Idioma de origem";
+        | "Idioma de origem"
+        | "원본 언어"
+        | "মূল ভাষা";
     tr_source_desc: "What the text on screen is in; picks the text recognizer"
         | "لغة النص على الشاشة؛ وبها يُختار قارئ النص"
         | "Idioma del texto en pantalla; elige el reconocedor de texto"
         | "Langue du texte à l’écran ; choisit le lecteur de texte"
         | "Sprache des Bildschirmtexts; wählt die Texterkennung"
-        | "Idioma do texto na tela; define o leitor de texto";
+        | "Idioma do texto na tela; define o leitor de texto"
+        | "화면 텍스트의 언어. 텍스트 인식기가 정해집니다"
+        | "স্ক্রিনের লেখার ভাষা; সে অনুযায়ী লেখা-শনাক্তকারী বাছা হয়";
     tr_detect: "Detect automatically"
         | "اكتشاف تلقائي"
         | "Detectar automáticamente"
         | "Détection automatique"
         | "Automatisch erkennen"
-        | "Detectar automaticamente";
+        | "Detectar automaticamente"
+        | "자동 감지"
+        | "নিজে থেকে শনাক্ত";
     tr_target: "Target language"
         | "اللغة الهدف"
         | "Idioma de destino"
         | "Langue cible"
         | "Zielsprache"
-        | "Idioma de destino";
+        | "Idioma de destino"
+        | "대상 언어"
+        | "অনুবাদের ভাষা";
     tr_target_desc: "What the text is translated into"
         | "اللغة التي يُترجم إليها النص"
         | "Idioma al que se traduce el texto"
         | "Langue vers laquelle traduire le texte"
         | "Sprache, in die übersetzt wird"
-        | "Idioma para o qual o texto é traduzido";
+        | "Idioma para o qual o texto é traduzido"
+        | "번역 결과의 언어"
+        | "যে ভাষায় অনুবাদ হবে";
     lang_ar: "Arabic"
         | "العربية"
         | "Árabe"
         | "Arabe"
         | "Arabisch"
-        | "Árabe";
+        | "Árabe"
+        | "아랍어"
+        | "আরবি";
     lang_en: "English"
         | "الإنجليزية"
         | "Inglés"
         | "Anglais"
         | "Englisch"
-        | "Inglês";
+        | "Inglês"
+        | "영어"
+        | "ইংরেজি";
     lang_fr: "French"
         | "الفرنسية"
         | "Francés"
         | "Français"
         | "Französisch"
-        | "Francês";
+        | "Francês"
+        | "프랑스어"
+        | "ফরাসি";
     lang_de: "German"
         | "الألمانية"
         | "Alemán"
         | "Allemand"
         | "Deutsch"
-        | "Alemão";
+        | "Alemão"
+        | "독일어"
+        | "জার্মান";
     lang_es: "Spanish"
         | "الإسبانية"
         | "Español"
         | "Espagnol"
         | "Spanisch"
-        | "Espanhol";
+        | "Espanhol"
+        | "스페인어"
+        | "স্প্যানিশ";
     lang_pt: "Portuguese"
         | "البرتغالية"
         | "Portugués"
         | "Portugais"
         | "Portugiesisch"
-        | "Português";
+        | "Português"
+        | "포르투갈어"
+        | "পর্তুগিজ";
     lang_it: "Italian"
         | "الإيطالية"
         | "Italiano"
         | "Italien"
         | "Italienisch"
-        | "Italiano";
+        | "Italiano"
+        | "이탈리아어"
+        | "ইতালীয়";
     lang_nl: "Dutch"
         | "الهولندية"
         | "Neerlandés"
         | "Néerlandais"
         | "Niederländisch"
-        | "Holandês";
+        | "Holandês"
+        | "네덜란드어"
+        | "ডাচ";
     lang_ru: "Russian"
         | "الروسية"
         | "Ruso"
         | "Russe"
         | "Russisch"
-        | "Russo";
+        | "Russo"
+        | "러시아어"
+        | "রুশ";
     lang_uk: "Ukrainian"
         | "الأوكرانية"
         | "Ucraniano"
         | "Ukrainien"
         | "Ukrainisch"
-        | "Ucraniano";
+        | "Ucraniano"
+        | "우크라이나어"
+        | "ইউক্রেনীয়";
     lang_pl: "Polish"
         | "البولندية"
         | "Polaco"
         | "Polonais"
         | "Polnisch"
-        | "Polonês";
+        | "Polonês"
+        | "폴란드어"
+        | "পোলিশ";
     lang_tr: "Turkish"
         | "التركية"
         | "Turco"
         | "Turc"
         | "Türkisch"
-        | "Turco";
+        | "Turco"
+        | "터키어"
+        | "তুর্কি";
     lang_fa: "Persian"
         | "الفارسية"
         | "Persa"
         | "Persan"
         | "Persisch"
-        | "Persa";
+        | "Persa"
+        | "페르시아어"
+        | "ফার্সি";
     lang_ur: "Urdu"
         | "الأردية"
         | "Urdu"
         | "Ourdou"
         | "Urdu"
-        | "Urdu";
+        | "Urdu"
+        | "우르두어"
+        | "উর্দু";
     lang_he: "Hebrew"
         | "العبرية"
         | "Hebreo"
         | "Hébreu"
         | "Hebräisch"
-        | "Hebraico";
+        | "Hebraico"
+        | "히브리어"
+        | "হিব্রু";
     lang_hi: "Hindi"
         | "الهندية"
         | "Hindi"
         | "Hindi"
         | "Hindi"
-        | "Hindi";
+        | "Hindi"
+        | "힌디어"
+        | "হিন্দি";
     lang_id: "Indonesian"
         | "الإندونيسية"
         | "Indonesio"
         | "Indonésien"
         | "Indonesisch"
-        | "Indonésio";
+        | "Indonésio"
+        | "인도네시아어"
+        | "ইন্দোনেশীয়";
     lang_vi: "Vietnamese"
         | "الفيتنامية"
         | "Vietnamita"
         | "Vietnamien"
         | "Vietnamesisch"
-        | "Vietnamita";
+        | "Vietnamita"
+        | "베트남어"
+        | "ভিয়েতনামি";
     lang_th: "Thai"
         | "التايلاندية"
         | "Tailandés"
         | "Thaï"
         | "Thailändisch"
-        | "Tailandês";
+        | "Tailandês"
+        | "태국어"
+        | "থাই";
     lang_ja: "Japanese"
         | "اليابانية"
         | "Japonés"
         | "Japonais"
         | "Japanisch"
-        | "Japonês";
+        | "Japonês"
+        | "일본어"
+        | "জাপানি";
+    lang_bn: "Bangla"
+        | "البنغالية"
+        | "Bengalí"
+        | "Bengali"
+        | "Bengalisch"
+        | "Bengali"
+        | "벵골어"
+        | "বাংলা";
     lang_ko: "Korean"
         | "الكورية"
         | "Coreano"
         | "Coréen"
         | "Koreanisch"
-        | "Coreano";
+        | "Coreano"
+        | "한국어"
+        | "কোরিয়ান";
     lang_pt_br: "Portuguese (Brazil)"
         | "البرتغالية (البرازيل)"
         | "Portugués (Brasil)"
         | "Portugais (Brésil)"
         | "Portugiesisch (Brasilien)"
-        | "Português (Brasil)";
+        | "Português (Brasil)"
+        | "포르투갈어(브라질)"
+        | "পর্তুগিজ (ব্রাজিল)";
     lang_zh_hant: "Chinese (Traditional)"
         | "الصينية (التقليدية)"
         | "Chino (tradicional)"
         | "Chinois (traditionnel)"
         | "Chinesisch (Traditionell)"
-        | "Chinês (tradicional)";
+        | "Chinês (tradicional)"
+        | "중국어(번체)"
+        | "চীনা (ঐতিহ্যবাহী)";
     lang_zh: "Chinese (Simplified)"
         | "الصينية (المبسّطة)"
         | "Chino (simplificado)"
         | "Chinois (simplifié)"
         | "Chinesisch (Vereinfacht)"
-        | "Chinês (simplificado)";
+        | "Chinês (simplificado)"
+        | "중국어(간체)"
+        | "চীনা (সরলীকৃত)";
     s_hero_desc: "Take pictures, record video and audio."
         | "التقط صورًا وسجّل فيديو وصوتًا."
         | "Toma imágenes y graba video y audio."
         | "Prenez des images, enregistrez vidéo et audio."
         | "Bilder erstellen, Video und Audio aufnehmen."
-        | "Capture imagens, grave vídeo e áudio.";
+        | "Capture imagens, grave vídeo e áudio."
+        | "사진을 찍고 동영상과 소리를 녹화합니다."
+        | "ছবি তুলুন, ভিডিও ও অডিও রেকর্ড করুন।";
     s_row_desc: "Click a window or drag an area"
         | "انقر نافذة أو اسحب لتحديد منطقة"
         | "Haz clic en una ventana o arrastra un área"
         | "Cliquez sur une fenêtre ou tracez une zone"
         | "Fenster anklicken oder Bereich aufziehen"
-        | "Clique em uma janela ou arraste uma área";
+        | "Clique em uma janela ou arraste uma área"
+        | "창을 클릭하거나 영역을 끌어 선택"
+        | "উইন্ডোতে ক্লিক করুন বা একটি অংশ টানুন";
     s_copy: "Copy when picked"
         | "النسخ عند التحديد"
         | "Copiar al seleccionar"
         | "Copier à la capture"
         | "Bei Auswahl kopieren"
-        | "Copiar ao selecionar";
+        | "Copiar ao selecionar"
+        | "선택하면 복사"
+        | "বাছলেই কপি";
     s_copy_desc: "The picked area is also copied, ready to paste into an AI chat"
         | "تُنسخ المنطقة المحددة أيضًا، جاهزة للصق في محادثة ذكاء اصطناعي"
         | "El área elegida también se copia, lista para pegar en un chat de IA"
         | "La zone choisie est aussi copiée, prête à coller dans un chat IA"
         | "Gewählter Bereich wird direkt kopiert, bereit für KI-Chats"
-        | "A área escolhida também é copiada, pronta para colar num chat de IA";
+        | "A área escolhida também é copiada, pronta para colar num chat de IA"
+        | "선택한 영역을 복사해 AI 채팅에 바로 붙여 넣을 수 있습니다"
+        | "বাছা অংশটি কপিও হয়, AI চ্যাটে পেস্ট করার জন্য তৈরি";
     s_size: "Picture size"
         | "حجم الصورة"
         | "Tamaño de imagen"
         | "Taille d’image"
         | "Bildgröße"
-        | "Tamanho da imagem";
+        | "Tamanho da imagem"
+        | "사진 크기"
+        | "ছবির আকার";
     s_size_desc: "Long edge for Copy and Save; AI chats shrink bigger ones anyway"
         | "الضلع الأطول عند النسخ والحفظ؛ محادثات الذكاء الاصطناعي تصغّر الأكبر منه على أي حال"
         | "Lado largo al Copiar y Guardar; los chats de IA reducen imágenes mayores"
         | "Côté long pour Copier et Enregistrer ; les chats IA réduisent au-delà"
         | "Lange Kante für Kopieren & Speichern; KI-Chats verkleinern größere Bilder ohnehin"
-        | "Lado maior ao Copiar e Salvar; chats de IA reduzem imagens maiores";
+        | "Lado maior ao Copiar e Salvar; chats de IA reduzem imagens maiores"
+        | "복사와 저장 시 긴 변의 길이. 더 크면 AI 채팅이 어차피 줄입니다"
+        | "কপি ও সেভে লম্বা দিকের মাপ; বড় হলে AI চ্যাট এমনিতেই ছোট করে";
     s_original: "Original"
         | "الأصلي"
         | "Original"
         | "Originale"
         | "Original"
-        | "Original";
+        | "Original"
+        | "원본"
+        | "আসল";
     s_as: "Save as"
         | "الحفظ بصيغة"
         | "Guardar como"
         | "Enregistrer en"
         | "Speichern als"
-        | "Salvar como";
+        | "Salvar como"
+        | "저장 형식"
+        | "সেভের ফরম্যাট";
     s_as_desc: "The file Save writes"
         | "نوع الملف الذي يكتبه الحفظ"
         | "Formato que escribe Guardar"
         | "Format utilisé par Enregistrer"
         | "Dateiformat beim Speichern"
-        | "Arquivo criado ao Salvar";
+        | "Arquivo criado ao Salvar"
+        | "저장할 때 만드는 파일"
+        | "‘সেভ’ যে ফাইল লেখে";
     s_png: "PNG"
+        | "PNG"
+        | "PNG"
         | "PNG"
         | "PNG"
         | "PNG"
@@ -2055,303 +2737,405 @@ strings! {
         | "JPEG"
         | "JPEG"
         | "JPEG"
+        | "JPEG"
+        | "JPEG"
         | "JPEG";
     s_pointer: "Mouse pointer"
         | "مؤشر الماوس"
         | "Puntero del ratón"
         | "Curseur souris"
         | "Mauszeiger"
-        | "Ponteiro do mouse";
+        | "Ponteiro do mouse"
+        | "마우스 포인터"
+        | "মাউস পয়েন্টার";
     s_pointer_desc: "Draw the pointer into the capture"
         | "رسم المؤشر في اللقطة"
         | "Incluir el puntero en la captura"
         | "Inclure le curseur dans la capture"
         | "Mauszeiger in das erfasste Bild einzeichnen"
-        | "Incluir o ponteiro na captura";
+        | "Incluir o ponteiro na captura"
+        | "캡처에 포인터 포함"
+        | "ক্যাপচারে পয়েন্টার আঁকুন";
     s_timer: "Timer"
         | "المؤقّت"
         | "Temporizador"
         | "Retardateur"
         | "Timer"
-        | "Temporizador";
+        | "Temporizador"
+        | "타이머"
+        | "টাইমার";
     s_timer_desc: "Wait before a snip captures, so you can open a menu first"
         | "الانتظار قبل الالتقاط، لتتمكن من فتح قائمة أولًا"
         | "Espera antes de capturar para abrir un menú primero"
         | "Patiente avant la capture, pour ouvrir un menu d’abord"
         | "Vor einem Snip warten, um zuerst ein Menü zu öffnen"
-        | "Aguardar antes de capturar no Snip, para abrir um menu antes";
+        | "Aguardar antes de capturar no Snip, para abrir um menu antes"
+        | "메뉴를 먼저 열 수 있도록 캡처 전에 기다립니다"
+        | "ক্যাপচারের আগে অপেক্ষা করে, যাতে আগে মেনু খুলতে পারেন";
     s_t3: "3 s"
         | "3 ث"
         | "3 s"
         | "3 s"
         | "3 s"
-        | "3 s";
+        | "3 s"
+        | "3초"
+        | "3 সে.";
     s_t5: "5 s"
         | "5 ث"
         | "5 s"
         | "5 s"
         | "5 s"
-        | "5 s";
+        | "5 s"
+        | "5초"
+        | "5 সে.";
     s_t10: "10 s"
         | "10 ث"
         | "10 s"
         | "10 s"
         | "10 s"
-        | "10 s";
+        | "10 s"
+        | "10초"
+        | "10 সে.";
     s_long: "Long capture"
         | "اللقطة الطويلة"
         | "Captura larga"
         | "Capture longue"
         | "Lange Erfassung"
-        | "Captura longa";
+        | "Captura longa"
+        | "긴 캡처"
+        | "লম্বা ক্যাপচার";
     s_long_desc: "How tall a long capture may grow; taller takes more memory"
         | "أقصى طول للقطة الطويلة بالبكسل؛ الأطول يستهلك ذاكرة أكثر"
         | "Altura máxima de una captura larga; mayor altura usa más memoria"
         | "Hauteur maximale d’une capture longue ; plus haut utilise plus de mémoire"
         | "Maximale Höhe einer langen Erfassung; höher braucht mehr Arbeitsspeicher"
-        | "Altura máxima da captura longa; maior usa mais memória";
+        | "Altura máxima da captura longa; maior usa mais memória"
+        | "긴 캡처의 최대 높이. 길수록 메모리를 더 씁니다"
+        | "লম্বা ক্যাপচার কত বড় হতে পারে; বেশি হলে বেশি মেমরি লাগে";
     s_px100: "100,000 px"
         | "100,000"
         | "100,000 px"
         | "100 000 px"
         | "100.000 px"
-        | "100.000 px";
+        | "100.000 px"
+        | "100,000 px"
+        | "100,000 px";
     s_recent: "Recent captures"
         | "اللقطات الأخيرة"
         | "Capturas recientes"
         | "Captures récentes"
         | "Letzte Erfassungen"
-        | "Capturas recentes";
+        | "Capturas recentes"
+        | "최근 캡처"
+        | "সাম্প্রতিক ক্যাপচার";
     s_recent_on: "On: the last 20, on this PC only. Kept and cleared in History"
         | "مفعّل: آخر 20، على هذا الجهاز فقط. تُدار وتُمسح من «السجل»"
         | "Activado: últimas 20, solo en este PC. Se gestionan y borran en Historial"
         | "Activé : les 20 dernières, sur ce PC. Gérées et effacées dans Historique"
         | "Ein: die letzten 20, nur auf diesem PC. Verwalt- und leerbar im Verlauf"
-        | "Ativado: últimas 20, só neste PC. Gerenciadas e limpas em Histórico";
+        | "Ativado: últimas 20, só neste PC. Gerenciadas e limpas em Histórico"
+        | "켬: 최근 20개를 이 PC에만 보관합니다. ‘기록’에서 보관하고 지웁니다"
+        | "চালু: শেষ 20টি, শুধু এই PC-তে। ‘হিস্ট্রি’-তে রাখা ও মোছা যায়";
     h_captures_desc: "The last 20 snips. Off deletes them"
         | "آخر 20 لقطة. الإيقاف يحذفها"
         | "Las últimas 20 capturas. Desactivarlo las borra"
         | "Les 20 dernières captures. Désactiver les supprime"
         | "Die letzten 20 Aufnahmen. Ausschalten löscht sie"
-        | "As últimas 20 capturas. Desligar as apaga";
+        | "As últimas 20 capturas. Desligar as apaga"
+        | "최근 캡처 20개. 끄면 삭제됩니다"
+        | "শেষ 20টি Snip। বন্ধ করলে মুছে যায়";
     h_chats_desc: "AI chats, text only. Off deletes them"
         | "محادثات الذكاء الاصطناعي، نص فقط. الإيقاف يحذفها"
         | "Chats de IA, solo texto. Desactivarlo los borra"
         | "Discussions IA, texte seul. Désactiver les supprime"
         | "KI-Chats, nur Text. Ausschalten löscht sie"
-        | "Chats de IA, só texto. Desligar os apaga";
+        | "Chats de IA, só texto. Desligar os apaga"
+        | "AI 채팅의 텍스트만. 끄면 삭제됩니다"
+        | "AI চ্যাট, শুধু লেখা। বন্ধ করলে মুছে যায়";
     h_kept: "{} kept"
         | "المحفوظ: {}"
         | "{} guardados"
         | "{} conservés"
         | "{} gespeichert"
-        | "{} salvos";
+        | "{} salvos"
+        | "{}개 보관 중"
+        | "{}টি রাখা আছে";
     h_kept_rec: "{} kept · {} recordings"
         | "المحفوظ: {} · التسجيلات: {}"
         | "{} guardados · {} grabaciones"
         | "{} conservés · {} enregistrements"
         | "{} gespeichert · {} Aufnahmen"
-        | "{} salvos · {} gravações";
+        | "{} salvos · {} gravações"
+        | "{}개 보관 · 녹화 {}개"
+        | "{}টি রাখা · {}টি রেকর্ডিং";
     h_kept_rec1: "{} kept · 1 recording"
         | "المحفوظ: {} · تسجيل واحد"
         | "{} guardados · 1 grabación"
         | "{} conservés · 1 enregistrement"
         | "{} gespeichert · 1 Aufnahme"
-        | "{} salvos · 1 gravação";
+        | "{} salvos · 1 gravação"
+        | "{}개 보관 · 녹화 1개"
+        | "{}টি রাখা · 1টি রেকর্ডিং";
     h_recs: "{} recordings"
         | "التسجيلات: {}"
         | "{} grabaciones"
         | "{} enregistrements"
         | "{} Aufnahmen"
-        | "{} gravações";
+        | "{} gravações"
+        | "녹화 {}개"
+        | "{}টি রেকর্ডিং";
     h_rec1: "1 recording"
         | "تسجيل واحد"
         | "1 grabación"
         | "1 enregistrement"
         | "1 Aufnahme"
-        | "1 gravação";
+        | "1 gravação"
+        | "녹화 1개"
+        | "1টি রেকর্ডিং";
     h_none: "Nothing kept"
         | "لا شيء محفوظ"
         | "Nada guardado"
         | "Rien de conservé"
         | "Nichts gespeichert"
-        | "Nada salvo";
+        | "Nada salvo"
+        | "보관한 항목 없음"
+        | "কিছু রাখা নেই";
     h_clear: "Clear"
         | "مسح"
         | "Borrar"
         | "Effacer"
         | "Leeren"
-        | "Limpar";
+        | "Limpar"
+        | "지우기"
+        | "মুছুন";
     h_all: "Clear all"
         | "مسح الكل"
         | "Borrar todo"
         | "Tout effacer"
         | "Alles leeren"
-        | "Limpar tudo";
+        | "Limpar tudo"
+        | "모두 지우기"
+        | "সব মুছুন";
     h_all_desc: "Every kept capture, recording and chat on this PC"
         | "كل اللقطات والتسجيلات والمحادثات المحفوظة على هذا الجهاز"
         | "Todas las capturas, grabaciones y chats guardados en este PC"
         | "Toutes les captures, enregistrements et chats sur ce PC"
         | "Alle gespeicherten Bilder, Aufnahmen und Chats auf diesem PC"
-        | "Todas as capturas, gravações e chats salvos neste PC";
+        | "Todas as capturas, gravações e chats salvos neste PC"
+        | "이 PC에 보관한 모든 캡처, 녹화, 채팅"
+        | "এই PC-তে রাখা সব ক্যাপচার, রেকর্ডিং ও চ্যাট";
     h_all_btn: "Clear all…"
         | "مسح الكل…"
         | "Borrar todo…"
         | "Tout effacer…"
         | "Alles leeren…"
-        | "Limpar tudo…";
+        | "Limpar tudo…"
+        | "모두 지우기…"
+        | "সব মুছুন…";
     k_note: "Click any box to record keys"
         | "انقر أي مربع لتسجيل المفاتيح"
         | "Haz clic en un recuadro para registrar teclas"
         | "Cliquez sur un champ pour enregistrer des touches"
         | "Feld anklicken, um Tasten aufzunehmen"
-        | "Clique em uma caixa para gravar teclas";
+        | "Clique em uma caixa para gravar teclas"
+        | "상자를 클릭해 키를 입력하세요"
+        | "কী রেকর্ড করতে কোনো বক্সে ক্লিক করুন";
     // added for reset shortcuts
     k_reset: "Reset shortcuts"
         | "إعادة ضبط الاختصارات"
         | "Restablecer atajos"
         | "Réinitialiser les raccourcis"
         | "Tastenkürzel zurücksetzen"
-        | "Redefinir atalhos";
+        | "Redefinir atalhos"
+        | "바로 가기 키 초기화"
+        | "শর্টকাট রিসেট";
     k_reset_desc: "Puts every shortcut back to its default"
         | "تعيد كل اختصار إلى قيمته الافتراضية"
         | "Devuelve cada atajo a su valor predeterminado"
         | "Remet chaque raccourci à sa valeur par défaut"
         | "Setzt jedes Tastenkürzel auf den Standard zurück"
-        | "Restaura todos os atalhos para o padrão";
+        | "Restaura todos os atalhos para o padrão"
+        | "모든 바로 가기 키를 기본값으로 되돌립니다"
+        | "সব শর্টকাট ডিফল্টে ফিরিয়ে দেয়";
     k_reset_same: "Every shortcut is already at its default"
         | "كل الاختصارات على قيمتها الافتراضية"
         | "Todos los atajos ya están en su valor predeterminado"
         | "Tous les raccourcis sont déjà par défaut"
         | "Alle Tastenkürzel entsprechen bereits dem Standard"
-        | "Todos os atalhos já estão no padrão";
+        | "Todos os atalhos já estão no padrão"
+        | "모든 바로 가기 키가 이미 기본값입니다"
+        | "সব শর্টকাট আগে থেকেই ডিফল্টে আছে";
     k_reset_btn: "Reset to defaults"
         | "إعادة إلى الافتراضي"
         | "Restablecer valores"
         | "Rétablir par défaut"
         | "Auf Standard zurücksetzen"
-        | "Redefinir padrões";
+        | "Redefinir padrões"
+        | "기본값으로 초기화"
+        | "ডিফল্টে রিসেট";
     k_reset_ask: "Reset every shortcut to its default?"
         | "هل تريد إعادة كل اختصار إلى قيمته الافتراضية؟"
         | "¿Restablecer todos los atajos a sus valores predeterminados?"
         | "Réinitialiser tous les raccourcis par défaut ?"
         | "Alle Tastenkürzel auf den Standard zurücksetzen?"
-        | "Redefinir todos os atalhos para o padrão?";
+        | "Redefinir todos os atalhos para o padrão?"
+        | "모든 바로 가기 키를 기본값으로 되돌릴까요?"
+        | "সব শর্টকাট ডিফল্টে রিসেট করবেন?";
     k_reset_do: "Reset"
         | "إعادة الضبط"
         | "Restablecer"
         | "Réinitialiser"
         | "Zurücksetzen"
-        | "Redefinir";
+        | "Redefinir"
+        | "초기화"
+        | "রিসেট";
     k_reset_done: "Shortcuts are back at their defaults"
         | "عادت الاختصارات إلى قيمتها الافتراضية"
         | "Los atajos volvieron a sus valores predeterminados"
         | "Raccourcis réinitialisés par défaut"
         | "Tastenkürzel auf Standard zurückgesetzt"
-        | "Atalhos restaurados ao padrão";
+        | "Atalhos restaurados ao padrão"
+        | "바로 가기 키를 기본값으로 되돌렸습니다"
+        | "শর্টকাটগুলো ডিফল্টে ফিরেছে";
     k_reset_undo: "Undo"
         | "تراجع"
         | "Deshacer"
         | "Annuler"
         | "Rückgängig"
-        | "Desfazer";
+        | "Desfazer"
+        | "실행 취소"
+        | "আগের অবস্থা";
     k_group_open: "Open"
         | "فتح"
         | "Abrir"
         | "Ouvrir"
         | "Öffnen"
-        | "Abrir";
+        | "Abrir"
+        | "열기"
+        | "খুলুন";
     k_group_quick: "Quick actions"
         | "إجراءات سريعة"
         | "Acciones rápidas"
         | "Actions rapides"
         | "Schnellaktionen"
-        | "Ações rápidas";
+        | "Ações rápidas"
+        | "빠른 동작"
+        | "দ্রুত কাজ";
     k_open: "Circle to Search"
         | "البحث بالدائرة"
         | "Rodea para buscar"
         | "Entourer pour rechercher"
         | "Circle to Search"
-        | "Circule para Pesquisar";
+        | "Circule para Pesquisar"
+        | "서클 투 서치"
+        | "সার্কেল টু সার্চ";
     k_open_desc: "Freezes the screen so you can circle or select"
         | "يجمّد الشاشة لتحيط شيئًا بدائرة أو تحدده"
         | "Congela la pantalla para rodear o seleccionar"
         | "Fige l’écran pour entourer ou sélectionner"
         | "Friert den Bildschirm zum Einkreisen oder Auswählen ein"
-        | "Congela a tela para você circular ou selecionar";
+        | "Congela a tela para você circular ou selecionar"
+        | "화면을 멈춰 동그라미를 치거나 선택할 수 있게 합니다"
+        | "স্ক্রিন স্থির করে, যাতে গোল দাগ বা বাছাই করা যায়";
     k_whole: "Whole screen"
         | "الشاشة كاملة"
         | "Pantalla completa"
         | "Tout l’écran"
         | "Gesamter Bildschirm"
-        | "Tela inteira";
+        | "Tela inteira"
+        | "전체 화면"
+        | "পুরো স্ক্রিন";
     k_explain: "Ask AI"
         | "اسأل الذكاء الاصطناعي"
         | "Preguntar a la IA"
         | "Demander à l’IA"
         | "KI fragen"
-        | "Perguntar à IA";
+        | "Perguntar à IA"
+        | "AI에게 묻기"
+        | "AI-কে জিজ্ঞাসা";
     k_circle: "The area you circle"
         | "المنطقة التي تحيطها بدائرة"
         | "El área que rodeas"
         | "La zone entourée"
         | "Eingekreister Bereich"
-        | "A área circulada";
+        | "A área circulada"
+        | "동그라미 친 영역"
+        | "যে অংশে গোল দাগ দেন";
     k_copytext: "Copy text"
         | "نسخ النص"
         | "Copiar texto"
         | "Copier le texte"
         | "Text kopieren"
-        | "Copiar texto";
+        | "Copiar texto"
+        | "텍스트 복사"
+        | "লেখা কপি";
     k_lens: "Search in browser"
         | "بحث في المتصفح"
         | "Buscar en el navegador"
         | "Rechercher dans le navigateur"
         | "Im Browser suchen"
-        | "Pesquisar no navegador";
+        | "Pesquisar no navegador"
+        | "브라우저에서 검색"
+        | "ব্রাউজারে সার্চ";
     k_colour: "Pick a colour"
         | "التقاط لون"
         | "Elegir un color"
         | "Prélever une couleur"
         | "Farbe aufnehmen"
-        | "Escolher cor";
+        | "Escolher cor"
+        | "색 고르기"
+        | "রং তুলুন";
     k_colour_desc: "Click copies HEX, Shift+click RGB"
         | "النقر ينسخ HEX، وShift+نقر ينسخ RGB"
         | "Clic copia HEX, Shift+clic copia RGB"
         | "Clic copie HEX, Shift+clic copie RGB"
         | "Klick kopiert HEX, Shift+Klick RGB"
-        | "Clique copia HEX, Shift+clique RGB";
+        | "Clique copia HEX, Shift+clique RGB"
+        | "클릭은 HEX, Shift+클릭은 RGB 복사"
+        | "ক্লিকে HEX কপি, Shift+ক্লিকে RGB";
     k_ruler: "Measure the screen"
         | "قياس الشاشة"
         | "Medir la pantalla"
         | "Mesurer l’écran"
         | "Bildschirm messen"
-        | "Medir a tela";
+        | "Medir a tela"
+        | "화면 측정"
+        | "স্ক্রিন মাপুন";
     k_ruler_desc: "Drag to measure in pixels"
         | "اسحب للقياس بالبكسل"
         | "Arrastra para medir en píxeles"
         | "Glissez pour mesurer en pixels"
         | "Ziehen, um in Pixeln zu messen"
-        | "Arraste para medir em pixels";
+        | "Arraste para medir em pixels"
+        | "끌어서 픽셀 단위로 측정"
+        | "টেনে পিক্সেলে মাপুন";
     k_cancel: "Esc cancels · Delete clears"
         | "Esc للإلغاء · Delete للمسح"
         | "Esc cancela · Delete borra"
         | "Esc annule · Delete efface"
         | "Esc bricht ab · Delete leert"
-        | "Esc cancela · Delete limpa";
+        | "Esc cancela · Delete limpa"
+        | "Esc 취소 · Delete 지우기"
+        | "Esc বাতিল · Delete মোছে";
     k_tip: "{} shortcut"
         | "اختصار {}"
         | "Atajo de {}"
         | "Raccourci {}"
         | "Tastenkürzel für {}"
-        | "Atalho de {}";
+        | "Atalho de {}"
+        | "{} 바로 가기 키"
+        | "{} শর্টকাট";
     p_note: "Nothing leaves your PC until you choose an action. No telemetry or analytics."
         | "لا يغادر جهازك شيء حتى تختار إجراءً. لا قياس عن بُعد ولا تحليلات."
         | "Nada sale de tu PC hasta que eliges una acción. Sin telemetría ni analíticas."
         | "Rien ne quitte votre PC sans votre action. Aucune télémétrie ni analyse."
         | "Nichts verlässt den PC, bis eine Aktion gewählt wird. Keine Telemetrie oder Analyse."
-        | "Nada sai do seu PC até você escolher uma ação. Sem telemetria ou análises.";
+        | "Nada sai do seu PC até você escolher uma ação. Sem telemetria ou análises."
+        | "작업을 선택하기 전에는 아무것도 PC를 벗어나지 않습니다. 원격 분석이나 통계 수집이 없습니다."
+        | "আপনি কোনো কাজ বেছে না নেওয়া পর্যন্ত PC থেকে কিছুই বাইরে যায় না। কোনো টেলিমেট্রি বা অ্যানালিটিক্স নেই।";
     ab_mit: "MIT"
+        | "MIT"
+        | "MIT"
         | "MIT"
         | "MIT"
         | "MIT"
@@ -2363,8 +3147,12 @@ strings! {
         | "Rodea para buscar de código abierto para Windows y Linux."
         | "Entourer pour rechercher open source pour Windows et Linux."
         | "Open-Source Circle to Search für Windows und Linux."
-        | "Circule para Pesquisar de código aberto para Windows e Linux.";
+        | "Circule para Pesquisar de código aberto para Windows e Linux."
+        | "Windows와 Linux용 오픈 소스 서클 투 서치."
+        | "Windows ও Linux-এর জন্য ওপেন সোর্স সার্কেল টু সার্চ।";
     ab_github: "GitHub"
+        | "GitHub"
+        | "GitHub"
         | "GitHub"
         | "GitHub"
         | "GitHub"
@@ -2376,42 +3164,56 @@ strings! {
         | "Versión {}"
         | "Version {}"
         | "Version {}"
-        | "Versão {}";
+        | "Versão {}"
+        | "버전 {}"
+        | "ভার্সন {}";
     ab_build: "Build {}"
         | "البناء {}"
         | "Compilación {}"
         | "Build {}"
         | "Build {}"
-        | "Compilação {}";
+        | "Compilação {}"
+        | "빌드 {}"
+        | "বিল্ড {}";
     ab_src: "Source code"
         | "الشيفرة المصدرية"
         | "Código fuente"
         | "Code source"
         | "Quellcode"
-        | "Código-fonte";
+        | "Código-fonte"
+        | "소스 코드"
+        | "সোর্স কোড";
     ab_lic: "Licence"
         | "الرخصة"
         | "Licencia"
         | "Licence"
         | "Lizenz"
-        | "Licença";
+        | "Licença"
+        | "라이선스"
+        | "লাইসেন্স";
     ab_cred: "Credits"
         | "شكر وتقدير"
         | "Créditos"
         | "Crédits"
         | "Mitwirkende"
-        | "Créditos";
+        | "Créditos"
+        | "크레딧"
+        | "কৃতিত্ব";
     // (the Arabic is a draft: the owner checks it)
     ab_role: "Solution Architect"
         | "مهندس حلول"
         | "Arquitecto de soluciones"
         | "Architecte de solutions"
         | "Solution Architect"
-        | "Arquiteto de soluções";
+        | "Arquiteto de soluções"
+        | "솔루션 아키텍트"
+        | "সলিউশন আর্কিটেক্ট";
     // English: the bio of assets/about/profile.toml ({}); Arabic: the draft
     // (the owner corrects it). The name stays as the profile writes it.
     ab_dev_name: "Amer Alreyahi"
         | "عامر زهير الرياحي"
+        | "Amer Alreyahi"
+        | "Amer Alreyahi"
         | "Amer Alreyahi"
         | "Amer Alreyahi"
         | "Amer Alreyahi"
@@ -2421,89 +3223,119 @@ strings! {
         | "{}"
         | "{}"
         | "{}"
+        | "{}"
+        | "{}"
         | "{}";
     ab_diag: "Copy diagnostics"
         | "نسخ التشخيص"
         | "Copiar diagnóstico"
         | "Copier le diagnostic"
         | "Diagnose kopieren"
-        | "Copiar diagnóstico";
+        | "Copiar diagnóstico"
+        | "진단 정보 복사"
+        | "ডায়াগনস্টিক্স কপি";
     ab_report: "Report a problem"
         | "الإبلاغ عن مشكلة"
         | "Informar un problema"
         | "Signaler un problème"
         | "Problem melden"
-        | "Relatar um problema";
+        | "Relatar um problema"
+        | "문제 신고"
+        | "সমস্যা জানান";
     // added for About (owner, 2026-11-11, planning #177: clean and minimal)
     ab_trouble: "Something not working?"
         | "هل هناك ما لا يعمل؟"
         | "¿Algo no funciona?"
         | "Quelque chose ne va pas ?"
         | "Funktioniert etwas nicht?"
-        | "Algo não funciona?";
+        | "Algo não funciona?"
+        | "작동하지 않는 것이 있나요?"
+        | "কিছু কাজ করছে না?";
     ab_trouble_desc: "Copies your version, OS, screens, a settings summary and recent log lines (no keys or folders). Nothing is sent until you paste it."
         | "ينسخ الإصدار والنظام والشاشات وملخص الإعدادات وآخر سطور السجل (دون مفاتيح أو مجلدات). لا يُرسَل شيء حتى تلصقه بنفسك."
         | "Copia versión, sistema, pantallas, resumen de configuración y líneas recientes del registro (sin claves ni carpetas). Nada se envía hasta que lo pegues."
         | "Copie version, OS, écrans, résumé des paramètres et journaux récents (sans clés ni dossiers). Rien n’est envoyé avant de coller."
         | "Kopiert Version, Betriebssystem, Bildschirme, Einstellungsübersicht und letzte Protokollzeilen (keine Schlüssel/Ordner). Nichts wird gesendet, bis es eingefügt wird."
-        | "Copia sua versão, sistema, telas, resumo das configurações e logs recentes (sem chaves ou pastas). Nada é enviado até você colar.";
+        | "Copia sua versão, sistema, telas, resumo das configurações e logs recentes (sem chaves ou pastas). Nada é enviado até você colar."
+        | "버전, OS, 화면, 설정 요약, 최근 로그를 복사합니다(키와 폴더 제외). 직접 붙여 넣기 전에는 아무것도 전송되지 않습니다."
+        | "আপনার ভার্সন, OS, স্ক্রিন, সেটিংসের সারাংশ ও সাম্প্রতিক লগ কপি করে (কী বা ফোল্ডার নয়)। আপনি পেস্ট না করা পর্যন্ত কিছু পাঠানো হয় না।";
     lb_note: "All off by default · Hidden when off"
         | "كلها متوقفة افتراضيًا · تختفي عند إيقافها"
         | "Todo desactivado por defecto · Oculto al desactivar"
         | "Tout désactivé par défaut · Masqué si désactivé"
         | "Standardmäßig aus · Ausgeblendet, wenn aus"
-        | "Tudo desativado por padrão · Oculto quando desativado";
+        | "Tudo desativado por padrão · Oculto quando desativado"
+        | "기본적으로 모두 꺼짐 · 끄면 숨김"
+        | "ডিফল্টে সব বন্ধ · বন্ধ থাকলে লুকানো";
     lb_tag: "Experimental"
         | "تجريبية"
         | "Experimental"
         | "Expérimental"
         | "Experimentell"
-        | "Experimental";
+        | "Experimental"
+        | "실험 기능"
+        | "পরীক্ষামূলক";
     lb_song: "Song search"
         | "البحث عن أغنية"
         | "Buscar canción"
         | "Recherche de titre"
         | "Songsuche"
-        | "Pesquisa de música";
+        | "Pesquisa de música"
+        | "노래 찾기"
+        | "গান খোঁজা";
     lb_song_d: "Find the song playing on your PC. Unfinished; may change"
         | "تعرّف على الأغنية التي تُشغَّل على جهازك. غير مكتملة؛ قد تتغير"
         | "Identifica la canción que suena en tu PC. Incompleto; puede cambiar"
         | "Identifie la musique jouée sur votre PC. Inachevé ; sujet à changement"
         | "Erkennt laufende Musik auf dem PC. Unfertig; kann sich ändern"
-        | "Identifica a música tocando no PC. Inacabado; pode mudar";
+        | "Identifica a música tocando no PC. Inacabado; pode mudar"
+        | "PC에서 재생 중인 노래를 찾습니다. 미완성이며 바뀔 수 있습니다"
+        | "PC-তে বাজা গানটি খুঁজে দেয়। অসম্পূর্ণ; বদলাতে পারে";
     lb_pins: "Pins"
         | "التثبيت الحيّ"
         | "Fijaciones"
         | "Épingles"
         | "Pins"
-        | "Itens fixados";
+        | "Itens fixados"
+        | "고정 창"
+        | "পিন";
     lb_pins_d: "Keep a part of a window live above your windows. Unfinished; may change"
         | "أبقِ جزءًا من نافذة حيًّا فوق نوافذك. غير مكتملة؛ قد تتغير"
         | "Mantiene parte de una ventana en vivo sobre las demás. Incompleto; puede cambiar"
         | "Garde une zone de fenêtre en direct au premier plan. Inachevé ; sujet à changement"
         | "Fensterausschnitt live über anderen Fenstern halten. Unfertig; kann sich ändern"
-        | "Mantém parte de uma janela ao vivo sobre as outras. Inacabado; pode mudar";
+        | "Mantém parte de uma janela ao vivo sobre as outras. Inacabado; pode mudar"
+        | "창의 일부를 다른 창 위에 실시간으로 띄웁니다. 미완성이며 바뀔 수 있습니다"
+        | "কোনো উইন্ডোর অংশ অন্য উইন্ডোর ওপরে সচল রাখে। অসম্পূর্ণ; বদলাতে পারে";
     lb_live: "Live translate"
         | "الترجمة الحيّة"
         | "Traducción en vivo"
         | "Traduction en direct"
         | "Live-Übersetzung"
-        | "Tradução ao vivo";
+        | "Tradução ao vivo"
+        | "실시간 번역"
+        | "লাইভ অনুবাদ";
     lb_live_d: "Keep the screen translated as it changes. Unfinished; may change"
         | "أبقِ الشاشة مترجمة أثناء تغيّرها. غير مكتملة؛ قد تتغير"
         | "Mantiene la pantalla traducida mientras cambia. Incompleto; puede cambiar"
         | "Traduit l’écran en continu au fil des changements. Inachevé ; sujet à changement"
         | "Bildschirm bei Änderungen laufend übersetzen. Unfertig; kann sich ändern"
-        | "Mantém a tela traduzida conforme muda. Inacabado; pode mudar";
+        | "Mantém a tela traduzida conforme muda. Inacabado; pode mudar"
+        | "화면이 바뀌는 대로 번역을 유지합니다. 미완성이며 바뀔 수 있습니다"
+        | "স্ক্রিন বদলালেও অনুবাদ চালু রাখে। অসম্পূর্ণ; বদলাতে পারে";
     o_title: "Welcome to OpenCircle"
         | "مرحبًا بك في OpenCircle"
         | "Bienvenido a OpenCircle"
         | "Bienvenue dans OpenCircle"
         | "Willkommen bei OpenCircle"
-        | "Bem-vindo ao OpenCircle";
+        | "Bem-vindo ao OpenCircle"
+        | "OpenCircle에 오신 것을 환영합니다"
+        | "OpenCircle-এ স্বাগতম";
     // a step's number and name: the number isolated, so it reads first
     // (right) in Arabic, its dot after it (the design render showed ".5")
     o_step: "{}. {}"
+        | "{}. {}"
+        | "{}. {}"
         | "{}. {}"
         | "{}. {}"
         | "{}. {}"
@@ -2514,1211 +3346,1613 @@ strings! {
         | "Idioma"
         | "Langue"
         | "Sprache"
-        | "Idioma";
+        | "Idioma"
+        | "언어"
+        | "ভাষা";
     o_s_welcome: "Welcome"
         | "الترحيب"
         | "Bienvenida"
         | "Bienvenue"
         | "Willkommen"
-        | "Boas-vindas";
+        | "Boas-vindas"
+        | "환영"
+        | "স্বাগতম";
     g_folder_note: "Saving now uses one folder: {}"
         | "الحفظ يستخدم الآن مجلدًا واحدًا: {}"
         | "Guardar ahora usa una sola carpeta: {}"
         | "L’enregistrement utilise un seul dossier : {}"
         | "Speichern nutzt jetzt einen Ordner: {}"
-        | "O salvamento agora usa uma pasta: {}";
+        | "O salvamento agora usa uma pasta: {}"
+        | "이제 저장에 한 폴더를 씁니다: {}"
+        | "সেভ এখন একটি ফোল্ডারেই হয়: {}";
     g_folder_note_d: "The Studio's own folder ({}) is no longer used."
         | "لم يعد مجلد الاستوديو الخاص ({}) مستخدمًا."
         | "Ya no se usa la carpeta propia de Studio ({})."
         | "Le dossier propre à Studio ({}) n’est plus utilisé."
         | "Der eigene Studio-Ordner ({}) wird nicht mehr verwendet."
-        | "A pasta própria do Studio ({}) não é mais usada.";
+        | "A pasta própria do Studio ({}) não é mais usada."
+        | "Studio 전용 폴더({})는 더 이상 사용하지 않습니다."
+        | "Studio-র নিজের ফোল্ডার ({}) আর ব্যবহার হয় না।";
     g_folder_note_ok: "Got it"
         | "حسنًا"
         | "Entendido"
         | "Compris"
         | "Verstanden"
-        | "Entendi";
+        | "Entendi"
+        | "확인"
+        | "বুঝেছি";
     g_welcome: "Welcome tour"
         | "جولة الترحيب"
         | "Recorrido inicial"
         | "Visite guidée"
         | "Einführungstour"
-        | "Tour de boas-vindas";
+        | "Tour de boas-vindas"
+        | "둘러보기"
+        | "স্বাগত ট্যুর";
     g_welcome_desc: "Replays the quick tour of your shortcuts"
         | "تعيد الجولة السريعة لاختصاراتك"
         | "Repite el recorrido rápido de tus atajos"
         | "Relance le rapide aperçu de vos raccourcis"
         | "Startet die kurze Einführung zu den Tastenkürzeln erneut"
-        | "Repete o tour rápido dos seus atalhos";
+        | "Repete o tour rápido dos seus atalhos"
+        | "바로 가기 키 소개를 다시 봅니다"
+        | "শর্টকাটের ছোট ট্যুর আবার দেখায়";
     g_welcome_again: "Show welcome again"
         | "عرض الترحيب مرة أخرى"
         | "Mostrar bienvenida de nuevo"
         | "Revoir la bienvenue"
         | "Einführung erneut zeigen"
-        | "Reexibir boas-vindas";
+        | "Reexibir boas-vindas"
+        | "환영 화면 다시 보기"
+        | "স্বাগত পর্দা আবার দেখুন";
     gp_tips: "Tips"
         | "النصائح"
         | "Consejos"
         | "Astuces"
         | "Tipps"
-        | "Dicas";
+        | "Dicas"
+        | "도움말 팁"
+        | "টিপস";
     g_tips_show: "Show tips"
         | "إظهار النصائح"
         | "Mostrar consejos"
         | "Afficher les astuces"
         | "Tipps anzeigen"
-        | "Mostrar dicas";
+        | "Mostrar dicas"
+        | "팁 표시"
+        | "টিপস দেখান";
     g_tips_show_d: "A short hint the first time a feature is useful. Never while you are in a hurry."
         | "تلميح قصير في أول مرة تكون فيها الميزة مفيدة. لا يظهر أبدًا أثناء الاستعجال."
         | "Una breve pista la primera vez que una función resulta útil. Nunca cuando tienes prisa."
         | "Un court conseil la première fois qu’une fonction sert. Jamais si vous êtes pressé."
         | "Kurzer Hinweis beim ersten sinnvollen Einsatz einer Funktion. Nie, wenn es eilig ist."
-        | "Uma dica curta na primeira vez que um recurso é útil. Nunca quando você tiver pressa.";
+        | "Uma dica curta na primeira vez que um recurso é útil. Nunca quando você tiver pressa."
+        | "기능이 처음 유용할 때 짧게 알려 줍니다. 바쁠 때는 나타나지 않습니다."
+        | "কোনো ফিচার প্রথমবার কাজে লাগলে ছোট ইঙ্গিত। তাড়াহুড়োর সময় কখনো নয়।";
     tip_got_it: "Got it"
         | "حسنًا"
         | "Entendido"
         | "Compris"
         | "Verstanden"
-        | "Entendi";
+        | "Entendi"
+        | "확인"
+        | "বুঝেছি";
     tip_dont_show: "Don’t show tips"
         | "عدم إظهار النصائح"
         | "No mostrar consejos"
         | "Ne plus afficher"
         | "Keine Tipps zeigen"
-        | "Não mostrar dicas";
+        | "Não mostrar dicas"
+        | "팁 보지 않기"
+        | "টিপস দেখাবেন না";
     tip_snip_a: "Hold"
         | "اضغط"
         | "Mantén"
         | "Maintenez"
         | "Halten"
-        | "Segure";
+        | "Segure"
+        | "누른 채"
+        | "চেপে ধরে";
     tip_snip_b: "and drag to move a shape"
         | "واسحب لتحريك شكل"
         | "y arrastra para mover una forma"
         | "et glissez pour déplacer une forme"
         | "und ziehen, um Formen zu bewegen"
-        | "e arraste para mover uma forma";
+        | "e arraste para mover uma forma"
+        | "끌면 도형이 이동합니다"
+        | "টানলে আকৃতি সরে";
     tip_orig_a: "Original"
         | "الأصلي"
         | "Original"
         | "Original"
         | "Original"
-        | "Original";
+        | "Original"
+        | "원문"
+        | "মূল";
     tip_orig_b: "shows the source text. Click again to go back."
         | "يعرض النص المصدر. انقر مرة أخرى للعودة."
         | "muestra el texto original. Haz clic de nuevo para volver."
         | "affiche le texte source. Cliquez à nouveau pour revenir."
         | "zeigt den Ausgangstext. Erneut klicken für zurück."
-        | "mostra o texto original. Clique de novo para voltar.";
+        | "mostra o texto original. Clique de novo para voltar."
+        | "원본 텍스트를 보여 줍니다. 다시 클릭하면 돌아갑니다."
+        | "মূল লেখা দেখায়। ফিরে যেতে আবার ক্লিক করুন।";
     tip_bar_a: "Type a question or circle anything. Press"
         | "اكتب سؤالاً أو ارسم دائرة حول أي شيء. اضغط"
         | "Escribe una pregunta o rodea algo. Presiona"
         | "Posez une question ou entourez un élément. Appuyez sur"
         | "Frage eingeben oder etwas einkreisen. Drücken:"
-        | "Digite uma pergunta ou circule algo. Pressione";
+        | "Digite uma pergunta ou circule algo. Pressione"
+        | "질문을 입력하거나 동그라미를 치세요."
+        | "প্রশ্ন লিখুন বা কিছুতে গোল দাগ দিন। চাপুন";
     tip_bar_b: "to see what you can do."
         | "لمعرفة ما يمكنك فعله."
         | "para ver qué puedes hacer."
         | "pour voir vos options."
         | "zeigt alle Möglichkeiten."
-        | "para ver o que você pode fazer.";
+        | "para ver o que você pode fazer."
+        | "를 눌러 할 수 있는 일을 확인하세요."
+        | "দেখতে কী কী করা যায়।";
     o_s_try: "Try it"
         | "جرّبها"
         | "Pruébalo"
         | "Essayer"
         | "Ausprobieren"
-        | "Testar";
+        | "Testar"
+        | "해 보기"
+        | "চেষ্টা";
     o_try_title: "Try your shortcuts"
         | "جرّب اختصاراتك"
         | "Prueba tus atajos"
         | "Essayez vos raccourcis"
         | "Tastenkürzel ausprobieren"
-        | "Teste seus atalhos";
+        | "Teste seus atalhos"
+        | "바로 가기 키를 눌러 보세요"
+        | "আপনার শর্টকাট চেষ্টা করুন";
     o_try_desc: "These are your shortcuts. Press each one to tick it off; nothing is sent and nothing opens. You can change them any time in Settings > Shortcuts."
         | "هذه اختصاراتك. اضغط كل واحد لتعليمه؛ لا يُرسل شيء ولا يُفتح شيء. يمكنك تغييرها في أي وقت من الإعدادات > الاختصارات."
         | "Estos son tus atajos. Presiona cada uno para marcarlo; no se envía ni se abre nada. Puedes cambiarlos cuando quieras en Configuración > Atajos."
         | "Voici vos raccourcis. Appuyez sur chacun pour le valider ; rien n’est envoyé ni ouvert. Modifiables dans Paramètres > Raccourcis."
         | "Das sind die Tastenkürzel. Jedes zum Abhaken drücken; nichts wird gesendet oder geöffnet. Jederzeit änderbar unter Einstellungen > Tastenkürzel."
-        | "Estes são seus atalhos. Pressione cada um para marcar; nada é enviado nem aberto. Você pode alterá-los em Configurações > Atalhos.";
+        | "Estes são seus atalhos. Pressione cada um para marcar; nada é enviado nem aberto. Você pode alterá-los em Configurações > Atalhos."
+        | "내 바로 가기 키입니다. 하나씩 눌러 확인하세요. 아무것도 전송되거나 열리지 않습니다. ‘설정 > 바로 가기 키’에서 언제든 바꿀 수 있습니다."
+        | "এগুলো আপনার শর্টকাট। টিক দিতে প্রতিটি চাপুন; কিছু পাঠানো বা খোলা হয় না। সেটিংস > শর্টকাট থেকে যখন খুশি বদলান।";
     o_try_circle_d: "Freezes the screen so you can circle or select"
         | "يجمّد الشاشة لتحيط بدائرة أو تحدّد"
         | "Congela la pantalla para rodear o seleccionar"
         | "Fige l’écran pour entourer ou sélectionner"
         | "Friert den Bildschirm zum Einkreisen oder Auswählen ein"
-        | "Congela a tela para você circular ou selecionar";
+        | "Congela a tela para você circular ou selecionar"
+        | "화면을 멈춰 동그라미를 치거나 선택"
+        | "স্ক্রিন স্থির করে গোল দাগ বা বাছাই";
     o_try_snip_d: "Click a window or drag an area"
         | "انقر نافذة أو اسحب منطقة"
         | "Haz clic en una ventana o arrastra un área"
         | "Cliquez sur une fenêtre ou tracez une zone"
         | "Fenster anklicken oder Bereich aufziehen"
-        | "Clique em uma janela ou arraste uma área";
+        | "Clique em uma janela ou arraste uma área"
+        | "창을 클릭하거나 영역을 끌어 선택"
+        | "উইন্ডোতে ক্লিক বা অংশ টানুন";
     o_try_translate_d: "The whole screen"
         | "الشاشة كاملة"
         | "Toda la pantalla"
         | "Tout l’écran"
         | "Gesamter Bildschirm"
-        | "A tela inteira";
+        | "A tela inteira"
+        | "전체 화면"
+        | "পুরো স্ক্রিন";
     o_tried: "Tried"
         | "جُرّب"
         | "Probado"
         | "Essayé"
         | "Getestet"
-        | "Testado";
+        | "Testado"
+        | "해 봄"
+        | "হয়েছে";
     o_try_press: "Press it to try"
         | "اضغطه لتجرّبه"
         | "Presiona para probar"
         | "Appuyez pour essayer"
         | "Zum Testen drücken"
-        | "Pressione para testar";
+        | "Pressione para testar"
+        | "눌러서 해 보세요"
+        | "চেষ্টা করতে চাপুন";
     o_s_ai: "Connect AI"
         | "ربط الذكاء الاصطناعي"
         | "Conectar IA"
         | "Connecter l’IA"
         | "KI verbinden"
-        | "Conectar IA";
+        | "Conectar IA"
+        | "AI 연결"
+        | "AI যুক্ত করুন";
     o_s_look: "Look"
         | "المظهر"
         | "Estilo"
         | "Style"
         | "Optik"
-        | "Visual";
+        | "Visual"
+        | "모양"
+        | "চেহারা";
     o_s_done: "Done"
         | "الانتهاء"
         | "Listo"
         | "Terminé"
         | "Fertig"
-        | "Concluído";
+        | "Concluído"
+        | "완료"
+        | "শেষ";
     o_s_shots: "Screenshots"
         | "لقطات الشاشة"
         | "Capturas"
         | "Captures"
         | "Bildschirmfotos"
-        | "Capturas de tela";
+        | "Capturas de tela"
+        | "스크린샷"
+        | "স্ক্রিনশট";
 
     o_skip: "Skip"
         | "تخطٍّ"
         | "Omitir"
         | "Passer"
         | "Überspringen"
-        | "Pular";
+        | "Pular"
+        | "건너뛰기"
+        | "বাদ দিন";
     o_finish: "Finish"
         | "إنهاء"
         | "Finalizar"
         | "Terminer"
         | "Abschließen"
-        | "Concluir";
+        | "Concluir"
+        | "마침"
+        | "শেষ করুন";
     o_lang: "Your language"
         | "لغتك"
         | "Tu idioma"
         | "Votre langue"
         | "Eigene Sprache"
-        | "Seu idioma";
+        | "Seu idioma"
+        | "내 언어"
+        | "আপনার ভাষা";
     o_lang_desc: "The app speaks it too, if it can."
         | "يتحدث بها التطبيق أيضًا إن أمكن."
         | "La app también la usa, si puede."
         | "L’application la parle aussi, si possible."
         | "Die App spricht sie auch, wenn möglich."
-        | "O app também a usa, se puder.";
+        | "O app também a usa, se puder."
+        | "가능하면 앱도 이 언어를 사용합니다."
+        | "সম্ভব হলে অ্যাপও এই ভাষায় চলবে।";
     o_into: "Translate into"
         | "الترجمة إلى"
         | "Traducir a"
         | "Traduire en"
         | "Übersetzen in"
-        | "Traduzir para";
+        | "Traduzir para"
+        | "번역할 언어"
+        | "যে ভাষায় অনুবাদ";
     o_into_desc: "Text on your screen is translated into it. Change it any time with the star in the translate bar's list."
         | "يُترجَم النص على شاشتك إليها. غيّرها متى شئت بالنجمة في قائمة شريط الترجمة."
         | "El texto en pantalla se traduce a este idioma. Cámbialo cuando quieras con la estrella de la lista de traducir."
         | "Le texte à l’écran est traduit dans cette langue. Modifiable avec l’étoile dans la liste de traduction."
         | "Bildschirmtext wird in diese Sprache übersetzt. Jederzeit änderbar mit dem Stern in der Übersetzen-Liste."
-        | "O texto na tela é traduzido para este idioma. Mude quando quiser com a estrela na lista de tradução.";
+        | "O texto na tela é traduzido para este idioma. Mude quando quiser com a estrela na lista de tradução."
+        | "화면의 텍스트를 이 언어로 번역합니다. 번역 막대 목록의 별표로 언제든 바꿀 수 있습니다."
+        | "স্ক্রিনের লেখা এই ভাষায় অনুবাদ হয়। অনুবাদ বারের তালিকার তারা দিয়ে যখন খুশি বদলান।";
     o_model_en: "Text in another language is translated into English with that language's local model, downloaded the first time you translate it. Nothing is downloaded or sent before that."
         | "يُترجَم النص المكتوب بلغة أخرى إلى الإنجليزية بنموذج تلك اللغة المحلي، ويُنزَّل أول مرة تترجمها. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
         | "El texto en otro idioma se traduce al inglés con el modelo local de ese idioma, descargado la primera vez que lo traduces. Nada se descarga ni envía antes."
         | "Le texte d’une autre langue est traduit en anglais via son modèle local, téléchargé au premier usage. Rien n’est téléchargé ni envoyé avant."
         | "Text in einer anderen Sprache wird mit dem lokalen Modell dieser Sprache ins Englische übersetzt, geladen bei erster Nutzung. Davor wird nichts geladen oder gesendet."
-        | "Textos em outro idioma são traduzidos para inglês com o modelo local daquele idioma, baixado na primeira tradução. Nada é baixado ou enviado antes.";
+        | "Textos em outro idioma são traduzidos para inglês com o modelo local daquele idioma, baixado na primeira tradução. Nada é baixado ou enviado antes."
+        | "다른 언어의 텍스트는 해당 언어의 로컬 모델로 영어로 번역합니다. 모델은 처음 번역할 때 다운로드하며, 그 전에는 아무것도 다운로드하거나 전송하지 않습니다."
+        | "অন্য ভাষার লেখা সেই ভাষার লোকাল মডেল দিয়ে ইংরেজিতে অনুবাদ হয়; মডেলটি প্রথমবার অনুবাদের সময় ডাউনলোড হয়। তার আগে কিছু ডাউনলোড বা পাঠানো হয় না।";
     o_model_pair: "{} → {} local translation"
         | "نموذج الترجمة المحلية من {} إلى {}"
         | "el modelo local {} → {}"
         | "le modèle local {} → {}"
         | "das lokale Modell {} → {}"
-        | "o modelo local {} → {}";
+        | "o modelo local {} → {}"
+        | "{} → {} 로컬 번역"
+        | "{} → {} লোকাল অনুবাদ";
     o_model_dl: "Your first translation downloads {} (about {} MB). Nothing is downloaded or sent before that."
         | "أول ترجمة تنزّل {} (نحو {} ميغابايت). لا يُنزَّل أو يُرسَل شيء قبل ذلك."
         | "Tu primera traducción descarga {} (unos {} MB). Nada se descarga ni envía antes."
         | "Votre première traduction téléchargera : {} (environ {} Mo). Rien n’est téléchargé ni envoyé avant."
         | "Die erste Übersetzung lädt {} (ca. {} MB). Davor wird nichts geladen oder gesendet."
-        | "Sua primeira tradução baixa {} (cerca de {} MB). Nada é baixado ou enviado antes.";
+        | "Sua primeira tradução baixa {} (cerca de {} MB). Nada é baixado ou enviado antes."
+        | "첫 번역 때 {}(약 {} MB)을 다운로드합니다. 그 전에는 아무것도 다운로드하거나 전송하지 않습니다."
+        | "আপনার প্রথম অনুবাদে {} ডাউনলোড হয় (প্রায় {} MB)। তার আগে কিছু ডাউনলোড বা পাঠানো হয় না।";
     o_model_here: "{} is already on this PC."
         | "{} موجود على هذا الجهاز."
         | "Ya está en este PC: {}."
         | "Déjà sur ce PC : {}."
         | "Bereits auf diesem PC: {}."
-        | "Já está neste PC: {}.";
+        | "Já está neste PC: {}."
+        | "{}: 이미 이 PC에 있습니다."
+        | "{} আগে থেকেই এই PC-তে আছে।";
     o_model_into: "Your first translation into {} downloads its local model. Nothing is downloaded or sent before that."
         | "أول ترجمة إلى {} تنزّل نموذجها المحلي. لا يُنزَّل أو يُرسَل شيء قبل ذلك."
         | "La primera traducción a este idioma ({}) descarga su modelo local. Nada se descarga ni envía antes."
         | "La première traduction vers cette langue ({}) télécharge son modèle local. Rien n’est téléchargé ni envoyé avant."
         | "Die erste Übersetzung in diese Sprache ({}) lädt das lokale Modell. Davor wird nichts geladen oder gesendet."
-        | "A primeira tradução para este idioma ({}) baixa o modelo local. Nada é baixado ou enviado antes.";
+        | "A primeira tradução para este idioma ({}) baixa o modelo local. Nada é baixado ou enviado antes."
+        | "{}(으)로 처음 번역할 때 로컬 모델을 다운로드합니다. 그 전에는 아무것도 다운로드하거나 전송하지 않습니다."
+        | "{} ভাষায় প্রথম অনুবাদে তার লোকাল মডেল ডাউনলোড হয়। তার আগে কিছু ডাউনলোড বা পাঠানো হয় না।";
     o_model_none: "No local model translates into {} yet: choose AI in Settings > Translate to translate into it."
         | "لا يوجد بعد نموذج محلي يترجم إلى {}: اختر الذكاء الاصطناعي في الإعدادات، صفحة «الترجمة»، للترجمة إليها."
         | "Aún no hay modelo local para este idioma: {}. Elige IA en Configuración > Traducir."
         | "Pas encore de modèle local pour cette langue : {}. Choisissez l’IA dans Paramètres > Traduire."
         | "Noch kein lokales Modell für diese Sprache: {}. Unter Einstellungen > Übersetzen KI wählen."
-        | "Ainda não há modelo local para este idioma: {}. Escolha a IA em Configurações > Traduzir.";
+        | "Ainda não há modelo local para este idioma: {}. Escolha a IA em Configurações > Traduzir."
+        | "아직 {}(으)로 번역하는 로컬 모델이 없습니다. 이 언어로 번역하려면 ‘설정 > 번역’에서 AI를 선택하세요."
+        | "{} ভাষায় অনুবাদের কোনো লোকাল মডেল এখনো নেই: এই ভাষায় অনুবাদ করতে সেটিংস > অনুবাদ থেকে AI বাছুন।";
 
     o_welcome_desc: "Press a shortcut, circle anything on your screen, then choose whether to search in your browser, ask AI, copy text or translate."
         | "اضغط اختصارًا، وأحِط أي شيء على شاشتك بدائرة، ثم اختر: البحث في متصفحك، أو سؤال الذكاء الاصطناعي، أو نسخ النص، أو الترجمة."
         | "Presiona un atajo, rodea algo en tu pantalla y elige buscar en el navegador, preguntar a la IA, copiar texto o traducir."
         | "Appuyez sur un raccourci, entourez un élément à l’écran, puis recherchez, demandez à l’IA, copiez le texte ou traduisez."
         | "Tastenkürzel drücken, etwas einkreisen und wählen: im Browser suchen, KI fragen, Text kopieren oder übersetzen."
-        | "Pressione um atalho, circule algo na tela e escolha pesquisar no navegador, perguntar à IA, copiar texto ou traduzir.";
+        | "Pressione um atalho, circule algo na tela e escolha pesquisar no navegador, perguntar à IA, copiar texto ou traduzir."
+        | "바로 가기 키를 누르고 화면의 무엇이든 동그라미를 친 다음, 브라우저에서 검색할지, AI에게 물을지, 텍스트를 복사할지, 번역할지 고르세요."
+        | "একটি শর্টকাট চাপুন, স্ক্রিনের যেকোনো কিছুতে গোল দাগ দিন, তারপর বেছে নিন ব্রাউজারে সার্চ, AI-কে জিজ্ঞাসা, লেখা কপি, নাকি অনুবাদ।";
     o_shots: "Allow screenshots"
         | "السماح بلقطات الشاشة"
         | "Permitir capturas"
         | "Autoriser les captures"
         | "Bildschirmfotos erlauben"
-        | "Permitir capturas";
+        | "Permitir capturas"
+        | "스크린샷 허용"
+        | "স্ক্রিনশটের অনুমতি";
     o_shots_desc: "Your desktop asks once whether OpenCircle may capture the screen, and only while an OpenCircle window is in front. Click Allow, then Share (or Allow) in its dialog."
         | "يسألك سطح المكتب مرة واحدة إن كان OpenCircle يستطيع التقاط الشاشة، وذلك فقط حين تكون إحدى نوافذه في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار الذي يظهر."
         | "Tu escritorio pregunta una vez si OpenCircle puede capturar la pantalla, solo mientras una ventana suya esté al frente. Haz clic en Permitir y luego en Compartir (o Permitir)."
         | "Votre bureau demande une fois si OpenCircle peut capturer l’écran, uniquement quand une fenêtre OpenCircle est active. Cliquez sur Autoriser, puis Partager (ou Autoriser)."
         | "Der Desktop fragt einmalig, ob OpenCircle den Bildschirm erfassen darf, nur wenn ein OpenCircle-Fenster im Vordergrund ist. Erlauben klicken, dann im Dialog Teilen (oder Erlauben)."
-        | "Seu sistema pergunta uma vez se o OpenCircle pode capturar a tela, e só com uma janela do OpenCircle em foco. Clique em Permitir e depois em Compartilhar (ou Permitir).";
+        | "Seu sistema pergunta uma vez se o OpenCircle pode capturar a tela, e só com uma janela do OpenCircle em foco. Clique em Permitir e depois em Compartilhar (ou Permitir)."
+        | "데스크톱이 OpenCircle의 화면 캡처를 허용할지 한 번 묻습니다. OpenCircle 창이 앞에 있을 때만 묻습니다. ‘허용’을 클릭한 뒤 대화 상자에서 ‘공유’(또는 ‘허용’)를 누르세요."
+        | "আপনার ডেস্কটপ একবার জানতে চায় OpenCircle স্ক্রিন ক্যাপচার করতে পারবে কি না, শুধু OpenCircle-এর উইন্ডো সামনে থাকলে। ‘অনুমতি দিন’ চাপুন, তারপর ডায়ালগে ‘শেয়ার’ (বা ‘অনুমতি’) দিন।";
     o_allow: "Allow"
         | "سماح"
         | "Permitir"
         | "Autoriser"
         | "Erlauben"
-        | "Permitir";
+        | "Permitir"
+        | "허용"
+        | "অনুমতি দিন";
     o_allow_tip: "Ask the desktop for screenshot permission"
         | "طلب إذن لقطات الشاشة من سطح المكتب"
         | "Solicitar permiso de captura al escritorio"
         | "Demander l’autorisation de capture au bureau"
         | "Desktop um Erlaubnis für Bildschirmfotos bitten"
-        | "Pedir permissão de captura ao sistema";
+        | "Pedir permissão de captura ao sistema"
+        | "데스크톱에 스크린샷 권한 요청"
+        | "ডেস্কটপের কাছে স্ক্রিনশটের অনুমতি চান";
     o_once: "You are asked once; nothing is saved."
         | "يُطلب منك ذلك مرة واحدة؛ ولا يُحفظ شيء."
         | "Solo se pregunta una vez; no se guarda nada."
         | "Une seule demande ; rien n’est enregistré."
         | "Einmalige Abfrage; nichts wird gespeichert."
-        | "Você só responde uma vez; nada é salvo.";
+        | "Você só responde uma vez; nada é salvo."
+        | "한 번만 묻습니다. 아무것도 저장하지 않습니다."
+        | "একবারই জানতে চাওয়া হয়; কিছু সেভ হয় না।";
     o_done_desc: "Ready whenever you need to search, read, translate or ask about your screen"
         | "جاهز متى احتجت إلى البحث أو القراءة أو الترجمة أو السؤال عن شاشتك"
         | "Listo cuando necesites buscar, leer, traducir o preguntar sobre tu pantalla"
         | "Prêt dès que vous devez rechercher, lire, traduire ou interroger votre écran"
         | "Bereit zum Suchen, Lesen, Übersetzen und Fragen auf dem Bildschirm"
-        | "Pronto sempre que precisar pesquisar, ler, traduzir ou perguntar sobre a tela";
+        | "Pronto sempre que precisar pesquisar, ler, traduzir ou perguntar sobre a tela"
+        | "화면을 검색하고 읽고 번역하거나 질문할 준비가 되었습니다"
+        | "স্ক্রিন সার্চ, পড়া, অনুবাদ বা প্রশ্ন করতে সবসময় প্রস্তুত";
     // ---------- added with the build (not in the design table: owner's check) ----------
     win_pill_few: "{} problems to fix before saving"
         | "{} مشكلات يجب إصلاحها قبل الحفظ"
         | "{} problemas por corregir antes de guardar"
         | "{} problèmes à corriger avant d’enregistrer"
         | "{} Probleme vor dem Speichern beheben"
-        | "{} problemas para corrigir antes de salvar";
+        | "{} problemas para corrigir antes de salvar"
+        | "저장하기 전에 문제 {}개를 해결하세요"
+        | "সেভের আগে {}টি সমস্যা ঠিক করুন";
     win_pill_many: "{} problems to fix before saving"
         | "{} مشكلة يجب إصلاحها قبل الحفظ"
         | "{} problemas por corregir antes de guardar"
         | "{} problèmes à corriger avant d’enregistrer"
         | "{} Probleme vor dem Speichern beheben"
-        | "{} problemas para corrigir antes de salvar";
+        | "{} problemas para corrigir antes de salvar"
+        | "저장하기 전에 문제 {}개를 해결하세요"
+        | "সেভের আগে {}টি সমস্যা ঠিক করুন";
     win_ask_close: "Save your changes before closing?"
         | "هل تحفظ تغييراتك قبل الإغلاق؟"
         | "¿Guardar cambios antes de cerrar?"
         | "Enregistrer vos modifications avant de fermer ?"
         | "Änderungen vor dem Schließen speichern?"
-        | "Salvar alterações antes de fechar?";
+        | "Salvar alterações antes de fechar?"
+        | "닫기 전에 변경 사항을 저장할까요?"
+        | "বন্ধের আগে পরিবর্তন সেভ করবেন?";
     win_discard: "Discard"
         | "تجاهل"
         | "Descartar"
         | "Abandonner"
         | "Verwerfen"
-        | "Descartar";
+        | "Descartar"
+        | "저장 안 함"
+        | "বাদ দিন";
     trim_discard_ask: "Discard the trim?"
         | "تجاهل القص؟"
         | "¿Descartar el recorte?"
         | "Abandonner le rognage ?"
         | "Kürzung verwerfen?"
-        | "Descartar o aparo?";
+        | "Descartar o aparo?"
+        | "자르기를 버릴까요?"
+        | "ট্রিম বাদ দেবেন?";
     win_keep_editing: "Keep editing"
         | "متابعة التعديل"
         | "Seguir editando"
         | "Continuer"
         | "Weiter bearbeiten"
-        | "Seguir editando";
+        | "Seguir editando"
+        | "계속 편집"
+        | "সম্পাদনা চালান";
     win_save: "Save"
         | "حفظ"
         | "Guardar"
         | "Enregistrer"
         | "Speichern"
-        | "Salvar";
+        | "Salvar"
+        | "저장"
+        | "সেভ";
     p_song_a: "Song search (Labs)"
         | "البحث عن الأغاني (ميزة تجريبية)"
         | "Buscar canción (Labs)"
         | "Recherche de titre (Labs)"
         | "Songsuche (Labs)"
-        | "Pesquisa de música (Labs)";
+        | "Pesquisa de música (Labs)"
+        | "노래 찾기(Labs)"
+        | "গান খোঁজা (Labs)";
     p_song_b: "A ~10-second clip, only when you press the music button"
         | "مقطع مدته 10 ثوانٍ تقريبًا، فقط عندما تضغط زر الموسيقى"
         | "Un clip de ~10 segundos, solo cuando presionas el botón de música"
         | "Extrait d’environ 10 s, uniquement quand vous cliquez sur le bouton musique"
         | "Ein ~10-Sekunden-Clip, nur bei Klick auf die Musik-Schaltfläche"
-        | "Um trecho de ~10 s, só quando você aperta o botão de música";
+        | "Um trecho de ~10 s, só quando você aperta o botão de música"
+        | "음악 버튼을 누를 때만 약 10초 분량"
+        | "শুধু সঙ্গীত বোতাম চাপলে ~10 সেকেন্ডের ক্লিপ";
     p_song_c: "AudD (with your token)"
         | "AudD (برمزك الخاص)"
         | "AudD (con tu token)"
         | "AudD (avec votre jeton)"
         | "AudD (mit eigenem Token)"
-        | "AudD (com seu token)";
+        | "AudD (com seu token)"
+        | "AudD(내 토큰 사용)"
+        | "AudD (আপনার টোকেন দিয়ে)";
     o_back_arrow: "← Back"
         | "→ رجوع"
         | "← Atrás"
         | "← Retour"
         | "← Zurück"
-        | "← Voltar";
+        | "← Voltar"
+        | "← 뒤로"
+        | "← পেছনে";
     o_next_arrow: "Next →"
         | "التالي ←"
         | "Siguiente →"
         | "Suivant →"
         | "Weiter →"
-        | "Avançar →";
+        | "Avançar →"
+        | "다음 →"
+        | "পরবর্তী →";
     o_fix_first: "Fix this first: {}"
         | "أصلح هذا أولًا: {}"
         | "Corrige esto primero: {}"
         | "Corrigez d’abord : {}"
         | "Zuerst beheben: {}"
-        | "Corrija isto primeiro: {}";
+        | "Corrija isto primeiro: {}"
+        | "먼저 해결하세요: {}"
+        | "আগে এটি ঠিক করুন: {}";
     o_save_failed: "Could not save your settings: {}"
         | "تعذّر حفظ إعداداتك: {}"
         | "No se pudo guardar tu configuración: {}"
         | "Impossible d’enregistrer vos paramètres : {}"
         | "Speichern fehlgeschlagen: {}"
-        | "Não foi possível salvar configurações: {}";
+        | "Não foi possível salvar configurações: {}"
+        | "설정을 저장하지 못했습니다: {}"
+        | "সেটিংস সেভ করা যায়নি: {}";
     lb_song_hero: "Name a song playing on your PC or microphone."
         | "تعرّف على أغنية تُشغَّل على جهازك أو يلتقطها الميكروفون."
         | "Identifica una canción que suena en tu PC o micrófono."
         | "Identifiez une chanson jouée sur votre PC ou au micro."
         | "Erkennt Musik vom PC oder Mikrofon."
-        | "Identifique uma música tocando no PC ou no microfone.";
+        | "Identifique uma música tocando no PC ou no microfone."
+        | "PC나 마이크에서 재생 중인 노래를 알려 줍니다."
+        | "PC বা মাইক্রোফোনে বাজা গানের নাম বলে।";
     c_preview_failed: "Couldn't download the preview. Check your connection and try again."
         | "تعذّر تنزيل المعاينة. تحقق من اتصالك ثم حاول مرة أخرى."
         | "No se pudo descargar la vista previa. Revisa tu conexión e inténtalo de nuevo."
         | "Impossible de télécharger l’aperçu. Vérifiez votre connexion et réessayez."
         | "Vorschau konnte nicht geladen werden. Verbindung prüfen und erneut versuchen."
-        | "Não foi possível baixar a prévia. Verifique a conexão e tente de novo.";
+        | "Não foi possível baixar a prévia. Verifique a conexão e tente de novo."
+        | "미리보기를 다운로드하지 못했습니다. 연결을 확인하고 다시 시도하세요."
+        | "প্রিভিউ ডাউনলোড করা যায়নি। সংযোগ দেখে আবার চেষ্টা করুন।";
     c_downloading: "Downloading…"
         | "جارٍ التنزيل…"
         | "Descargando…"
         | "Téléchargement…"
         | "Laden…"
-        | "Baixando…";
+        | "Baixando…"
+        | "다운로드 중…"
+        | "ডাউনলোড হচ্ছে…";
     c_no_shortcut: "Shortcut not set"
         | "لم يُعيَّن اختصار"
         | "Atajo sin definir"
         | "Raccourci non défini"
         | "Kein Kürzel festgelegt"
-        | "Atalho não definido";
+        | "Atalho não definido"
+        | "바로 가기 키 없음"
+        | "শর্টকাট সেট করা নেই";
     ai_key_save_tip: "Save the API key"
         | "حفظ مفتاح API"
         | "Guardar la clave de API"
         | "Enregistrer la clé API"
         | "API-Schlüssel speichern"
-        | "Salvar a chave de API";
+        | "Salvar a chave de API"
+        | "API 키 저장"
+        | "API কী সেভ করুন";
     ai_key_replace_tip: "Replace the API key"
         | "استبدال مفتاح API"
         | "Reemplazar la clave de API"
         | "Remplacer la clé API"
         | "API-Schlüssel ersetzen"
-        | "Substituir a chave de API";
+        | "Substituir a chave de API"
+        | "API 키 교체"
+        | "API কী বদলান";
     ai_key_remove_tip: "Remove the API key"
         | "إزالة مفتاح API"
         | "Quitar la clave de API"
         | "Supprimer la clé API"
         | "API-Schlüssel entfernen"
-        | "Remover a chave de API";
+        | "Remover a chave de API"
+        | "API 키 삭제"
+        | "API কী সরান";
     ai_key_keep_tip: "Keep the saved API key"
         | "الإبقاء على مفتاح API المحفوظ"
         | "Conservar la clave de API guardada"
         | "Conserver la clé API enregistrée"
         | "Gespeicherten API-Schlüssel behalten"
-        | "Manter a chave de API salva";
+        | "Manter a chave de API salva"
+        | "저장한 API 키 유지"
+        | "সেভ করা API কী রাখুন";
     ai_key_free: "Get a free key"
         | "احصل على مفتاح مجاني"
         | "Obtener clave gratis"
         | "Obtenir une clé gratuite"
         | "Gratis-Schlüssel holen"
-        | "Obter chave grátis";
+        | "Obter chave grátis"
+        | "무료 키 받기"
+        | "ফ্রি কী নিন";
     ai_url_lan: "Plain http on your local network: the key travels unencrypted"
         | "اتصال http عادي على شبكتك المحلية: يُرسل المفتاح دون تشفير"
         | "http sin cifrar en tu red local: la clave viaja sin cifrado"
         | "http non chiffré sur réseau local : la clé circule en clair"
         | "Unverschlüsseltes http im lokalen Netz: Schlüssel wird unverschlüsselt gesendet"
-        | "http simples na rede local: a chave trafega sem criptografia";
+        | "http simples na rede local: a chave trafega sem criptografia"
+        | "로컬 네트워크의 일반 http: 키가 암호화 없이 전송됩니다"
+        | "লোকাল নেটওয়ার্কে সাধারণ http: কী এনক্রিপ্ট ছাড়াই যায়";
     or_off_title: "Not connected"
         | "غير متصل"
         | "No conectado"
         | "Non connecté"
         | "Nicht verbunden"
-        | "Não conectado";
+        | "Não conectado"
+        | "연결 안 됨"
+        | "সংযুক্ত নয়";
     or_off_desc: "Sign in once in your browser and OpenCircle saves a key on this PC. Free models included, nothing to copy."
         | "سجّل الدخول مرة واحدة في متصفحك ويحفظ OpenCircle مفتاحًا على هذا الجهاز. نماذج مجانية متاحة ولا شيء لنسخه."
         | "Inicia sesión una vez en tu navegador y OpenCircle guarda una clave en este PC. Incluye modelos gratis, sin copiar nada."
         | "Connectez-vous une fois dans votre navigateur et OpenCircle enregistre une clé sur ce PC. Modèles gratuits inclus, rien à copier."
         | "Einmal im Browser anmelden und OpenCircle speichert einen Schlüssel auf diesem PC. Kostenlose Modelle inklusive, nichts zu kopieren."
-        | "Entre uma vez no navegador e o OpenCircle salva uma chave neste PC. Inclui modelos grátis, nada para copiar.";
+        | "Entre uma vez no navegador e o OpenCircle salva uma chave neste PC. Inclui modelos grátis, nada para copiar."
+        | "브라우저에서 한 번 로그인하면 OpenCircle이 이 PC에 키를 저장합니다. 무료 모델 포함, 복사할 것이 없습니다."
+        | "ব্রাউজারে একবার সাইন ইন করলেই OpenCircle এই PC-তে একটি কী সেভ করে। ফ্রি মডেল আছে, কিছু কপি করতে হয় না।";
     or_off_cta: "Sign in with OpenRouter"
         | "تسجيل الدخول عبر OpenRouter"
         | "Iniciar sesión con OpenRouter"
         | "Se connecter avec OpenRouter"
         | "Mit OpenRouter anmelden"
-        | "Entrar com OpenRouter";
+        | "Entrar com OpenRouter"
+        | "OpenRouter로 로그인"
+        | "OpenRouter দিয়ে সাইন ইন";
     or_wait_title: "Finish in your browser"
         | "أكمل في متصفحك"
         | "Finaliza en tu navegador"
         | "Terminez dans votre navigateur"
         | "Im Browser abschließen"
-        | "Conclua no navegador";
+        | "Conclua no navegador"
+        | "브라우저에서 마치세요"
+        | "ব্রাউজারে শেষ করুন";
     or_wait_desc: "OpenRouter opened in your browser. Allow access there and this page updates by itself."
         | "فُتح OpenRouter في متصفحك. اسمح بالوصول هناك وتتحدّث هذه الصفحة تلقائيًا."
         | "OpenRouter se abrió en tu navegador. Autoriza el acceso allí y esta página se actualizará sola."
         | "OpenRouter s’est ouvert dans votre navigateur. Autorisez l’accès là-bas et cette page se mettra à jour."
         | "OpenRouter wurde im Browser geöffnet. Zugriff dort erlauben; diese Seite aktualisiert sich automatisch."
-        | "O OpenRouter abriu no navegador. Permita o acesso lá e esta página atualiza sozinha.";
+        | "O OpenRouter abriu no navegador. Permita o acesso lá e esta página atualiza sozinha."
+        | "브라우저에 OpenRouter가 열렸습니다. 거기서 접근을 허용하면 이 페이지가 자동으로 갱신됩니다."
+        | "আপনার ব্রাউজারে OpenRouter খুলেছে। সেখানে অনুমতি দিন, এই পেজ নিজে থেকেই আপডেট হবে।";
     or_wait_status: "Waiting for the browser…"
         | "بانتظار المتصفح…"
         | "Esperando al navegador…"
         | "En attente du navigateur…"
         | "Warte auf Browser…"
-        | "Aguardando o navegador…";
+        | "Aguardando o navegador…"
+        | "브라우저를 기다리는 중…"
+        | "ব্রাউজারের অপেক্ষায়…";
     or_wait_again: "Start again"
         | "البدء من جديد"
         | "Empezar de nuevo"
         | "Recommencer"
         | "Neu starten"
-        | "Começar de novo";
+        | "Começar de novo"
+        | "다시 시작"
+        | "আবার শুরু করুন";
     or_code_link: "Browser says it can’t connect? Paste a code instead"
         | "المتصفح لا يستطيع الاتصال؟ الصق رمزًا بدلًا من ذلك"
         | "¿El navegador no puede conectar? Pega un código"
         | "Le navigateur n’arrive pas à se connecter ? Collez un code"
         | "Browser kann nicht verbinden? Code einfügen"
-        | "O navegador não consegue conectar? Cole um código";
+        | "O navegador não consegue conectar? Cole um código"
+        | "브라우저가 연결할 수 없다고 하나요? 코드를 붙여 넣으세요"
+        | "ব্রাউজার বলছে সংযোগ হচ্ছে না? কোড পেস্ট করুন";
     or_code_desc: "Allow access on the page that opened, copy the code it shows and paste it here."
         | "اسمح بالوصول في الصفحة التي فُتحت، ثم انسخ الرمز الظاهر والصقه هنا."
         | "Autoriza el acceso en la página abierta, copia el código que muestra y pégalo aquí."
         | "Autorisez l’accès sur la page ouverte, copiez le code affiché et collez-le ici."
         | "Zugriff auf der geöffneten Seite erlauben, den angezeigten Code kopieren und hier einfügen."
-        | "Permita o acesso na página aberta, copie o código mostrado e cole aqui.";
+        | "Permita o acesso na página aberta, copie o código mostrado e cole aqui."
+        | "열린 페이지에서 접근을 허용하고 표시되는 코드를 복사해 여기에 붙여 넣으세요."
+        | "যে পেজ খুলেছে সেখানে অনুমতি দিন, দেখানো কোড কপি করে এখানে পেস্ট করুন।";
     or_code_ph: "Code"
         | "الرمز"
         | "Código"
         | "Code"
         | "Code"
-        | "Código";
+        | "Código"
+        | "코드"
+        | "কোড";
     or_code_send: "Connect"
         | "اتصال"
         | "Conectar"
         | "Connecter"
         | "Verbinden"
-        | "Conectar";
+        | "Conectar"
+        | "연결"
+        | "যুক্ত করুন";
     or_test: "Test"
         | "اختبار"
         | "Probar"
         | "Tester"
         | "Testen"
-        | "Testar";
+        | "Testar"
+        | "테스트"
+        | "পরীক্ষা";
     or_err_title: "Couldn’t sign in"
         | "تعذّر تسجيل الدخول"
         | "No se pudo iniciar sesión"
         | "Connexion impossible"
         | "Anmeldung fehlgeschlagen"
-        | "Falha ao entrar";
+        | "Falha ao entrar"
+        | "로그인하지 못했습니다"
+        | "সাইন ইন করা যায়নি";
     or_err_desc: "The sign-in wasn’t finished, so nothing was saved."
         | "لم يكتمل تسجيل الدخول، ولذلك لم يُحفظ شيء."
         | "No se completó el inicio de sesión, así que no se guardó nada."
         | "La connexion n’a pas abouti ; rien n’a été enregistré."
         | "Anmeldung nicht abgeschlossen, daher wurde nichts gespeichert."
-        | "O login não foi concluído, então nada foi salvo.";
+        | "O login não foi concluído, então nada foi salvo."
+        | "로그인이 끝나지 않아 아무것도 저장하지 않았습니다."
+        | "সাইন ইন শেষ হয়নি, তাই কিছু সেভ হয়নি।";
     or_err_own: "Use my own provider and key"
         | "استخدام مزوّدي ومفتاحي"
         | "Usar mi propio proveedor y clave"
         | "Utiliser mon propre fournisseur et ma clé"
         | "Eigenen Anbieter & Schlüssel nutzen"
-        | "Usar meu próprio provedor e chave";
+        | "Usar meu próprio provedor e chave"
+        | "내 제공업체와 키 사용"
+        | "নিজের প্রোভাইডার ও কী ব্যবহার";
     signin_page: "OpenCircle is connected. You can close this tab."
         | "تم ربط OpenCircle. يمكنك إغلاق هذا التبويب."
         | "OpenCircle está conectado. Puedes cerrar esta pestaña."
         | "OpenCircle est connecté. Vous pouvez fermer cet onglet."
         | "OpenCircle ist verbunden. Dieser Tab kann geschlossen werden."
-        | "O OpenCircle está conectado. Pode fechar esta aba.";
+        | "O OpenCircle está conectado. Pode fechar esta aba."
+        | "OpenCircle이 연결되었습니다. 이 탭을 닫아도 됩니다."
+        | "OpenCircle যুক্ত হয়েছে। এই ট্যাব বন্ধ করতে পারেন।";
     signin_ok_title: "You’re connected"
         | "تم الربط"
         | "Ya estás conectado"
         | "Vous êtes connecté"
         | "Verbunden"
-        | "Você está conectado";
+        | "Você está conectado"
+        | "연결되었습니다"
+        | "আপনি যুক্ত হয়েছেন";
     signin_cancel_title: "Sign-in cancelled"
         | "أُلغي تسجيل الدخول"
         | "Inicio de sesión cancelado"
         | "Connexion annulée"
         | "Anmeldung abgebrochen"
-        | "Login cancelado";
+        | "Login cancelado"
+        | "로그인 취소됨"
+        | "সাইন-ইন বাতিল হয়েছে";
     signin_cancel_line: "Nothing was saved. You can close this tab."
         | "لم يُحفظ شيء. يمكنك إغلاق هذا التبويب."
         | "No se guardó nada. Puedes cerrar esta pestaña."
         | "Rien n’a été enregistré. Vous pouvez fermer cet onglet."
         | "Nichts gespeichert. Tab kann geschlossen werden."
-        | "Nada foi salvo. Pode fechar esta aba.";
+        | "Nada foi salvo. Pode fechar esta aba."
+        | "아무것도 저장하지 않았습니다. 이 탭을 닫아도 됩니다."
+        | "কিছু সেভ হয়নি। এই ট্যাব বন্ধ করতে পারেন।";
     signin_fail_line: "Go back to OpenCircle and try again. You can close this tab."
         | "ارجع إلى OpenCircle وحاول مرة أخرى. يمكنك إغلاق هذا التبويب."
         | "Vuelve a OpenCircle e inténtalo de nuevo. Puedes cerrar esta pestaña."
         | "Revenez dans OpenCircle et réessayez. Vous pouvez fermer cet onglet."
         | "Zurück zu OpenCircle und erneut versuchen. Dieser Tab kann geschlossen werden."
-        | "Volte ao OpenCircle e tente novamente. Pode fechar esta aba.";
+        | "Volte ao OpenCircle e tente novamente. Pode fechar esta aba."
+        | "OpenCircle로 돌아가 다시 시도하세요. 이 탭을 닫아도 됩니다."
+        | "OpenCircle-এ ফিরে আবার চেষ্টা করুন। এই ট্যাব বন্ধ করতে পারেন।";
     signin_mismatch: "The sign-in answer didn't match. Try again."
         | "لم يتطابق رد تسجيل الدخول. حاول مرة أخرى."
         | "La respuesta de acceso no coincidió. Reintenta."
         | "La réponse de connexion ne correspond pas. Réessayez."
         | "Anmeldeantwort stimmte nicht überein. Erneut versuchen."
-        | "A resposta de login não conferiu. Tente novamente.";
+        | "A resposta de login não conferiu. Tente novamente."
+        | "로그인 응답이 일치하지 않습니다. 다시 시도하세요."
+        | "সাইন-ইনের উত্তর মেলেনি। আবার চেষ্টা করুন।";
     signin_denied: "OpenRouter didn't give access. Try again."
         | "لم يمنح OpenRouter الإذن. حاول مرة أخرى."
         | "OpenRouter no concedió acceso. Inténtalo de nuevo."
         | "OpenRouter n’a pas accordé l’accès. Réessayez."
         | "OpenRouter hat den Zugriff verweigert. Erneut versuchen."
-        | "O OpenRouter não concedeu acesso. Tente novamente.";
+        | "O OpenRouter não concedeu acesso. Tente novamente."
+        | "OpenRouter가 접근을 허용하지 않았습니다. 다시 시도하세요."
+        | "OpenRouter অনুমতি দেয়নি। আবার চেষ্টা করুন।";
     signin_offline: "No connection to OpenRouter. Check your internet and try again."
         | "لا يوجد اتصال بـ OpenRouter. تحقّق من الإنترنت وحاول مرة أخرى."
         | "Sin conexión con OpenRouter. Revisa tu internet e inténtalo de nuevo."
         | "Aucune connexion à OpenRouter. Vérifiez Internet et réessayez."
         | "Keine Verbindung zu OpenRouter. Internet prüfen und erneut versuchen."
-        | "Sem conexão com o OpenRouter. Verifique sua internet e tente de novo.";
+        | "Sem conexão com o OpenRouter. Verifique sua internet e tente de novo."
+        | "OpenRouter에 연결할 수 없습니다. 인터넷을 확인하고 다시 시도하세요."
+        | "OpenRouter-এর সাথে সংযোগ নেই। ইন্টারনেট দেখে আবার চেষ্টা করুন।";
     signin_refused: "OpenRouter refused the sign-in (it may have expired). Try again."
         | "رفض OpenRouter تسجيل الدخول (ربما انتهت صلاحيته). حاول مرة أخرى."
         | "OpenRouter rechazó el inicio de sesión (puede haber caducado). Inténtalo de nuevo."
         | "OpenRouter a refusé la connexion (peut-être expirée). Réessayez."
         | "OpenRouter hat die Anmeldung abgelehnt (evtl. abgelaufen). Erneut versuchen."
-        | "O OpenRouter recusou o login (pode ter expirado). Tente novamente.";
+        | "O OpenRouter recusou o login (pode ter expirado). Tente novamente."
+        | "OpenRouter가 로그인을 거부했습니다(만료되었을 수 있습니다). 다시 시도하세요."
+        | "OpenRouter সাইন-ইন প্রত্যাখ্যান করেছে (হয়তো মেয়াদ শেষ)। আবার চেষ্টা করুন।";
     signin_busy: "OpenRouter isn't answering right now. Try again in a moment."
         | "لا يستجيب OpenRouter الآن. حاول بعد قليل."
         | "OpenRouter no responde ahora mismo. Inténtalo en un momento."
         | "OpenRouter ne répond pas pour l’instant. Réessayez bientôt."
         | "OpenRouter antwortet gerade nicht. Gleich erneut versuchen."
-        | "O OpenRouter não responde agora. Tente em instantes.";
+        | "O OpenRouter não responde agora. Tente em instantes."
+        | "OpenRouter가 지금 응답하지 않습니다. 잠시 후 다시 시도하세요."
+        | "OpenRouter এখন সাড়া দিচ্ছে না। একটু পরে আবার চেষ্টা করুন।";
     signin_browser: "Couldn't open your browser."
         | "تعذّر فتح المتصفح."
         | "No se pudo abrir tu navegador."
         | "Impossible d’ouvrir votre navigateur."
         | "Browser konnte nicht geöffnet werden."
-        | "Não foi possível abrir o navegador.";
+        | "Não foi possível abrir o navegador."
+        | "브라우저를 열 수 없습니다."
+        | "আপনার ব্রাউজার খোলা যায়নি।";
     signin_timeout: "The sign-in wasn't finished in 5 minutes. Try again."
         | "لم يكتمل تسجيل الدخول خلال 5 دقائق. حاول مرة أخرى."
         | "El inicio de sesión no terminó en 5 minutos. Inténtalo de nuevo."
         | "La connexion n’a pas abouti en 5 minutes. Réessayez."
         | "Anmeldung nicht innerhalb von 5 Minuten abgeschlossen. Erneut versuchen."
-        | "O login não terminou em 5 minutos. Tente novamente.";
+        | "O login não terminou em 5 minutos. Tente novamente."
+        | "5분 안에 로그인을 마치지 못했습니다. 다시 시도하세요."
+        | "5 মিনিটে সাইন-ইন শেষ হয়নি। আবার চেষ্টা করুন।";
     song_key_ph: "Paste your AudD API token"
         | "الصق رمز AudD API الخاص بك"
         | "Pega tu token de API de AudD"
         | "Collez votre jeton API AudD"
         | "AudD-API-Token einfügen"
-        | "Cole seu token da API AudD";
+        | "Cole seu token da API AudD"
+        | "AudD API 토큰을 붙여 넣으세요"
+        | "আপনার AudD API টোকেন পেস্ট করুন";
     song_key: "AudD API token"
         | "رمز AudD API"
         | "Token de API de AudD"
         | "Jeton API AudD"
         | "AudD-API-Token"
-        | "Token da API AudD";
+        | "Token da API AudD"
+        | "AudD API 토큰"
+        | "AudD API টোকেন";
     song_key_save_tip: "Save the AudD token"
         | "حفظ رمز AudD"
         | "Guardar el token de AudD"
         | "Enregistrer le jeton AudD"
         | "AudD-Token speichern"
-        | "Salvar o token do AudD";
+        | "Salvar o token do AudD"
+        | "AudD 토큰 저장"
+        | "AudD টোকেন সেভ করুন";
     song_key_replace_tip: "Replace the AudD token"
         | "استبدال رمز AudD"
         | "Reemplazar el token de AudD"
         | "Remplacer le jeton AudD"
         | "AudD-Token ersetzen"
-        | "Substituir o token do AudD";
+        | "Substituir o token do AudD"
+        | "AudD 토큰 교체"
+        | "AudD টোকেন বদলান";
     song_key_remove_tip: "Remove the AudD token"
         | "إزالة رمز AudD"
         | "Quitar el token de AudD"
         | "Supprimer le jeton AudD"
         | "AudD-Token entfernen"
-        | "Remover o token do AudD";
+        | "Remover o token do AudD"
+        | "AudD 토큰 삭제"
+        | "AudD টোকেন সরান";
     song_key_keep_tip: "Keep the saved AudD token"
         | "الإبقاء على رمز AudD المحفوظ"
         | "Conservar el token de AudD guardado"
         | "Conserver le jeton AudD enregistré"
         | "Gespeichertes AudD-Token behalten"
-        | "Manter o token do AudD salvo";
+        | "Manter o token do AudD salvo"
+        | "저장한 AudD 토큰 유지"
+        | "সেভ করা AudD টোকেন রাখুন";
     key_checking: "Checking…"
         | "جارٍ التحقق…"
         | "Comprobando…"
         | "Vérification…"
         | "Wird geprüft…"
-        | "Verificando…";
+        | "Verificando…"
+        | "확인 중…"
+        | "যাচাই হচ্ছে…";
     key_saving: "Saving…"
         | "جارٍ الحفظ…"
         | "Guardando…"
         | "Enregistrement…"
         | "Wird gespeichert…"
-        | "Salvando…";
+        | "Salvando…"
+        | "저장 중…"
+        | "সেভ হচ্ছে…";
     key_removing: "Removing…"
         | "جارٍ الإزالة…"
         | "Quitando…"
         | "Suppression…"
         | "Wird entfernt…"
-        | "Removendo…";
+        | "Removendo…"
+        | "삭제 중…"
+        | "সরানো হচ্ছে…";
     key_paste_first: "Paste your key first"
         | "الصق مفتاحك أولًا"
         | "Pega tu clave primero"
         | "Collez d’abord votre clé"
         | "Zuerst Schlüssel einfügen"
-        | "Cole sua chave primeiro";
+        | "Cole sua chave primeiro"
+        | "먼저 키를 붙여 넣으세요"
+        | "আগে কী পেস্ট করুন";
     g_restart_now: "Restart now"
         | "إعادة التشغيل الآن"
         | "Reiniciar ahora"
         | "Redémarrer"
         | "Jetzt neu starten"
-        | "Reiniciar agora";
+        | "Reiniciar agora"
+        | "지금 다시 시작"
+        | "এখনই রিস্টার্ট";
     g_get_it: "Get it"
         | "احصل عليه"
         | "Obtenerla"
         | "Obtenir"
         | "Herunterladen"
-        | "Obter";
+        | "Obter"
+        | "받기"
+        | "নিন";
     g_whats_new: "What's new"
         | "ما الجديد"
         | "Novedades"
         | "Nouveautés"
         | "Neuigkeiten"
-        | "Novidades";
+        | "Novidades"
+        | "새로운 기능"
+        | "নতুন কী";
     g_folder_system: "Chosen by your system"
         | "يختاره نظامك"
         | "Elegida por tu sistema"
         | "Choisi par votre système"
         | "Vom System gewählt"
-        | "Escolhida pelo sistema";
+        | "Escolhida pelo sistema"
+        | "시스템에서 지정"
+        | "সিস্টেমের বাছাই";
     g_folder_tip_reset: "Use the system's folder"
         | "استخدام مجلد النظام"
         | "Usar la carpeta del sistema"
         | "Utiliser le dossier du système"
         | "Systemordner verwenden"
-        | "Usar a pasta do sistema";
+        | "Usar a pasta do sistema"
+        | "시스템 폴더 사용"
+        | "সিস্টেমের ফোল্ডার ব্যবহার";
     a_reduce_win: "Follows Windows' Show animations setting: off there, pages and widgets move without transitions"
         | "يتبع إعداد «إظهار الحركات» في Windows: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات"
         | "Sigue la opción Mostrar animaciones de Windows: si está desactivada, páginas y widgets cambian sin transiciones"
         | "Suit l’option Afficher les animations de Windows : si désactivée, les transitions sont coupées"
         | "Folgt der Windows-Einstellung „Animationen anzeigen“: wenn aus, wechseln Seiten und Widgets ohne Übergänge"
-        | "Segue a opção Mostrar animações do Windows: desativada lá, páginas e widgets mudam sem transições";
+        | "Segue a opção Mostrar animações do Windows: desativada lá, páginas e widgets mudam sem transições"
+        | "Windows의 ‘애니메이션 표시’ 설정을 따릅니다. 꺼져 있으면 페이지와 위젯이 전환 없이 움직입니다"
+        | "Windows-এর ‘অ্যানিমেশন দেখান’ সেটিং মানে: সেখানে বন্ধ থাকলে পেজ ও উইজেট কোনো ট্রানজিশন ছাড়া সরে";
     a_reduce_linux: "Follows your desktop's animation setting: off there, pages and widgets move without transitions"
         | "يتبع إعداد الحركات في سطح المكتب: عند إيقافه تتبدّل الصفحات والأدوات دون انتقالات"
         | "Sigue el ajuste de animaciones de tu escritorio: si está desactivado, páginas y widgets cambian sin transiciones"
         | "Suit le réglage d’animations du bureau : si désactivé, les transitions sont coupées"
         | "Folgt der Desktop-Animationseinstellung: wenn aus, wechseln Seiten und Widgets ohne Übergänge"
-        | "Segue a opção de animações do sistema: desativada lá, páginas e widgets mudam sem transições";
+        | "Segue a opção de animações do sistema: desativada lá, páginas e widgets mudam sem transições"
+        | "데스크톱의 애니메이션 설정을 따릅니다. 꺼져 있으면 페이지와 위젯이 전환 없이 움직입니다"
+        | "ডেস্কটপের অ্যানিমেশন সেটিং মানে: সেখানে বন্ধ থাকলে পেজ ও উইজেট কোনো ট্রানজিশন ছাড়া সরে";
     // A-01
     l_touch: "Quick button"
         | "الزر السريع"
         | "Botón rápido"
         | "Bouton rapide"
         | "Schnelltaste"
-        | "Botão rápido";
+        | "Botão rápido"
+        | "빠른 버튼"
+        | "দ্রুত বোতাম";
     l_touch_d: "A floating button for your tools, with mouse, pen or touch"
         | "زر عائم لأدواتك، بالفأرة أو القلم أو اللمس"
         | "Un botón flotante para tus herramientas, con ratón, lápiz o dedo"
         | "Un bouton flottant pour vos outils, à la souris, au stylet ou au doigt"
         | "Eine schwebende Taste für Ihre Werkzeuge, mit Maus, Stift oder Finger"
-        | "Um botão flutuante para suas ferramentas, com mouse, caneta ou toque";
+        | "Um botão flutuante para suas ferramentas, com mouse, caneta ou toque"
+        | "마우스, 펜, 터치로 도구를 여는 플로팅 버튼"
+        | "মাউস, পেন বা টাচে আপনার টুলের ভাসমান বোতাম";
     l_touch_size: "Quick button size"
         | "حجم الزر السريع"
         | "Tamaño del botón rápido"
         | "Taille du bouton rapide"
         | "Größe der Schnelltaste"
-        | "Tamanho do botão rápido";
+        | "Tamanho do botão rápido"
+        | "빠른 버튼 크기"
+        | "দ্রুত বোতামের আকার";
     l_touch_size_d: "The button and its tools. Auto goes by the screen's size and scale"
         | "الزر وأدواته. «تلقائي» حسب حجم الشاشة ومقياسها"
         | "El botón y sus herramientas. Automático sigue el tamaño y la escala de la pantalla"
         | "Le bouton et ses outils. Auto suit la taille et l’échelle de l’écran"
         | "Die Taste und ihre Werkzeuge. Automatisch richtet sich nach Bildschirmgröße und Skalierung"
-        | "O botão e suas ferramentas. Automático segue o tamanho e a escala da tela";
+        | "O botão e suas ferramentas. Automático segue o tamanho e a escala da tela"
+        | "버튼과 도구의 크기. 자동은 화면 크기와 배율에 맞춥니다"
+        | "বোতাম ও তার টুল। ‘অটো’ স্ক্রিনের আকার ও স্কেল দেখে ঠিক করে";
     l_touch_off: "Quick button is off. Turn it on again in General"
         | "الزر السريع متوقف. فعّله مجددًا من صفحة عام"
         | "El botón rápido está desactivado. Actívalo de nuevo en General"
         | "Le bouton rapide est désactivé. Réactivez-le dans Général"
         | "Die Schnelltaste ist aus. Schalten Sie sie unter „Allgemein“ wieder ein"
-        | "O botão rápido está desligado. Ligue-o de novo em Geral";
+        | "O botão rápido está desligado. Ligue-o de novo em Geral"
+        | "빠른 버튼이 꺼졌습니다. ‘일반’에서 다시 켜세요"
+        | "দ্রুত বোতাম বন্ধ। ‘সাধারণ’ থেকে আবার চালু করুন";
     ai_hist_off: "Off: no chat is kept. Turn it on in History"
         | "متوقف: لا تُحفظ أي محادثة. فعّله من «السجل»"
         | "Desactivado: no se guarda ningún chat. Actívalo en Historial"
         | "Désactivé : aucun chat conservé. Activez-le dans Historique"
         | "Aus: keine Chats gespeichert. Im Verlauf aktivierbar"
-        | "Desativado: nenhum chat é salvo. Ative em Histórico";
+        | "Desativado: nenhum chat é salvo. Ative em Histórico"
+        | "끔: 채팅을 보관하지 않습니다. ‘기록’에서 켜세요"
+        | "বন্ধ: কোনো চ্যাট রাখা হয় না। ‘হিস্ট্রি’ থেকে চালু করুন";
     ai_model_type: "Type or load a model id"
         | "اكتب مُعرّف نموذج أو حمّل القائمة"
         | "Escribe o carga un ID de modelo"
         | "Saisir ou charger un modèle"
         | "Modell-ID eingeben oder laden"
-        | "Digite ou carregue um modelo";
+        | "Digite ou carregue um modelo"
+        | "모델 ID를 입력하거나 불러오세요"
+        | "মডেল আইডি লিখুন বা লোড করুন";
     c_cancel: "Cancel"
         | "إلغاء"
         | "Cancelar"
         | "Annuler"
         | "Abbrechen"
-        | "Cancelar";
+        | "Cancelar"
+        | "취소"
+        | "বাতিল";
     t_engine_desc_src: "Auto picks the best for the language on screen. Fast: Windows' own; Accurate: PaddleOCR"
         | "«تلقائي» يختار الأنسب للغة الظاهرة على الشاشة. «سريع»: قارئ Windows نفسه؛ «دقيق»: PaddleOCR"
         | "Automático elige el mejor para el idioma en pantalla. Rápido: Windows; Preciso: PaddleOCR"
         | "Auto choisit le meilleur selon la langue. Rapide : celui de Windows ; Précis : PaddleOCR"
         | "Automatisch wählt die beste für die Bildschirmsprache. Schnell: Windows-eigen; Genau: PaddleOCR"
-        | "Automático escolhe o melhor para o idioma na tela. Rápido: nativo do Windows; Preciso: PaddleOCR";
+        | "Automático escolhe o melhor para o idioma na tela. Rápido: nativo do Windows; Preciso: PaddleOCR"
+        | "자동은 화면 언어에 가장 좋은 엔진을 고릅니다. 빠름: Windows 내장, 정확: PaddleOCR"
+        | "‘অটো’ স্ক্রিনের ভাষার জন্য সেরাটি বাছে। দ্রুত: Windows-এর নিজের; নির্ভুল: PaddleOCR";
     t_note_lang: "Windows has no text recognition for {}. Using the downloaded reader."
         | "لا يتوفر في Windows تعرّف على نصوص {}. يُستخدم القارئ الذي نُزّل."
         | "Windows no tiene reconocimiento de texto para: {}. Se usa el lector descargado."
         | "Pas de reconnaissance de texte Windows pour : {}. Lecteur téléchargé utilisé."
         | "Keine Windows-Texterkennung für: {}. Geladene Engine wird genutzt."
-        | "O Windows não reconhece texto para: {}. Usando o leitor baixado.";
+        | "O Windows não reconhece texto para: {}. Usando o leitor baixado."
+        | "Windows에는 {} 텍스트 인식이 없습니다. 다운로드한 인식기를 사용합니다."
+        | "Windows-এ {} ভাষার লেখা শনাক্তকরণ নেই। ডাউনলোড করা রিডার ব্যবহার হচ্ছে।";
     tr_engine_ai: "Your AI provider; can be much slower than Local, free models especially; Local when it isn't set up"
         | "مزوّد الذكاء الاصطناعي لديك؛ قد يكون أبطأ بكثير من المحلي، خاصةً النماذج المجانية؛ وتُستخدم الترجمة المحلية إن لم يكن معدًّا"
         | "Tu proveedor de IA; puede ser mucho más lento que Local, sobre todo modelos gratis; usa Local si no está configurado"
         | "Votre fournisseur d’IA ; parfois bien plus lent que Local (surtout gratuit) ; Local si non configuré"
         | "Eigener KI-Anbieter; teils deutlich langsamer als Lokal (besonders kostenlose Modelle); sonst Lokal, wenn nicht eingerichtet"
-        | "Seu provedor de IA; pode ser bem mais lento que Local, sobretudo modelos grátis; usa Local se não configurado";
+        | "Seu provedor de IA; pode ser bem mais lento que Local, sobretudo modelos grátis; usa Local se não configurado"
+        | "내 AI 제공업체. 로컬보다 훨씬 느릴 수 있으며 특히 무료 모델이 그렇습니다. 설정 전에는 로컬을 사용합니다"
+        | "আপনার AI প্রোভাইডার; লোকালের চেয়ে অনেক ধীর হতে পারে, বিশেষ করে ফ্রি মডেল; সেটআপ না থাকলে লোকাল";
     tr_no_model: "No local model for this pair yet (coming in a future update): choose AI to translate it"
         | "لا يوجد نموذج محلي لهذا الزوج بعد (يأتي في تحديث قادم): اختر الذكاء الاصطناعي لترجمته"
         | "Aún no hay modelo local para este par (próxima actualización): elige IA para traducirlo"
         | "Pas encore de modèle local pour cette paire (prochaine mise à jour) : choisissez l’IA"
         | "Noch kein lokales Modell für dieses Paar (folgt später): zum Übersetzen KI wählen"
-        | "Sem modelo local para este par ainda (virá em atualização): escolha a IA para traduzir";
+        | "Sem modelo local para este par ainda (virá em atualização): escolha a IA para traduzir"
+        | "이 언어 쌍의 로컬 모델이 아직 없습니다(향후 업데이트 예정). AI를 선택해 번역하세요"
+        | "এই ভাষা-জোড়ার লোকাল মডেল এখনো নেই (পরের আপডেটে আসবে): অনুবাদ করতে AI বাছুন";
     tr_live_tip: "Live translate refresh interval"
         | "فاصل تحديث الترجمة الحية"
         | "Intervalo de actualización de Traducción en vivo"
         | "Intervalle d’actualisation de Traduction en direct"
         | "Intervall der Live-Übersetzung"
-        | "Intervalo de atualização da tradução ao vivo";
+        | "Intervalo de atualização da tradução ao vivo"
+        | "실시간 번역 새로 고침 간격"
+        | "লাইভ অনুবাদ রিফ্রেশের বিরতি";
     tr_live: "Live refresh"
         | "التحديث الحي"
         | "Actualización en vivo"
         | "Actualisation en direct"
         | "Live-Aktualisierung"
-        | "Atualização ao vivo";
+        | "Atualização ao vivo"
+        | "실시간 새로 고침"
+        | "লাইভ রিফ্রেশ";
     tr_live_desc: "Milliseconds between updates in live translate"
         | "المدة بين تحديثات الترجمة الحية بالمللي ثانية"
         | "Milisegundos entre actualizaciones en Traducción en vivo"
         | "Millisecondes entre les mises à jour en Traduction en direct"
         | "Millisekunden zwischen Aktualisierungen der Live-Übersetzung"
-        | "Milissegundos entre atualizações na tradução ao vivo";
+        | "Milissegundos entre atualizações na tradução ao vivo"
+        | "실시간 번역 갱신 간격(밀리초)"
+        | "লাইভ অনুবাদে দুই আপডেটের মাঝের মিলিসেকেন্ড";
     s_prtsc: "Print Screen key"
         | "مفتاح Print Screen"
         | "Tecla Print Screen"
         | "Touche Print Screen"
         | "Print Screen-Taste"
-        | "Tecla Print Screen";
+        | "Tecla Print Screen"
+        | "Print Screen 키"
+        | "Print Screen কী";
     s_prtsc_settings: "Open Windows settings"
         | "فتح إعدادات Windows"
         | "Abrir configuración de Windows"
         | "Ouvrir les paramètres Windows"
         | "Windows-Einstellungen öffnen"
-        | "Abrir configurações do Windows";
+        | "Abrir configurações do Windows"
+        | "Windows 설정 열기"
+        | "Windows সেটিংস খুলুন";
     s_recent_off: "Off: nothing is kept. Turn it on in History"
         | "متوقف: لا يُحفظ شيء. فعّله من «السجل»"
         | "Desactivado: no se guarda nada. Actívalo en Historial"
         | "Désactivé : rien n’est conservé. Activez-le dans Historique"
         | "Aus: nichts gespeichert. Im Verlauf aktivierbar"
-        | "Desativado: nada é salvo. Ative em Histórico";
+        | "Desativado: nada é salvo. Ative em Histórico"
+        | "끔: 아무것도 보관하지 않습니다. ‘기록’에서 켜세요"
+        | "বন্ধ: কিছু রাখা হয় না। ‘হিস্ট্রি’ থেকে চালু করুন";
     h_counting: "Counting…"
         | "جارٍ العدّ…"
         | "Contando…"
         | "Calcul…"
         | "Wird gezählt…"
-        | "Contando…";
+        | "Contando…"
+        | "세는 중…"
+        | "গোনা হচ্ছে…";
     h_delete_all: "Delete all"
         | "حذف الكل"
         | "Eliminar todo"
         | "Tout supprimer"
         | "Alles löschen"
-        | "Excluir tudo";
+        | "Excluir tudo"
+        | "모두 삭제"
+        | "সব ডিলিট";
     h_delete_ask: "Delete every kept capture and chat? This can't be undone"
         | "هل تحذف كل اللقطات والمحادثات المحفوظة؟ لا يمكن التراجع عن ذلك"
         | "¿Eliminar todas las capturas y chats guardados? No se puede deshacer"
         | "Supprimer toutes les captures et chats conservés ? Action irréversible"
         | "Alle gespeicherten Bilder und Chats löschen? Das kann nicht rückgängig gemacht werden."
-        | "Excluir todas as capturas e chats salvos? Isso não pode ser desfeito";
+        | "Excluir todas as capturas e chats salvos? Isso não pode ser desfeito"
+        | "보관한 모든 캡처와 채팅을 삭제할까요? 되돌릴 수 없습니다"
+        | "রাখা সব ক্যাপচার ও চ্যাট ডিলিট করবেন? এটি আর ফেরানো যাবে না";
     k_open_tip: "Circle to Search shortcut"
         | "اختصار البحث بالدائرة"
         | "Atajo de Rodea para buscar"
         | "Raccourci Entourer pour rechercher"
         | "Tastenkürzel für Circle to Search"
-        | "Atalho de Circule para Pesquisar";
+        | "Atalho de Circule para Pesquisar"
+        | "서클 투 서치 바로 가기 키"
+        | "সার্কেল টু সার্চ শর্টকাট";
     k_esc: "Esc cancels"
         | "Esc يلغي"
         | "Esc cancela"
         | "Esc annule"
         | "Esc bricht ab"
-        | "Esc cancela";
+        | "Esc cancela"
+        | "Esc 취소"
+        | "Esc বাতিল করে";
     cu_choose: "Choose colours"
         | "اختر الألوان"
         | "Elegir colores"
         | "Choisir les couleurs"
         | "Farben wählen"
-        | "Escolher cores";
+        | "Escolher cores"
+        | "색 선택"
+        | "রং বাছুন";
     cu_look_colours: "Look colours"
         | "ألوان المظهر"
         | "Colores del estilo"
         | "Couleurs du style"
         | "Farben des Looks"
-        | "Cores do visual";
+        | "Cores do visual"
+        | "스타일 색상"
+        | "স্টাইলের রং";
     cu_first: "First colour"
         | "اللون الأول"
         | "Primer color"
         | "Première couleur"
         | "Erste Farbe"
-        | "Primeira cor";
+        | "Primeira cor"
+        | "첫 번째 색"
+        | "প্রথম রং";
     cu_second: "Second colour"
         | "اللون الثاني"
         | "Segundo color"
         | "Seconde couleur"
         | "Zweite Farbe"
-        | "Segunda cor";
+        | "Segunda cor"
+        | "두 번째 색"
+        | "দ্বিতীয় রং";
     cu_dim_tip: "Dim strength"
         | "قوة التعتيم"
         | "Nivel de atenuación"
         | "Intensité d’assombrissement"
         | "Abdunklungsstärke"
-        | "Nível de escurecimento";
+        | "Nível de escurecimento"
+        | "어둡게 정도"
+        | "আবছা করার মাত্রা";
     cu_bars: "Bars and pills"
         | "الأشرطة والأزرار"
         | "Barras y píldoras"
         | "Barres et pilules"
         | "Leisten und Pills"
-        | "Barras e pílulas";
+        | "Barras e pílulas"
+        | "막대와 알약 버튼"
+        | "বার ও পিল";
     cu_bars_desc: "The action bar, chips and panels"
         | "شريط الإجراءات والشارات واللوحات"
         | "La barra de acciones, chips y paneles"
         | "Barre d’actions, vignettes et panneaux"
         | "Aktionsleiste, Chips und Bedienfelder"
-        | "A barra de ações, chips e painéis";
+        | "A barra de ações, chips e painéis"
+        | "작업 막대, 칩, 패널"
+        | "অ্যাকশন বার, চিপ ও প্যানেল";
     cu_style_choose: "Choose a style"
         | "اختر نمطًا"
         | "Elige un estilo"
         | "Choisir un style"
         | "Stil wählen"
-        | "Escolher estilo";
+        | "Escolher estilo"
+        | "스타일 선택"
+        | "একটি স্টাইল বাছুন";
     cu_bar_style: "Bar style"
         | "نمط الشريط"
         | "Estilo de barra"
         | "Style de barre"
         | "Leistenstil"
-        | "Estilo da barra";
+        | "Estilo da barra"
+        | "막대 스타일"
+        | "বারের স্টাইল";
     cu_live: "Live"
         | "الحي"
         | "En vivo"
         | "En direct"
         | "Live"
-        | "Ao vivo";
+        | "Ao vivo"
+        | "라이브"
+        | "লাইভ";
     cu_aurora: "Aurora"
         | "الشفق"
         | "Aurora"
         | "Aurore"
         | "Aurora"
-        | "Aurora";
+        | "Aurora"
+        | "오로라"
+        | "অরোরা";
     cu_sunset: "Sunset"
         | "الغروب"
         | "Ocaso"
         | "Couchant"
         | "Sonnenuntergang"
-        | "Pôr do sol";
+        | "Pôr do sol"
+        | "선셋"
+        | "সানসেট";
     cu_ocean: "Ocean"
         | "المحيط"
         | "Océano"
         | "Océan"
         | "Ozean"
-        | "Oceano";
+        | "Oceano"
+        | "오션"
+        | "ওশান";
     cu_neon: "Neon"
         | "نيون"
         | "Neón"
         | "Néon"
         | "Neon"
-        | "Neon";
+        | "Neon"
+        | "네온"
+        | "নিয়ন";
     cu_mono: "Mono"
         | "أحادي"
         | "Mono"
         | "Mono"
         | "Mono"
-        | "Mono";
+        | "Mono"
+        | "모노"
+        | "মনো";
     cu_glass: "Glass (app theme)"
         | "زجاج (سمة التطبيق)"
         | "Cristal (tema de la app)"
         | "Verre (thème d’app)"
         | "Glas (App-Design)"
-        | "Vidro (tema do app)";
+        | "Vidro (tema do app)"
+        | "유리(앱 테마)"
+        | "গ্লাস (অ্যাপ থিম)";
     cu_glass_dark: "Dark glass"
         | "زجاج داكن"
         | "Cristal oscuro"
         | "Verre sombre"
         | "Dunkles Glas"
-        | "Vidro escuro";
+        | "Vidro escuro"
+        | "어두운 유리"
+        | "ডার্ক গ্লাস";
     cu_glass_light: "Light glass"
         | "زجاج فاتح"
         | "Cristal claro"
         | "Verre clair"
         | "Helles Glas"
-        | "Vidro claro";
+        | "Vidro claro"
+        | "밝은 유리"
+        | "লাইট গ্লাস";
     cu_solid: "Solid"
         | "مُصمت"
         | "Sólido"
         | "Uni"
         | "Deckend"
-        | "Sólido";
+        | "Sólido"
+        | "단색"
+        | "সলিড";
     cu_outline: "Outline"
         | "حدّ خارجي"
         | "Contorno"
         | "Contour"
         | "Umriss"
-        | "Contorno";
+        | "Contorno"
+        | "윤곽선"
+        | "আউটলাইন";
     song_privacy: "When you press the music button, a ~10-second clip of the audio you choose is sent to AudD. Nothing is recorded at any other time."
         | "عندما تضغط زر الموسيقى، يُرسَل مقطع مدته 10 ثوانٍ تقريبًا من الصوت الذي تختاره إلى AudD. لا يُسجَّل شيء في أي وقت آخر."
         | "Al presionar el botón de música, se envía a AudD un clip de ~10 segundos del audio elegido. No se graba nada en ningún otro momento."
         | "Lorsque vous cliquez sur le bouton musique, un extrait d’environ 10 s de l’audio choisi est envoyé à AudD. Rien n’est enregistré sinon."
         | "Bei Klick auf die Musik-Schaltfläche wird ein ~10-Sekunden-Clip der gewählten Quelle an AudD gesendet. Sonst wird nichts aufgenommen."
-        | "Ao apertar o botão de música, um trecho de ~10 s do áudio escolhido vai para o AudD. Nada é gravado fora disso.";
+        | "Ao apertar o botão de música, um trecho de ~10 s do áudio escolhido vai para o AudD. Nada é gravado fora disso."
+        | "음악 버튼을 누르면 선택한 소리의 약 10초 분량을 AudD에 보냅니다. 그 외에는 어떤 것도 녹음하지 않습니다."
+        | "সঙ্গীত বোতাম চাপলে আপনার বাছাই করা অডিওর ~10 সেকেন্ডের ক্লিপ AudD-তে যায়। অন্য কোনো সময় কিছু রেকর্ড হয় না।";
     song_service: "Service"
         | "الخدمة"
         | "Servicio"
         | "Service"
         | "Dienst"
-        | "Serviço";
+        | "Serviço"
+        | "서비스"
+        | "সেবা";
     song_need_key: "Free fingerprint lookups can't name a short clip, so this needs your own key"
         | "البحث المجاني بالبصمة لا يتعرّف على مقطع قصير، لذا تحتاج هذه الميزة إلى مفتاحك الخاص"
         | "Las búsquedas gratuitas no identifican clips cortos, así que necesita tu propia clave"
         | "Les empreintes gratuites ne reconnaissent pas un court extrait ; votre propre clé est requise"
         | "Kostenlose Fingerabdruck-Suchen erkennen kurze Clips nicht, daher ist ein eigener Schlüssel nötig"
-        | "Pesquisas gratuitas não identificam trechos curtos, então é preciso sua chave";
+        | "Pesquisas gratuitas não identificam trechos curtos, então é preciso sua chave"
+        | "무료 지문 조회로는 짧은 클립을 알아낼 수 없어 내 키가 필요합니다"
+        | "ফ্রি ফিঙ্গারপ্রিন্ট খোঁজে ছোট ক্লিপ চেনা যায় না, তাই আপনার নিজের কী লাগে";
     song_sign_up: "Sign up at dashboard.audd.io and paste your token. Kept in your system keyring"
         | "سجّل في dashboard.audd.io والصق رمزك. يُحفظ في مخزن مفاتيح النظام"
         | "Regístrate en dashboard.audd.io y pega tu token. Se guarda en el llavero del sistema"
         | "Inscrivez-vous sur dashboard.audd.io et collez votre jeton. Gardé dans le trousseau système"
         | "Auf dashboard.audd.io registrieren und Token einfügen. Gespeichert im System-Schlüsselbund"
-        | "Cadastre-se em dashboard.audd.io e cole seu token. Salvo no chaveiro do sistema";
+        | "Cadastre-se em dashboard.audd.io e cole seu token. Salvo no chaveiro do sistema"
+        | "dashboard.audd.io에서 가입하고 토큰을 붙여 넣으세요. 시스템 키링에 보관됩니다"
+        | "dashboard.audd.io-তে সাইন আপ করে টোকেন পেস্ট করুন। সিস্টেম কী-রিংয়ে থাকে";
     song_listen: "Listen to"
         | "الاستماع إلى"
         | "Escuchar"
         | "Écouter"
         | "Tonquelle"
-        | "Ouvir";
+        | "Ouvir"
+        | "들을 대상"
+        | "যা শুনবে";
     song_pc_desc: "What this PC plays: a video, a game, a stream"
         | "ما يشغّله هذا الجهاز: فيديو أو لعبة أو بث"
         | "Lo que reproduce este PC: video, juego o transmisión"
         | "Ce que joue ce PC : vidéo, jeu ou flux"
         | "Was dieser PC abspielt: Video, Spiel, Stream"
-        | "O que este PC reproduz: vídeo, jogo ou transmissão";
+        | "O que este PC reproduz: vídeo, jogo ou transmissão"
+        | "이 PC에서 재생하는 소리: 동영상, 게임, 스트림"
+        | "এই PC যা বাজায়: ভিডিও, গেম, স্ট্রিম";
     song_mic_desc: "Your microphone: music playing near you"
         | "الميكروفون: الموسيقى التي تُعزف بالقرب منك"
         | "Tu micrófono: música que suena cerca de ti"
         | "Votre micro : musique jouée près de vous"
         | "Mikrofon: Musik in der Umgebung"
-        | "Seu microfone: música tocando por perto";
+        | "Seu microfone: música tocando por perto"
+        | "마이크: 주변에서 재생 중인 음악"
+        | "আপনার মাইক্রোফোন: কাছে বাজা গান";
     song_pc: "This PC"
         | "هذا الجهاز"
         | "Este PC"
         | "Ce PC"
         | "Dieser PC"
-        | "Este PC";
+        | "Este PC"
+        | "이 PC"
+        | "এই PC";
     song_mic: "Microphone"
         | "الميكروفون"
         | "Micrófono"
         | "Microphone"
         | "Mikrofon"
-        | "Microfone";
+        | "Microfone"
+        | "마이크"
+        | "মাইক্রোফোন";
     song_recent: "Recent songs, kept only on this PC. Off deletes them"
         | "الأغاني الأخيرة، محفوظة على هذا الجهاز فقط. الإيقاف يحذفها"
         | "Canciones recientes, solo en este PC. Desactivado las elimina"
         | "Titres récents, sur ce PC uniquement. Désactiver les supprime"
         | "Letzte Songs, nur auf diesem PC. Aus löscht sie"
-        | "Músicas recentes, só neste PC. Desativar exclui";
+        | "Músicas recentes, só neste PC. Desativar exclui"
+        | "최근 노래는 이 PC에만 보관합니다. 끄면 삭제됩니다"
+        | "সাম্প্রতিক গান, শুধু এই PC-তে থাকে। বন্ধ করলে মুছে যায়";
     k_translate_live: "Translate (live, Beta)"
         | "ترجمة (حية، تجريبية)"
         | "Traducir (en vivo, Beta)"
         | "Traduire (en direct, Bêta)"
         | "Übersetzen (Live, Beta)"
-        | "Traduzir (ao vivo, Beta)";
+        | "Traduzir (ao vivo, Beta)"
+        | "번역(실시간, 베타)"
+        | "অনুবাদ (লাইভ, বিটা)";
     k_last_region: "The last region"
         | "آخر منطقة"
         | "Última región"
         | "Dernière zone"
         | "Letzter Bereich"
-        | "A última região";
+        | "A última região"
+        | "마지막 영역"
+        | "শেষ অংশ";
     k_window: "The window you click"
         | "النافذة التي تنقر عليها"
         | "La ventana donde haces clic"
         | "Fenêtre cliquée"
         | "Angeklicktes Fenster"
-        | "A janela clicada";
+        | "A janela clicada"
+        | "클릭한 창"
+        | "আপনি যে উইন্ডো ক্লিক করেন";
     k_song_desc: "Listens and names the song (needs a key)"
         | "يستمع ويتعرّف على الأغنية (يحتاج إلى مفتاح)"
         | "Escucha e identifica la canción (requiere clave)"
         | "Écoute et identifie la chanson (clé requise)"
         | "Hört zu und nennt den Song (Schlüssel nötig)"
-        | "Ouve e identifica a música (requer chave)";
+        | "Ouve e identifica a música (requer chave)"
+        | "듣고 노래 제목을 알려 줍니다(키 필요)"
+        | "শুনে গানের নাম বলে (কী লাগে)";
     k_pin_desc: "Pick a part of a window: it floats on top, kept up to date"
         | "اختر جزءًا من نافذة: يطفو فوق النوافذ ويبقى محدَّثًا"
         | "Elige parte de una ventana: flota encima y se mantiene actualizada"
         | "Choisissez une zone de fenêtre : elle flotte au-dessus, mise à jour"
         | "Fensterteil wählen: schwebt aktuell im Vordergrund"
-        | "Escolha parte de uma janela: ela flutua no topo, sempre atualizada";
+        | "Escolha parte de uma janela: ela flutua no topo, sempre atualizada"
+        | "창의 일부를 고르면 맨 위에 떠서 계속 갱신됩니다"
+        | "উইন্ডোর একটি অংশ বাছুন: ওপরে ভেসে থাকে, হালনাগাদ হতে থাকে";
     k_prtsc_windows: "Windows' screen capture uses this key"
         | "أداة التقاط الشاشة في Windows تستخدم هذا المفتاح"
         | "La captura de pantalla de Windows usa esta tecla"
         | "La capture de Windows utilise cette touche"
         | "Windows-Bildschirmerfassung nutzt diese Taste"
-        | "A captura de tela do Windows usa esta tecla";
+        | "A captura de tela do Windows usa esta tecla"
+        | "Windows 화면 캡처가 이 키를 사용합니다"
+        | "Windows-এর স্ক্রিন ক্যাপচার এই কী ব্যবহার করে";
     k_in_use: "In use: {}. {}"
         | "مستخدم: {}. {}"
         | "En uso: {}. {}"
         | "Utilisé : {}. {}"
         | "Belegt: {}. {}"
-        | "Em uso: {}. {}";
+        | "Em uso: {}. {}"
+        | "사용 중: {}. {}"
+        | "ব্যবহারে আছে: {}। {}";
     k_used_by: "Used by {}"
         | "يستخدمه {}"
         | "Usado por {}"
         | "Utilisé par {}"
         | "Verwendet von {}"
-        | "Usado por {}";
+        | "Usado por {}"
+        | "사용 중인 앱: {}"
+        | "{} ব্যবহার করছে";
     k_already: "Already used by {}"
         | "مستخدم بالفعل في {}"
         | "Ya lo usa {}"
         | "Déjà utilisé par {}"
         | "Bereits verwendet von {}"
-        | "Já usado por {}";
+        | "Já usado por {}"
+        | "이미 {}에서 사용 중"
+        | "আগে থেকেই {}-এ ব্যবহার হচ্ছে";
     k_taken: "Taken by another app: pick another key"
         | "يستخدمه تطبيق آخر: اختر مفتاحًا آخر"
         | "Ocupado por otra app: elige otra tecla"
         | "Pris par une autre app : choisissez une autre touche"
         | "Von anderer App belegt: andere Taste wählen"
-        | "Usado por outro app: escolha outra tecla";
+        | "Usado por outro app: escolha outra tecla"
+        | "다른 앱이 사용 중입니다. 다른 키를 고르세요"
+        | "অন্য অ্যাপ নিয়ে রেখেছে: অন্য কী বাছুন";
     k_no_service: "No shortcut service here: bind \"{}\" in your desktop's keyboard settings"
         | "لا توجد هنا خدمة اختصارات: اربط «{}» في إعدادات لوحة المفاتيح في سطح المكتب"
         | "Sin servicio de atajos aquí: asigna \"{}\" en la configuración de teclado de tu escritorio"
         | "Aucun service de raccourcis ici : associez \"{}\" dans les paramètres clavier du bureau"
         | "Kein Tastenkürzel-Dienst: „{}“ in den Desktop-Tastatureinstellungen zuweisen"
-        | "Sem serviço de atalhos aqui: associe \"{}\" nas configurações de teclado do sistema";
+        | "Sem serviço de atalhos aqui: associe \"{}\" nas configurações de teclado do sistema"
+        | "여기에는 바로 가기 서비스가 없습니다. 데스크톱 키보드 설정에서 \"{}\"을(를) 등록하세요"
+        | "এখানে শর্টকাট সেবা নেই: ডেস্কটপের কিবোর্ড সেটিংসে \"{}\" যুক্ত করুন";
     win_invalid: "Some saved settings were invalid ({})"
         | "بعض الإعدادات المحفوظة كانت غير صالحة ({})"
         | "Algunos ajustes guardados no eran válidos ({})"
         | "Certains paramètres enregistrés étaient invalides ({})"
         | "Einige Einstellungen waren ungültig ({})"
-        | "Algumas configurações salvas eram inválidas ({})";
+        | "Algumas configurações salvas eram inválidas ({})"
+        | "저장된 설정 일부가 잘못되었습니다({})"
+        | "কিছু সেভ করা সেটিং ঠিক ছিল না ({})";
     win_fix_first: "Fix the problems above first"
         | "أصلح المشكلات أعلاه أولًا"
         | "Corrige primero los problemas de arriba"
         | "Corrigez d’abord les problèmes ci-dessus"
         | "Zuerst obige Probleme beheben"
-        | "Corrija os problemas acima primeiro";
+        | "Corrija os problemas acima primeiro"
+        | "먼저 위의 문제를 해결하세요"
+        | "আগে ওপরের সমস্যাগুলো ঠিক করুন";
     win_nothing: "Nothing to save"
         | "لا شيء للحفظ"
         | "Nada que guardar"
         | "Rien à enregistrer"
         | "Nichts zu speichern"
-        | "Nada para salvar";
+        | "Nada para salvar"
+        | "저장할 내용 없음"
+        | "সেভ করার কিছু নেই";
     win_save_failed: "Could not save: {}"
         | "تعذّر الحفظ: {}"
         | "No se pudo guardar: {}"
         | "Échec de l’enregistrement : {}"
         | "Speichern fehlgeschlagen: {}"
-        | "Falha ao salvar: {}";
+        | "Falha ao salvar: {}"
+        | "저장하지 못했습니다: {}"
+        | "সেভ করা যায়নি: {}";
     o_waiting: "Waiting…"
         | "بانتظار الرد…"
         | "Esperando…"
         | "En attente…"
         | "Warten…"
-        | "Aguardando…";
+        | "Aguardando…"
+        | "대기 중…"
+        | "অপেক্ষা…";
     o_allowed: "Allowed"
         | "مسموح"
         | "Permitido"
         | "Autorisé"
         | "Erlaubt"
-        | "Permitido";
+        | "Permitido"
+        | "허용됨"
+        | "অনুমোদিত";
     o_answer: "Answer the dialog your desktop shows."
         | "أجب عن مربع الحوار الذي يعرضه سطح المكتب."
         | "Responde al diálogo que muestra tu escritorio."
         | "Répondez à la boîte de dialogue de votre bureau."
         | "Den Desktop-Dialog bestätigen."
-        | "Responda à caixa de diálogo exibida pelo sistema.";
+        | "Responda à caixa de diálogo exibida pelo sistema."
+        | "데스크톱에 뜨는 대화 상자에 답하세요."
+        | "ডেস্কটপে যে ডায়ালগ আসে তাতে উত্তর দিন।";
     o_can_capture: "OpenCircle can capture your screen now."
         | "يستطيع OpenCircle الآن التقاط شاشتك."
         | "OpenCircle ya puede capturar tu pantalla."
         | "OpenCircle peut maintenant capturer votre écran."
         | "OpenCircle kann den Bildschirm jetzt erfassen."
-        | "O OpenCircle já pode capturar sua tela.";
+        | "O OpenCircle já pode capturar sua tela."
+        | "이제 OpenCircle이 화면을 캡처할 수 있습니다."
+        | "OpenCircle এখন আপনার স্ক্রিন ক্যাপচার করতে পারে।";
     o_said_no: "Your desktop said no. Try again, or allow it later."
         | "رفض سطح المكتب الطلب. حاول مرة أخرى، أو اسمح به لاحقًا."
         | "Tu escritorio lo rechazó. Inténtalo de nuevo o permítelo después."
         | "Votre bureau a refusé. Réessayez ou autorisez plus tard."
         | "Der Desktop hat abgelehnt. Erneut versuchen oder später erlauben."
-        | "O sistema recusou. Tente novamente ou permita depois.";
+        | "O sistema recusou. Tente novamente ou permita depois."
+        | "데스크톱이 거부했습니다. 다시 시도하거나 나중에 허용하세요."
+        | "ডেস্কটপ না বলেছে। আবার চেষ্টা করুন, বা পরে অনুমতি দিন।";
     o_not_allowed: "Not allowed ({}). Try again, or allow it later."
         | "غير مسموح ({}). حاول مرة أخرى، أو اسمح به لاحقًا."
         | "No permitido ({}). Inténtalo de nuevo o permítelo después."
         | "Non autorisé ({}). Réessayez ou autorisez plus tard."
         | "Nicht erlaubt ({}). Erneut versuchen oder später erlauben."
-        | "Não permitido ({}). Tente novamente ou permita depois.";
+        | "Não permitido ({}). Tente novamente ou permita depois."
+        | "허용되지 않음({}). 다시 시도하거나 나중에 허용하세요."
+        | "অনুমতি নেই ({})। আবার চেষ্টা করুন, বা পরে অনুমতি দিন।";
     o_needs_shots: "OpenCircle needs screenshot permission"
         | "يحتاج OpenCircle إلى إذن التقاط الشاشة"
         | "OpenCircle necesita permiso para capturar pantalla"
         | "OpenCircle a besoin de l’autorisation de capture"
         | "OpenCircle braucht Bildschirmfoto-Berechtigung"
-        | "O OpenCircle precisa de permissão de captura";
+        | "O OpenCircle precisa de permissão de captura"
+        | "OpenCircle에 스크린샷 권한이 필요합니다"
+        | "OpenCircle-এর স্ক্রিনশটের অনুমতি দরকার";
     o_done_press: "OpenCircle runs in the tray. Press {}."
         | "يعمل OpenCircle في علبة النظام. اضغط {}."
         | "OpenCircle se ejecuta en la bandeja del sistema. Presiona {}."
         | "OpenCircle tourne dans la zone de notification. Appuyez sur {}."
         | "OpenCircle läuft im Infobereich. {} drücken."
-        | "O OpenCircle fica na bandeja do sistema. Pressione {}.";
+        | "O OpenCircle fica na bandeja do sistema. Pressione {}."
+        | "OpenCircle은 트레이에서 실행됩니다. {} 키를 누르세요."
+        | "OpenCircle ট্রেতে চলে। {} চাপুন।";
     o_shots_again: "Your desktop asks only while an OpenCircle window is in front. Click Allow, then Share (or Allow) in its dialog, and press your shortcut again."
         | "يسأل سطح المكتب فقط حين تكون إحدى نوافذ OpenCircle في المقدمة. انقر «سماح»، ثم «مشاركة» (أو «سماح») في مربع الحوار، ثم اضغط اختصارك مرة أخرى."
         | "Tu escritorio solo pregunta con una ventana de OpenCircle al frente. Haz clic en Permitir, luego en Compartir (o Permitir) y presiona tu atajo."
         | "Votre bureau ne demande que si une fenêtre OpenCircle est active. Cliquez sur Autoriser, puis Partager (ou Autoriser), puis relancez votre raccourci."
         | "Der Desktop fragt nur, wenn ein OpenCircle-Fenster im Vordergrund ist. Erlauben, dann Teilen (oder Erlauben) klicken und das Tastenkürzel erneut drücken."
-        | "Seu sistema pergunta só com uma janela do OpenCircle em foco. Clique em Permitir, depois Compartilhar (ou Permitir) e pressione o atalho novamente.";
+        | "Seu sistema pergunta só com uma janela do OpenCircle em foco. Clique em Permitir, depois Compartilhar (ou Permitir) e pressione o atalho novamente."
+        | "데스크톱은 OpenCircle 창이 앞에 있을 때만 묻습니다. ‘허용’을 클릭한 뒤 대화 상자에서 ‘공유’(또는 ‘허용’)를 누르고 바로 가기 키를 다시 누르세요."
+        | "ডেস্কটপ শুধু OpenCircle-এর উইন্ডো সামনে থাকলে জিজ্ঞাসা করে। ‘অনুমতি দিন’ চাপুন, ডায়ালগে ‘শেয়ার’ (বা ‘অনুমতি’) দিন, তারপর শর্টকাট আবার চাপুন।";
     s_prtsc_desc: "Windows opens its own screen capture with it. To snip with Print Screen, turn off \"Use the Print screen key to open screen capture\" in Windows"
         | "يفتح Windows أداة التقاط الشاشة الخاصة به بهذا المفتاح. لالتقاط الشاشة بمفتاح Print Screen، أوقف في Windows الخيار «Use the Print screen key to open screen capture»"
         | "Windows abre su propia captura con ella. Para usar Print Screen con Snip, desactiva en Windows la opción que abre la captura de pantalla con esa tecla"
         | "Windows ouvre sa propre capture avec cette touche. Pour utiliser Print Screen dans Snip, désactivez dans Windows l’option qui ouvre la capture d’écran avec cette touche"
         | "Windows öffnet damit die eigene Bildschirmerfassung. Für Snip per Print Screen in Windows die Option ausschalten, die mit dieser Taste die Bildschirmerfassung öffnet"
-        | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative no Windows a opção que abre a captura de tela com essa tecla";
+        | "O Windows abre a captura nativa com ela. Para usar o Snip com Print Screen, desative no Windows a opção que abre a captura de tela com essa tecla"
+        | "Windows는 이 키로 자체 화면 캡처를 엽니다. Print Screen으로 캡처하려면 Windows에서 \"Print screen 키를 사용하여 화면 캡처 열기\"를 끄세요"
+        | "Windows এই কী দিয়ে নিজের স্ক্রিন ক্যাপচার খোলে। Print Screen দিয়ে Snip করতে Windows-এ \"Print screen কী দিয়ে স্ক্রিন ক্যাপচার খুলুন\" বন্ধ করুন";
     song_token: "API token"
         | "رمز API"
         | "Token de API"
         | "Jeton API"
         | "API-Token"
-        | "Token de API";
+        | "Token de API"
+        | "API 토큰"
+        | "API টোকেন";
     k_live_pin: "Live pin"
         | "التثبيت الحي"
         | "Fijación en vivo"
         | "Épingle en direct"
         | "Live-Pin"
-        | "Item fixado ao vivo";
+        | "Item fixado ao vivo"
+        | "실시간 고정"
+        | "লাইভ পিন";
     k_save_full: "Save full screen"
         | "حفظ الشاشة كاملة"
         | "Guardar pantalla completa"
         | "Enregistrer tout l’écran"
         | "Ganzen Bildschirm speichern"
-        | "Salvar a tela inteira";
+        | "Salvar a tela inteira"
+        | "전체 화면 저장"
+        | "পুরো স্ক্রিন সেভ";
     k_record_video: "Record video"
         | "تسجيل فيديو"
         | "Grabar video"
         | "Enregistrer la vidéo"
         | "Video aufnehmen"
-        | "Gravar vídeo";
+        | "Gravar vídeo"
+        | "동영상 녹화"
+        | "ভিডিও রেকর্ড";
     k_record_audio: "Record audio"
         | "تسجيل صوت"
         | "Grabar audio"
         | "Enregistrer l’audio"
         | "Audio aufnehmen"
-        | "Gravar áudio";
+        | "Gravar áudio"
+        | "오디오 녹음"
+        | "অডিও রেকর্ড";
 
     // ---- added in part 2a (tray, update widgets, pills, model downloads,
     // translate pill and picker, backend states): for the owner's native review ----
@@ -3727,50 +4961,68 @@ strings! {
         | "Rodea para buscar"
         | "Entourer pour rechercher"
         | "Circle to Search"
-        | "Circule para Pesquisar";
+        | "Circule para Pesquisar"
+        | "서클 투 서치"
+        | "সার্কেল টু সার্চ";
     tray_translate: "Translate screen"
         | "ترجمة الشاشة"
         | "Traducir pantalla"
         | "Traduire l’écran"
         | "Bildschirm übersetzen"
-        | "Traduzir tela";
+        | "Traduzir tela"
+        | "화면 번역"
+        | "স্ক্রিন অনুবাদ";
     tray_click_pins: "Make pins clickable"
         | "جعل المثبّتات قابلة للنقر"
         | "Hacer clicables las fijaciones"
         | "Rendre les épingles cliquables"
         | "Pins anklickbar machen"
-        | "Tornar itens fixados clicáveis";
+        | "Tornar itens fixados clicáveis"
+        | "고정 창 클릭 허용"
+        | "পিন ক্লিকযোগ্য করুন";
     tray_settings: "Settings…"
         | "الإعدادات…"
         | "Configuración…"
         | "Paramètres…"
         | "Einstellungen…"
-        | "Configurações…";
+        | "Configurações…"
+        | "설정…"
+        | "সেটিংস…";
     tray_quit: "Quit"
         | "خروج"
         | "Salir"
         | "Quitter"
         | "Beenden"
-        | "Sair";
+        | "Sair"
+        | "종료"
+        | "বন্ধ করুন";
     tray_update: "Restart to update"
         | "أعد التشغيل للتحديث"
         | "Reiniciar para actualizar"
         | "Redémarrer pour mettre à jour"
         | "Neustart für Update"
-        | "Reiniciar para atualizar";
+        | "Reiniciar para atualizar"
+        | "다시 시작해 업데이트"
+        | "রিস্টার্ট করে আপডেট";
     tray_update_v: "Restart to update ({})"
         | "أعد التشغيل للتحديث ({})"
         | "Reiniciar para actualizar ({})"
         | "Redémarrer pour mettre à jour ({})"
         | "Neustart für Update ({})"
-        | "Reiniciar para atualizar ({})";
+        | "Reiniciar para atualizar ({})"
+        | "다시 시작해 업데이트({})"
+        | "রিস্টার্ট করে আপডেট ({})";
     tray_get_v: "Get OpenCircle {}"
         | "احصل على OpenCircle {}"
         | "Obtener OpenCircle {}"
         | "Obtenir OpenCircle {}"
         | "OpenCircle {} holen"
-        | "Obter OpenCircle {}";
+        | "Obter OpenCircle {}"
+        | "OpenCircle {} 받기"
+        | "OpenCircle {} নিন";
     tray_tip: "OpenCircle · {}"
+        | "OpenCircle · {}"
+        | "OpenCircle · {}"
         | "OpenCircle · {}"
         | "OpenCircle · {}"
         | "OpenCircle · {}"
@@ -3781,375 +5033,501 @@ strings! {
         | "Guardar…"
         | "Enregistrer…"
         | "Speichern…"
-        | "Salvar…";
+        | "Salvar…"
+        | "저장…"
+        | "সেভ…";
     up_out: "OpenCircle {} is out"
         | "صدر OpenCircle {}"
         | "OpenCircle {} disponible"
         | "OpenCircle {} est sorti"
         | "OpenCircle {} ist verfügbar"
-        | "OpenCircle {} disponível";
+        | "OpenCircle {} disponível"
+        | "OpenCircle {} 출시"
+        | "OpenCircle {} এসেছে";
     up_ready: "OpenCircle {} is ready"
         | "OpenCircle {} جاهز"
         | "OpenCircle {} está listo"
         | "OpenCircle {} est prêt"
         | "OpenCircle {} ist bereit"
-        | "OpenCircle {} pronto";
+        | "OpenCircle {} pronto"
+        | "OpenCircle {} 준비 완료"
+        | "OpenCircle {} তৈরি";
     up_updating: "Updating OpenCircle…"
         | "جارٍ تحديث OpenCircle…"
         | "Actualizando OpenCircle…"
         | "Mise à jour d’OpenCircle…"
         | "OpenCircle aktualisiert…"
-        | "Atualizando OpenCircle…";
+        | "Atualizando OpenCircle…"
+        | "OpenCircle 업데이트 중…"
+        | "OpenCircle আপডেট হচ্ছে…";
     up_updated: "Updated to {}"
         | "تم التحديث إلى {}"
         | "Actualizado a {}"
         | "Mis à jour vers {}"
         | "Auf {} aktualisiert"
-        | "Atualizado para {}";
+        | "Atualizado para {}"
+        | "{}(으)로 업데이트됨"
+        | "{}-এ আপডেট হয়েছে";
     up_line_restart: "Installs when you restart OpenCircle"
         | "يُثبَّت عند إعادة تشغيل OpenCircle"
         | "Se instala al reiniciar OpenCircle"
         | "S’installe au redémarrage d’OpenCircle"
         | "Installation beim Neustart von OpenCircle"
-        | "Instala ao reiniciar o OpenCircle";
+        | "Instala ao reiniciar o OpenCircle"
+        | "OpenCircle을 다시 시작하면 설치됩니다"
+        | "OpenCircle রিস্টার্ট করলে ইনস্টল হয়";
     up_line_setup: "Windows asks once for permission to install"
         | "سيطلب Windows إذنًا مرة واحدة للتثبيت"
         | "Windows pedirá permiso una vez para instalar"
         | "Windows demande une fois l’autorisation d’installer"
         | "Windows fragt einmalig nach der Installationsberechtigung"
-        | "O Windows pede permissão uma vez para instalar";
+        | "O Windows pede permissão uma vez para instalar"
+        | "Windows가 설치 권한을 한 번 묻습니다"
+        | "ইনস্টলের অনুমতি Windows একবার চায়";
     up_line_getit: "Update it with your package manager or the release page"
         | "حدّثه عبر مدير الحزم أو صفحة الإصدار"
         | "Actualízalo con tu gestor de paquetes o desde la página de versiones"
         | "Mettez à jour via votre gestionnaire de paquets ou la page des versions"
         | "Über Paketmanager oder Release-Seite aktualisieren"
-        | "Atualize pelo gerenciador de pacotes ou página de versões";
+        | "Atualize pelo gerenciador de pacotes ou página de versões"
+        | "패키지 관리자나 릴리스 페이지에서 업데이트하세요"
+        | "প্যাকেজ ম্যানেজার বা রিলিজ পেজ থেকে আপডেট করুন";
     // added for stores: a package manager owns this copy (opencircle.managed)
     up_managed_winget: "Updates are managed by winget: run winget upgrade OpenCircle"
         | "تُدار التحديثات بواسطة winget: شغّل winget upgrade OpenCircle"
         | "Las actualizaciones las gestiona winget: ejecuta winget upgrade OpenCircle"
         | "Mises à jour gérées par winget : exécutez winget upgrade OpenCircle"
         | "Updates über winget verwaltet: winget upgrade OpenCircle ausführen"
-        | "Atualizações gerenciadas pelo winget: execute winget upgrade OpenCircle";
+        | "Atualizações gerenciadas pelo winget: execute winget upgrade OpenCircle"
+        | "업데이트는 winget이 관리합니다. winget upgrade OpenCircle을 실행하세요"
+        | "আপডেট winget দেখে: winget upgrade OpenCircle চালান";
     up_managed_scoop: "Updates are managed by Scoop: run scoop update opencircle"
         | "تُدار التحديثات بواسطة Scoop: شغّل scoop update opencircle"
         | "Las actualizaciones las gestiona Scoop: ejecuta scoop update opencircle"
         | "Mises à jour gérées par Scoop : exécutez scoop update opencircle"
         | "Updates über Scoop verwaltet: scoop update opencircle ausführen"
-        | "Atualizações gerenciadas pelo Scoop: execute scoop update opencircle";
+        | "Atualizações gerenciadas pelo Scoop: execute scoop update opencircle"
+        | "업데이트는 Scoop이 관리합니다. scoop update opencircle을 실행하세요"
+        | "আপডেট Scoop দেখে: scoop update opencircle চালান";
     up_managed_store: "Updates come from the Microsoft Store"
         | "تأتي التحديثات من Microsoft Store"
         | "Las actualizaciones llegan desde Microsoft Store"
         | "Mises à jour fournies par le Microsoft Store"
         | "Updates kommen aus dem Microsoft Store"
-        | "Atualizações vêm da Microsoft Store";
+        | "Atualizações vêm da Microsoft Store"
+        | "업데이트는 Microsoft Store에서 받습니다"
+        | "আপডেট আসে Microsoft Store থেকে";
     g_start_policy: "Turned on by your organisation"
         | "تم تشغيله بواسطة مؤسستك"
         | "Activado por tu organización"
         | "Activé par votre organisation"
         | "Von der Organisation aktiviert"
-        | "Ativado pela sua organização";
+        | "Ativado pela sua organização"
+        | "조직에서 켰습니다"
+        | "আপনার প্রতিষ্ঠান চালু করেছে";
     g_start_blocked: "Turned off in Windows Settings > Apps > Startup"
         | "تم إيقافه في إعدادات Windows > التطبيقات > بدء التشغيل"
         | "Desactivado en Configuración de Windows > Aplicaciones > Inicio"
         | "Désactivé dans Paramètres Windows > Applications > Démarrage"
         | "In Windows-Einstellungen > Apps > Autostart deaktiviert"
-        | "Desativado em Configurações do Windows > Aplicativos > Inicialização";
+        | "Desativado em Configurações do Windows > Aplicativos > Inicialização"
+        | "Windows 설정 > 앱 > 시작 프로그램에서 꺼져 있습니다"
+        | "Windows সেটিংস > অ্যাপ > স্টার্টআপে বন্ধ করা আছে";
     up_managed_other: "Updates are managed by your package manager"
         | "تُدار التحديثات بواسطة مدير الحزم لديك"
         | "Las actualizaciones las gestiona tu gestor de paquetes"
         | "Mises à jour gérées par votre gestionnaire de paquets"
         | "Updates werden vom Paketmanager verwaltet"
-        | "Atualizações gerenciadas pelo seu gerenciador de pacotes";
+        | "Atualizações gerenciadas pelo seu gerenciador de pacotes"
+        | "업데이트는 패키지 관리자가 관리합니다"
+        | "আপডেট আপনার প্যাকেজ ম্যানেজার দেখে";
     up_line_back: "Back in a few seconds"
         | "نعود خلال ثوانٍ"
         | "Vuelve en unos segundos"
         | "De retour dans quelques secondes"
         | "In wenigen Sekunden zurück"
-        | "Volta em alguns segundos";
+        | "Volta em alguns segundos"
+        | "몇 초 후 돌아옵니다"
+        | "কয়েক সেকেন্ডেই ফিরছি";
     up_later: "Later"
         | "لاحقًا"
         | "Más tarde"
         | "Plus tard"
         | "Später"
-        | "Mais tarde";
+        | "Mais tarde"
+        | "나중에"
+        | "পরে";
     wn_title: "What's new in OpenCircle {}"
         | "ما الجديد في OpenCircle {}"
         | "Novedades en OpenCircle {}"
         | "Nouveautés d’OpenCircle {}"
         | "Neu in OpenCircle {}"
-        | "Novidades no OpenCircle {}";
+        | "Novidades no OpenCircle {}"
+        | "OpenCircle {}의 새로운 기능"
+        | "OpenCircle {}-এ নতুন কী";
     wn_installed: "Updated just now"
         | "تم التحديث للتو"
         | "Recién actualizado"
         | "Mis à jour à l’instant"
         | "Gerade aktualisiert"
-        | "Atualizado agora";
+        | "Atualizado agora"
+        | "방금 업데이트됨"
+        | "এইমাত্র আপডেট হলো";
     wn_highlights: "Highlights"
         | "أبرز التغييرات"
         | "Destacados"
         | "Points clés"
         | "Highlights"
-        | "Destaques";
+        | "Destaques"
+        | "주요 변경"
+        | "উল্লেখযোগ্য";
     wn_more: "{} more in the full release notes"
         | "{} أخرى في ملاحظات الإصدار الكاملة"
         | "{} más en las notas de la versión"
         | "{} autres dans les notes de version"
         | "{} weitere in den Versionshinweisen"
-        | "Mais {} nas notas completas da versão";
+        | "Mais {} nas notas completas da versão"
+        | "전체 릴리스 노트에 {}개 더 있음"
+        | "পুরো রিলিজ নোটে আরও {}টি";
     wn_fixes: "Fixes"
         | "الإصلاحات"
         | "Correcciones"
         | "Corrections"
         | "Fehlerbehebungen"
-        | "Correções";
+        | "Correções"
+        | "수정 사항"
+        | "সংশোধন";
     wn_upgrade: "Upgrade notes"
         | "ملاحظات الترقية"
         | "Notas de actualización"
         | "Notes de mise à niveau"
         | "Upgrade-Hinweise"
-        | "Notas de atualização";
+        | "Notas de atualização"
+        | "업그레이드 안내"
+        | "আপগ্রেড নোট";
     wn_done: "Done"
         | "تم"
         | "Listo"
         | "Terminé"
         | "Fertig"
-        | "Concluído";
+        | "Concluído"
+        | "완료"
+        | "হয়েছে";
     wn_full: "Full release notes"
         | "ملاحظات الإصدار الكاملة"
         | "Notas completas de la versión"
         | "Notes de version complètes"
         | "Alle Versionshinweise"
-        | "Notas completas da versão";
+        | "Notas completas da versão"
+        | "전체 릴리스 노트"
+        | "পুরো রিলিজ নোট";
     pill_copied: "Copied"
         | "تم النسخ"
         | "Copiado"
         | "Copié"
         | "Kopiert"
-        | "Copiado";
+        | "Copiado"
+        | "복사됨"
+        | "কপি হয়েছে";
     pill_copy_failed: "Couldn't copy. Close what holds the clipboard and try again."
         | "تعذّر النسخ. أغلق ما يستخدم الحافظة وحاول مرة أخرى."
         | "No se pudo copiar. Cierra lo que bloquea el portapapeles e inténtalo de nuevo."
         | "Copie impossible. Fermez ce qui bloque le presse-papiers et réessayez."
         | "Kopieren fehlgeschlagen. Zwischenablage-App schließen und erneut versuchen."
-        | "Não foi possível copiar. Feche o que ocupa a área de transferência e tente de novo.";
+        | "Não foi possível copiar. Feche o que ocupa a área de transferência e tente de novo."
+        | "복사하지 못했습니다. 클립보드를 사용 중인 앱을 닫고 다시 시도하세요."
+        | "কপি হয়নি। যে অ্যাপ ক্লিপবোর্ড ধরে আছে সেটি বন্ধ করে আবার চেষ্টা করুন।";
     pill_cant_copy: "Couldn't copy"
         | "تعذّر النسخ"
         | "No se pudo copiar"
         | "Copie impossible"
         | "Kopieren fehlgeschlagen"
-        | "Falha ao copiar";
+        | "Falha ao copiar"
+        | "복사 실패"
+        | "কপি হয়নি";
     pill_saved: "Saved to {}"
         | "تم الحفظ في {}"
         | "Guardado en {}"
         | "Enregistré dans {}"
         | "Gespeichert unter {}"
-        | "Salvo em {}";
+        | "Salvo em {}"
+        | "{}에 저장됨"
+        | "{}-এ সেভ হয়েছে";
     pill_not_saved: "Couldn't save. Pick a folder you can write to in Settings."
         | "تعذّر الحفظ. اختر في الإعدادات مجلدًا يمكنك الكتابة فيه."
         | "No se pudo guardar. Elige una carpeta con permisos de escritura en Configuración."
         | "Échec d’enregistrement. Choisissez un dossier accessible dans Paramètres."
         | "Speichern fehlgeschlagen. Schreibbaren Ordner in Einstellungen wählen."
-        | "Não foi possível salvar. Escolha uma pasta gravável em Configurações.";
+        | "Não foi possível salvar. Escolha uma pasta gravável em Configurações."
+        | "저장하지 못했습니다. 설정에서 쓸 수 있는 폴더를 고르세요."
+        | "সেভ হয়নি। সেটিংসে এমন ফোল্ডার বাছুন যেখানে লেখা যায়।";
     pill_no_browser: "Couldn't open your browser. Check that a default browser is set, then try again."
         | "تعذّر فتح المتصفح. تأكد من تعيين متصفح افتراضي ثم حاول مرة أخرى."
         | "No se pudo abrir el navegador. Comprueba que haya uno predeterminado e inténtalo de nuevo."
         | "Impossible d’ouvrir le navigateur. Vérifiez votre navigateur par défaut et réessayez."
         | "Browser konnte nicht geöffnet werden. Standardbrowser prüfen und erneut versuchen."
-        | "Não foi possível abrir o navegador. Verifique o navegador padrão e tente novamente.";
+        | "Não foi possível abrir o navegador. Verifique o navegador padrão e tente novamente."
+        | "브라우저를 열 수 없습니다. 기본 브라우저가 설정되어 있는지 확인하고 다시 시도하세요."
+        | "ব্রাউজার খোলা যায়নি। ডিফল্ট ব্রাউজার সেট আছে কি না দেখে আবার চেষ্টা করুন।";
     pill_diag: "Diagnostics copied"
         | "تم نسخ بيانات التشخيص"
         | "Diagnóstico copiado"
         | "Diagnostic copié"
         | "Diagnose kopiert"
-        | "Diagnóstico copiado";
+        | "Diagnóstico copiado"
+        | "진단 정보 복사됨"
+        | "ডায়াগনস্টিক্স কপি হয়েছে";
     pill_pin_gone: "The pinned window closed"
         | "أُغلقت النافذة المثبّتة"
         | "Se cerró la ventana fijada"
         | "La fenêtre épinglée a été fermée"
         | "Angeheftetes Fenster geschlossen"
-        | "A janela fixada fechou";
+        | "A janela fixada fechou"
+        | "고정한 창이 닫혔습니다"
+        | "পিন করা উইন্ডো বন্ধ হয়েছে";
     pill_pin_still: "Can't follow this window: the pin stays still"
         | "تعذّرت متابعة هذه النافذة: يبقى التثبيت ثابتًا"
         | "No se puede seguir esta ventana: la fijación queda fija"
         | "Impossible de suivre cette fenêtre : l’épingle reste fixe"
         | "Fenster kann nicht verfolgt werden: Pin bleibt statisch"
-        | "Não é possível acompanhar esta janela: o item fixado fica parado";
+        | "Não é possível acompanhar esta janela: o item fixado fica parado"
+        | "이 창을 따라갈 수 없어 고정 창은 멈춰 있습니다"
+        | "এই উইন্ডো অনুসরণ করা যাচ্ছে না: পিন স্থির থাকবে";
     pill_pins_max: "Up to 4 live pins: close one first"
         | "حتى 4 تثبيتات حيّة: أغلق أحدها أولًا"
         | "Hasta 4 fijaciones en vivo: cierra una primero"
         | "Max. 4 épingles en direct : fermez-en une d’abord"
         | "Maximal 4 Live-Pins: zuerst einen schließen"
-        | "Até 4 itens fixados ao vivo: feche um primeiro";
+        | "Até 4 itens fixados ao vivo: feche um primeiro"
+        | "실시간 고정은 최대 4개입니다. 하나를 먼저 닫으세요"
+        | "সর্বোচ্চ 4টি লাইভ পিন: আগে একটি বন্ধ করুন";
     pill_pins_pick: "Pick a part of one window to pin it live"
         | "اختر جزءًا من نافذة واحدة لتثبيته حيًّا"
         | "Elige parte de una ventana para fijarla en vivo"
         | "Choisissez une zone d’une fenêtre pour l’épingler en direct"
         | "Teil eines Fensters zum Live-Anheften wählen"
-        | "Escolha parte de uma janela para fixar ao vivo";
+        | "Escolha parte de uma janela para fixar ao vivo"
+        | "실시간 고정할 창의 한 부분을 고르세요"
+        | "লাইভ পিন করতে কোনো উইন্ডোর একটি অংশ বাছুন";
     pill_ctrl_moves: "Ctrl+drag moves"
         | "اسحب مع Ctrl للتحريك"
         | "Ctrl+arrastrar mueve"
         | "Ctrl+glisser déplace"
         | "Ctrl+Ziehen bewegt"
-        | "Ctrl+arrastar move";
+        | "Ctrl+arrastar move"
+        | "Ctrl+끌기로 이동"
+        | "Ctrl+টেনে সরান";
     pill_chat_pinned: "Pinned · the chat stays open over your apps"
         | "تم التثبيت · تبقى المحادثة مفتوحة فوق تطبيقاتك"
         | "Fijado · el chat queda abierto sobre tus apps"
         | "Épinglé · le chat reste au-dessus de vos apps"
         | "Angeheftet · Chat bleibt über anderen Apps"
-        | "Fixado · o chat fica aberto sobre seus apps";
+        | "Fixado · o chat fica aberto sobre seus apps"
+        | "고정됨 · 채팅창이 앱 위에 계속 열려 있습니다"
+        | "পিন করা · চ্যাট আপনার অ্যাপের ওপরে খোলা থাকে";
     pill_tray: "OpenCircle is running in the tray. Press {}."
         | "يعمل OpenCircle في علبة النظام. اضغط {}."
         | "OpenCircle está en la bandeja del sistema. Presiona {}."
         | "OpenCircle tourne dans la zone de notification. Appuyez sur {}."
         | "OpenCircle läuft im Infobereich. {} drücken."
-        | "O OpenCircle está na bandeja do sistema. Pressione {}.";
+        | "O OpenCircle está na bandeja do sistema. Pressione {}."
+        | "OpenCircle이 트레이에서 실행 중입니다. {} 키를 누르세요."
+        | "OpenCircle ট্রেতে চলছে। {} চাপুন।";
     pill_taken_one: "{} is taken by another app: pick another key in Settings"
         | "{} مستخدم في تطبيق آخر: اختر مفتاحًا آخر في الإعدادات"
         | "{} está ocupado por otra app: elige otra tecla en Configuración"
         | "{} est utilisé par une autre app : changez-le dans Paramètres"
         | "{} von anderer App belegt: andere Taste in Einstellungen wählen"
-        | "{} está em uso por outro app: escolha outra tecla em Configurações";
+        | "{} está em uso por outro app: escolha outra tecla em Configurações"
+        | "{}: 다른 앱이 사용 중입니다. 설정에서 다른 키를 고르세요"
+        | "{} অন্য অ্যাপ নিয়ে রেখেছে: সেটিংসে অন্য কী বাছুন";
     pill_taken_many: "{} are taken by another app: pick another key in Settings"
         | "{} مستخدمة في تطبيق آخر: اختر مفاتيح أخرى في الإعدادات"
         | "{} están ocupados por otra app: elige otra tecla en Configuración"
         | "{} sont utilisés par une autre app : changez-les dans Paramètres"
         | "{} von anderer App belegt: andere Tasten in Einstellungen wählen"
-        | "{} estão em uso por outro app: escolha outra tecla em Configurações";
+        | "{} estão em uso por outro app: escolha outra tecla em Configurações"
+        | "{}: 다른 앱이 사용 중입니다. 설정에서 다른 키를 고르세요"
+        | "{} অন্য অ্যাপ নিয়ে রেখেছে: সেটিংসে অন্য কী বাছুন";
     md_header: "Local models"
         | "النماذج المحلية"
         | "Modelos locales"
         | "Modèles locaux"
         | "Lokale Modelle"
-        | "Modelos locais";
+        | "Modelos locais"
+        | "로컬 모델"
+        | "লোকাল মডেল";
     md_ocr_name: "Text recognition"
         | "التعرّف على النص"
         | "Reconocimiento de texto"
         | "Reconnaissance de texte"
         | "Texterkennung"
-        | "Reconhecimento de texto";
+        | "Reconhecimento de texto"
+        | "텍스트 인식"
+        | "লেখা শনাক্তকরণ";
     md_ocr_title: "Text recognition needs a small download"
         | "يحتاج التعرّف على النص إلى تنزيل صغير"
         | "El reconocimiento de texto necesita una descarga pequeña"
         | "La reconnaissance de texte requiert un téléchargement"
         | "Texterkennung erfordert einen kleinen Download"
-        | "Reconhecimento de texto precisa de um pequeno download";
+        | "Reconhecimento de texto precisa de um pequeno download"
+        | "텍스트 인식에는 작은 다운로드가 필요합니다"
+        | "লেখা শনাক্তকরণের জন্য ছোট একটি ডাউনলোড লাগে";
     md_ocr_does: "Read text in images"
         | "قراءة النص في الصور"
         | "Leer texto en imágenes"
         | "Lire le texte dans les images"
         | "Text in Bildern lesen"
-        | "Ler texto em imagens";
+        | "Ler texto em imagens"
+        | "이미지 속 텍스트 읽기"
+        | "ছবির লেখা পড়ে";
     md_cut_name: "Cut out"
         | "إزالة الخلفية"
         | "Recortar fondo"
         | "Détourer"
         | "Freistellen"
-        | "Recortar fundo";
+        | "Recortar fundo"
+        | "누끼 따기"
+        | "কাট আউট";
     md_cut_title: "Cut out needs a download"
         | "تحتاج إزالة الخلفية إلى تنزيل"
         | "Recortar fondo necesita una descarga"
         | "Détourer requiert un téléchargement"
         | "Freistellen braucht Download"
-        | "Recortar fundo exige download";
+        | "Recortar fundo exige download"
+        | "누끼 따기에는 다운로드가 필요합니다"
+        | "কাট আউটের জন্য ডাউনলোড লাগে";
     md_cut_does: "Remove the background from pictures"
         | "إزالة الخلفية من الصور"
         | "Quitar el fondo de las imágenes"
         | "Supprimer l’arrière-plan des images"
         | "Hintergrund aus Bildern entfernen"
-        | "Remover o fundo de imagens";
+        | "Remover o fundo de imagens"
+        | "사진의 배경 제거"
+        | "ছবির পটভূমি সরায়";
     md_scripts_name: "Text in other scripts"
         | "النص بالخطوط الأخرى"
         | "Texto en otras escrituras"
         | "Texte en d’autres écritures"
         | "Text in anderen Schriften"
-        | "Texto em outros alfabetos";
+        | "Texto em outros alfabetos"
+        | "다른 문자의 텍스트"
+        | "অন্য লিপির লেখা";
     md_scripts_title: "This text needs another reader"
         | "يحتاج هذا النص إلى قارئ آخر"
         | "Este texto necesita otro lector"
         | "Ce texte requiert un autre lecteur"
         | "Anderes Erkennungsmodell nötig"
-        | "Este texto precisa de outro leitor";
+        | "Este texto precisa de outro leitor"
+        | "이 텍스트에는 다른 인식기가 필요합니다"
+        | "এই লেখার জন্য অন্য রিডার দরকার";
     md_scripts_does: "Read Arabic, Cyrillic, Chinese and Japanese text"
         | "قراءة النص العربي والسيريلي والصيني والياباني"
         | "Leer texto árabe, cirílico, chino y japonés"
         | "Lire le texte arabe, cyrillique, chinois et japonais"
         | "Arabischen, kyrillischen, chinesischen und japanischen Text lesen"
-        | "Ler texto em árabe, cirílico, chinês e japonês";
+        | "Ler texto em árabe, cirílico, chinês e japonês"
+        | "아랍어, 키릴 문자, 중국어, 일본어 텍스트 읽기"
+        | "আরবি, সিরিলিক, চীনা ও জাপানি লেখা পড়ে";
     md_tr_name: "Local translation"
         | "الترجمة على الجهاز"
         | "Traducción local"
         | "Traduction locale"
         | "Lokale Übersetzung"
-        | "Tradução local";
+        | "Tradução local"
+        | "로컬 번역"
+        | "লোকাল অনুবাদ";
     md_tr_title: "Local translation needs a download"
         | "تحتاج الترجمة على الجهاز إلى تنزيل"
         | "La traducción local necesita una descarga"
         | "La traduction locale requiert un téléchargement"
         | "Lokale Übersetzung erfordert einen Download"
-        | "Tradução local precisa de um download";
+        | "Tradução local precisa de um download"
+        | "로컬 번역에는 다운로드가 필요합니다"
+        | "লোকাল অনুবাদের জন্য ডাউনলোড লাগে";
     md_tr_does: "Translate without internet"
         | "الترجمة دون إنترنت"
         | "Traducir sin internet"
         | "Traduire sans Internet"
         | "Ohne Internet übersetzen"
-        | "Traduzir sem internet";
+        | "Traduzir sem internet"
+        | "인터넷 없이 번역"
+        | "ইন্টারনেট ছাড়া অনুবাদ";
     md_meta: "{} · {} · from {}"
         | "{} · {} · من {}"
         | "{} · {} · de {}"
         | "{} · {} · depuis {}"
         | "{} · {} · von {}"
-        | "{} · {} · de {}";
+        | "{} · {} · de {}"
+        | "{} · {} · 출처: {}"
+        | "{} · {} · উৎস {}";
     md_downloading: "Downloading {}"
         | "جارٍ تنزيل {}"
         | "Descargando {}"
         | "Téléchargement de {}"
         | "Lade {}"
-        | "Baixando {}";
+        | "Baixando {}"
+        | "{} 다운로드 중"
+        | "{} ডাউনলোড হচ্ছে";
     md_checking: "Checking your download"
         | "جارٍ فحص التنزيل"
         | "Comprobando la descarga"
         | "Vérification du téléchargement"
         | "Download wird geprüft"
-        | "Verificando o download";
+        | "Verificando o download"
+        | "다운로드 확인 중"
+        | "ডাউনলোড যাচাই হচ্ছে";
     md_failed: "Download could not finish"
         | "تعذّر إكمال التنزيل"
         | "No se pudo completar la descarga"
         | "Le téléchargement n’a pas pu aboutir"
         | "Download fehlgeschlagen"
-        | "Falha ao concluir download";
+        | "Falha ao concluir download"
+        | "다운로드를 마치지 못했습니다"
+        | "ডাউনলোড শেষ করা যায়নি";
     md_on_pc: "{} on this PC; none of your content is sent."
         | "{} على هذا الجهاز؛ ولا يُرسل أي من محتواك."
         | "{} en este PC; no se envía nada de tu contenido."
         | "{} sur ce PC ; aucun contenu n’est envoyé."
         | "{} auf diesem PC; keine Inhalte werden gesendet."
-        | "{} neste PC; nada do seu conteúdo é enviado.";
+        | "{} neste PC; nada do seu conteúdo é enviado."
+        | "이 PC에 {}. 사용자의 콘텐츠는 전송하지 않습니다."
+        | "এই PC-তে {}; আপনার কোনো কনটেন্ট পাঠানো হয় না।";
     md_download: "Download"
         | "تنزيل"
         | "Descargar"
         | "Télécharger"
         | "Herunterladen"
-        | "Baixar";
+        | "Baixar"
+        | "다운로드"
+        | "ডাউনলোড";
     md_not_now: "Not now"
         | "ليس الآن"
         | "Ahora no"
         | "Pas maintenant"
         | "Nicht jetzt"
-        | "Agora não";
+        | "Agora não"
+        | "나중에"
+        | "এখন না";
     md_provider: "Use an AI provider instead"
         | "استخدام مزوّد ذكاء اصطناعي بدلًا من ذلك"
         | "Usar un proveedor de IA"
         | "Utiliser un fournisseur d’IA à la place"
         | "Stattdessen KI-Anbieter nutzen"
-        | "Usar um provedor de IA";
+        | "Usar um provedor de IA"
+        | "대신 AI 제공업체 사용"
+        | "বদলে AI প্রোভাইডার ব্যবহার";
     md_retrying: "Retrying…"
         | "جارٍ إعادة المحاولة…"
         | "Reintentando…"
         | "Nouvelle tentative…"
         | "Erneuter Versuch…"
-        | "Tentando novamente…";
+        | "Tentando novamente…"
+        | "다시 시도 중…"
+        | "আবার চেষ্টা হচ্ছে…";
     md_progress: "{}"
+        | "{}"
+        | "{}"
         | "{}"
         | "{}"
         | "{}"
@@ -4160,482 +5538,642 @@ strings! {
         | "Verificando integridad y configurando en este PC…"
         | "Vérification de l’intégrité et installation sur ce PC…"
         | "Integrität wird geprüft und auf diesem PC eingerichtet…"
-        | "Verificando integridade e configurando neste PC…";
+        | "Verificando integridade e configurando neste PC…"
+        | "무결성을 확인하고 이 PC에 설치하는 중…"
+        | "অখণ্ডতা যাচাই করে এই PC-তে সেটআপ হচ্ছে…";
     md_try_again: "Try again"
         | "حاول مرة أخرى"
         | "Reintentar"
         | "Réessayer"
         | "Erneut versuchen"
-        | "Tentar novamente";
+        | "Tentar novamente"
+        | "다시 시도"
+        | "আবার চেষ্টা";
     md_failed_hint: "Try again in a minute. If it keeps failing, check your internet connection."
         | "حاول مرة أخرى بعد دقيقة. وإن استمر الفشل فتحقق من اتصالك بالإنترنت."
         | "Inténtalo en un minuto. Si sigue fallando, revisa tu conexión a internet."
         | "Réessayez dans une minute. Si l’échec persiste, vérifiez votre connexion Internet."
         | "In einer Minute erneut versuchen. Bei weiteren Fehlern Internetverbindung prüfen."
-        | "Tente em um minuto. Se continuar falhando, verifique sua conexão.";
+        | "Tente em um minuto. Se continuar falhando, verifique sua conexão."
+        | "잠시 후 다시 시도하세요. 계속 실패하면 인터넷 연결을 확인하세요."
+        | "একটু পরে আবার চেষ্টা করুন। বারবার না হলে ইন্টারনেট সংযোগ দেখুন।";
     md_err_server: "The download server had a problem. Try again in a minute."
         | "واجه خادم التنزيل مشكلة. حاول مرة أخرى بعد دقيقة."
         | "El servidor de descargas tuvo un problema. Inténtalo en un minuto."
         | "Le serveur de téléchargement a rencontré un problème. Réessayez dans une minute."
         | "Problem beim Download-Server. In einer Minute erneut versuchen."
-        | "O servidor de download teve um problema. Tente em um minuto.";
+        | "O servidor de download teve um problema. Tente em um minuto."
+        | "다운로드 서버에 문제가 있었습니다. 잠시 후 다시 시도하세요."
+        | "ডাউনলোড সার্ভারে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।";
     md_err_offline: "Could not reach the download server. Check your internet connection, then try again in a minute."
         | "تعذّر الوصول إلى خادم التنزيل. تحقق من اتصالك بالإنترنت ثم حاول مرة أخرى بعد دقيقة."
         | "No se pudo contactar al servidor de descargas. Revisa tu conexión e inténtalo en un minuto."
         | "Serveur de téléchargement inaccessible. Vérifiez votre connexion, puis réessayez dans une minute."
         | "Download-Server nicht erreichbar. Internetverbindung prüfen und in einer Minute erneut versuchen."
-        | "Sem acesso ao servidor de download. Verifique sua internet e tente em um minuto.";
+        | "Sem acesso ao servidor de download. Verifique sua internet e tente em um minuto."
+        | "다운로드 서버에 연결할 수 없습니다. 인터넷 연결을 확인하고 잠시 후 다시 시도하세요."
+        | "ডাউনলোড সার্ভারে পৌঁছানো যায়নি। ইন্টারনেট সংযোগ দেখে একটু পরে আবার চেষ্টা করুন।";
     md_err_damaged: "The download was damaged. Try again."
         | "التنزيل تالف. حاول مرة أخرى."
         | "La descarga estaba dañada. Inténtalo de nuevo."
         | "Le téléchargement est endommagé. Réessayez."
         | "Download war beschädigt. Erneut versuchen."
-        | "O download veio corrompido. Tente novamente.";
+        | "O download veio corrompido. Tente novamente."
+        | "다운로드한 파일이 손상되었습니다. 다시 시도하세요."
+        | "ডাউনলোড করা ফাইল নষ্ট হয়েছে। আবার চেষ্টা করুন।";
     md_err_other: "The download could not finish. Try again."
         | "تعذّر إكمال التنزيل. حاول مرة أخرى."
         | "No se pudo completar la descarga. Inténtalo de nuevo."
         | "Le téléchargement n’a pas pu aboutir. Réessayez."
         | "Download fehlgeschlagen. Erneut versuchen."
-        | "Não foi possível concluir o download. Tente novamente.";
+        | "Não foi possível concluir o download. Tente novamente."
+        | "다운로드를 마치지 못했습니다. 다시 시도하세요."
+        | "ডাউনলোড শেষ করা যায়নি। আবার চেষ্টা করুন।";
     md_read_names: "Read {} text"
         | "قراءة نص {}"
         | "Leer texto: {}"
         | "Lire le texte : {}"
         | "Text lesen: {}"
-        | "Ler texto: {}";
+        | "Ler texto: {}"
+        | "{} 텍스트 읽기"
+        | "{} লেখা পড়া";
     tp_online_local: "Online translation didn't answer; translated on this PC"
         | "لم تستجب الترجمة عبر الإنترنت؛ تُرجم النص على هذا الجهاز"
         | "La traducción en línea no respondió; traducido en este PC"
         | "Traduction en ligne sans réponse ; traduit sur ce PC"
         | "Online-Übersetzung antwortete nicht; lokal auf diesem PC übersetzt"
-        | "Tradução online não respondeu; traduzido neste PC";
+        | "Tradução online não respondeu; traduzido neste PC"
+        | "온라인 번역이 응답하지 않아 이 PC에서 번역했습니다"
+        | "অনলাইন অনুবাদ সাড়া দেয়নি; এই PC-তেই অনুবাদ হয়েছে";
     tp_parts_failed: "{} parts not translated"
         | "أجزاء لم تُترجم: {}"
         | "{} partes sin traducir"
         | "{} parties non traduites"
         | "{} Teile nicht übersetzt"
-        | "{} partes não traduzidas";
+        | "{} partes não traduzidas"
+        | "{}개 부분을 번역하지 못함"
+        | "{}টি অংশ অনুবাদ হয়নি";
     tp_found: "{} text found"
         | "عُثر على نص بلغة {}"
         | "Idioma detectado: {}"
         | "Langue détectée : {}"
         | "Erkannte Sprache: {}"
-        | "Idioma detectado: {}";
+        | "Idioma detectado: {}"
+        | "{} 텍스트 발견"
+        | "{} লেখা পাওয়া গেছে";
     tp_get: "Get {} → {}"
         | "تنزيل {} ← {}"
         | "Obtener {} → {}"
         | "Obtenir {} → {}"
         | "{} → {} laden"
-        | "Obter {} → {}";
+        | "Obter {} → {}"
+        | "{} → {} 받기"
+        | "{} → {} নিন";
     tp_translating: "Translating…"
         | "جارٍ الترجمة…"
         | "Traduciendo…"
         | "Traduction…"
         | "Wird übersetzt…"
-        | "Traduzindo…";
+        | "Traduzindo…"
+        | "번역 중…"
+        | "অনুবাদ হচ্ছে…";
     tp_failed: "Translation could not finish"
         | "تعذّر إكمال الترجمة"
         | "No se pudo completar la traducción"
         | "La traduction n’a pas pu aboutir"
         | "Übersetzung fehlgeschlagen"
-        | "Não foi possível concluir a tradução";
+        | "Não foi possível concluir a tradução"
+        | "번역을 마치지 못했습니다"
+        | "অনুবাদ শেষ করা যায়নি";
     tp_model_broke: "The translation model on this PC could not start"
         | "تعذّر تشغيل نموذج الترجمة على هذا الجهاز"
         | "No se pudo iniciar el modelo de traducción en este PC"
         | "Le modèle de traduction sur ce PC n’a pas pu démarrer"
         | "Lokales Übersetzungsmodell konnte nicht starten"
-        | "O modelo de tradução neste PC não iniciou";
+        | "O modelo de tradução neste PC não iniciou"
+        | "이 PC의 번역 모델을 시작할 수 없습니다"
+        | "এই PC-র অনুবাদ মডেল চালু হতে পারেনি";
     tp_selection_only: "Selected text only"
         | "النص المحدد فقط"
         | "Solo texto seleccionado"
         | "Texte sélectionné uniquement"
         | "Nur markierter Text"
-        | "Apenas texto selecionado";
+        | "Apenas texto selecionado"
+        | "선택한 텍스트만"
+        | "শুধু বাছাই করা লেখা";
     tp_repair: "Repair model"
         | "إصلاح النموذج"
         | "Reparar modelo"
         | "Réparer le modèle"
         | "Modell reparieren"
-        | "Reparar modelo";
+        | "Reparar modelo"
+        | "모델 복구"
+        | "মডেল ঠিক করুন";
     tp_set_up_ai: "Set up AI"
         | "إعداد الذكاء الاصطناعي"
         | "Configurar IA"
         | "Configurer l’IA"
         | "KI einrichten"
-        | "Configurar IA";
+        | "Configurar IA"
+        | "AI 설정"
+        | "AI সেটআপ";
     tp_thinking: "Thinking…"
         | "جارٍ التفكير…"
         | "Pensando…"
         | "Réflexion…"
         | "Denkt nach…"
-        | "Pensando…";
+        | "Pensando…"
+        | "생각 중…"
+        | "ভাবছে…";
     tp_explain: "Explain"
         | "اشرح"
         | "Explicar"
         | "Expliquer"
         | "Erklären"
-        | "Explicar";
+        | "Explicar"
+        | "설명"
+        | "ব্যাখ্যা";
     pk_suggested: "Suggested"
         | "مقترحة"
         | "Sugeridos"
         | "Suggérées"
         | "Vorgeschlagen"
-        | "Sugeridos";
+        | "Sugeridos"
+        | "추천"
+        | "প্রস্তাবিত";
     pk_recent: "Recent"
         | "الأخيرة"
         | "Recientes"
         | "Récentes"
         | "Zuletzt verwendet"
-        | "Recentes";
+        | "Recentes"
+        | "최근"
+        | "সাম্প্রতিক";
     pk_all: "All languages"
         | "كل اللغات"
         | "Todos los idiomas"
         | "Toutes les langues"
         | "Alle Sprachen"
-        | "Todos os idiomas";
+        | "Todos os idiomas"
+        | "모든 언어"
+        | "সব ভাষা";
     pk_detect_long: "Detect language"
         | "اكتشاف اللغة"
         | "Detectar idioma"
         | "Détecter la langue"
         | "Sprache erkennen"
-        | "Detectar idioma";
+        | "Detectar idioma"
+        | "언어 감지"
+        | "ভাষা শনাক্ত করুন";
     pk_detect: "Detect"
         | "اكتشاف"
         | "Detectar"
         | "Détecter"
         | "Erkennen"
-        | "Detectar";
+        | "Detectar"
+        | "감지"
+        | "শনাক্ত";
     pk_search: "Search languages"
         | "ابحث عن لغة"
         | "Buscar idiomas"
         | "Rechercher une langue"
         | "Sprachen durchsuchen"
-        | "Pesquisar idiomas";
+        | "Pesquisar idiomas"
+        | "언어 검색"
+        | "ভাষা খুঁজুন";
     pk_none: "No language found"
         | "لا توجد لغة"
         | "Idioma no encontrado"
         | "Aucune langue trouvée"
         | "Keine Sprache gefunden"
-        | "Nenhum idioma encontrado";
+        | "Nenhum idioma encontrado"
+        | "언어가 없습니다"
+        | "কোনো ভাষা পাওয়া যায়নি";
     pk_default: "Your default language"
         | "لغتك الافتراضية"
         | "Tu idioma predeterminado"
         | "Votre langue par défaut"
         | "Deine Standardsprache"
-        | "Seu idioma padrão";
+        | "Seu idioma padrão"
+        | "내 기본 언어"
+        | "আপনার ডিফল্ট ভাষা";
     pk_make_default: "Always translate into this"
         | "الترجمة إليها دائمًا"
         | "Traducir siempre a este idioma"
         | "Toujours traduire dans cette langue"
         | "Immer in diese Sprache übersetzen"
-        | "Sempre traduzir para este idioma";
+        | "Sempre traduzir para este idioma"
+        | "항상 이 언어로 번역"
+        | "সবসময় এই ভাষায় অনুবাদ";
     pk_needs_ai: "Needs AI · no local model yet"
         | "يحتاج الذكاء الاصطناعي · لا نموذج دون اتصال بعد"
         | "Requiere IA · aún sin modelo local"
         | "Requiert l’IA · pas de modèle local"
         | "Braucht KI · noch kein lokales Modell"
-        | "Requer IA · ainda sem modelo local";
+        | "Requer IA · ainda sem modelo local"
+        | "AI 필요 · 로컬 모델 아직 없음"
+        | "AI লাগবে · লোকাল মডেল নেই";
     // update status line (Settings > General) and the answers to Check now
     us_updates: "Updates"
         | "التحديثات"
         | "Actualizaciones"
         | "Mises à jour"
         | "Updates"
-        | "Atualizações";
+        | "Atualizações"
+        | "업데이트"
+        | "আপডেট";
     us_have: "You have {} · {}"
         | "لديك {} · {}"
         | "Tienes {} · {}"
         | "Vous avez {} · {}"
         | "Installiert: {} · {}"
-        | "Você tem {} · {}";
+        | "Você tem {} · {}"
+        | "현재 버전 {} · {}"
+        | "আপনার ভার্সন {} · {}";
     us_never: "not checked yet"
         | "لم يُفحص بعد"
         | "aún no comprobado"
         | "jamais vérifié"
         | "noch nicht geprüft"
-        | "ainda não verificado";
+        | "ainda não verificado"
+        | "아직 확인 안 함"
+        | "এখনো দেখা হয়নি";
     us_just: "checked just now"
         | "تم الفحص للتو"
         | "comprobado ahora"
         | "vérifié à l’instant"
         | "gerade geprüft"
-        | "verificado agora";
+        | "verificado agora"
+        | "방금 확인"
+        | "এইমাত্র দেখা হলো";
     us_min: "checked {} min ago"
         | "تم الفحص قبل {} د"
         | "comprobado hace {} min"
         | "vérifié il y a {} min"
         | "vor {} Min. geprüft"
-        | "verificado há {} min";
+        | "verificado há {} min"
+        | "{}분 전 확인"
+        | "{} মিনিট আগে দেখা";
     us_hours: "checked {} h ago"
         | "تم الفحص قبل {} س"
         | "comprobado hace {} h"
         | "vérifié il y a {} h"
         | "vor {} Std. geprüft"
-        | "verificado há {} h";
+        | "verificado há {} h"
+        | "{}시간 전 확인"
+        | "{} ঘণ্টা আগে দেখা";
     us_yesterday: "checked yesterday"
         | "تم الفحص أمس"
         | "comprobado ayer"
         | "vérifié hier"
         | "gestern geprüft"
-        | "verificado ontem";
+        | "verificado ontem"
+        | "어제 확인"
+        | "গতকাল দেখা";
     us_days_one: "checked 1 day ago"
         | "تم الفحص قبل يوم واحد"
         | "comprobado hace 1 día"
         | "vérifié il y a 1 jour"
         | "vor 1 Tag geprüft"
-        | "verificado há 1 dia";
+        | "verificado há 1 dia"
+        | "1일 전 확인"
+        | "1 দিন আগে দেখা";
     us_days_two: "checked 2 days ago"
         | "تم الفحص قبل يومين"
         | "comprobado hace 2 días"
         | "vérifié il y a 2 jours"
         | "vor 2 Tagen geprüft"
-        | "verificado há 2 dias";
+        | "verificado há 2 dias"
+        | "2일 전 확인"
+        | "2 দিন আগে দেখা";
     us_days_few: "checked {} days ago"
         | "تم الفحص قبل {} أيام"
         | "comprobado hace {} días"
         | "vérifié il y a {} jours"
         | "vor {} Tagen geprüft"
-        | "verificado há {} dias";
+        | "verificado há {} dias"
+        | "{}일 전 확인"
+        | "{} দিন আগে দেখা";
     us_days_many: "checked {} days ago"
         | "تم الفحص قبل {} يومًا"
         | "comprobado hace {} días"
         | "vérifié il y a {} jours"
         | "vor {} Tagen geprüft"
-        | "verificado há {} dias";
+        | "verificado há {} dias"
+        | "{}일 전 확인"
+        | "{} দিন আগে দেখা";
     ua_wait: "GitHub asks to wait: try again in {} min"
         | "يطلب GitHub الانتظار: حاول مرة أخرى بعد {} د"
         | "GitHub pide esperar: reintenta en {} min"
         | "GitHub demande d’attendre : réessayez dans {} min"
         | "GitHub bittet um Geduld: in {} Min. erneut versuchen"
-        | "O GitHub pediu espera: tente em {} min";
+        | "O GitHub pediu espera: tente em {} min"
+        | "GitHub에서 대기를 요청합니다. {}분 후 다시 시도하세요"
+        | "GitHub অপেক্ষা করতে বলছে: {} মিনিট পরে আবার চেষ্টা করুন";
     ua_unreachable: "could not reach GitHub: try again later"
         | "تعذّر الوصول إلى GitHub: حاول لاحقًا"
         | "no se pudo contactar con GitHub: reintenta luego"
         | "GitHub inaccessible : réessayez plus tard"
         | "GitHub nicht erreichbar: später erneut versuchen"
-        | "sem acesso ao GitHub: tente mais tarde";
+        | "sem acesso ao GitHub: tente mais tarde"
+        | "GitHub에 연결할 수 없습니다. 나중에 다시 시도하세요"
+        | "GitHub-এ পৌঁছানো যায়নি: পরে আবার চেষ্টা করুন";
     ua_out: "OpenCircle {} is out: get it from the release page"
         | "صدر OpenCircle {}: احصل عليه من صفحة الإصدار"
         | "OpenCircle {} está disponible: descárgalo en la página de versiones"
         | "OpenCircle {} est sorti : obtenez-le sur la page des versions"
         | "OpenCircle {} ist verfügbar: über die Release-Seite laden"
-        | "OpenCircle {} saiu: baixe na página de versões";
+        | "OpenCircle {} saiu: baixe na página de versões"
+        | "OpenCircle {} 출시: 릴리스 페이지에서 받으세요"
+        | "OpenCircle {} এসেছে: রিলিজ পেজ থেকে নিন";
     ua_ready: "OpenCircle {} is ready: restart OpenCircle to install it"
         | "OpenCircle {} جاهز: أعد تشغيل OpenCircle لتثبيته"
         | "OpenCircle {} está listo: reinicia OpenCircle para instalarlo"
         | "OpenCircle {} est prêt : redémarrez OpenCircle pour l’installer"
         | "OpenCircle {} ist bereit: OpenCircle zur Installation neu starten"
-        | "OpenCircle {} pronto: reinicie o OpenCircle para instalar";
+        | "OpenCircle {} pronto: reinicie o OpenCircle para instalar"
+        | "OpenCircle {} 준비 완료: 다시 시작하면 설치됩니다"
+        | "OpenCircle {} তৈরি: ইনস্টল করতে রিস্টার্ট করুন";
     ua_current: "OpenCircle {} is up to date"
         | "OpenCircle {} محدّث"
         | "OpenCircle {} está actualizado"
         | "OpenCircle {} est à jour"
         | "OpenCircle {} ist aktuell"
-        | "OpenCircle {} está atualizado";
+        | "OpenCircle {} está atualizado"
+        | "OpenCircle {}: 최신 버전입니다"
+        | "OpenCircle {} হালনাগাদ আছে";
     ua_dev: "this is a development build: it does not update itself"
         | "هذه نسخة تطوير: لا تحدّث نفسها"
         | "esta es una versión de desarrollo: no se actualiza sola"
         | "version de développement : pas de mise à jour auto"
         | "Entwicklungsversion: aktualisiert sich nicht selbst"
-        | "esta é uma compilação de desenvolvimento: não se atualiza";
+        | "esta é uma compilação de desenvolvimento: não se atualiza"
+        | "개발용 빌드라 자동 업데이트하지 않습니다"
+        | "এটি ডেভেলপমেন্ট বিল্ড: নিজে আপডেট হয় না";
     ua_nofolder: "no data folder: not installed"
         | "لا يوجد مجلد بيانات: لم يُثبَّت"
         | "sin carpeta de datos: no instalado"
         | "aucun dossier de données : non installé"
         | "Kein Datenordner: nicht installiert"
-        | "sem pasta de dados: não instalado";
+        | "sem pasta de dados: não instalado"
+        | "데이터 폴더가 없어 설치하지 않았습니다"
+        | "ডেটা ফোল্ডার নেই: ইনস্টল হয়নি";
     ua_unverified: "OpenCircle {} could not be verified: not installed"
         | "تعذّر التحقق من OpenCircle {}: لم يُثبَّت"
         | "no se pudo verificar OpenCircle {}: no instalado"
         | "OpenCircle {} n’a pas pu être vérifié : non installé"
         | "OpenCircle {} konnte nicht geprüft werden: nicht installiert"
-        | "OpenCircle {} não pôde ser verificado: não instalado";
+        | "OpenCircle {} não pôde ser verificado: não instalado"
+        | "OpenCircle {}을(를) 검증할 수 없어 설치하지 않았습니다"
+        | "OpenCircle {} যাচাই করা যায়নি: ইনস্টল হয়নি";
     rv_unicode: "Used by GNOME for Unicode input"
         | "يستخدمه GNOME لإدخال Unicode"
         | "Usado por GNOME para entrada Unicode"
         | "Utilisé par GNOME pour la saisie Unicode"
         | "Von GNOME für Unicode-Eingabe genutzt"
-        | "Usado pelo GNOME para entrada Unicode";
+        | "Usado pelo GNOME para entrada Unicode"
+        | "GNOME에서 유니코드 입력에 사용"
+        | "GNOME ইউনিকোড ইনপুটে ব্যবহার করে";
     rv_unicode_keys: "Used by GNOME for Unicode input (Ctrl+Shift+U)"
         | "يستخدمه GNOME لإدخال Unicode (Ctrl+Shift+U)"
         | "Usado por GNOME para entrada Unicode (Ctrl+Shift+U)"
         | "Utilisé par GNOME pour la saisie Unicode (Ctrl+Shift+U)"
         | "Von GNOME für Unicode-Eingabe genutzt (Ctrl+Shift+U)"
-        | "Usado pelo GNOME para entrada Unicode (Ctrl+Shift+U)";
+        | "Usado pelo GNOME para entrada Unicode (Ctrl+Shift+U)"
+        | "GNOME에서 유니코드 입력에 사용(Ctrl+Shift+U)"
+        | "GNOME ইউনিকোড ইনপুটে ব্যবহার করে (Ctrl+Shift+U)";
     rv_screens: "Used by GNOME for screenshots"
         | "يستخدمه GNOME للقطات الشاشة"
         | "Usado por GNOME para capturas de pantalla"
         | "Utilisé par GNOME pour les captures d’écran"
         | "Von GNOME für Bildschirmfotos genutzt"
-        | "Usado pelo GNOME para capturas de tela";
+        | "Usado pelo GNOME para capturas de tela"
+        | "GNOME에서 스크린샷에 사용"
+        | "GNOME স্ক্রিনশটে ব্যবহার করে";
     rv_super: "Super shortcuts are reserved by GNOME"
         | "اختصارات مفتاح Super محجوزة لدى GNOME"
         | "Los atajos con Super están reservados por GNOME"
         | "Les raccourcis Super sont réservés par GNOME"
         | "Super-Tastenkürzel sind von GNOME reserviert"
-        | "Atalhos com Super são reservados pelo GNOME";
+        | "Atalhos com Super são reservados pelo GNOME"
+        | "Super 바로 가기 키는 GNOME 전용입니다"
+        | "Super শর্টকাট GNOME-এর জন্য সংরক্ষিত";
     pr_provider: "Choose a provider (the settings file couldn't be read)"
         | "اختر مزوّدًا (تعذّرت قراءة ملف الإعدادات)"
         | "Elige un proveedor (no se pudo leer el archivo de configuración)"
         | "Choisissez un fournisseur (fichier de paramètres illisible)"
         | "Anbieter wählen (Einstellungsdatei nicht lesbar)"
-        | "Escolha um provedor (erro ao ler configurações)";
+        | "Escolha um provedor (erro ao ler configurações)"
+        | "제공업체를 선택하세요(설정 파일을 읽지 못함)"
+        | "একটি প্রোভাইডার বাছুন (সেটিংস ফাইল পড়া যায়নি)";
     pr_model: "Choose a model"
         | "اختر نموذجًا"
         | "Elige un modelo"
         | "Choisissez un modèle"
         | "Modell wählen"
-        | "Escolha um modelo";
+        | "Escolha um modelo"
+        | "모델을 선택하세요"
+        | "একটি মডেল বাছুন";
     pr_url: "Enter your server's URL"
         | "أدخل عنوان خادمك"
         | "Introduce la URL de tu servidor"
         | "Saisissez l’URL de votre serveur"
         | "Server-URL eingeben"
-        | "Digite a URL do servidor";
+        | "Digite a URL do servidor"
+        | "서버 URL을 입력하세요"
+        | "আপনার সার্ভারের URL দিন";
     pr_url_bad: "Enter a valid server URL (https://…)"
         | "أدخل عنوان خادم صالحًا (https://…)"
         | "Introduce una URL de servidor válida (https://…)"
         | "Saisissez une URL de serveur valide (https://…)"
         | "Gültige Server-URL eingeben (https://…)"
-        | "Digite uma URL de servidor válida (https://…)";
+        | "Digite uma URL de servidor válida (https://…)"
+        | "올바른 서버 URL을 입력하세요(https://…)"
+        | "সঠিক সার্ভার URL দিন (https://…)";
     pr_invalid: "This value isn't valid"
         | "هذه القيمة غير صالحة"
         | "Este valor no es válido"
         | "Cette valeur n’est pas valide"
         | "Ungültiger Wert"
-        | "Este valor não é válido";
+        | "Este valor não é válido"
+        | "올바르지 않은 값입니다"
+        | "এই মান সঠিক নয়";
     ml_free_at: "Free at {}"
         | "مجاني لدى {}"
         | "Gratis en {}"
         | "Gratuit chez {}"
         | "Kostenlos bei {}"
-        | "Grátis em {}";
+        | "Grátis em {}"
+        | "{}에서 무료"
+        | "{}-এ ফ্রি";
     ml_free_tier: "Free tier at {}"
         | "باقة مجانية لدى {}"
         | "Nivel gratuito en {}"
         | "Offre gratuite chez {}"
         | "Gratis-Tarif bei {}"
-        | "Plano grátis em {}";
+        | "Plano grátis em {}"
+        | "{}의 무료 등급"
+        | "{}-এ ফ্রি টিয়ার";
     ml_paid: "Paid at {}"
         | "مدفوع لدى {}"
         | "De pago en {}"
         | "Payant chez {}"
         | "Kostenpflichtig bei {}"
-        | "Pago em {}";
+        | "Pago em {}"
+        | "{}에서 유료"
+        | "{}-এ পেইড";
     ml_pricing: "Pricing is set by {}"
         | "الأسعار يحددها {}"
         | "Precios fijados por {}"
         | "Tarifs fixés par {}"
         | "Preise festgelegt von {}"
-        | "Preços definidos por {}";
+        | "Preços definidos por {}"
+        | "요금은 {}에서 정합니다"
+        | "দাম ঠিক করে {}";
     ml_load: "Load models from {}"
         | "تحميل النماذج من {}"
         | "Cargar modelos desde {}"
         | "Charger les modèles depuis {}"
         | "Modelle von {} laden"
-        | "Carregar modelos de {}";
+        | "Carregar modelos de {}"
+        | "{}에서 모델 불러오기"
+        | "{} থেকে মডেল লোড";
     ml_loading: "Loading models…"
         | "جارٍ تحميل النماذج…"
         | "Cargando modelos…"
         | "Chargement des modèles…"
         | "Lade Modelle…"
-        | "Carregando modelos…";
+        | "Carregando modelos…"
+        | "모델 불러오는 중…"
+        | "মডেল লোড হচ্ছে…";
     ml_search: "Search or type a model id"
         | "ابحث أو اكتب معرّف نموذج"
         | "Buscar o escribir un ID de modelo"
         | "Rechercher ou saisir un ID de modèle"
         | "Modell-ID suchen oder eingeben"
-        | "Pesquise ou digite um ID de modelo";
+        | "Pesquise ou digite um ID de modelo"
+        | "모델 ID 검색 또는 입력"
+        | "মডেল আইডি খুঁজুন বা লিখুন";
     ml_use: "Use “{}”"
         | "استخدام «{}»"
         | "Usar “{}”"
         | "Utiliser “{}”"
         | "„{}“ verwenden"
-        | "Usar “{}”";
+        | "Usar “{}”"
+        | "“{}” 사용"
+        | "“{}” ব্যবহার করুন";
     ml_count: "{} models from {}"
         | "عدد النماذج: {} (من {})"
         | "{} modelos de {}"
         | "{} modèles · {}"
         | "{} Modelle von {}"
-        | "{} modelos de {}";
+        | "{} modelos de {}"
+        | "모델 {}개 · {}"
+        | "{}টি মডেল · {}";
     ml_count_custom: "{} models from the provider"
         | "عدد النماذج من المزوّد: {}"
         | "{} modelos del proveedor"
         | "{} modèles du fournisseur"
         | "{} Modelle vom Anbieter"
-        | "{} modelos do provedor";
+        | "{} modelos do provedor"
+        | "제공업체의 모델 {}개"
+        | "প্রোভাইডারের {}টি মডেল";
     ml_err_set_up: "Set up this provider first (key, model or server)."
         | "أعدّ هذا المزوّد أولًا (المفتاح أو النموذج أو الخادم)."
         | "Configura primero este proveedor (clave, modelo o servidor)."
         | "Configurez d’abord ce fournisseur (clé, modèle ou serveur)."
         | "Anbieter zuerst einrichten (Schlüssel, Modell oder Server)."
-        | "Configure este provedor primeiro (chave, modelo ou servidor).";
+        | "Configure este provedor primeiro (chave, modelo ou servidor)."
+        | "먼저 이 제공업체를 설정하세요(키, 모델 또는 서버)."
+        | "আগে এই প্রোভাইডার সেটআপ করুন (কী, মডেল বা সার্ভার)।";
     ml_err_auth: "The provider refused the key. Check it in Settings."
         | "رفض المزوّد المفتاح. تحقق منه في الإعدادات."
         | "El proveedor rechazó la clave. Revísala en Configuración."
         | "Le fournisseur a refusé la clé. Vérifiez-la dans Paramètres."
         | "Anbieter hat den Schlüssel abgelehnt. In Einstellungen prüfen."
-        | "O provedor recusou a chave. Verifique em Configurações.";
+        | "O provedor recusou a chave. Verifique em Configurações."
+        | "제공업체가 키를 거부했습니다. 설정에서 확인하세요."
+        | "প্রোভাইডার কী প্রত্যাখ্যান করেছে। সেটিংসে দেখুন।";
     ml_err_limit: "Too many requests. Try again in a minute."
         | "طلبات كثيرة جدًا. حاول مرة أخرى بعد دقيقة."
         | "Demasiadas solicitudes. Inténtalo en un minuto."
         | "Trop de requêtes. Réessayez dans une minute."
         | "Zu viele Anfragen. In einer Minute erneut versuchen."
-        | "Muitas solicitações. Tente em um minuto.";
+        | "Muitas solicitações. Tente em um minuto."
+        | "요청이 너무 많습니다. 잠시 후 다시 시도하세요."
+        | "অনেক বেশি অনুরোধ। একটু পরে আবার চেষ্টা করুন।";
     ml_err_server: "The provider had a problem. Try again later."
         | "واجه المزوّد مشكلة. حاول لاحقًا."
         | "El proveedor tuvo un problema. Inténtalo más tarde."
         | "Le fournisseur a rencontré un problème. Réessayez plus tard."
         | "Problem beim Anbieter. Später erneut versuchen."
-        | "O provedor teve um problema. Tente mais tarde.";
+        | "O provedor teve um problema. Tente mais tarde."
+        | "제공업체에 문제가 있었습니다. 나중에 다시 시도하세요."
+        | "প্রোভাইডারে সমস্যা হয়েছে। পরে আবার চেষ্টা করুন।";
     ml_err_network: "Could not reach the provider. Check your connection."
         | "تعذّر الوصول إلى المزوّد. تحقق من اتصالك."
         | "No se pudo conectar con el proveedor. Revisa tu conexión."
         | "Impossible de joindre le fournisseur. Vérifiez votre connexion."
         | "Anbieter nicht erreichbar. Verbindung prüfen."
-        | "Sem acesso ao provedor. Verifique sua conexão.";
+        | "Sem acesso ao provedor. Verifique sua conexão."
+        | "제공업체에 연결할 수 없습니다. 연결을 확인하세요."
+        | "প্রোভাইডারে পৌঁছানো যায়নি। সংযোগ দেখুন।";
     ml_err_other: "The provider's answer could not be used."
         | "تعذّر استخدام إجابة المزوّد."
         | "No se pudo usar la respuesta del proveedor."
         | "La réponse du fournisseur n’a pas pu être utilisée."
         | "Antwort des Anbieters nicht verwendbar."
-        | "Não foi possível usar a resposta do provedor.";
+        | "Não foi possível usar a resposta do provedor."
+        | "제공업체의 응답을 사용할 수 없습니다."
+        | "প্রোভাইডারের উত্তর ব্যবহার করা যায়নি।";
     prov_local: "{} (local)"
         | "{} (محلي)"
         | "{} (local)"
         | "{} (local)"
         | "{} (lokal)"
-        | "{} (local)";
+        | "{} (local)"
+        | "{}(로컬)"
+        | "{} (লোকাল)";
     prov_custom: "Custom server"
         | "خادم مخصّص"
         | "Servidor personalizado"
         | "Serveur personnalisé"
         | "Eigener Server"
-        | "Servidor personalizado";
+        | "Servidor personalizado"
+        | "사용자 지정 서버"
+        | "কাস্টম সার্ভার";
     sc_unknown: "Unknown key “{}”"
         | "مفتاح غير معروف «{}»"
         | "Tecla desconocida “{}”"
         | "Touche inconnue “{}”"
         | "Unbekannte Taste „{}“"
-        | "Tecla desconhecida “{}”";
+        | "Tecla desconhecida “{}”"
+        | "알 수 없는 키 “{}”"
+        | "অচেনা কী “{}”";
     sc_shape: "Use modifiers, then one key, like Ctrl+Shift+Space"
         | "استخدم مفاتيح التعديل ثم مفتاحًا واحدًا، مثل Ctrl+Shift+Space"
         | "Usa modificadores y una tecla, como Ctrl+Shift+Space"
         | "Utilisez des modificateurs puis une touche, ex. Ctrl+Shift+Space"
         | "Zusatztasten und eine Taste nutzen, z. B. Ctrl+Shift+Space"
-        | "Use modificadores e uma tecla, como Ctrl+Shift+Space";
+        | "Use modificadores e uma tecla, como Ctrl+Shift+Space"
+        | "조합 키와 키 하나를 사용하세요(예: Ctrl+Shift+Space)"
+        | "মডিফায়ার, তারপর একটি কী, যেমন Ctrl+Shift+Space";
     sc_modifier: "Needs at least one modifier (Ctrl, Alt, Shift, Super)"
         | "يلزم مفتاح تعديل واحد على الأقل (Ctrl أو Alt أو Shift أو Super)"
         | "Requiere al menos un modificador (Ctrl, Alt, Shift, Super)"
         | "Requiert au moins un modificateur (Ctrl, Alt, Shift, Super)"
         | "Mindestens eine Zusatztaste nötig (Ctrl, Alt, Shift, Super)"
-        | "Requer ao menos um modificador (Ctrl, Alt, Shift, Super)";
+        | "Requer ao menos um modificador (Ctrl, Alt, Shift, Super)"
+        | "조합 키가 하나 이상 필요합니다(Ctrl, Alt, Shift, Super)"
+        | "অন্তত একটি মডিফায়ার লাগে (Ctrl, Alt, Shift, Super)";
     wn_empty: "See the release page for what changed."
         | "راجع صفحة الإصدار لمعرفة ما تغيّر."
         | "Consulta la página de versiones para ver los cambios."
         | "Voir la page des versions pour les changements."
         | "Änderungen auf der Release-Seite ansehen."
-        | "Veja a página de versões para saber o que mudou.";
+        | "Veja a página de versões para saber o que mudou."
+        | "변경 내용은 릴리스 페이지에서 확인하세요."
+        | "কী বদলেছে রিলিজ পেজে দেখুন।";
 
     // ---------- added with the kit leftovers (the Setup and uninstall window; owner's check) ----------
     su_window_title: "OpenCircle Setup"
@@ -4643,8 +6181,12 @@ strings! {
         | "Instalación de OpenCircle"
         | "Installation d’OpenCircle"
         | "OpenCircle-Setup"
-        | "Instalação do OpenCircle";
+        | "Instalação do OpenCircle"
+        | "OpenCircle 설치"
+        | "OpenCircle সেটআপ";
     su_title: "OpenCircle"
+        | "OpenCircle"
+        | "OpenCircle"
         | "OpenCircle"
         | "OpenCircle"
         | "OpenCircle"
@@ -4655,1478 +6197,1970 @@ strings! {
         | "OpenCircle está listo"
         | "OpenCircle est prêt"
         | "OpenCircle ist bereit"
-        | "O OpenCircle está pronto";
+        | "O OpenCircle está pronto"
+        | "OpenCircle 준비 완료"
+        | "OpenCircle তৈরি";
     su_intro: "Circle anything on your screen to search, read text, translate in place, or ask AI."
         | "أحِط أي شيء على شاشتك بدائرة لتبحث عنه أو تقرأ نصه أو تترجمه في مكانه أو تسأل عنه الذكاء الاصطناعي."
         | "Rodea cualquier elemento en pantalla para buscar, leer texto, traducir en el lugar o preguntar a la IA."
         | "Entourez un élément à l’écran pour rechercher, lire le texte, traduire sur place ou demander à l’IA."
         | "Alles auf dem Bildschirm einkreisen zum Suchen, Textlesen, Übersetzen oder KI fragen."
-        | "Circule algo na tela para pesquisar, ler texto, traduzir no lugar ou perguntar à IA.";
+        | "Circule algo na tela para pesquisar, ler texto, traduzir no lugar ou perguntar à IA."
+        | "화면의 무엇이든 동그라미를 쳐서 검색하고, 텍스트를 읽고, 제자리에서 번역하거나 AI에게 물어보세요."
+        | "স্ক্রিনের যেকোনো কিছুতে গোল দাগ দিয়ে সার্চ, লেখা পড়া, জায়গাতেই অনুবাদ বা AI-কে জিজ্ঞাসা করুন।";
     su_installed: "Installed cleanly. Press {} anytime to circle your screen."
         | "اكتمل التثبيت. اضغط {} في أي وقت لتحيط شاشتك بدائرة."
         | "Instalado correctamente. Presiona {} cuando quieras para rodear tu pantalla."
         | "Installation réussie. Appuyez sur {} à tout moment pour entourer votre écran."
         | "Erfolgreich installiert. Jederzeit {} drücken, um den Bildschirm einzukreisen."
-        | "Instalado. Pressione {} quando quiser para circular sua tela.";
+        | "Instalado. Pressione {} quando quiser para circular sua tela."
+        | "설치가 끝났습니다. 언제든 {} 키를 눌러 화면에 동그라미를 치세요."
+        | "ইনস্টল হয়েছে। স্ক্রিনে গোল দাগ দিতে যখন খুশি {} চাপুন।";
     su_install: "Install OpenCircle"
         | "تثبيت OpenCircle"
         | "Instalar OpenCircle"
         | "Installer OpenCircle"
         | "OpenCircle installieren"
-        | "Instalar OpenCircle";
+        | "Instalar OpenCircle"
+        | "OpenCircle 설치"
+        | "OpenCircle ইনস্টল";
     su_update: "Update OpenCircle"
         | "تحديث OpenCircle"
         | "Actualizar OpenCircle"
         | "Mettre à jour OpenCircle"
         | "OpenCircle aktualisieren"
-        | "Atualizar OpenCircle";
+        | "Atualizar OpenCircle"
+        | "OpenCircle 업데이트"
+        | "OpenCircle আপডেট";
     su_repair: "Repair OpenCircle"
         | "إصلاح OpenCircle"
         | "Reparar OpenCircle"
         | "Réparer OpenCircle"
         | "OpenCircle reparieren"
-        | "Reparar OpenCircle";
+        | "Reparar OpenCircle"
+        | "OpenCircle 복구"
+        | "OpenCircle মেরামত";
     su_customize: "Customize install"
         | "تخصيص التثبيت"
         | "Personalizar instalación"
         | "Personnaliser"
         | "Installation anpassen"
-        | "Personalizar instalação";
+        | "Personalizar instalação"
+        | "설치 사용자 지정"
+        | "ইনস্টল কাস্টমাইজ";
     su_for_everyone: "For everyone on this PC"
         | "لكل مستخدمي هذا الجهاز"
         | "Para todos en este PC"
         | "Pour tous les utilisateurs du PC"
         | "Für alle Benutzer auf diesem PC"
-        | "Para todos neste PC";
+        | "Para todos neste PC"
+        | "이 PC의 모든 사용자용"
+        | "এই PC-র সবার জন্য";
     su_replaces: "Updates v{} · keeps your settings"
         | "يحدّث v{} · ويُبقي إعداداتك"
         | "Actualiza v{} · conserva tu configuración"
         | "Met à jour v{} · garde vos paramètres"
         | "Aktualisiert v{} · Einstellungen bleiben"
-        | "Atualiza v{} · mantém suas configurações";
+        | "Atualiza v{} · mantém suas configurações"
+        | "v{} 업데이트 · 설정 유지"
+        | "v{} আপডেট · সেটিংস থাকবে";
     su_same: "Already installed · repairs it"
         | "مثبّت بالفعل · سيُصلحه"
         | "Ya instalado · lo repara"
         | "Déjà installé · répare l’installation"
         | "Bereits installiert · repariert es"
-        | "Já instalado · repara o app";
+        | "Já instalado · repara o app"
+        | "이미 설치됨 · 복구합니다"
+        | "ইনস্টল করা আছে · মেরামত হবে";
     su_folder: "Folder"
         | "المجلد"
         | "Carpeta"
         | "Dossier"
         | "Ordner"
-        | "Pasta";
+        | "Pasta"
+        | "폴더"
+        | "ফোল্ডার";
     su_preparing: "Preparing…"
         | "جارٍ التحضير…"
         | "Preparando…"
         | "Préparation…"
         | "Wird vorbereitet…"
-        | "Preparando…";
+        | "Preparando…"
+        | "준비 중…"
+        | "প্রস্তুত হচ্ছে…";
     su_copying: "Installing OpenCircle to your PC…"
         | "جارٍ تثبيت OpenCircle على جهازك…"
         | "Instalando OpenCircle en tu PC…"
         | "Installation d’OpenCircle sur votre PC…"
         | "OpenCircle wird auf diesem PC installiert…"
-        | "Instalando OpenCircle no PC…";
+        | "Instalando OpenCircle no PC…"
+        | "PC에 OpenCircle 설치 중…"
+        | "PC-তে OpenCircle ইনস্টল হচ্ছে…";
     su_finishing: "Finishing…"
         | "جارٍ الإنهاء…"
         | "Finalizando…"
         | "Finalisation…"
         | "Wird abgeschlossen…"
-        | "Concluindo…";
+        | "Concluindo…"
+        | "마무리 중…"
+        | "শেষ হচ্ছে…";
     su_launch: "Launch OpenCircle"
         | "تشغيل OpenCircle"
         | "Abrir OpenCircle"
         | "Lancer OpenCircle"
         | "OpenCircle starten"
-        | "Abrir OpenCircle";
+        | "Abrir OpenCircle"
+        | "OpenCircle 실행"
+        | "OpenCircle চালু করুন";
     su_starting: "Starting OpenCircle…"
         | "جارٍ تشغيل OpenCircle…"
         | "Iniciando OpenCircle…"
         | "Démarrage d’OpenCircle…"
         | "OpenCircle wird gestartet…"
-        | "Iniciando OpenCircle…";
+        | "Iniciando OpenCircle…"
+        | "OpenCircle 시작 중…"
+        | "OpenCircle চালু হচ্ছে…";
     su_start_with_windows: "Start with Windows"
         | "التشغيل مع بدء Windows"
         | "Iniciar con Windows"
         | "Lancer avec Windows"
         | "Mit Windows starten"
-        | "Iniciar com o Windows";
+        | "Iniciar com o Windows"
+        | "Windows 시작 시 실행"
+        | "Windows-এর সাথে চালু";
     su_pick_title: "Choose where to install OpenCircle"
         | "اختر مكان تثبيت OpenCircle"
         | "Elige dónde instalar OpenCircle"
         | "Choisissez où installer OpenCircle"
         | "Installationsordner für OpenCircle wählen"
-        | "Escolha onde instalar o OpenCircle";
+        | "Escolha onde instalar o OpenCircle"
+        | "OpenCircle 설치 위치 선택"
+        | "OpenCircle কোথায় ইনস্টল হবে বাছুন";
     su_uninstall_title: "Uninstall OpenCircle"
         | "إزالة OpenCircle"
         | "Desinstalar OpenCircle"
         | "Désinstaller OpenCircle"
         | "OpenCircle deinstallieren"
-        | "Desinstalar OpenCircle";
+        | "Desinstalar OpenCircle"
+        | "OpenCircle 제거"
+        | "OpenCircle আনইনস্টল";
     su_uninstall_intro: "Removes OpenCircle from this PC. Your settings can stay for a later install."
         | "يزيل OpenCircle من هذا الجهاز. يمكن أن تبقى إعداداتك لتثبيت لاحق."
         | "Elimina OpenCircle de este PC. Tu configuración puede conservarse para después."
         | "Supprime OpenCircle de ce PC. Vos paramètres peuvent rester pour plus tard."
         | "Entfernt OpenCircle von diesem PC. Einstellungen können für später bleiben."
-        | "Remove o OpenCircle deste PC. Suas configurações podem ficar para depois.";
+        | "Remove o OpenCircle deste PC. Suas configurações podem ficar para depois."
+        | "이 PC에서 OpenCircle을 제거합니다. 설정은 나중에 다시 설치할 때를 위해 남길 수 있습니다."
+        | "এই PC থেকে OpenCircle সরায়। পরে আবার ইনস্টলের জন্য সেটিংস রেখে দিতে পারেন।";
     su_uninstall_intro_remove: "Removes OpenCircle from this PC, with its settings, models and keys."
         | "يزيل OpenCircle من هذا الجهاز مع إعداداته ونماذجه ومفاتيحه."
         | "Elimina OpenCircle de este PC, junto con su configuración, modelos y claves."
         | "Supprime OpenCircle de ce PC, avec ses paramètres, modèles et clés."
         | "Entfernt OpenCircle samt Einstellungen, Modellen und Schlüsseln von diesem PC."
-        | "Remove o OpenCircle deste PC, com configurações, modelos e chaves.";
+        | "Remove o OpenCircle deste PC, com configurações, modelos e chaves."
+        | "이 PC에서 OpenCircle과 설정, 모델, 키를 제거합니다."
+        | "এই PC থেকে OpenCircle, সেটিংস, মডেল ও কী সহ সরায়।";
     su_uninstall: "Uninstall"
         | "إزالة"
         | "Desinstalar"
         | "Désinstaller"
         | "Deinstallieren"
-        | "Desinstalar";
+        | "Desinstalar"
+        | "제거"
+        | "আনইনস্টল";
     su_your_data: "Settings, models and keys"
         | "الإعدادات والنماذج والمفاتيح"
         | "Configuración, modelos y claves"
         | "Paramètres, modèles et clés"
         | "Einstellungen, Modelle und Schlüssel"
-        | "Configurações, modelos e chaves";
+        | "Configurações, modelos e chaves"
+        | "설정, 모델, 키"
+        | "সেটিংস, মডেল ও কী";
     su_keep: "Keep"
         | "إبقاء"
         | "Conservar"
         | "Conserver"
         | "Behalten"
-        | "Manter";
+        | "Manter"
+        | "유지"
+        | "রাখুন";
     su_remove: "Remove"
         | "إزالة"
         | "Quitar"
         | "Supprimer"
         | "Entfernen"
-        | "Remover";
+        | "Remover"
+        | "삭제"
+        | "সরান";
     su_removing: "Removing OpenCircle…"
         | "جارٍ إزالة OpenCircle…"
         | "Desinstalando OpenCircle…"
         | "Suppression d’OpenCircle…"
         | "OpenCircle wird entfernt…"
-        | "Removendo OpenCircle…";
+        | "Removendo OpenCircle…"
+        | "OpenCircle 제거 중…"
+        | "OpenCircle সরানো হচ্ছে…";
     su_closing_when_done: "Closing when it is done…"
         | "سيُغلق عند الانتهاء…"
         | "Se cerrará al terminar…"
         | "Fermeture une fois terminé…"
         | "Schließt nach Abschluss…"
-        | "Fechando ao terminar…";
+        | "Fechando ao terminar…"
+        | "완료되면 닫힙니다…"
+        | "শেষ হলে বন্ধ হবে…";
     su_removed: "OpenCircle was removed"
         | "أُزيل OpenCircle"
         | "OpenCircle fue desinstalado"
         | "OpenCircle a été supprimé"
         | "OpenCircle wurde entfernt"
-        | "OpenCircle removido";
+        | "OpenCircle removido"
+        | "OpenCircle이 제거되었습니다"
+        | "OpenCircle সরানো হয়েছে";
     su_removed_kept: "Your settings, models and keys are kept for a later install."
         | "أُبقيت إعداداتك ونماذجك ومفاتيحك لتثبيت لاحق."
         | "Tu configuración, modelos y claves se conservan para una instalación posterior."
         | "Vos paramètres, modèles et clés sont conservés pour plus tard."
         | "Einstellungen, Modelle und Schlüssel bleiben für später erhalten."
-        | "Configurações, modelos e chaves foram mantidos para futura instalação.";
+        | "Configurações, modelos e chaves foram mantidos para futura instalação."
+        | "설정, 모델, 키는 나중에 설치할 때를 위해 남겨 두었습니다."
+        | "আপনার সেটিংস, মডেল ও কী পরের ইনস্টলের জন্য রাখা আছে।";
     su_removed_all: "Your settings, models and keys were removed too."
         | "أُزيلت إعداداتك ونماذجك ومفاتيحك أيضًا."
         | "También se eliminaron tu configuración, modelos y claves."
         | "Vos paramètres, modèles et clés ont aussi été supprimés."
         | "Einstellungen, Modelle und Schlüssel wurden ebenfalls entfernt."
-        | "Configurações, modelos e chaves também foram removidos.";
+        | "Configurações, modelos e chaves também foram removidos."
+        | "설정, 모델, 키도 삭제했습니다."
+        | "আপনার সেটিংস, মডেল ও কী-ও সরানো হয়েছে।";
     su_close: "Close"
         | "إغلاق"
         | "Cerrar"
         | "Fermer"
         | "Schließen"
-        | "Fechar";
+        | "Fechar"
+        | "닫기"
+        | "বন্ধ";
     su_no_folder: "Choose a folder."
         | "اختر مجلدًا."
         | "Elige una carpeta."
         | "Choisissez un dossier."
         | "Ordner wählen."
-        | "Escolha uma pasta.";
+        | "Escolha uma pasta."
+        | "폴더를 선택하세요."
+        | "একটি ফোল্ডার বাছুন।";
     su_not_local: "Use a folder on this PC, like {}."
         | "استخدم مجلدًا على هذا الجهاز، مثل {}."
         | "Usa una carpeta en este PC, como {}."
         | "Utilisez un dossier sur ce PC, comme {}."
         | "Ordner auf diesem PC wählen, z. B. {}."
-        | "Use uma pasta neste PC, como {}.";
+        | "Use uma pasta neste PC, como {}."
+        | "이 PC의 폴더를 사용하세요(예: {})."
+        | "এই PC-র কোনো ফোল্ডার দিন, যেমন {}।";
     su_drive_root: "Choose a folder, not a whole drive."
         | "اختر مجلدًا، لا قرصًا كاملًا."
         | "Elige una carpeta, no una unidad completa."
         | "Choisissez un dossier, pas un lecteur entier."
         | "Einen Ordner wählen, kein ganzes Laufwerk."
-        | "Escolha uma pasta, não a unidade inteira.";
+        | "Escolha uma pasta, não a unidade inteira."
+        | "드라이브 전체가 아닌 폴더를 선택하세요."
+        | "পুরো ড্রাইভ নয়, একটি ফোল্ডার বাছুন।";
     su_bad_character: "A folder name can't contain {}."
         | "لا يمكن أن يحتوي اسم المجلد على {}."
         | "El nombre de carpeta no puede contener {}."
         | "Un nom de dossier ne peut contenir {}."
         | "Ordnername darf {} nicht enthalten."
-        | "O nome da pasta não pode conter {}.";
+        | "O nome da pasta não pode conter {}."
+        | "폴더 이름에는 {}을(를) 사용할 수 없습니다."
+        | "ফোল্ডারের নামে {} থাকতে পারে না।";
     su_reserved: "Windows reserves that name. Choose another."
         | "يحجز Windows هذا الاسم. اختر اسمًا آخر."
         | "Windows reserva ese nombre. Elige otro."
         | "Windows réserve ce nom. Choisissez-en un autre."
         | "Dieser Name ist von Windows reserviert. Anderen wählen."
-        | "O Windows reserva esse nome. Escolha outro.";
+        | "O Windows reserva esse nome. Escolha outro."
+        | "Windows가 예약한 이름입니다. 다른 이름을 고르세요."
+        | "এই নামটি Windows-এর জন্য সংরক্ষিত। অন্যটি বাছুন।";
     su_too_long: "That path is too long. Choose a shorter one."
         | "هذا المسار طويل جدًا. اختر مسارًا أقصر."
         | "Esa ruta es demasiado larga. Elige una más corta."
         | "Ce chemin est trop long. Choisissez-en un plus court."
         | "Pfad ist zu lang. Kürzeren wählen."
-        | "Caminho longo demais. Escolha um mais curto.";
+        | "Caminho longo demais. Escolha um mais curto."
+        | "경로가 너무 깁니다. 더 짧은 경로를 고르세요."
+        | "পাথটি অনেক লম্বা। ছোট একটি বাছুন।";
     su_err_cancelled: "Setup was cancelled."
         | "أُلغي الإعداد."
         | "Se canceló la instalación."
         | "L’installation a été annulée."
         | "Setup wurde abgebrochen."
-        | "Instalação cancelada.";
+        | "Instalação cancelada."
+        | "설치를 취소했습니다."
+        | "সেটআপ বাতিল হয়েছে।";
     su_err_busy: "Another installation is running. Wait for it to finish, then try again."
         | "يجري تثبيت آخر. انتظر حتى ينتهي ثم حاول مرة أخرى."
         | "Hay otra instalación en curso. Espera a que termine e inténtalo de nuevo."
         | "Une autre installation est en cours. Patientez puis réessayez."
         | "Eine andere Installation läuft. Abwarten und erneut versuchen."
-        | "Outra instalação está em andamento. Aguarde terminar e tente de novo.";
+        | "Outra instalação está em andamento. Aguarde terminar e tente de novo."
+        | "다른 설치가 진행 중입니다. 끝난 뒤 다시 시도하세요."
+        | "আরেকটি ইনস্টল চলছে। শেষ হলে আবার চেষ্টা করুন।";
     su_err_denied: "Windows did not allow the install. Try again and choose Yes when Windows asks."
         | "لم يسمح Windows بالتثبيت. حاول مرة أخرى واختر «نعم» عندما يسأل Windows."
         | "Windows no permitió la instalación. Reintenta y elige Sí cuando Windows pregunte."
         | "Windows a refusé l’installation. Réessayez et choisissez Oui quand Windows le demande."
         | "Windows hat die Installation verweigert. Erneut versuchen und bei Abfrage Ja wählen."
-        | "O Windows não permitiu instalar. Tente de novo e escolha Sim quando o Windows perguntar.";
+        | "O Windows não permitiu instalar. Tente de novo e escolha Sim quando o Windows perguntar."
+        | "Windows가 설치를 허용하지 않았습니다. 다시 시도하고 Windows가 물으면 ‘예’를 선택하세요."
+        | "Windows ইনস্টলের অনুমতি দেয়নি। আবার চেষ্টা করুন, Windows জানতে চাইলে ‘হ্যাঁ’ বাছুন।";
     su_err_other_version: "Another version of OpenCircle is installed. Remove it in Settings > Apps first."
         | "إصدار آخر من OpenCircle مثبّت. أزله أولًا من الإعدادات > التطبيقات."
         | "Hay otra versión de OpenCircle instalada. Quítala primero en Configuración > Aplicaciones."
         | "Une autre version d’OpenCircle est installée. Supprimez-la d’abord dans Paramètres > Applications."
         | "Andere OpenCircle-Version installiert. Zuerst unter Einstellungen > Apps entfernen."
-        | "Outra versão do OpenCircle está instalada. Remova-a primeiro em Configurações > Aplicativos.";
+        | "Outra versão do OpenCircle está instalada. Remova-a primeiro em Configurações > Aplicativos."
+        | "다른 버전의 OpenCircle이 설치되어 있습니다. 먼저 설정 > 앱에서 제거하세요."
+        | "OpenCircle-এর অন্য একটি ভার্সন ইনস্টল আছে। আগে সেটিংস > অ্যাপ থেকে সরান।";
     su_err_code: "Setup could not finish (Windows Installer error {})."
         | "تعذّر إكمال الإعداد (خطأ Windows Installer رقم {})."
         | "No se pudo completar la instalación (error de Windows Installer {})."
         | "L’installation a échoué (erreur Windows Installer {})."
         | "Setup konnte nicht abgeschlossen werden (Windows Installer-Fehler {})."
-        | "A instalação falhou (erro {} do Windows Installer).";
+        | "A instalação falhou (erro {} do Windows Installer)."
+        | "설치를 마치지 못했습니다(Windows Installer 오류 {})."
+        | "সেটআপ শেষ হয়নি (Windows Installer ত্রুটি {})।";
     su_err_windows_only: "The setup runs on Windows only."
         | "يعمل الإعداد على Windows فقط."
         | "El instalador solo funciona en Windows."
         | "L’installateur fonctionne uniquement sur Windows."
         | "Das Setup läuft nur unter Windows."
-        | "O instalador funciona apenas no Windows.";
+        | "O instalador funciona apenas no Windows."
+        | "설치 프로그램은 Windows에서만 실행됩니다."
+        | "সেটআপ শুধু Windows-এ চলে।";
     su_not_started: "OpenCircle did not start. Start it from the Start menu."
         | "لم يبدأ OpenCircle. شغّله من قائمة ابدأ."
         | "OpenCircle no inició. Ábrelo desde el menú Inicio."
         | "OpenCircle n’a pas démarré. Lancez-le depuis le menu Démarrer."
         | "OpenCircle wurde nicht gestartet. Über das Startmenü starten."
-        | "O OpenCircle não iniciou. Abra pelo menu Iniciar.";
+        | "O OpenCircle não iniciou. Abra pelo menu Iniciar."
+        | "OpenCircle이 시작되지 않았습니다. 시작 메뉴에서 실행하세요."
+        | "OpenCircle চালু হয়নি। স্টার্ট মেনু থেকে চালান।";
     su_forget_ask: "Also remove your OpenCircle settings, downloaded models and saved keys?\n\nChoose No to keep them for a later install."
         | "هل تريد أيضًا إزالة إعدادات OpenCircle والنماذج التي نزّلتها والمفاتيح المحفوظة؟\n\nاختر «لا» لإبقائها لتثبيت لاحق."
         | "¿Eliminar también tu configuración de OpenCircle, modelos descargados y claves guardadas?\n\nElige No para conservarlos para una instalación posterior."
         | "Supprimer aussi vos paramètres OpenCircle, modèles téléchargés et clés enregistrées ?\n\nChoisissez Non pour les conserver."
         | "OpenCircle-Einstellungen, geladene Modelle und gespeicherte Schlüssel ebenfalls entfernen?\n\nNein wählen, um sie für später zu behalten."
-        | "Também remover configurações, modelos baixados e chaves salvas do OpenCircle?\n\nEscolha Não para manter para uma instalação futura.";
+        | "Também remover configurações, modelos baixados e chaves salvas do OpenCircle?\n\nEscolha Não para manter para uma instalação futura."
+        | "OpenCircle 설정, 다운로드한 모델, 저장한 키도 삭제할까요?\n\n나중에 다시 설치할 때를 위해 남기려면 ‘아니요’를 선택하세요."
+        | "OpenCircle-এর সেটিংস, ডাউনলোড করা মডেল ও সেভ করা কী-ও সরাবেন?\n\nপরের ইনস্টলের জন্য রাখতে ‘না’ বাছুন।";
     // added in part 2b: the overlay's bar, hints and action names
     c_copy: "Copy"
         | "نسخ"
         | "Copiar"
         | "Copier"
         | "Kopieren"
-        | "Copiar";
+        | "Copiar"
+        | "복사"
+        | "কপি";
     c_save: "Save"
         | "حفظ"
         | "Guardar"
         | "Enregistrer"
         | "Speichern"
-        | "Salvar";
+        | "Salvar"
+        | "저장"
+        | "সেভ";
     act_search: "Search in browser"
         | "بحث في المتصفح"
         | "Buscar en el navegador"
         | "Rechercher dans le navigateur"
         | "Im Browser suchen"
-        | "Pesquisar no navegador";
+        | "Pesquisar no navegador"
+        | "브라우저에서 검색"
+        | "ব্রাউজারে সার্চ";
     act_copy_text: "Copy text"
         | "نسخ النص"
         | "Copiar texto"
         | "Copier le texte"
         | "Text kopieren"
-        | "Copiar texto";
+        | "Copiar texto"
+        | "텍스트 복사"
+        | "লেখা কপি";
     act_translate: "Translate"
         | "ترجمة"
         | "Traducir"
         | "Traduire"
         | "Übersetzen"
-        | "Traduzir";
+        | "Traduzir"
+        | "번역"
+        | "অনুবাদ";
     // the right-click menu on selected text (#201)
     ctx_search: "Search the web"
         | "بحث في الويب"
         | "Buscar en la web"
         | "Rechercher sur le web"
         | "Im Web suchen"
-        | "Pesquisar na web";
+        | "Pesquisar na web"
+        | "웹에서 검색"
+        | "ওয়েবে সার্চ";
     ctx_select_all: "Select all text"
         | "تحديد كل النص"
         | "Seleccionar todo el texto"
         | "Tout sélectionner"
         | "Alles auswählen"
-        | "Selecionar todo o texto";
+        | "Selecionar todo o texto"
+        | "모든 텍스트 선택"
+        | "সব লেখা বাছাই";
     ctx_open_link: "Open {}"
         | "فتح {}"
         | "Abrir {}"
         | "Ouvrir {}"
         | "{} öffnen"
-        | "Abrir {}";
+        | "Abrir {}"
+        | "{} 열기"
+        | "{} খুলুন";
     ctx_send_email: "Send email to {}"
         | "إرسال بريد إلى {}"
         | "Enviar correo a {}"
         | "Envoyer un e-mail à {}"
         | "E-Mail an {} senden"
-        | "Enviar e-mail para {}";
+        | "Enviar e-mail para {}"
+        | "{}에 이메일 보내기"
+        | "{}-এ ইমেইল পাঠান";
     tp_show_translation: "Show translation"
         | "إظهار الترجمة"
         | "Mostrar traducción"
         | "Afficher la traduction"
         | "Übersetzung anzeigen"
-        | "Mostrar tradução";
+        | "Mostrar tradução"
+        | "번역 보기"
+        | "অনুবাদ দেখুন";
     st_not_for_tool: "Not for this tool"
         | "لا ينطبق على هذه الأداة"
         | "No aplica a esta herramienta"
         | "Non disponible pour cet outil"
         | "Nicht für dieses Werkzeug"
-        | "Não para esta ferramenta";
+        | "Não para esta ferramenta"
+        | "이 도구에서는 사용 불가"
+        | "এই টুলের জন্য নয়";
     sn_why_capturing: "Finish the long capture first"
         | "أنهِ الالتقاط الطويل أولًا"
         | "Termina primero la captura larga"
         | "Terminez d’abord la capture longue"
         | "Zuerst die lange Erfassung beenden"
-        | "Termine a captura longa primeiro";
+        | "Termine a captura longa primeiro"
+        | "긴 캡처를 먼저 마치세요"
+        | "আগে লম্বা ক্যাপচার শেষ করুন";
     sn_why_no_long: "Not available on this desktop"
         | "غير متاح على سطح المكتب هذا"
         | "No disponible en este escritorio"
         | "Indisponible sur ce bureau"
         | "Auf diesem Desktop nicht verfügbar"
-        | "Indisponível neste ambiente";
+        | "Indisponível neste ambiente"
+        | "이 데스크톱에서는 사용할 수 없습니다"
+        | "এই ডেস্কটপে নেই";
     sn_why_live_only: "Only over the live screen"
         | "متاح فقط فوق الشاشة المباشرة"
         | "Solo sobre la pantalla en vivo"
         | "Uniquement sur l’écran en direct"
         | "Nur über dem Live-Bildschirm"
-        | "Apenas sobre a tela ao vivo";
+        | "Apenas sobre a tela ao vivo"
+        | "실시간 화면에서만 가능"
+        | "শুধু লাইভ স্ক্রিনে";
     bar_key_copy: "copy"
         | "نسخ"
         | "copiar"
         | "copier"
         | "kopieren"
-        | "copiar";
+        | "copiar"
+        | "복사"
+        | "কপি";
     bar_key_save: "save"
         | "حفظ"
         | "guardar"
         | "enregistrer"
         | "speichern"
-        | "salvar";
+        | "salvar"
+        | "저장"
+        | "সেভ";
     bar_press_key: "Press {}"
         | "اضغط {}"
         | "Presiona {}"
         | "Appuyez sur {}"
         | "{} drücken"
-        | "Pressione {}";
+        | "Pressione {}"
+        | "{} 누르기"
+        | "{} চাপুন";
     bar_hint: "Circle, drag or tap anything · Esc to close"
         | "ارسم دائرة أو اسحب أو انقر على أي شيء · Esc للإغلاق"
         | "Rodea, arrastra o toca algo · Esc para cerrar"
         | "Entourez, glissez ou cliquez · Esc pour fermer"
         | "Einkreisen, ziehen oder tippen · Esc schließt"
-        | "Circule, arraste ou toque em algo · Esc fecha";
+        | "Circule, arraste ou toque em algo · Esc fecha"
+        | "동그라미, 끌기, 탭 · Esc로 닫기"
+        | "গোল দাগ, টান বা ট্যাপ · বন্ধে Esc";
     bar_protected: "This window is protected; it can't be captured"
         | "هذه النافذة محمية؛ لا يمكن التقاطها"
         | "Esta ventana está protegida; no se puede capturar"
         | "Fenêtre protégée ; capture impossible"
         | "Geschütztes Fenster; Erfassung nicht möglich"
-        | "Esta janela é protegida; não pode ser capturada";
+        | "Esta janela é protegida; não pode ser capturada"
+        | "보호된 창이라 캡처할 수 없습니다"
+        | "এই উইন্ডো সুরক্ষিত; ক্যাপচার করা যায় না";
     bar_ask_1: "Ask OpenCircle AI about your screen…"
         | "اسأل ذكاء OpenCircle الاصطناعي عن شاشتك…"
         | "Pregunta a OpenCircle AI sobre tu pantalla…"
         | "Interroger OpenCircle AI sur votre écran…"
         | "OpenCircle AI zum Bildschirm fragen…"
-        | "Perguntar à OpenCircle AI sobre a tela…";
+        | "Perguntar à OpenCircle AI sobre a tela…"
+        | "화면에 대해 OpenCircle AI에게 물어보세요…"
+        | "আপনার স্ক্রিন নিয়ে OpenCircle AI-কে জিজ্ঞাসা করুন…";
     bar_ask_2: "Ask AI about your screen…"
         | "اسأل الذكاء الاصطناعي عن شاشتك…"
         | "Pregunta a la IA sobre tu pantalla…"
         | "Interroger l’IA sur votre écran…"
         | "Die KI zum Bildschirm fragen…"
-        | "Perguntar à IA sobre sua tela…";
+        | "Perguntar à IA sobre sua tela…"
+        | "화면에 대해 AI에게 물어보세요…"
+        | "স্ক্রিন নিয়ে AI-কে জিজ্ঞাসা করুন…";
     bar_ask_3: "Ask OpenCircle AI…"
         | "اسأل ذكاء OpenCircle…"
         | "Pregunta a OpenCircle AI…"
         | "Demander à OpenCircle AI…"
         | "OpenCircle AI fragen…"
-        | "Perguntar à OpenCircle AI…";
+        | "Perguntar à OpenCircle AI…"
+        | "OpenCircle AI에게 물어보세요…"
+        | "OpenCircle AI-কে জিজ্ঞাসা করুন…";
     bar_ask_4: "Ask AI…"
         | "اسأل الذكاء الاصطناعي…"
         | "Preguntar a la IA…"
         | "Demander à l’IA…"
         | "KI fragen…"
-        | "Perguntar à IA…";
+        | "Perguntar à IA…"
+        | "AI에게 묻기…"
+        | "AI-কে জিজ্ঞাসা…";
     bar_screen_in: "Screen included"
         | "الشاشة مضمّنة"
         | "Pantalla incluida"
         | "Écran inclus"
         | "Bildschirm enthalten"
-        | "Tela incluída";
+        | "Tela incluída"
+        | "화면 포함"
+        | "স্ক্রিন যুক্ত";
     bar_question_only: "Question only"
         | "السؤال فقط"
         | "Solo pregunta"
         | "Question seule"
         | "Nur Frage"
-        | "Apenas pergunta";
+        | "Apenas pergunta"
+        | "질문만"
+        | "শুধু প্রশ্ন";
     bar_open_chat: "Open OpenCircle AI chat"
         | "فتح محادثة ذكاء OpenCircle"
         | "Abrir chat de OpenCircle AI"
         | "Ouvrir le chat OpenCircle AI"
         | "OpenCircle AI-Chat öffnen"
-        | "Abrir chat do OpenCircle AI";
+        | "Abrir chat do OpenCircle AI"
+        | "OpenCircle AI 채팅 열기"
+        | "OpenCircle AI চ্যাট খুলুন";
     bar_live: "Live translate (Beta)"
         | "الترجمة الحية (تجريبي)"
         | "Traducción en vivo (Beta)"
         | "Traduction en direct (Bêta)"
         | "Live-Übersetzung (Beta)"
-        | "Tradução ao vivo (Beta)";
+        | "Tradução ao vivo (Beta)"
+        | "실시간 번역(베타)"
+        | "লাইভ অনুবাদ (বিটা)";
     bar_song: "Song search"
         | "البحث عن أغنية"
         | "Buscar canción"
         | "Recherche de titre"
         | "Songsuche"
-        | "Pesquisa de música";
+        | "Pesquisa de música"
+        | "노래 찾기"
+        | "গান খোঁজা";
     bar_snip_image: "Snip image"
         | "لقطة للصورة"
         | "Snip de imagen"
         | "Capturer l’image"
         | "Bild-Snip"
-        | "Snip da imagem";
+        | "Snip da imagem"
+        | "이미지 캡처"
+        | "ছবি Snip";
     bar_snip_screen: "Capture"
         | "الالتقاط"
         | "Capturar"
         | "Capturer"
         | "Erfassen"
-        | "Capturar";
+        | "Capturar"
+        | "캡처"
+        | "ক্যাপচার";
     bar_select_text: "Select text"
         | "تحديد النص"
         | "Seleccionar texto"
         | "Sélectionner du texte"
         | "Text auswählen"
-        | "Selecionar texto";
+        | "Selecionar texto"
+        | "텍스트 선택"
+        | "লেখা বাছাই";
     bar_reading: "Reading text…"
         | "جارٍ قراءة النص…"
         | "Leyendo texto…"
         | "Lecture du texte…"
         | "Text wird erkannt…"
-        | "Lendo texto…";
+        | "Lendo texto…"
+        | "텍스트 읽는 중…"
+        | "লেখা পড়া হচ্ছে…";
     bar_qr: "QR code: {}"
         | "رمز QR: {}"
         | "Código QR: {}"
         | "Code QR : {}"
         | "QR-Code: {}"
-        | "Código QR: {}";
+        | "Código QR: {}"
+        | "QR 코드: {}"
+        | "QR কোড: {}";
     bar_qr_marks: "Hidden text-direction marks"
         | "علامات اتجاه نص مخفية"
         | "Marcas ocultas de dirección de texto"
         | "Marques de direction cachées"
         | "Versteckte Textrichtungszeichen"
-        | "Marcas ocultas de direção de texto";
+        | "Marcas ocultas de direção de texto"
+        | "숨겨진 글자 방향 표시"
+        | "লুকানো লেখার-দিক চিহ্ন";
     bar_open_link: "Open link · {}"
         | "فتح الرابط · {}"
         | "Abrir enlace · {}"
         | "Ouvrir le lien · {}"
         | "Link öffnen · {}"
-        | "Abrir link · {}";
+        | "Abrir link · {}"
+        | "링크 열기 · {}"
+        | "লিংক খুলুন · {}";
     bar_open_host: "Open {}"
         | "فتح {}"
         | "Abrir {}"
         | "Ouvrir {}"
         | "{} öffnen"
-        | "Abrir {}";
+        | "Abrir {}"
+        | "{} 열기"
+        | "{} খুলুন";
     bar_write_to: "Write {}"
         | "مراسلة {}"
         | "Escribir a {}"
         | "Écrire à {}"
         | "An {} schreiben"
-        | "Escrever para {}";
+        | "Escrever para {}"
+        | "{}에 메일 쓰기"
+        | "{}-কে লিখুন";
     pill_failed: "That didn't work"
         | "لم تنجح العملية"
         | "No funcionó"
         | "Cela n’a pas fonctionné"
         | "Das hat nicht geklappt"
-        | "Não funcionou";
+        | "Não funcionou"
+        | "실패했습니다"
+        | "কাজটি হলো না";
     pill_qr_copied: "QR text copied"
         | "تم نسخ نص رمز QR"
         | "Texto QR copiado"
         | "Texte QR copié"
         | "QR-Text kopiert"
-        | "Texto do QR copiado";
+        | "Texto do QR copiado"
+        | "QR 텍스트 복사됨"
+        | "QR লেখা কপি হয়েছে";
     pill_browser_short: "Couldn't open your browser"
         | "تعذّر فتح المتصفح"
         | "No se pudo abrir tu navegador"
         | "Impossible d’ouvrir le navigateur"
         | "Browser konnte nicht geöffnet werden"
-        | "Não foi possível abrir o navegador";
+        | "Não foi possível abrir o navegador"
+        | "브라우저를 열 수 없음"
+        | "ব্রাউজার খোলা যায়নি";
     pill_text_copied: "Text copied"
         | "تم نسخ النص"
         | "Texto copiado"
         | "Texte copié"
         | "Text kopiert"
-        | "Texto copiado";
+        | "Texto copiado"
+        | "텍스트 복사됨"
+        | "লেখা কপি হয়েছে";
     pill_no_text_copied: "No text copied"
         | "لم يُنسخ أي نص"
         | "No se copió texto"
         | "Aucun texte copié"
         | "Kein Text kopiert"
-        | "Sem texto copiado";
+        | "Sem texto copiado"
+        | "복사한 텍스트 없음"
+        | "কোনো লেখা কপি হয়নি";
     pre_explain: "Explain"
         | "اشرح"
         | "Explicar"
         | "Expliquer"
         | "Erklären"
-        | "Explicar";
+        | "Explicar"
+        | "설명"
+        | "ব্যাখ্যা";
     pre_summarize: "Summarize"
         | "لخّص"
         | "Resumir"
         | "Résumer"
         | "Zusammenfassen"
-        | "Resumir";
+        | "Resumir"
+        | "요약"
+        | "সারাংশ";
     pre_scam: "Is this a scam?"
         | "هل هذا احتيال؟"
         | "¿Es una estafa?"
         | "Est-ce une arnaque ?"
         | "Ist das Betrug?"
-        | "Isso é golpe?";
+        | "Isso é golpe?"
+        | "사기인가요?"
+        | "এটা কি প্রতারণা?";
     pre_fact: "Fact-check"
         | "تحقق من الحقائق"
         | "Verificar hechos"
         | "Vérifier les faits"
         | "Faktencheck"
-        | "Checar fatos";
+        | "Checar fatos"
+        | "사실 확인"
+        | "সত্যতা যাচাই";
     pre_solve: "Solve step by step"
         | "حلّ خطوة بخطوة"
         | "Resolver paso a paso"
         | "Résoudre étape par étape"
         | "Schritt für Schritt lösen"
-        | "Resolver passo a passo";
+        | "Resolver passo a passo"
+        | "단계별로 풀기"
+        | "ধাপে ধাপে সমাধান";
     // added in part 2b: the AI chat
     c_edit: "Edit"
         | "تعديل"
         | "Editar"
         | "Modifier"
         | "Bearbeiten"
-        | "Editar";
+        | "Editar"
+        | "편집"
+        | "সম্পাদনা";
     chat_new: "+ New"
         | "+ جديدة"
         | "+ Nuevo"
         | "+ Nouveau"
         | "+ Neu"
-        | "+ Novo";
+        | "+ Novo"
+        | "+ 새로"
+        | "+ নতুন";
     chat_new_tip: "New chat"
         | "محادثة جديدة"
         | "Nuevo chat"
         | "Nouveau chat"
         | "Neuer Chat"
-        | "Novo chat";
+        | "Novo chat"
+        | "새 채팅"
+        | "নতুন চ্যাট";
     chat_unpin: "Unpin chat"
         | "إلغاء تثبيت المحادثة"
         | "Desfijar chat"
         | "Détacher le chat"
         | "Chat lösen"
-        | "Desafixar chat";
+        | "Desafixar chat"
+        | "채팅 고정 해제"
+        | "চ্যাট আনপিন";
     chat_close: "Close chat"
         | "إغلاق المحادثة"
         | "Cerrar chat"
         | "Fermer le chat"
         | "Chat schließen"
-        | "Fechar chat";
+        | "Fechar chat"
+        | "채팅 닫기"
+        | "চ্যাট বন্ধ";
     chat_pin: "Pin chat"
         | "تثبيت المحادثة"
         | "Fijar chat"
         | "Épingler le chat"
         | "Chat anheften"
-        | "Fixar chat";
+        | "Fixar chat"
+        | "채팅 고정"
+        | "চ্যাট পিন";
     chat_ready: "Getting ready…"
         | "جارٍ التحضير…"
         | "Preparando…"
         | "Préparation…"
         | "Wird vorbereitet…"
-        | "Preparando…";
+        | "Preparando…"
+        | "준비 중…"
+        | "প্রস্তুত হচ্ছে…";
     chat_thought: "Thought for {} s"
         | "فكّر لمدة {} ث"
         | "Pensó durante {} s"
         | "Réfléchi pendant {} s"
         | "{} s nachgedacht"
-        | "Pensou por {} s";
+        | "Pensou por {} s"
+        | "{}초 동안 생각함"
+        | "{} সে. ভেবেছে";
     chat_opening: "Opening your browser…"
         | "جارٍ فتح المتصفح…"
         | "Abriendo tu navegador…"
         | "Ouverture du navigateur…"
         | "Browser wird geöffnet…"
-        | "Abrindo seu navegador…";
+        | "Abrindo seu navegador…"
+        | "브라우저 여는 중…"
+        | "ব্রাউজার খোলা হচ্ছে…";
     chat_regenerate: "Regenerate"
         | "إعادة التوليد"
         | "Regenerar"
         | "Régénérer"
         | "Neu generieren"
-        | "Gerar novamente";
+        | "Gerar novamente"
+        | "다시 생성"
+        | "আবার তৈরি";
     chat_lens: "Search the image with Lens"
         | "البحث عن الصورة عبر Lens"
         | "Buscar la imagen con Lens"
         | "Rechercher l’image avec Lens"
         | "Bild mit Lens suchen"
-        | "Pesquisar imagem no Lens";
+        | "Pesquisar imagem no Lens"
+        | "Lens로 이미지 검색"
+        | "Lens দিয়ে ছবি সার্চ";
     chat_stopped: "Stopped."
         | "أُوقف."
         | "Detenido."
         | "Arrêté."
         | "Gestoppt."
-        | "Interrompido.";
+        | "Interrompido."
+        | "중지됨."
+        | "থামানো হয়েছে।";
     chat_intro: "Circle anything on your screen or ask a question below."
         | "ارسم دائرة حول أي شيء في شاشتك أو اطرح سؤالًا أدناه."
         | "Rodea cualquier cosa en tu pantalla o haz una pregunta abajo."
         | "Entourez un élément à l’écran ou posez une question ci-dessous."
         | "Beliebigen Bereich einkreisen oder unten eine Frage stellen."
-        | "Circule algo na tela ou faça uma pergunta abaixo.";
+        | "Circule algo na tela ou faça uma pergunta abaixo."
+        | "화면의 무엇이든 동그라미를 치거나 아래에 질문하세요."
+        | "স্ক্রিনের কিছুতে গোল দাগ দিন বা নিচে প্রশ্ন করুন।";
     chat_region: "Selected screen region · {}"
         | "منطقة الشاشة المحددة · {}"
         | "Región seleccionada · {}"
         | "Zone d’écran sélectionnée · {}"
         | "Ausgewählter Bereich · {}"
-        | "Região da tela selecionada · {}";
+        | "Região da tela selecionada · {}"
+        | "선택한 화면 영역 · {}"
+        | "বাছা স্ক্রিন অংশ · {}";
     chat_no_shot: "Screenshot not kept"
         | "لم تُحفظ لقطة الشاشة"
         | "Captura no guardada"
         | "Capture non conservée"
         | "Bildschirmfoto nicht gespeichert"
-        | "Captura não mantida";
+        | "Captura não mantida"
+        | "스크린샷은 보관하지 않음"
+        | "স্ক্রিনশট রাখা হয়নি";
     chat_attached: "Screen selection attached"
         | "تم إرفاق تحديد الشاشة"
         | "Selección de pantalla adjunta"
         | "Sélection d’écran jointe"
         | "Bildschirmauswahl angehängt"
-        | "Seleção de tela anexada";
+        | "Seleção de tela anexada"
+        | "화면 선택 영역 첨부됨"
+        | "স্ক্রিনের বাছাই যুক্ত হয়েছে";
     chat_include: "Include screen"
         | "تضمين الشاشة"
         | "Incluir pantalla"
         | "Inclure l’écran"
         | "Bildschirm einbeziehen"
-        | "Incluir tela";
+        | "Incluir tela"
+        | "화면 포함"
+        | "স্ক্রিন যুক্ত করুন";
     chat_stop: "Stop"
         | "إيقاف"
         | "Detener"
         | "Arrêter"
         | "Stopp"
-        | "Parar";
+        | "Parar"
+        | "중지"
+        | "থামান";
     chat_jump: "Jump to latest"
         | "إلى الأحدث"
         | "Ir al final"
         | "Voir le dernier"
         | "Zum Neuesten"
-        | "Ir para a última";
+        | "Ir para a última"
+        | "최신으로 이동"
+        | "সর্বশেষে যান";
     chat_web_ask: "Let the AI search the web for recent facts? Only the search words go to DuckDuckGo and Wikipedia, never your screen."
         | "هل تسمح للذكاء الاصطناعي بالبحث في الويب عن أحدث المعلومات؟ تُرسل كلمات البحث فقط إلى DuckDuckGo وWikipedia، ولا تُرسل شاشتك أبدًا."
         | "¿Permitir que la IA busque datos recientes en la web? Solo se envían las palabras de búsqueda a DuckDuckGo y Wikipedia, nunca tu pantalla."
         | "Autoriser l’IA à rechercher sur le web ? Seuls les mots-clés vont à DuckDuckGo et Wikipedia, jamais votre écran."
         | "Darf die KI im Web nach aktuellen Fakten suchen? Nur Suchbegriffe gehen an DuckDuckGo und Wikipedia, nie der Bildschirm."
-        | "Permitir que a IA pesquise fatos recentes na web? Só os termos de pesquisa vão ao DuckDuckGo e à Wikipedia, nunca sua tela.";
+        | "Permitir que a IA pesquise fatos recentes na web? Só os termos de pesquisa vão ao DuckDuckGo e à Wikipedia, nunca sua tela."
+        | "AI가 최신 정보를 웹에서 검색하도록 할까요? 검색어만 DuckDuckGo와 Wikipedia에 보내며 화면은 보내지 않습니다."
+        | "সাম্প্রতিক তথ্যের জন্য AI-কে ওয়েবে খুঁজতে দেবেন? শুধু সার্চের শব্দ DuckDuckGo ও Wikipedia-তে যায়, স্ক্রিন কখনো নয়।";
     chat_web_on: "Search the web"
         | "ابحث في الويب"
         | "Buscar en la web"
         | "Rechercher sur le web"
         | "Im Web suchen"
-        | "Pesquisar na web";
+        | "Pesquisar na web"
+        | "웹 검색"
+        | "ওয়েবে সার্চ";
     chat_web_no: "Not now"
         | "ليس الآن"
         | "Ahora no"
         | "Pas maintenant"
         | "Nicht jetzt"
-        | "Agora não";
+        | "Agora não"
+        | "나중에"
+        | "এখন না";
     chat_web_off: "Web search is off in Settings. Turn it on to search for this?"
         | "البحث في الويب متوقف في الإعدادات. هل تريد تشغيله للبحث عن هذا؟"
         | "La búsqueda web está desactivada en Configuración. ¿Activarla para buscar esto?"
         | "La recherche web est désactivée dans Paramètres. L’activer pour cette recherche ?"
         | "Websuche ist in den Einstellungen aus. Zum Suchen einschalten?"
-        | "A pesquisa na web está desativada em Configurações. Ativar para pesquisar isso?";
+        | "A pesquisa na web está desativada em Configurações. Ativar para pesquisar isso?"
+        | "설정에서 웹 검색이 꺼져 있습니다. 켜고 검색할까요?"
+        | "সেটিংসে ওয়েব সার্চ বন্ধ। এটি খুঁজতে চালু করবেন?";
     chat_web_turn_on: "Turn on"
         | "تشغيل"
         | "Activar"
         | "Activer"
         | "Einschalten"
-        | "Ativar";
+        | "Ativar"
+        | "켜기"
+        | "চালু করুন";
     chat_web_down: "Web search isn't available right now, so this answer doesn't use it."
         | "البحث في الويب غير متاح الآن، لذا لا تعتمد هذه الإجابة عليه."
         | "La búsqueda web no está disponible ahora, así que esta respuesta no la usa."
         | "La recherche web est indisponible pour l’instant ; cette réponse ne l’utilise pas."
         | "Websuche ist gerade nicht verfügbar und wird für diese Antwort nicht genutzt."
-        | "A pesquisa na web está indisponível agora, então esta resposta não a utiliza.";
+        | "A pesquisa na web está indisponível agora, então esta resposta não a utiliza."
+        | "지금은 웹 검색을 사용할 수 없어 이 답변에는 반영되지 않았습니다."
+        | "ওয়েব সার্চ এখন নেই, তাই এই উত্তরে ব্যবহার হয়নি।";
     chat_sources: "Sources:"
         | "المصادر:"
         | "Fuentes:"
         | "Sources :"
         | "Quellen:"
-        | "Fontes:";
+        | "Fontes:"
+        | "출처:"
+        | "সূত্র:";
     chat_send: "Send"
         | "إرسال"
         | "Enviar"
         | "Envoyer"
         | "Senden"
-        | "Enviar";
+        | "Enviar"
+        | "보내기"
+        | "পাঠান";
     chat_back: "Back to the chat"
         | "العودة إلى المحادثة"
         | "Volver al chat"
         | "Retour au chat"
         | "Zurück zum Chat"
-        | "Voltar ao chat";
+        | "Voltar ao chat"
+        | "채팅으로 돌아가기"
+        | "চ্যাটে ফিরুন";
     chat_workspace: "Workspace"
         | "مساحة العمل"
         | "Espacio de trabajo"
         | "Espace de travail"
         | "Arbeitsbereich"
-        | "Espaço de trabalho";
+        | "Espaço de trabalho"
+        | "작업 공간"
+        | "ওয়ার্কস্পেস";
     chat_tab_settings: "Settings"
         | "الإعدادات"
         | "Configuración"
         | "Paramètres"
         | "Einstellungen"
-        | "Configurações";
+        | "Configurações"
+        | "설정"
+        | "সেটিংস";
     chat_search: "Search chats…"
         | "ابحث في المحادثات…"
         | "Buscar chats…"
         | "Rechercher des chats…"
         | "Chats durchsuchen…"
-        | "Pesquisar chats…";
+        | "Pesquisar chats…"
+        | "채팅 검색…"
+        | "চ্যাট খুঁজুন…";
     chat_hist_off: "Chat history is off (Settings, Ask AI). Nothing is saved."
         | "سجل المحادثات متوقف (الإعدادات، صفحة «اسأل الذكاء الاصطناعي»). لا يُحفظ شيء."
         | "Historial de chat inactivo (Configuración, Preguntar a la IA). No se guarda nada."
         | "Historique désactivé (Paramètres, Demander à l’IA). Rien n’est enregistré."
         | "Chat-Verlauf ist aus (Einstellungen, KI fragen). Nichts wird gespeichert."
-        | "Histórico de chats desativado (Configurações, Perguntar à IA). Nada é salvo.";
+        | "Histórico de chats desativado (Configurações, Perguntar à IA). Nada é salvo."
+        | "채팅 기록이 꺼져 있습니다(설정, AI에게 묻기). 아무것도 저장하지 않습니다."
+        | "চ্যাট হিস্ট্রি বন্ধ (সেটিংস, AI-কে জিজ্ঞাসা)। কিছু সেভ হয় না।";
     chat_none: "No saved chats yet."
         | "لا توجد محادثات محفوظة بعد."
         | "Sin chats guardados aún."
         | "Aucun chat enregistré."
         | "Keine gespeicherten Chats."
-        | "Nenhum chat salvo ainda.";
+        | "Nenhum chat salvo ainda."
+        | "저장한 채팅이 아직 없습니다."
+        | "এখনো কোনো চ্যাট সেভ নেই।";
     chat_no_match: "No matching conversations"
         | "لا توجد محادثات مطابقة"
         | "Sin conversaciones coincidentes"
         | "Aucune conversation correspondante"
         | "Keine passenden Chats"
-        | "Nenhuma conversa correspondente";
+        | "Nenhuma conversa correspondente"
+        | "일치하는 대화 없음"
+        | "মিল থাকা কোনো কথোপকথন নেই";
     chat_clear: "Clear all"
         | "مسح الكل"
         | "Borrar todo"
         | "Tout effacer"
         | "Alle leeren"
-        | "Limpar tudo";
+        | "Limpar tudo"
+        | "모두 지우기"
+        | "সব মুছুন";
     chat_local: "Local on this PC"
         | "محلي على هذا الجهاز"
         | "Local en este PC"
         | "Local sur ce PC"
         | "Lokal auf diesem PC"
-        | "Local neste PC";
+        | "Local neste PC"
+        | "이 PC에만 저장"
+        | "এই PC-তেই থাকে";
     chat_classifier: "This looks like a safety classifier: it rates messages instead of answering them. Pick a chat model."
         | "يبدو أن هذا مصنّف أمان: يقيّم الرسائل بدل أن يجيب عنها. اختر نموذج محادثة."
         | "Parece un clasificador de seguridad: evalúa mensajes en vez de responderlos. Elige un modelo de chat."
         | "Ceci semble être un classifieur de sécurité : il note les messages au lieu de répondre. Choisissez un modèle de chat."
         | "Das scheint ein Sicherheitsklassifizierer zu sein, der Nachrichten nur bewertet. Ein Chat-Modell wählen."
-        | "Isso parece um classificador de segurança: ele avalia mensagens em vez de responder. Escolha um modelo de chat.";
+        | "Isso parece um classificador de segurança: ele avalia mensagens em vez de responder. Escolha um modelo de chat."
+        | "메시지에 답하지 않고 평가만 하는 안전 분류기로 보입니다. 채팅 모델을 고르세요."
+        | "এটি নিরাপত্তা ক্লাসিফায়ার বলে মনে হচ্ছে: উত্তর না দিয়ে বার্তার মান বিচার করে। চ্যাট মডেল বাছুন।";
     chat_open_ai: "Open AI & model settings →"
         | "فتح إعدادات الذكاء الاصطناعي والنموذج ←"
         | "Abrir configuración de IA y modelo →"
         | "Paramètres IA et modèles →"
         | "KI- & Modelleinstellungen öffnen →"
-        | "Abrir configurações de IA e modelo →";
+        | "Abrir configurações de IA e modelo →"
+        | "AI 및 모델 설정 열기 →"
+        | "AI ও মডেল সেটিংস খুলুন →";
     chat_ph_first: "Message OpenCircle AI…"
         | "اكتب رسالة إلى ذكاء OpenCircle…"
         | "Escribe a OpenCircle AI…"
         | "Écrire à OpenCircle AI…"
         | "Nachricht an OpenCircle AI…"
-        | "Mensagem para OpenCircle AI…";
+        | "Mensagem para OpenCircle AI…"
+        | "OpenCircle AI에게 메시지…"
+        | "OpenCircle AI-কে বার্তা…";
     chat_ph_follow: "Ask a follow-up…"
         | "اطرح سؤال متابعة…"
         | "Haz otra pregunta…"
         | "Question de suivi…"
         | "Nachfrage stellen…"
-        | "Faça outra pergunta…";
+        | "Faça outra pergunta…"
+        | "이어서 질문하세요…"
+        | "আরও প্রশ্ন করুন…";
     chat_just: "Just now"
         | "الآن"
         | "Ahora mismo"
         | "À l’instant"
         | "Gerade eben"
-        | "Agora mesmo";
+        | "Agora mesmo"
+        | "방금"
+        | "এইমাত্র";
     chat_min_ago: "{}m ago"
         | "قبل {} د"
         | "Hace {} min"
         | "il y a {} min"
         | "vor {} Min."
-        | "há {} min";
+        | "há {} min"
+        | "{}분 전"
+        | "{} মি. আগে";
     chat_hour_ago: "{}h ago"
         | "قبل {} س"
         | "Hace {} h"
         | "il y a {} h"
         | "vor {} Std."
-        | "há {} h";
+        | "há {} h"
+        | "{}시간 전"
+        | "{} ঘ. আগে";
     chat_yesterday: "Yesterday"
         | "أمس"
         | "Ayer"
         | "Hier"
         | "Gestern"
-        | "Ontem";
+        | "Ontem"
+        | "어제"
+        | "গতকাল";
     chat_opened: "Opened in your browser."
         | "فُتح في المتصفح."
         | "Abierto en tu navegador."
         | "Ouvert dans votre navigateur."
         | "Im Browser geöffnet."
-        | "Aberto no seu navegador.";
+        | "Aberto no seu navegador."
+        | "브라우저에서 열었습니다."
+        | "আপনার ব্রাউজারে খোলা হয়েছে।";
     chat_opened_short: "Opened in your browser"
         | "فُتح في المتصفح"
         | "Abierto en tu navegador"
         | "Ouvert dans votre navigateur"
         | "Im Browser geöffnet"
-        | "Aberto no seu navegador";
+        | "Aberto no seu navegador"
+        | "브라우저에서 열림"
+        | "ব্রাউজারে খোলা হয়েছে";
     chat_opened_sel: "Opened in your browser with your selection"
         | "فُتح في المتصفح مع تحديدك"
         | "Abierto en tu navegador con tu selección"
         | "Ouvert dans votre navigateur avec votre sélection"
         | "Mit Auswahl im Browser geöffnet"
-        | "Aberto no seu navegador com sua seleção";
+        | "Aberto no seu navegador com sua seleção"
+        | "선택 영역과 함께 브라우저에서 열었습니다"
+        | "আপনার বাছাইসহ ব্রাউজারে খোলা হয়েছে";
     chat_copied_dot: "Copied."
         | "تم النسخ."
         | "Copiado."
         | "Copié."
         | "Kopiert."
-        | "Copiado.";
+        | "Copiado."
+        | "복사됨."
+        | "কপি হয়েছে।";
     chat_browser_name: "Browser (Google AI Mode)"
         | "المتصفح (Google AI Mode)"
         | "Navegador (Google AI Mode)"
         | "Navigateur (Google AI Mode)"
         | "Browser (Google AI Mode)"
-        | "Navegador (Google AI Mode)";
+        | "Navegador (Google AI Mode)"
+        | "브라우저(Google AI Mode)"
+        | "ব্রাউজার (Google AI Mode)";
     // the error cards (headline, fix) - the provider's own message stays as received
     err_unset: "AI isn't set up yet"
         | "لم يُعدّ الذكاء الاصطناعي بعد"
         | "IA sin configurar aún"
         | "IA non configurée"
         | "KI nicht eingerichtet"
-        | "IA ainda não configurada";
+        | "IA ainda não configurada"
+        | "AI가 아직 설정되지 않음"
+        | "AI এখনো সেটআপ হয়নি";
     err_auth: "The API key was rejected"
         | "رُفض مفتاح API"
         | "Se rechazó la clave de API"
         | "La clé API a été refusée"
         | "API-Schlüssel wurde abgelehnt"
-        | "A chave de API foi recusada";
+        | "A chave de API foi recusada"
+        | "API 키가 거부되었습니다"
+        | "API কী প্রত্যাখ্যাত হয়েছে";
     err_limit: "Too many requests, wait a moment"
         | "طلبات كثيرة جدًا، انتظر قليلًا"
         | "Demasiadas solicitudes, espera un momento"
         | "Trop de requêtes, patientez un instant"
         | "Zu viele Anfragen, kurz warten"
-        | "Muitas solicitações, aguarde um instante";
+        | "Muitas solicitações, aguarde um instante"
+        | "요청이 너무 많습니다. 잠시 기다리세요"
+        | "অনেক বেশি অনুরোধ, একটু অপেক্ষা করুন";
     err_busy: "{} is busy right now"
         | "{} مشغول الآن"
         | "{} está ocupado ahora"
         | "{} est occupé pour l’instant"
         | "{} ist gerade ausgelastet"
-        | "{} está ocupado agora";
+        | "{} está ocupado agora"
+        | "{}이(가) 지금 바쁩니다"
+        | "{} এখন ব্যস্ত";
     err_the_provider: "The AI provider"
         | "مزوّد الذكاء الاصطناعي"
         | "El proveedor de IA"
         | "Le fournisseur d’IA"
         | "Der KI-Anbieter"
-        | "O provedor de IA";
+        | "O provedor de IA"
+        | "AI 제공업체"
+        | "AI প্রোভাইডার";
     err_no_model: "This model isn't available"
         | "هذا النموذج غير متاح"
         | "Este modelo no está disponible"
         | "Ce modèle n’est pas disponible"
         | "Dieses Modell ist nicht verfügbar"
-        | "Este modelo não está disponível";
+        | "Este modelo não está disponível"
+        | "이 모델은 사용할 수 없습니다"
+        | "এই মডেল পাওয়া যাচ্ছে না";
     err_turned_down: "{} turned the request down"
         | "رفض {} الطلب"
         | "{} rechazó la solicitud"
         | "{} a refusé la requête"
         | "{} hat die Anfrage abgelehnt"
-        | "{} recusou a solicitação";
+        | "{} recusou a solicitação"
+        | "{}이(가) 요청을 거절했습니다"
+        | "{} অনুরোধটি ফিরিয়ে দিয়েছে";
     err_blocked: "The answer was blocked"
         | "حُجبت الإجابة"
         | "La respuesta fue bloqueada"
         | "La réponse a été bloquée"
         | "Die Antwort wurde blockiert"
-        | "A resposta foi bloqueada";
+        | "A resposta foi bloqueada"
+        | "답변이 차단되었습니다"
+        | "উত্তরটি আটকানো হয়েছে";
     err_no_conn: "No connection"
         | "لا يوجد اتصال"
         | "Sin conexión"
         | "Aucune connexion"
         | "Keine Verbindung"
-        | "Sem conexão";
+        | "Sem conexão"
+        | "연결 없음"
+        | "সংযোগ নেই";
     err_dropped: "The connection dropped"
         | "انقطع الاتصال"
         | "Se perdió la conexión"
         | "La connexion a été interrompue"
         | "Verbindung unterbrochen"
-        | "A conexão caiu";
+        | "A conexão caiu"
+        | "연결이 끊겼습니다"
+        | "সংযোগ কেটে গেছে";
     err_unreadable: "{} sent an answer OpenCircle can't read"
         | "أرسل {} إجابة لا يستطيع OpenCircle قراءتها"
         | "{} envió una respuesta que OpenCircle no puede leer"
         | "{} a envoyé une réponse illisible par OpenCircle"
         | "{} hat eine unlesbare Antwort gesendet"
-        | "{} enviou resposta ilegível para o OpenCircle";
+        | "{} enviou resposta ilegível para o OpenCircle"
+        | "{}의 답변을 OpenCircle이 읽을 수 없습니다"
+        | "{} যে উত্তর পাঠিয়েছে OpenCircle তা পড়তে পারে না";
     err_empty: "{} sent an empty answer"
         | "أرسل {} إجابة فارغة"
         | "{} envió una respuesta vacía"
         | "{} a envoyé une réponse vide"
         | "{} sendete eine leere Antwort"
-        | "{} enviou uma resposta vazia";
+        | "{} enviou uma resposta vazia"
+        | "{}에서 빈 답변을 보냈습니다"
+        | "{} খালি উত্তর পাঠিয়েছে";
     err_empty_detail: "The model's reply had no text. Try again, or choose another model."
         | "لم يكن في رد النموذج أي نص. أعد المحاولة أو اختر نموذجا آخر."
         | "La respuesta del modelo no tenía texto. Inténtalo de nuevo o elige otro modelo."
         | "La réponse du modèle ne contient aucun texte. Réessayez ou choisissez un autre modèle."
         | "Die Antwort des Modells enthielt keinen Text. Erneut versuchen oder ein anderes Modell wählen."
-        | "A resposta do modelo não tinha texto. Tente novamente ou escolha outro modelo.";
+        | "A resposta do modelo não tinha texto. Tente novamente ou escolha outro modelo."
+        | "모델의 답변에 텍스트가 없습니다. 다시 시도하거나 다른 모델을 고르세요."
+        | "মডেলের উত্তরে কোনো লেখা নেই। আবার চেষ্টা করুন, বা অন্য মডেল বাছুন।";
     err_local: "Local translation failed"
         | "فشلت الترجمة على الجهاز"
         | "Error en la traducción local"
         | "Échec de la traduction locale"
         | "Lokale Übersetzung fehlgeschlagen"
-        | "Falha na tradução local";
+        | "Falha na tradução local"
+        | "로컬 번역 실패"
+        | "লোকাল অনুবাদ ব্যর্থ";
     err_already: "Already in {}"
         | "النص باللغة {} بالفعل"
         | "Ya está en {}"
         | "Déjà en {}"
         | "Bereits auf {}"
-        | "Já está em {}";
+        | "Já está em {}"
+        | "이미 {}입니다"
+        | "আগে থেকেই {} ভাষায়";
     tp_same: "The text is already in {}. Pick another language to translate into."
         | "النص باللغة {} بالفعل. اختر لغة أخرى للترجمة إليها."
         | "El texto ya está en {}. Elige otro idioma de destino."
         | "Le texte est déjà en {}. Choisissez une autre langue cible."
         | "Der Text ist bereits auf {}. Eine andere Zielsprache wählen."
-        | "O texto já está em {}. Escolha outro idioma de destino.";
+        | "O texto já está em {}. Escolha outro idioma de destino."
+        | "텍스트가 이미 {}입니다. 번역할 다른 언어를 고르세요."
+        | "লেখাটি আগে থেকেই {} ভাষায়। অনুবাদের জন্য অন্য ভাষা বাছুন।";
     tp_no_model: "There is no local model into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
         | "لا يوجد بعد نموذج محلي للترجمة إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
         | "Aún no hay modelo local para este idioma: {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
         | "Pas encore de modèle local vers cette langue : {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
         | "Noch kein lokales Modell für diese Zielsprache: {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
-        | "Ainda não há modelo local para este idioma: {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
+        | "Ainda não há modelo local para este idioma: {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora."
+        | "아직 {}(으)로 번역하는 로컬 모델이 없습니다(향후 업데이트 예정). 지금 번역하려면 설정 > 번역에서 AI 엔진을 선택하고 설정 > AI에게 묻기에서 설정하세요."
+        | "{} ভাষায় অনুবাদের লোকাল মডেল এখনো নেই (পরের আপডেটে আসবে)। এখনই অনুবাদ করতে সেটিংস > অনুবাদে ইঞ্জিন হিসেবে AI বাছুন (এবং সেটিংস > AI-কে জিজ্ঞাসা থেকে সেটআপ করুন)।";
     tp_no_model_from: "There is no local model from {} into {} yet (coming in a future update). Choose AI as the engine in Settings > Translate (and set it up in Settings > Ask AI) to translate it now."
         | "لا يوجد بعد نموذج محلي للترجمة من {} إلى {} (سيأتي في تحديث قادم). لترجمة النص الآن اختر الذكاء الاصطناعي محرّكًا في الإعدادات > الترجمة (وأعدّه في الإعدادات > اسأل الذكاء الاصطناعي)."
         | "Aún no hay modelo local de {} a {} (llegará en una actualización). Elige IA como motor en Configuración > Traducir (y configúrala en Configuración > Preguntar a la IA) para traducirlo ahora."
         | "Pas encore de modèle local pour la paire {} → {} (prévu dans une mise à jour). Pour traduire maintenant, choisissez l’IA comme moteur dans Paramètres > Traduire (et configurez-la dans Paramètres > Demander à l’IA)."
         | "Noch kein lokales Modell für das Sprachpaar {} → {} (folgt in einem Update). Zum Übersetzen jetzt unter Einstellungen > Übersetzen die KI wählen (und unter Einstellungen > KI fragen einrichten)."
-        | "Ainda não há modelo local de {} para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora.";
+        | "Ainda não há modelo local de {} para {} (virá em uma atualização). Escolha a IA como mecanismo em Configurações > Traduzir (e configure-a em Configurações > Perguntar à IA) para traduzir agora."
+        | "아직 {}에서 {}(으)로 번역하는 로컬 모델이 없습니다(향후 업데이트 예정). 지금 번역하려면 설정 > 번역에서 AI 엔진을 선택하고 설정 > AI에게 묻기에서 설정하세요."
+        | "{} থেকে {} ভাষায় লোকাল মডেল এখনো নেই (পরের আপডেটে আসবে)। এখনই অনুবাদ করতে সেটিংস > অনুবাদে ইঞ্জিন হিসেবে AI বাছুন (এবং সেটিংস > AI-কে জিজ্ঞাসা থেকে সেটআপ করুন)।";
     tp_not_downloaded: "{} → {} local translation isn't downloaded yet. Translate once with {} to download it, or set up AI in Settings > Ask AI."
         | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة بالضغط على {} لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
         | "El modelo local {} → {} aún no se ha descargado. Traduce una vez con {} para descargarlo o configura la IA en Configuración > Preguntar a la IA."
         | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois avec {} pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
         | "Das lokale Modell {} → {} ist noch nicht heruntergeladen. Zum Herunterladen einmal mit {} übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
-        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez com {} para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
+        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez com {} para baixá-lo ou configure a IA em Configurações > Perguntar à IA."
+        | "{} → {} 로컬 번역이 아직 다운로드되지 않았습니다. {}(으)로 한 번 번역해 다운로드하거나 설정 > AI에게 묻기에서 AI를 설정하세요."
+        | "{} → {} লোকাল অনুবাদ এখনো ডাউনলোড হয়নি। ডাউনলোড করতে {} দিয়ে একবার অনুবাদ করুন, বা সেটিংস > AI-কে জিজ্ঞাসা থেকে AI সেটআপ করুন।";
     tp_not_downloaded_nokey: "{} → {} local translation isn't downloaded yet. Translate once to download it, or set up AI in Settings > Ask AI."
         | "لم يُنزَّل بعد نموذج الترجمة المحلي من {} إلى {}. ترجم مرة واحدة لتنزيله، أو أعدّ الذكاء الاصطناعي في الإعدادات > اسأل الذكاء الاصطناعي."
         | "El modelo local {} → {} aún no se ha descargado. Traduce una vez para descargarlo o configura la IA en Configuración > Preguntar a la IA."
         | "Le modèle local {} → {} n’est pas encore téléchargé. Traduisez une fois pour le télécharger, ou configurez l’IA dans Paramètres > Demander à l’IA."
         | "Das lokale Modell {} → {} ist noch nicht heruntergeladen. Zum Herunterladen einmal übersetzen oder die KI unter Einstellungen > KI fragen einrichten."
-        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez para baixá-lo ou configure a IA em Configurações > Perguntar à IA.";
+        | "O modelo local {} → {} ainda não foi baixado. Traduza uma vez para baixá-lo ou configure a IA em Configurações > Perguntar à IA."
+        | "{} → {} 로컬 번역이 아직 다운로드되지 않았습니다. 한 번 번역해 다운로드하거나 설정 > AI에게 묻기에서 AI를 설정하세요."
+        | "{} → {} লোকাল অনুবাদ এখনো ডাউনলোড হয়নি। ডাউনলোড করতে একবার অনুবাদ করুন, বা সেটিংস > AI-কে জিজ্ঞাসা থেকে AI সেটআপ করুন।";
     tp_read_failed: "Couldn't read the text"
         | "تعذّرت قراءة النص"
         | "No se pudo leer el texto"
         | "Impossible de lire le texte"
         | "Der Text konnte nicht gelesen werden"
-        | "Não foi possível ler o texto";
+        | "Não foi possível ler o texto"
+        | "텍스트를 읽지 못했습니다"
+        | "লেখা পড়া যায়নি";
     err_browser: "Couldn't open your browser"
         | "تعذّر فتح المتصفح"
         | "No se pudo abrir tu navegador"
         | "Impossible d’ouvrir le navigateur"
         | "Browser konnte nicht geöffnet werden"
-        | "Não foi possível abrir o navegador";
+        | "Não foi possível abrir o navegador"
+        | "브라우저를 열 수 없습니다"
+        | "ব্রাউজার খোলা যায়নি";
     err_declined: "The model declined to answer this request."
         | "رفض النموذج الإجابة عن هذا الطلب."
         | "El modelo rechazó responder esta solicitud."
         | "Le modèle a refusé de répondre à cette requête."
         | "Das Modell hat diese Anfrage abgelehnt."
-        | "O modelo recusou responder a esta solicitação.";
+        | "O modelo recusou responder a esta solicitação."
+        | "모델이 이 요청에 답하기를 거절했습니다."
+        | "মডেল এই অনুরোধের উত্তর দিতে রাজি হয়নি।";
     fix_model: "Choose another model"
         | "اختر نموذجًا آخر"
         | "Elegir otro modelo"
         | "Choisir un autre modèle"
         | "Anderes Modell wählen"
-        | "Escolher outro modelo";
+        | "Escolher outro modelo"
+        | "다른 모델 선택"
+        | "অন্য মডেল বাছুন";
     fix_key: "Check the key"
         | "تحقق من المفتاح"
         | "Revisar la clave"
         | "Vérifier la clé"
         | "Schlüssel prüfen"
-        | "Verificar a chave";
+        | "Verificar a chave"
+        | "키 확인"
+        | "কী দেখুন";
     fix_settings: "Open settings"
         | "فتح الإعدادات"
         | "Abrir configuración"
         | "Ouvrir Paramètres"
         | "Einstellungen öffnen"
-        | "Abrir configurações";
+        | "Abrir configurações"
+        | "설정 열기"
+        | "সেটিংস খুলুন";
     fix_retry: "Retry"
         | "إعادة المحاولة"
         | "Reintentar"
         | "Réessayer"
         | "Erneut versuchen"
-        | "Tentar novamente";
+        | "Tentar novamente"
+        | "다시 시도"
+        | "আবার চেষ্টা";
     err_details: "Show details"
         | "إظهار التفاصيل"
         | "Mostrar detalles"
         | "Afficher les détails"
         | "Details anzeigen"
-        | "Mostrar detalhes";
+        | "Mostrar detalhes"
+        | "자세히 보기"
+        | "বিস্তারিত দেখুন";
     err_hide: "Hide details"
         | "إخفاء التفاصيل"
         | "Ocultar detalles"
         | "Masquer les détails"
         | "Details ausblenden"
-        | "Ocultar detalhes";
+        | "Ocultar detalhes"
+        | "자세히 숨기기"
+        | "বিস্তারিত লুকান";
     chat_del: "Del"
         | "حذف"
         | "Elim."
         | "Suppr"
         | "Löschen"
-        | "Excluir";
+        | "Excluir"
+        | "삭제"
+        | "ডিলিট";
     chat_load_failed: "Couldn't open that chat"
         | "تعذّر فتح هذه المحادثة"
         | "No se pudo abrir ese chat"
         | "Impossible d’ouvrir ce chat"
         | "Chat konnte nicht geöffnet werden"
-        | "Não foi possível abrir esse chat";
+        | "Não foi possível abrir esse chat"
+        | "채팅을 열지 못했습니다"
+        | "চ্যাটটি খোলা যায়নি";
     // added in part 2b: Snip (tool and group names, toolbar, panels, More, Steps, long capture, ruler, colour picker, freeze hints)
     tl_select: "Select"
         | "تحديد"
         | "Seleccionar"
         | "Sélectionner"
         | "Auswählen"
-        | "Selecionar";
+        | "Selecionar"
+        | "선택"
+        | "বাছাই";
     tl_crop: "Crop"
         | "اقتصاص"
         | "Recortar"
         | "Recadrer"
         | "Zuschneiden"
-        | "Recortar";
+        | "Recortar"
+        | "자르기"
+        | "ক্রপ";
     tl_rect: "Rectangle"
         | "مستطيل"
         | "Rectángulo"
         | "Rectangle"
         | "Rechteck"
-        | "Retângulo";
+        | "Retângulo"
+        | "사각형"
+        | "আয়তক্ষেত্র";
     tl_ellipse: "Ellipse"
         | "شكل بيضاوي"
         | "Elipse"
         | "Ellipse"
         | "Ellipse"
-        | "Elipse";
+        | "Elipse"
+        | "타원"
+        | "উপবৃত্ত";
     tl_line: "Line"
         | "خط"
         | "Línea"
         | "Ligne"
         | "Linie"
-        | "Linha";
+        | "Linha"
+        | "선"
+        | "রেখা";
     tl_arrow: "Arrow"
         | "سهم"
         | "Flecha"
         | "Flèche"
         | "Pfeil"
-        | "Seta";
+        | "Seta"
+        | "화살표"
+        | "তীর";
     tl_arrow_label: "Arrow with a label"
         | "سهم بتسمية"
         | "Flecha con etiqueta"
         | "Flèche avec étiquette"
         | "Pfeil mit Beschriftung"
-        | "Seta com rótulo";
+        | "Seta com rótulo"
+        | "라벨 화살표"
+        | "লেবেলসহ তীর";
     tl_pen: "Pen"
         | "قلم"
         | "Lápiz"
         | "Stylo"
         | "Stift"
-        | "Caneta";
+        | "Caneta"
+        | "펜"
+        | "পেন";
     tl_highlighter: "Highlighter"
         | "قلم تمييز"
         | "Resaltador"
         | "Surligneur"
         | "Textmarker"
-        | "Marca-texto";
+        | "Marca-texto"
+        | "형광펜"
+        | "হাইলাইটার";
     tl_text: "Text"
         | "نص"
         | "Texto"
         | "Texte"
         | "Text"
-        | "Texto";
+        | "Texto"
+        | "텍스트"
+        | "লেখা";
     tl_label: "Text on a background"
         | "نص على خلفية"
         | "Texto con fondo"
         | "Texte sur fond"
         | "Text auf Hintergrund"
-        | "Texto com fundo";
+        | "Texto com fundo"
+        | "배경 있는 텍스트"
+        | "পটভূমিসহ লেখা";
     tl_callout: "Callout"
         | "فقاعة"
         | "Globo de texto"
         | "Légende"
         | "Sprechblase"
-        | "Balão";
+        | "Balão"
+        | "말풍선"
+        | "কলআউট";
     tl_step: "Numbered steps"
         | "خطوات مرقمة"
         | "Pasos numerados"
         | "Étapes numérotées"
         | "Nummerierte Schritte"
-        | "Etapas numeradas";
+        | "Etapas numeradas"
+        | "번호 단계"
+        | "নম্বর ধাপ";
     tl_pointer: "Pointer"
         | "مؤشر"
         | "Puntero"
         | "Pointeur"
         | "Zeiger"
-        | "Ponteiro";
+        | "Ponteiro"
+        | "포인터"
+        | "পয়েন্টার";
     tl_blur: "Blur"
         | "تمويه"
         | "Desenfocar"
         | "Flouter"
         | "Weichzeichnen"
-        | "Desfocar";
+        | "Desfocar"
+        | "흐리게"
+        | "ব্লার";
     tl_redact: "Redact"
         | "حجب"
         | "Censurar"
         | "Masquer"
         | "Schwärzen"
-        | "Ocultar";
+        | "Ocultar"
+        | "가리기"
+        | "ঢাকুন";
     tl_spotlight: "Spotlight"
         | "تسليط الضوء"
         | "Foco"
         | "Projecteur"
         | "Hervorheben"
-        | "Destaque";
+        | "Destaque"
+        | "스포트라이트"
+        | "স্পটলাইট";
     tl_magnify: "Magnify"
         | "تكبير"
         | "Lupa"
         | "Loupe"
         | "Lupe"
-        | "Lupa";
+        | "Lupa"
+        | "확대"
+        | "বিবর্ধন";
     sn_mag_circle: "Circle"
         | "دائرة"
         | "Círculo"
         | "Cercle"
         | "Kreis"
-        | "Círculo";
+        | "Círculo"
+        | "원"
+        | "বৃত্ত";
     sn_mag_square: "Rounded square"
         | "مربع مستدير"
         | "Cuadrado redondeado"
         | "Carré arrondi"
         | "Abgerundetes Quadrat"
-        | "Quadrado arredondado";
+        | "Quadrado arredondado"
+        | "둥근 사각형"
+        | "গোল কোণার বর্গ";
     grp_shapes: "Shapes"
         | "الأشكال"
         | "Formas"
         | "Formes"
         | "Formen"
-        | "Formas";
+        | "Formas"
+        | "도형"
+        | "আকৃতি";
     grp_draw: "Draw"
         | "الرسم"
         | "Dibujar"
         | "Dessiner"
         | "Zeichnen"
-        | "Desenhar";
+        | "Desenhar"
+        | "그리기"
+        | "আঁকা";
     grp_hide: "Hide"
         | "الإخفاء"
         | "Ocultar"
         | "Masquer"
         | "Verbergen"
-        | "Ocultar";
+        | "Ocultar"
+        | "숨기기"
+        | "লুকান";
     sn_move: "Move toolbar"
         | "تحريك شريط الأدوات"
         | "Mover barra"
         | "Déplacer la barre"
         | "Symbolleiste verschieben"
-        | "Mover barra";
+        | "Mover barra"
+        | "도구 모음 이동"
+        | "টুলবার সরান";
     sn_drag_out: "Drag the picture into any app"
         | "اسحب الصورة إلى أي تطبيق"
         | "Arrastra la imagen a cualquier app"
         | "Glisser l’image vers une app"
         | "Bild in eine beliebige App ziehen"
-        | "Arraste a imagem para qualquer app";
+        | "Arraste a imagem para qualquer app"
+        | "사진을 원하는 앱으로 끌어다 놓으세요"
+        | "ছবি টেনে যেকোনো অ্যাপে নিন";
     sn_colour: "Colour"
         | "اللون"
         | "Color"
         | "Couleur"
         | "Farbe"
-        | "Cor";
+        | "Cor"
+        | "색"
+        | "রং";
     sn_undo: "Undo"
         | "تراجع"
         | "Deshacer"
         | "Annuler"
         | "Rückgängig"
-        | "Desfazer";
+        | "Desfazer"
+        | "실행 취소"
+        | "আনডু";
     rec_discarded: "Recording discarded"
         | "تم تجاهل التسجيل"
         | "Grabación descartada"
         | "Enregistrement supprimé"
         | "Aufnahme verworfen"
-        | "Gravação descartada";
+        | "Gravação descartada"
+        | "녹화를 버렸습니다"
+        | "রেকর্ডিং বাদ দেওয়া হয়েছে";
     rec_cleared: "Recordings removed: {}"
         | "أُزيلت التسجيلات: {}"
         | "Grabaciones eliminadas: {}"
         | "Enregistrements supprimés : {}"
         | "Entfernte Aufnahmen: {}"
-        | "Gravações removidas: {}";
+        | "Gravações removidas: {}"
+        | "삭제한 녹화: {}"
+        | "সরানো রেকর্ডিং: {}";
     sn_closed: "Snip closed"
         | "أُغلقت اللقطة"
         | "Snip cerrado"
         | "Snip fermé"
         | "Snip geschlossen"
-        | "Snip fechado";
+        | "Snip fechado"
+        | "Snip 닫힘"
+        | "Snip বন্ধ হয়েছে";
     sn_redo: "Redo"
         | "إعادة"
         | "Rehacer"
         | "Rétablir"
         | "Wiederholen"
-        | "Refazer";
+        | "Refazer"
+        | "다시 실행"
+        | "রিডু";
     sn_more: "More"
         | "المزيد"
         | "Más"
         | "Plus"
         | "Mehr"
-        | "Mais";
+        | "Mais"
+        | "더 보기"
+        | "আরও";
     sn_size: "Size"
         | "الحجم"
         | "Tamaño"
         | "Taille"
         | "Größe"
-        | "Tamanho";
+        | "Tamanho"
+        | "크기"
+        | "আকার";
     sn_font_size: "Font size"
         | "حجم الخط"
         | "Tamaño de fuente"
         | "Taille de police"
         | "Schriftgröße"
-        | "Tamanho da fonte";
+        | "Tamanho da fonte"
+        | "글자 크기"
+        | "ফন্টের আকার";
     sn_outline: "Outline"
         | "الإطار"
         | "Contorno"
         | "Contour"
         | "Kontur"
-        | "Contorno";
+        | "Contorno"
+        | "윤곽선"
+        | "আউটলাইন";
     sn_fill: "Fill"
         | "التعبئة"
         | "Relleno"
         | "Remplissage"
         | "Füllung"
-        | "Preenchimento";
+        | "Preenchimento"
+        | "채우기"
+        | "ভরাট";
     sn_label: "Label"
         | "تسمية"
         | "Etiqueta"
         | "Étiquette"
         | "Beschriftung"
-        | "Rótulo";
+        | "Rótulo"
+        | "라벨"
+        | "লেবেল";
     sn_sans: "Sans"
         | "سانس"
         | "Sans"
         | "Sans"
         | "Sans"
-        | "Sans";
+        | "Sans"
+        | "산세리프"
+        | "সান্স";
     sn_serif: "Serif"
         | "سيريف"
         | "Serif"
         | "Serif"
         | "Serif"
-        | "Serif";
+        | "Serif"
+        | "세리프"
+        | "সেরিফ";
     sn_mono: "Mono"
         | "أحادي"
         | "Mono"
         | "Mono"
         | "Mono"
-        | "Mono";
+        | "Mono"
+        | "고정폭"
+        | "মনো";
     sn_none: "None"
         | "بلا"
         | "Ninguno"
         | "Aucun"
         | "Keine"
-        | "Nenhum";
+        | "Nenhum"
+        | "없음"
+        | "নেই";
     sn_back_outline: "Outline"
         | "إطار"
         | "Contorno"
         | "Contour"
         | "Kontur"
-        | "Contorno";
+        | "Contorno"
+        | "윤곽선"
+        | "আউটলাইন";
     sn_box: "Box"
         | "مربع"
         | "Caja"
         | "Cadre"
         | "Kasten"
-        | "Caixa";
+        | "Caixa"
+        | "상자"
+        | "বক্স";
     sn_bold: "Bold"
         | "عريض"
         | "Negrita"
         | "Gras"
         | "Fett"
-        | "Negrito";
+        | "Negrito"
+        | "굵게"
+        | "বোল্ড";
     sn_pointer: "Pointer"
         | "مؤشر"
         | "Puntero"
         | "Pointeur"
         | "Zeiger"
-        | "Ponteiro";
+        | "Ponteiro"
+        | "포인터"
+        | "পয়েন্টার";
     sn_legend: "Legend"
         | "وسيلة الإيضاح"
         | "Leyenda"
         | "Légende"
         | "Legende"
-        | "Legenda";
+        | "Legenda"
+        | "범례"
+        | "লেজেন্ড";
     sn_auto: "Auto"
         | "تلقائي"
         | "Auto"
         | "Auto"
         | "Auto"
-        | "Auto";
+        | "Auto"
+        | "자동"
+        | "অটো";
     sn_brush: "Brush"
         | "الفرشاة"
         | "Pincel"
         | "Pinceau"
         | "Pinsel"
-        | "Pincel";
+        | "Pincel"
+        | "브러시"
+        | "ব্রাশ";
     sn_light: "Light"
         | "خفيف"
         | "Suave"
         | "Léger"
         | "Leicht"
-        | "Leve";
+        | "Leve"
+        | "약하게"
+        | "হালকা";
     sn_medium: "Medium"
         | "متوسط"
         | "Medio"
         | "Moyen"
         | "Mittel"
-        | "Médio";
+        | "Médio"
+        | "보통"
+        | "মাঝারি";
     sn_strong: "Strong"
         | "قوي"
         | "Fuerte"
         | "Fort"
         | "Stark"
-        | "Forte";
+        | "Forte"
+        | "강하게"
+        | "কড়া";
     sn_style_soft: "Soft"
         | "ناعم"
         | "Suave"
         | "Doux"
         | "Weich"
-        | "Suave";
+        | "Suave"
+        | "부드럽게"
+        | "কোমল";
     sn_style_frost: "Frost"
         | "صقيع"
         | "Escarcha"
         | "Givre"
         | "Frost"
-        | "Fosco";
+        | "Fosco"
+        | "서리"
+        | "ফ্রস্ট";
     sn_style_pixelate: "Pixelate"
         | "تبكسل"
         | "Pixelar"
         | "Pixelliser"
         | "Verpixeln"
-        | "Pixelar";
+        | "Pixelar"
+        | "모자이크"
+        | "পিক্সেল";
     sn_style_blur: "Blur (look only)"
         | "تمويه (للمظهر فقط)"
         | "Desenfocar (visual)"
         | "Flouter (visuel seul)"
         | "Weichzeichnen (nur Optik)"
-        | "Desfocar (só visual)";
+        | "Desfocar (só visual)"
+        | "블러(보기용)"
+        | "ব্লার (শুধু দেখতে)";
     sn_style_frosted: "Frosted"
         | "زجاجي"
         | "Esmerilado"
         | "Givré"
         | "Milchglas"
-        | "Jateado";
+        | "Jateado"
+        | "반투명 유리"
+        | "ঘষা কাচ";
     sn_style_progressive: "Progressive"
         | "متدرّج"
         | "Progresivo"
         | "Progressif"
         | "Progressiv"
-        | "Progressivo";
+        | "Progressivo"
+        | "점진적"
+        | "ক্রমিক";
     sn_looks_note: "For looks, not for secrets"
         | "للمظهر فقط، وليس للأسرار"
         | "Solo estético, no para secretos"
         | "Visuel uniquement, pas sécurisé"
         | "Nur Optik, nicht für Vertrauliches"
-        | "Apenas visual, não para segredos";
+        | "Apenas visual, não para segredos"
+        | "보기용일 뿐, 비밀 가림용 아님"
+        | "সাজের জন্য, গোপন লুকাতে নয়";
     sn_hide_shape: "Hide this shape"
         | "إخفاء هذا الشكل"
         | "Ocultar esta forma"
         | "Masquer cette forme"
         | "Diese Form ausblenden"
-        | "Ocultar esta forma";
+        | "Ocultar esta forma"
+        | "이 도형 숨기기"
+        | "এই আকৃতি লুকান";
     sn_hide_outline: "Its outline"
         | "حدّه"
         | "Su contorno"
         | "Son contour"
         | "Ihre Kontur"
-        | "Seu contorno";
+        | "Seu contorno"
+        | "윤곽선만"
+        | "এর আউটলাইন";
     sn_line_help: "Line help"
         | "مساعدة السطر"
         | "Guía de línea"
         | "Aide à la ligne"
         | "Linienhilfe"
-        | "Guia de linha";
+        | "Guia de linha"
+        | "선 맞춤"
+        | "লাইন সহায়তা";
     sn_uses_colour: "Uses the colour"
         | "يستخدم اللون"
         | "Usa el color"
         | "Utilise la couleur"
         | "Nutzt die Farbe"
-        | "Usa a cor";
+        | "Usa a cor"
+        | "선택한 색 사용"
+        | "রংটি ব্যবহার করে";
     sn_steps_of: "{} of {} steps"
         | "{} من {} خطوات"
         | "{} de {} pasos"
         | "{} sur {} étapes"
         | "{} von {} Schritten"
-        | "{} de {} etapas";
+        | "{} de {} etapas"
+        | "{}/{}단계"
+        | "{} / {} ধাপ";
     sn_update_step: "Update step"
         | "حدّث الخطوة"
         | "Actualizar paso"
         | "Mettre à jour"
         | "Schritt aktualisieren"
-        | "Atualizar etapa";
+        | "Atualizar etapa"
+        | "단계 갱신"
+        | "ধাপ আপডেট";
     sn_update_tip: "Update the step"
         | "حدّث الخطوة"
         | "Actualizar el paso"
         | "Mettre à jour l’étape"
         | "Schritt aktualisieren"
-        | "Atualizar a etapa";
+        | "Atualizar a etapa"
+        | "단계 갱신"
+        | "ধাপটি আপডেট করুন";
     sn_add_step: "Add step"
         | "أضف الخطوة"
         | "Añadir paso"
         | "Ajouter l’étape"
         | "Schritt hinzufügen"
-        | "Adicionar etapa";
+        | "Adicionar etapa"
+        | "단계 추가"
+        | "ধাপ যোগ";
     sn_add_tip: "Add as the next step"
         | "أضف كخطوة تالية"
         | "Añadir como siguiente paso"
         | "Ajouter comme étape suivante"
         | "Als nächsten Schritt hinzufügen"
-        | "Adicionar como próxima etapa";
+        | "Adicionar como próxima etapa"
+        | "다음 단계로 추가"
+        | "পরের ধাপ হিসেবে যোগ করুন";
     sn_steps_full: "Steps full"
         | "الخطوات ممتلئة"
         | "Pasos llenos"
         | "Étapes pleines"
         | "Schritte voll"
-        | "Etapas cheias";
+        | "Etapas cheias"
+        | "단계 가득 참"
+        | "ধাপ পূর্ণ";
     sn_steps_full_tip: "Steps full (12 of 12) · Copy all or clear to add more"
         | "الخطوات ممتلئة (12 من 12) · انسخ الكل أو امسح لإضافة المزيد"
         | "Pasos llenos (12 de 12) · Copia todo o borra para añadir más"
         | "Étapes pleines (12 sur 12) · Tout copier ou effacer pour ajouter"
         | "Schritte voll (12 von 12) · Alle kopieren oder leeren"
-        | "Etapas cheias (12 de 12) · Copie tudo ou limpe para adicionar mais";
+        | "Etapas cheias (12 de 12) · Copie tudo ou limpe para adicionar mais"
+        | "단계가 가득 찼습니다(12/12) · 더 추가하려면 모두 복사하거나 지우세요"
+        | "ধাপ পূর্ণ (12-এর 12) · আরও যোগ করতে সব কপি করুন বা মুছুন";
     sn_long_capture: "Long capture"
         | "لقطة طويلة"
         | "Captura larga"
         | "Capture longue"
         | "Lange Erfassung"
-        | "Captura longa";
+        | "Captura longa"
+        | "긴 캡처"
+        | "লম্বা ক্যাপচার";
     sn_add_to_steps: "Add to steps"
         | "أضف إلى الخطوات"
         | "Añadir a Pasos"
         | "Ajouter aux étapes"
         | "Zu Schritten hinzufügen"
-        | "Adicionar às etapas";
+        | "Adicionar às etapas"
+        | "단계에 추가"
+        | "ধাপে যোগ করুন";
     tl_eraser: "Eraser"
         | "ممحاة"
         | "Borrador"
         | "Gomme"
         | "Radierer"
-        | "Borracha";
+        | "Borracha"
+        | "지우개"
+        | "ইরেজার";
     sn_whole_drawing: "Whole drawing"
         | "الرسم كاملًا"
         | "Todo el dibujo"
         | "Tout le dessin"
         | "Ganze Zeichnung"
-        | "Desenho inteiro";
+        | "Desenho inteiro"
+        | "그림 전체"
+        | "পুরো আঁকা";
     tray_studio: "OpenCircle Studio"
         | "استوديو OpenCircle"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
         | "OpenCircle Studio"
         | "OpenCircle Studio"
         | "OpenCircle Studio"
@@ -6136,501 +8170,669 @@ strings! {
         | "OpenCircle Studio"
         | "OpenCircle Studio"
         | "OpenCircle Studio"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
         | "OpenCircle Studio";
     st_empty_title: "No picture open"
         | "لا توجد صورة مفتوحة"
         | "Sin imagen abierta"
         | "Aucune image ouverte"
         | "Kein Bild geöffnet"
-        | "Nenhuma imagem aberta";
+        | "Nenhuma imagem aberta"
+        | "열린 사진 없음"
+        | "কোনো ছবি খোলা নেই";
     st_empty_hint: "Drop a picture here, open one or paste one."
         | "أفلت صورة هنا، أو افتح صورة أو الصقها."
         | "Suelta una imagen aquí, abre una o pégala."
         | "Déposez, ouvrez ou collez une image ici."
         | "Bild hierher ziehen, öffnen oder einfügen."
-        | "Solte uma imagem aqui, abra ou cole uma.";
+        | "Solte uma imagem aqui, abra ou cole uma."
+        | "사진을 여기에 놓거나, 열거나, 붙여 넣으세요."
+        | "এখানে ছবি ছাড়ুন, খুলুন বা পেস্ট করুন।";
     st_empty_steps_hint: "Your steps are on the right. Click one to open it."
         | "خطواتك في اللوحة الجانبية. اضغط على خطوة لفتحها."
         | "Tus pasos están a la derecha. Haz clic en uno para abrirlo."
         | "Vos étapes sont à droite. Cliquez sur l’une d’elles pour l’ouvrir."
         | "Die Schritte sind rechts. Zum Öffnen anklicken."
-        | "Suas etapas ficam à direita. Clique em uma para abrir.";
+        | "Suas etapas ficam à direita. Clique em uma para abrir."
+        | "단계는 오른쪽에 있습니다. 클릭해 여세요."
+        | "আপনার ধাপগুলো ডানে আছে। খুলতে একটিতে ক্লিক করুন।";
     st_open: "Open…"
         | "فتح…"
         | "Abrir…"
         | "Ouvrir…"
         | "Öffnen…"
-        | "Abrir…";
+        | "Abrir…"
+        | "열기…"
+        | "খুলুন…";
     st_paste: "Paste"
         | "لصق"
         | "Pegar"
         | "Coller"
         | "Einfügen"
-        | "Colar";
+        | "Colar"
+        | "붙여넣기"
+        | "পেস্ট";
     st_size: "Size"
         | "الحجم"
         | "Tamaño"
         | "Taille"
         | "Größe"
-        | "Tamanho";
+        | "Tamanho"
+        | "크기"
+        | "আকার";
     st_edit_text: "Edit text"
         | "تحرير النص"
         | "Editar texto"
         | "Modifier le texte"
         | "Text bearbeiten"
-        | "Editar texto";
+        | "Editar texto"
+        | "텍스트 수정"
+        | "লেখা সম্পাদনা";
     st_select_text: "Select text"
         | "تحديد النص"
         | "Seleccionar texto"
         | "Sélectionner du texte"
         | "Text auswählen"
-        | "Selecionar texto";
+        | "Selecionar texto"
+        | "텍스트 선택"
+        | "লেখা বাছাই";
     st_edit_pick: "Pick a line on the picture"
         | "اختر سطرًا على الصورة"
         | "Elige una línea en la imagen"
         | "Choisissez une ligne sur l’image"
         | "Zeile im Bild auswählen"
-        | "Escolha uma linha na imagem";
+        | "Escolha uma linha na imagem"
+        | "사진에서 줄을 고르세요"
+        | "ছবির একটি লাইন বাছুন";
     st_edit_reading: "Finding the lines…"
         | "جارٍ البحث عن الأسطر…"
         | "Buscando líneas…"
         | "Recherche des lignes…"
         | "Zeilen werden gesucht…"
-        | "Encontrando linhas…";
+        | "Encontrando linhas…"
+        | "줄을 찾는 중…"
+        | "লাইন খোঁজা হচ্ছে…";
     st_edit_type: "Type the new text"
         | "اكتب النص الجديد"
         | "Escribe el nuevo texto"
         | "Tapez le nouveau texte"
         | "Neuen Text eingeben"
-        | "Digite o novo texto";
+        | "Digite o novo texto"
+        | "새 텍스트를 입력하세요"
+        | "নতুন লেখা টাইপ করুন";
     st_edit_done: "Done"
         | "تم"
         | "Listo"
         | "Terminé"
         | "Fertig"
-        | "Concluído";
+        | "Concluído"
+        | "완료"
+        | "হয়েছে";
     st_edit_failed: "This line can't be redrawn cleanly here"
         | "تعذّر إعادة رسم هذا السطر بشكل نظيف هنا"
         | "No se puede redibujar esta línea con claridad aquí"
         | "Impossible de redessiner cette ligne proprement"
         | "Diese Zeile lässt sich hier nicht sauber neu zeichnen"
-        | "Esta linha não pode ser redesenhada com nitidez aqui";
+        | "Esta linha não pode ser redesenhada com nitidez aqui"
+        | "이 줄은 여기서 깔끔하게 다시 그릴 수 없습니다"
+        | "এই লাইনটি এখানে পরিষ্কারভাবে আবার আঁকা যাচ্ছে না";
     st_cut_out: "Cut out"
         | "إزالة الخلفية"
         | "Recortar fondo"
         | "Détourer"
         | "Freistellen"
-        | "Recortar fundo";
+        | "Recortar fundo"
+        | "누끼 따기"
+        | "কাট আউট";
     st_cut_before: "Before"
         | "قبل"
         | "Antes"
         | "Avant"
         | "Vorher"
-        | "Antes";
+        | "Antes"
+        | "전"
+        | "আগে";
     st_cut_after: "After"
         | "بعد"
         | "Después"
         | "Après"
         | "Nachher"
-        | "Depois";
+        | "Depois"
+        | "후"
+        | "পরে";
     st_cut_note: "On this PC · Ctrl+Z brings the background back"
         | "على هذا الجهاز · Ctrl+Z يعيد الخلفية"
         | "En este PC · Ctrl+Z restaura el fondo"
         | "Sur ce PC · Ctrl+Z restaure l’arrière-plan"
         | "Auf diesem PC · Ctrl+Z holt den Hintergrund zurück"
-        | "Neste PC · Ctrl+Z restaura o fundo";
+        | "Neste PC · Ctrl+Z restaura o fundo"
+        | "이 PC에서 처리 · Ctrl+Z로 배경을 되돌립니다"
+        | "এই PC-তে · Ctrl+Z দিলে পটভূমি ফিরে আসে";
     st_cut_failed: "Couldn't cut out this picture"
         | "تعذّرت إزالة الخلفية من هذه الصورة"
         | "No se pudo recortar fondo de esta imagen"
         | "Impossible de détourer cette image"
         | "Bild konnte nicht freigestellt werden"
-        | "Falha ao recortar fundo desta imagem";
+        | "Falha ao recortar fundo desta imagem"
+        | "이 사진의 배경을 제거하지 못했습니다"
+        | "ছবিটি কাট আউট করা যায়নি";
     st_cut_nothing: "No background to remove here"
         | "لا توجد خلفية لإزالتها هنا"
         | "No hay fondo que quitar aquí"
         | "Aucun arrière-plan à retirer ici"
         | "Kein Hintergrund zum Entfernen vorhanden"
-        | "Nenhum fundo para remover aqui";
+        | "Nenhum fundo para remover aqui"
+        | "제거할 배경이 없습니다"
+        | "সরানোর মতো পটভূমি নেই";
     st_read_failed: "Couldn't read the text in this picture"
         | "تعذّرت قراءة النص في هذه الصورة"
         | "No se pudo leer el texto de esta imagen"
         | "Impossible de lire le texte de cette image"
         | "Text im Bild konnte nicht erkannt werden"
-        | "Não foi possível ler o texto desta imagem";
+        | "Não foi possível ler o texto desta imagem"
+        | "이 사진의 텍스트를 읽지 못했습니다"
+        | "ছবির লেখা পড়া যায়নি";
     st_zoom_in: "Zoom in"
         | "تكبير"
         | "Acercar"
         | "Zoom avant"
         | "Vergrößern"
-        | "Ampliar";
+        | "Ampliar"
+        | "확대"
+        | "বড় করুন";
     st_zoom_out: "Zoom out"
         | "تصغير"
         | "Alejar"
         | "Zoom arrière"
         | "Verkleinern"
-        | "Reduzir";
+        | "Reduzir"
+        | "축소"
+        | "ছোট করুন";
     st_fit: "Fit"
         | "ملاءمة"
         | "Ajustar"
         | "Ajuster"
         | "Einpassen"
-        | "Ajustar";
+        | "Ajustar"
+        | "맞춤"
+        | "ফিট";
     st_ask_hint: "Your drawings are not saved yet."
         | "رسوماتك لم تُحفظ بعد."
         | "Tus dibujos aún no están guardados."
         | "Vos dessins ne sont pas enregistrés."
         | "Zeichnungen sind noch nicht gespeichert."
-        | "Seus desenhos ainda não foram salvos.";
+        | "Seus desenhos ainda não foram salvos."
+        | "그린 내용이 아직 저장되지 않았습니다."
+        | "আপনার আঁকা এখনো সেভ হয়নি।";
     st_ask_close: "Save the changes to this picture?"
         | "هل تحفظ التغييرات على هذه الصورة؟"
         | "¿Guardar los cambios en esta imagen?"
         | "Enregistrer les modifications de cette image ?"
         | "Änderungen an diesem Bild speichern?"
-        | "Salvar as alterações desta imagem?";
+        | "Salvar as alterações desta imagem?"
+        | "이 사진의 변경 사항을 저장할까요?"
+        | "ছবির পরিবর্তন সেভ করবেন?";
     st_dont_save: "Don't save"
         | "لا تحفظ"
         | "No guardar"
         | "Ne pas enregistrer"
         | "Nicht speichern"
-        | "Não salvar";
+        | "Não salvar"
+        | "저장 안 함"
+        | "সেভ করবেন না";
     st_unreadable: "Couldn't open this picture"
         | "تعذّر فتح هذه الصورة"
         | "No se pudo abrir esta imagen"
         | "Impossible d’ouvrir cette image"
         | "Bild konnte nicht geöffnet werden"
-        | "Não foi possível abrir esta imagem";
+        | "Não foi possível abrir esta imagem"
+        | "이 사진을 열지 못했습니다"
+        | "ছবিটি খোলা যায়নি";
     st_no_picture: "The clipboard has no picture"
         | "لا توجد صورة في الحافظة"
         | "Sin imagen en el portapapeles"
         | "Aucune image dans le presse-papiers"
         | "Kein Bild in der Zwischenablage"
-        | "Não há imagem na área de transferência";
+        | "Não há imagem na área de transferência"
+        | "클립보드에 사진이 없습니다"
+        | "ক্লিপবোর্ডে কোনো ছবি নেই";
     st_open_title: "Open a picture"
         | "افتح صورة"
         | "Abrir una imagen"
         | "Ouvrir une image"
         | "Bild öffnen"
-        | "Abrir imagem";
+        | "Abrir imagem"
+        | "사진 열기"
+        | "ছবি খুলুন";
     st_pictures: "Pictures"
         | "الصور"
         | "Imágenes"
         | "Images"
         | "Bilder"
-        | "Imagens";
+        | "Imagens"
+        | "사진"
+        | "ছবি";
     st_steps: "Steps"
         | "الخطوات"
         | "Pasos"
         | "Étapes"
         | "Schritte"
-        | "Etapas";
+        | "Etapas"
+        | "단계"
+        | "ধাপ";
     st_step: "Step"
         | "الخطوة"
         | "Paso"
         | "Étape"
         | "Schritt"
-        | "Etapa";
+        | "Etapa"
+        | "단계"
+        | "ধাপ";
     st_steps_none: "No steps yet. In Snip, More > Add to steps puts a capture here."
         | "لا توجد خطوات بعد. في لقطة الشاشة، «المزيد» > «أضف إلى الخطوات» يضع اللقطة هنا."
         | "Aún no hay pasos. En Snip, Más > Añadir a Pasos coloca una captura aquí."
         | "Aucune étape. Dans Snip, Plus > Ajouter aux étapes ajoute une capture ici."
         | "Noch keine Schritte. In Snip fügt Mehr > Zu Schritten hinzufügen eine Erfassung hinzu."
-        | "Nenhuma etapa ainda. No Snip, Mais > Adicionar às etapas coloca uma captura aqui.";
+        | "Nenhuma etapa ainda. No Snip, Mais > Adicionar às etapas coloca uma captura aqui."
+        | "아직 단계가 없습니다. Snip에서 더 보기 > 단계에 추가를 누르면 여기에 캡처가 들어옵니다."
+        | "এখনো কোনো ধাপ নেই। Snip-এ আরও > ধাপে যোগ করুন দিলে ক্যাপচার এখানে আসে।";
     st_step_tip: "Open on the canvas · drag to reorder"
         | "افتحها على اللوحة · اسحب لتغيير الترتيب"
         | "Abrir en el lienzo · arrastra para reordenar"
         | "Ouvrir sur la toile · glisser pour réorganiser"
         | "Auf Fläche öffnen · Ziehen zum Sortieren"
-        | "Abrir na tela · arraste para reordenar";
+        | "Abrir na tela · arraste para reordenar"
+        | "캔버스에서 열기 · 끌어서 순서 변경"
+        | "ক্যানভাসে খুলুন · টেনে ক্রম বদলান";
     st_steps_hint: "Click opens a step. Drag to reorder."
         | "انقر لفتح الخطوة. اسحب لإعادة الترتيب."
         | "Clic abre un paso. Arrastra para reordenar."
         | "Clic : ouvrir. Glisser : réorganiser."
         | "Klick öffnet Schritt. Ziehen ordnet neu."
-        | "Clique abre a etapa. Arraste para reordenar.";
+        | "Clique abre a etapa. Arraste para reordenar."
+        | "클릭하면 단계가 열립니다. 끌어서 순서를 바꾸세요."
+        | "ক্লিকে ধাপ খোলে। টেনে ক্রম বদলান।";
     st_export: "Export"
         | "تصدير"
         | "Exportar"
         | "Exporter"
         | "Exportieren"
-        | "Exportar";
+        | "Exportar"
+        | "내보내기"
+        | "এক্সপোর্ট";
     st_export_back: "Back to the steps"
         | "العودة إلى الخطوات"
         | "Volver a Pasos"
         | "Retour aux étapes"
         | "Zurück zu den Schritten"
-        | "Voltar às etapas";
+        | "Voltar às etapas"
+        | "단계로 돌아가기"
+        | "ধাপে ফিরুন";
     st_export_go: "Export…"
         | "تصدير…"
         | "Exportar…"
         | "Exporter…"
         | "Exportieren…"
-        | "Exportar…";
+        | "Exportar…"
+        | "내보내기…"
+        | "এক্সপোর্ট…";
     st_export_md: "Markdown (.md + images)"
         | "Markdown (.md مع الصور)"
         | "Markdown (.md + imágenes)"
         | "Markdown (.md + images)"
         | "Markdown (.md + Bilder)"
-        | "Markdown (.md + imagens)";
+        | "Markdown (.md + imagens)"
+        | "Markdown(.md + 이미지)"
+        | "Markdown (.md + ছবি)";
     st_export_html: "HTML page"
         | "صفحة HTML"
         | "Página HTML"
         | "Page HTML"
         | "HTML-Seite"
-        | "Página HTML";
+        | "Página HTML"
+        | "HTML 페이지"
+        | "HTML পেজ";
     st_export_images: "Images folder"
         | "مجلد صور"
         | "Carpeta de imágenes"
         | "Dossier d’images"
         | "Bilderordner"
-        | "Pasta de imagens";
+        | "Pasta de imagens"
+        | "이미지 폴더"
+        | "ছবির ফোল্ডার";
     st_export_walkthrough: "Walkthrough: GIF, MP4, WebM…"
         | "شرح متحرك: GIF وMP4 وWebM…"
         | "Guía visual: GIF, MP4, WebM…"
         | "Guide animé : GIF, MP4, WebM…"
         | "Ablauf: GIF, MP4, WebM…"
-        | "Guia animado: GIF, MP4, WebM…";
+        | "Guia animado: GIF, MP4, WebM…"
+        | "따라하기: GIF, MP4, WebM…"
+        | "ওয়াকথ্রু: GIF, MP4, WebM…";
     st_walk_where: "Export the walkthrough"
         | "تصدير الشرح المتحرك"
         | "Exportar la guía visual"
         | "Exporter le guide animé"
         | "Ablauf exportieren"
-        | "Exportar guia animado";
+        | "Exportar guia animado"
+        | "따라하기 내보내기"
+        | "ওয়াকথ্রু এক্সপোর্ট";
     st_walk_cap: "A video is 4096 px on its long edge at most."
         | "الفيديو بطول 4096 بكسل على أطول ضلع كحد أقصى."
         | "Un video tiene como máximo 4096 px en su lado largo."
         | "Une vidéo fait 4096 px max sur le grand côté."
         | "Ein Video ist an der langen Kante höchstens 4096 px groß."
-        | "O vídeo tem no máximo 4096 px no lado maior.";
+        | "O vídeo tem no máximo 4096 px no lado maior."
+        | "동영상의 긴 변은 최대 4096 px입니다."
+        | "ভিডিওর লম্বা দিক সর্বোচ্চ 4096 px।";
     st_export_pic: "Picture"
         | "الصورة"
         | "Imagen"
         | "Image"
         | "Bild"
-        | "Imagem";
+        | "Imagem"
+        | "사진"
+        | "ছবি";
     st_export_walk: "Walkthrough"
         | "شرح متحرك"
         | "Guía visual"
         | "Guide animé"
         | "Ablauf"
-        | "Guia animado";
+        | "Guia animado"
+        | "따라하기"
+        | "ওয়াকথ্রু";
     st_walk_format: "Format"
         | "الصيغة"
         | "Formato"
         | "Format"
         | "Format"
-        | "Formato";
+        | "Formato"
+        | "형식"
+        | "ফরম্যাট";
     st_walk_busy: "Encoding {} of {}…"
         | "جارٍ الترميز {} من {}…"
         | "Codificando {} de {}…"
         | "Encodage {} sur {}…"
         | "Kodiere {} von {}…"
-        | "Codificando {} de {}…";
+        | "Codificando {} de {}…"
+        | "{}/{} 인코딩 중…"
+        | "{} / {} এনকোড হচ্ছে…";
     st_pdf_note: "PDF: one page the picture's size"
         | "PDF: صفحة واحدة بحجم الصورة"
         | "PDF: una página del tamaño de la imagen"
         | "PDF : une page à la taille de l’image"
         | "PDF: eine Seite in Bildgröße"
-        | "PDF: uma página no tamanho da imagem";
+        | "PDF: uma página no tamanho da imagem"
+        | "PDF: 사진 크기의 한 페이지"
+        | "PDF: ছবির মাপের এক পেজ";
     st_lossless: "Lossless"
         | "بلا فقد"
         | "Sin pérdida"
         | "Sans perte"
         | "Verlustfrei"
-        | "Sem perdas";
+        | "Sem perdas"
+        | "무손실"
+        | "লসলেস";
     st_walk_from: "From"
         | "من"
         | "Desde"
         | "Source"
         | "Aus"
-        | "De";
+        | "De"
+        | "원본"
+        | "উৎস";
     st_walk_steps: "Steps"
         | "الخطوات"
         | "Pasos"
         | "Étapes"
         | "Schritte"
-        | "Etapas";
+        | "Etapas"
+        | "단계"
+        | "ধাপ";
     st_walk_edits: "Edits of this picture"
         | "تعديلات هذه الصورة"
         | "Ediciones de esta imagen"
         | "Modifications de cette image"
         | "Bearbeitungen dieses Bildes"
-        | "Edições desta imagem";
+        | "Edições desta imagem"
+        | "이 사진의 편집"
+        | "এই ছবির সম্পাদনা";
     st_walk_frame: "Frame time"
         | "مدة الإطار"
         | "Duración por cuadro"
         | "Durée par image"
         | "Bilddauer"
-        | "Tempo por quadro";
+        | "Tempo por quadro"
+        | "프레임 시간"
+        | "ফ্রেমের সময়";
     st_walk_s: "s"
         | "ث"
         | "s"
         | "s"
         | "s"
-        | "s";
+        | "s"
+        | "초"
+        | "সে.";
     st_walk_number: "Number the frames"
         | "ترقيم الإطارات"
         | "Numerar cuadros"
         | "Numéroter les images"
         | "Frames nummerieren"
-        | "Numerar quadros";
+        | "Numerar quadros"
+        | "프레임에 번호 매기기"
+        | "ফ্রেমে নম্বর দিন";
     st_walk_loop: "Loop"
         | "تكرار"
         | "Bucle"
         | "En boucle"
         | "Endlosschleife"
-        | "Repetir";
+        | "Repetir"
+        | "반복"
+        | "লুপ";
     st_walk_frames: "Frames"
         | "الإطارات"
         | "Cuadros"
         | "Images"
         | "Frames"
-        | "Quadros";
+        | "Quadros"
+        | "프레임"
+        | "ফ্রেম";
     st_walk_about: "about"
         | "نحو"
         | "aprox."
         | "environ"
         | "ca."
-        | "cerca de";
+        | "cerca de"
+        | "약"
+        | "প্রায়";
     st_walk_note: "Draws each step as a frame; not a screen recording."
         | "يرسم كل خطوة كإطار؛ ليس تسجيلًا للشاشة."
         | "Dibuja cada paso como un cuadro; no es una grabación de pantalla."
         | "Chaque étape devient une image ; pas une capture vidéo."
         | "Zeichnet jeden Schritt als Frame; keine Bildschirmaufnahme."
-        | "Desenha cada etapa como um quadro; não é gravação de tela.";
+        | "Desenha cada etapa como um quadro; não é gravação de tela."
+        | "각 단계를 한 프레임으로 그립니다. 화면 녹화가 아닙니다."
+        | "প্রতিটি ধাপ একটি ফ্রেম হয়; এটি স্ক্রিন রেকর্ডিং নয়।";
     st_walk_pc: "Made on this PC; nothing is uploaded."
         | "يُصنع على هذا الجهاز، ولا يُرفع شيء."
         | "Hecho en este PC; no se sube nada."
         | "Créé sur ce PC ; rien n’est envoyé."
         | "Auf diesem PC erstellt; nichts wird hochgeladen."
-        | "Feito neste PC; nada é enviado.";
+        | "Feito neste PC; nada é enviado."
+        | "이 PC에서 만들며 업로드하지 않습니다."
+        | "এই PC-তেই তৈরি; কিছু আপলোড হয় না।";
     st_export_where: "Export the picture"
         | "تصدير الصورة"
         | "Exportar la imagen"
         | "Exporter l’image"
         | "Bild exportieren"
-        | "Exportar imagem";
+        | "Exportar imagem"
+        | "사진 내보내기"
+        | "ছবি এক্সপোর্ট";
     st_export_folder: "Choose a folder for the steps"
         | "اختر مجلدًا للخطوات"
         | "Elige una carpeta para los pasos"
         | "Choisir un dossier pour les étapes"
         | "Ordner für Schritte wählen"
-        | "Escolha uma pasta para as etapas";
+        | "Escolha uma pasta para as etapas"
+        | "단계를 저장할 폴더 선택"
+        | "ধাপগুলোর জন্য ফোল্ডার বাছুন";
     st_quality: "Quality"
         | "الجودة"
         | "Calidad"
         | "Qualité"
         | "Qualität"
-        | "Qualidade";
+        | "Qualidade"
+        | "품질"
+        | "মান";
     st_original: "Original"
         | "الأصلي"
         | "Original"
         | "Original"
         | "Original"
-        | "Original";
+        | "Original"
+        | "원본"
+        | "আসল";
     st_exported_card: "Exported · {}"
         | "تم التصدير · {}"
         | "Exportado · {}"
         | "Exporté · {}"
         | "Exportiert · {}"
-        | "Exportado · {}";
+        | "Exportado · {}"
+        | "내보냄 · {}"
+        | "এক্সপোর্ট হয়েছে · {}";
     st_card_open: "Open"
         | "فتح"
         | "Abrir"
         | "Ouvrir"
         | "Öffnen"
-        | "Abrir";
+        | "Abrir"
+        | "열기"
+        | "খুলুন";
     st_show_folder: "Show in folder"
         | "إظهار في المجلد"
         | "Mostrar en carpeta"
         | "Voir dans le dossier"
         | "Im Ordner anzeigen"
-        | "Mostrar na pasta";
+        | "Mostrar na pasta"
+        | "폴더에서 보기"
+        | "ফোল্ডারে দেখান";
     st_export_webp_big: "WebP can't hold a picture over 16,384 px on a side. Pick a smaller size, or another format."
         | "لا يتّسع WebP لصورة يتجاوز ضلعها 16384 بكسل. اختر حجمًا أصغر أو صيغة أخرى."
         | "WebP no admite imágenes de más de 16,384 px por lado. Elige un tamaño menor u otro formato."
         | "WebP ne dépasse pas 16 384 px par côté. Choisissez une taille inférieure ou un autre format."
         | "WebP unterstützt maximal 16.384 px pro Seite. Kleinere Größe oder anderes Format wählen."
-        | "WebP não suporta imagem acima de 16.384 px por lado. Escolha um tamanho menor ou outro formato.";
+        | "WebP não suporta imagem acima de 16.384 px por lado. Escolha um tamanho menor ou outro formato."
+        | "WebP는 한 변이 16,384 px를 넘는 사진을 담을 수 없습니다. 더 작은 크기나 다른 형식을 고르세요."
+        | "WebP কোনো দিকে 16,384 px-এর বেশি ছবি রাখতে পারে না। ছোট আকার বা অন্য ফরম্যাট বাছুন।";
     st_export_pdf_wide: "A PDF page can't be wider than 19,200 px. Pick a smaller size."
         | "لا يمكن أن يتجاوز عرض صفحة PDF 19200 بكسل. اختر حجمًا أصغر."
         | "Una página PDF no puede superar 19,200 px de ancho. Elige un tamaño menor."
         | "Une page PDF ne dépasse pas 19 200 px de large. Choisissez une taille inférieure."
         | "Eine PDF-Seite darf höchstens 19.200 px breit sein. Kleinere Größe wählen."
-        | "Uma página PDF não pode exceder 19.200 px de largura. Escolha um tamanho menor.";
+        | "Uma página PDF não pode exceder 19.200 px de largura. Escolha um tamanho menor."
+        | "PDF 페이지 너비는 19,200 px를 넘을 수 없습니다. 더 작은 크기를 고르세요."
+        | "PDF পেজ 19,200 px-এর বেশি চওড়া হতে পারে না। ছোট আকার বাছুন।";
     sn_pin: "Pin to screen"
         | "تثبيت على الشاشة"
         | "Fijar en pantalla"
         | "Épingler à l’écran"
         | "An Bildschirm anheften"
-        | "Fixar na tela";
+        | "Fixar na tela"
+        | "화면에 고정"
+        | "স্ক্রিনে পিন";
     sn_pin_still: "Pin"
         | "تثبيت"
         | "Fijar"
         | "Épingler"
         | "Anheften"
-        | "Fixar";
+        | "Fixar"
+        | "고정"
+        | "পিন";
     sn_live_pin: "Live pin"
         | "تثبيت مباشر"
         | "Fijación en vivo"
         | "Épingle en direct"
         | "Live-Pin"
-        | "Item fixado ao vivo";
+        | "Item fixado ao vivo"
+        | "실시간 고정"
+        | "লাইভ পিন";
     sn_pin_hint: "Keeps this picture on top of your windows"
         | "يُبقي هذه الصورة فوق نوافذك"
         | "Mantiene esta imagen sobre tus ventanas"
         | "Maintient cette image au-dessus de vos fenêtres"
         | "Hält dieses Bild über anderen Fenstern"
-        | "Mantém esta imagem sobre suas janelas";
+        | "Mantém esta imagem sobre suas janelas"
+        | "이 사진을 다른 창 위에 띄워 둡니다"
+        | "ছবিটি অন্য উইন্ডোর ওপরে রাখে";
     sn_live_pin_hint: "Keeps this area live on top of your windows"
         | "يُبقي هذه المنطقة حيّة فوق نوافذك"
         | "Mantiene esta área en vivo sobre tus ventanas"
         | "Maintient cette zone en direct au-dessus de vos fenêtres"
         | "Hält diesen Bereich live über anderen Fenstern"
-        | "Mantém esta área ao vivo sobre suas janelas";
+        | "Mantém esta área ao vivo sobre suas janelas"
+        | "이 영역을 실시간으로 다른 창 위에 띄워 둡니다"
+        | "এই অংশ সচল অবস্থায় অন্য উইন্ডোর ওপরে রাখে";
     sn_share: "Share"
         | "مشاركة"
         | "Compartir"
         | "Partager"
         | "Teilen"
-        | "Compartilhar";
+        | "Compartilhar"
+        | "공유"
+        | "শেয়ার";
     sn_colour_picker: "Colour picker"
         | "منتقي الألوان"
         | "Selector de color"
         | "Pipette"
         | "Farbpipette"
-        | "Seletor de cores";
+        | "Seletor de cores"
+        | "색 선택기"
+        | "রং তোলার টুল";
     sn_ruler: "Screen ruler"
         | "مسطرة الشاشة"
         | "Regla de pantalla"
         | "Règle d’écran"
         | "Bildschirmlineal"
-        | "Régua de tela";
+        | "Régua de tela"
+        | "화면 자"
+        | "স্ক্রিন রুলার";
     sn_show_original: "Show original"
         | "إظهار الأصل"
         | "Mostrar original"
         | "Afficher l’original"
         | "Original anzeigen"
-        | "Mostrar original";
+        | "Mostrar original"
+        | "원본 보기"
+        | "আসলটি দেখুন";
     sn_no_text: "No text found in this area"
         | "لا يوجد نص في هذه المنطقة"
         | "No se encontró texto en esta área"
         | "Aucun texte trouvé dans cette zone"
         | "Kein Text in diesem Bereich gefunden"
-        | "Nenhum texto encontrado nesta área";
+        | "Nenhum texto encontrado nesta área"
+        | "이 영역에 텍스트가 없습니다"
+        | "এই অংশে কোনো লেখা নেই";
     sn_one_screen: "Translate works on one screen at a time"
         | "الترجمة تعمل على شاشة واحدة في كل مرة"
         | "Traducir funciona en una pantalla a la vez"
         | "Traduire fonctionne sur un écran à la fois"
         | "Übersetzen funktioniert nur auf einem Bildschirm"
-        | "Traduzir funciona em uma tela por vez";
+        | "Traduzir funciona em uma tela por vez"
+        | "번역은 한 번에 한 화면에서만 됩니다"
+        | "অনুবাদ একবারে একটি স্ক্রিনে চলে";
     sn_opens_browser: "Opens in your browser with this picture"
         | "يفتح في متصفحك مع هذه الصورة"
         | "Se abre en tu navegador con esta imagen"
         | "Ouvre cette image dans votre navigateur"
         | "Öffnet dieses Bild im Browser"
-        | "Abre no navegador com esta imagem";
+        | "Abre no navegador com esta imagem"
+        | "이 사진과 함께 브라우저에서 엽니다"
+        | "ছবিসহ আপনার ব্রাউজারে খোলে";
     sn_nudge_px: "1 px"
         | "1 بكسل"
+        | "1 px"
+        | "1 px"
         | "1 px"
         | "1 px"
         | "1 px"
@@ -6640,171 +8842,229 @@ strings! {
         | "10 px"
         | "10 px"
         | "10 px"
+        | "10 px"
+        | "10 px"
         | "10 px";
     sn_nudge_resize: "Resize"
         | "تغيير الحجم"
         | "Redimensionar"
         | "Redimensionner"
         | "Größe ändern"
-        | "Redimensionar";
+        | "Redimensionar"
+        | "크기 조절"
+        | "আকার বদল";
     sn_nudge_copy: "Copy"
         | "نسخ"
         | "Copiar"
         | "Copier"
         | "Kopieren"
-        | "Copiar";
+        | "Copiar"
+        | "복사"
+        | "কপি";
     sn_nudge_back: "Back"
         | "رجوع"
         | "Atrás"
         | "Retour"
         | "Zurück"
-        | "Voltar";
+        | "Voltar"
+        | "뒤로"
+        | "পেছনে";
     sn_hint_click_window: "Click a window"
         | "انقر على نافذة"
         | "Clic en una ventana"
         | "Cliquer sur une fenêtre"
         | "Fenster anklicken"
-        | "Clique numa janela";
+        | "Clique numa janela"
+        | "창 클릭"
+        | "উইন্ডোতে ক্লিক";
     sn_hint_drag: "Drag an area"
         | "اسحب منطقة"
         | "Arrastra un área"
         | "Glisser une zone"
         | "Bereich aufziehen"
-        | "Arraste uma área";
+        | "Arraste uma área"
+        | "영역 끌기"
+        | "অংশ টানুন";
     sn_hint_full: "Full screen (or wheel up)"
         | "ملء الشاشة (أو عجلة للأعلى)"
         | "Pantalla completa (o rueda arriba)"
         | "Plein écran (ou molette haut)"
         | "Vollbild (oder Mausrad hoch)"
-        | "Tela cheia (ou role para cima)";
+        | "Tela cheia (ou role para cima)"
+        | "전체 화면(또는 휠 위로)"
+        | "পুরো স্ক্রিন (বা চাকা ওপরে)";
     sn_hint_all: "All screens"
         | "كل الشاشات"
         | "Todas las pantallas"
         | "Tous les écrans"
         | "Alle Bildschirme"
-        | "Todas as telas";
+        | "Todas as telas"
+        | "모든 화면"
+        | "সব স্ক্রিন";
     sn_hint_cancel: "Cancel"
         | "إلغاء"
         | "Cancelar"
         | "Annuler"
         | "Abbrechen"
-        | "Cancelar";
+        | "Cancelar"
+        | "취소"
+        | "বাতিল";
     sn_hint_click_screen: "Click for this screen or drag an area · Esc to close"
         | "انقر لهذه الشاشة أو اسحب منطقة · Esc للإغلاق"
         | "Clic para esta pantalla o arrastra un área · Esc para cerrar"
         | "Cliquer pour cet écran ou glisser une zone · Esc pour fermer"
         | "Klicken für Bildschirm oder Bereich ziehen · Esc schließt"
-        | "Clique para esta tela ou arraste uma área · Esc para fechar";
+        | "Clique para esta tela ou arraste uma área · Esc para fechar"
+        | "클릭하면 이 화면, 끌면 영역 선택 · Esc로 닫기"
+        | "এই স্ক্রিনের জন্য ক্লিক বা অংশ টানুন · বন্ধে Esc";
     sn_element: "Element"
         | "عنصر"
         | "Elemento"
         | "Élément"
         | "Element"
-        | "Elemento";
+        | "Elemento"
+        | "요소"
+        | "উপাদান";
     sn_window: "Window"
         | "نافذة"
         | "Ventana"
         | "Fenêtre"
         | "Fenster"
-        | "Janela";
+        | "Janela"
+        | "창"
+        | "উইন্ডো";
     sn_screen: "Screen"
         | "الشاشة"
         | "Pantalla"
         | "Écran"
         | "Bildschirm"
-        | "Tela";
+        | "Tela"
+        | "화면"
+        | "স্ক্রিন";
     sn_recent_capture: "A recent capture"
         | "لقطة حديثة"
         | "Una captura reciente"
         | "Une capture récente"
         | "Letzte Erfassung"
-        | "Captura recente";
+        | "Captura recente"
+        | "최근 캡처"
+        | "সাম্প্রতিক একটি ক্যাপচার";
     sn_recent: "Recent"
         | "الأخيرة"
         | "Recientes"
         | "Récentes"
         | "Zuletzt"
-        | "Recentes";
+        | "Recentes"
+        | "최근"
+        | "সাম্প্রতিক";
     sn_clear_recent: "Clear recent captures"
         | "مسح اللقطات الأخيرة"
         | "Borrar capturas recientes"
         | "Effacer les captures récentes"
         | "Letzte Erfassungen leeren"
-        | "Limpar capturas recentes";
+        | "Limpar capturas recentes"
+        | "최근 캡처 지우기"
+        | "সাম্প্রতিক ক্যাপচার মুছুন";
     sn_capturing: "Capturing…"
         | "جارٍ الالتقاط…"
         | "Capturando…"
         | "Capture…"
         | "Erfassen…"
-        | "Capturando…";
+        | "Capturando…"
+        | "캡처 중…"
+        | "ক্যাপচার হচ্ছে…";
     sn_capturing_in: "Capturing in {} s · open a menu now"
         | "الالتقاط خلال {} ث · افتح قائمة الآن"
         | "Capturando en {} s · abre un menú ahora"
         | "Capture dans {} s · ouvrez un menu"
         | "Erfassung in {} s · Menü jetzt öffnen"
-        | "Capturando em {} s · abra um menu agora";
+        | "Capturando em {} s · abra um menu agora"
+        | "{}초 후 캡처 · 지금 메뉴를 여세요"
+        | "{} সে. পরে ক্যাপচার · এখনই মেনু খুলুন";
     sn_snapped: "Snapped"
         | "ملتقطة"
         | "Capturada"
         | "Capturée"
         | "Erfasst"
-        | "Capturada";
+        | "Capturada"
+        | "맞춤 선택"
+        | "ধরা হয়েছে";
     sn_step_failed: "This step could not be added"
         | "تعذّرت إضافة هذه الخطوة"
         | "No se pudo añadir este paso"
         | "Impossible d’ajouter cette étape"
         | "Schritt konnte nicht hinzugefügt werden"
-        | "Não foi possível adicionar esta etapa";
+        | "Não foi possível adicionar esta etapa"
+        | "이 단계를 추가하지 못했습니다"
+        | "এই ধাপ যোগ করা যায়নি";
     sn_step_failed_h: "A step could not be added"
         | "تعذّرت إضافة خطوة"
         | "No se pudo añadir un paso"
         | "Impossible d’ajouter une étape"
         | "Schritt nicht hinzugefügt"
-        | "Não foi possível adicionar a etapa";
+        | "Não foi possível adicionar a etapa"
+        | "단계를 추가하지 못했습니다"
+        | "একটি ধাপ যোগ করা যায়নি";
     sn_step_failed_d: "Capture it again; your other steps are safe."
         | "التقطها مرة أخرى؛ خطواتك الأخرى بأمان."
         | "Captúralo de nuevo; tus otros pasos están a salvo."
         | "Capturez-la à nouveau ; vos autres étapes sont intactes."
         | "Erneut erfassen; andere Schritte bleiben erhalten."
-        | "Capture novamente; suas outras etapas estão salvas.";
+        | "Capture novamente; suas outras etapas estão salvas."
+        | "다시 캡처하세요. 다른 단계는 안전합니다."
+        | "আবার ক্যাপচার করুন; অন্য ধাপগুলো ঠিক আছে।";
     sn_step_again: "Capture again"
         | "التقاط مرة أخرى"
         | "Capturar de nuevo"
         | "Capturer à nouveau"
         | "Erneut erfassen"
-        | "Capturar novamente";
+        | "Capturar novamente"
+        | "다시 캡처"
+        | "আবার ক্যাপচার";
     cap_failed: "OpenCircle could not capture the screen"
         | "تعذّر على OpenCircle التقاط الشاشة"
         | "OpenCircle no pudo capturar la pantalla"
         | "OpenCircle n’a pas pu capturer l’écran"
         | "OpenCircle konnte den Bildschirm nicht erfassen"
-        | "O OpenCircle não conseguiu capturar a tela";
+        | "O OpenCircle não conseguiu capturar a tela"
+        | "OpenCircle이 화면을 캡처하지 못했습니다"
+        | "OpenCircle স্ক্রিন ক্যাপচার করতে পারেনি";
     cap_failed_d: "The screen could not be read. Try again; if it keeps failing, restart OpenCircle."
         | "تعذّرت قراءة الشاشة. حاول مرة أخرى؛ وإن استمر الفشل فأعد تشغيل OpenCircle."
         | "No se pudo leer la pantalla. Inténtalo de nuevo; si sigue fallando, reinicia OpenCircle."
         | "L’écran n’a pas pu être lu. Réessayez ; si le problème persiste, redémarrez OpenCircle."
         | "Bildschirm konnte nicht gelesen werden. Erneut versuchen oder OpenCircle neu starten."
-        | "Não foi possível ler a tela. Tente novamente; se persistir, reinicie o OpenCircle.";
+        | "Não foi possível ler a tela. Tente novamente; se persistir, reinicie o OpenCircle."
+        | "화면을 읽을 수 없습니다. 다시 시도하고, 계속 실패하면 OpenCircle을 다시 시작하세요."
+        | "স্ক্রিন পড়া যায়নি। আবার চেষ্টা করুন; বারবার না হলে OpenCircle রিস্টার্ট করুন।";
     cap_failed_wayland: "Your desktop said no. Try again; if it keeps failing, allow it in the desktop's screen sharing settings."
         | "رفض سطح المكتب الطلب. حاول مرة أخرى؛ وإن استمر الفشل فاسمح بذلك من إعدادات مشاركة الشاشة."
         | "Tu escritorio rechazó el permiso. Inténtalo de nuevo; si sigue fallando, permítelo en la configuración de pantalla compartida."
         | "Votre bureau a refusé. Réessayez ou autorisez-le dans les paramètres de partage d’écran."
         | "Desktop hat abgelehnt. Erneut versuchen oder Bildschirmfreigabe in den Desktop-Einstellungen erlauben."
-        | "Seu sistema recusou. Tente novamente; se persistir, permita nas configurações de compartilhamento de tela.";
+        | "Seu sistema recusou. Tente novamente; se persistir, permita nas configurações de compartilhamento de tela."
+        | "데스크톱이 거부했습니다. 다시 시도하고, 계속 실패하면 데스크톱의 화면 공유 설정에서 허용하세요."
+        | "ডেস্কটপ না বলেছে। আবার চেষ্টা করুন; বারবার না হলে ডেস্কটপের স্ক্রিন শেয়ারিং সেটিংসে অনুমতি দিন।";
     sn_steps_cleared: "Steps cleared"
         | "مُسحت الخطوات"
         | "Pasos borrados"
         | "Étapes effacées"
         | "Schritte geleert"
-        | "Etapas limpas";
+        | "Etapas limpas"
+        | "단계를 지웠습니다"
+        | "ধাপ মুছে ফেলা হয়েছে";
     sn_step_copy_all: "Copy all"
         | "نسخ الكل"
         | "Copiar todo"
         | "Tout copier"
         | "Alle kopieren"
-        | "Copiar tudo";
+        | "Copiar tudo"
+        | "모두 복사"
+        | "সব কপি";
     sn_step_studio: "Studio"
         | "استوديو"
+        | "Studio"
+        | "Studio"
         | "Studio"
         | "Studio"
         | "Studio"
@@ -6814,51 +9074,69 @@ strings! {
         | "Borrar pasos"
         | "Effacer les étapes"
         | "Schritte leeren"
-        | "Limpar etapas";
+        | "Limpar etapas"
+        | "단계 지우기"
+        | "ধাপ মুছুন";
     sn_step_tip: "Step · click to copy · double-click to edit"
         | "خطوة · انقر للنسخ · انقر مرتين للتعديل"
         | "Paso · clic para copiar · doble clic para editar"
         | "Étape · cliquer pour copier · double-cliquer pour modifier"
         | "Schritt · Klick kopiert · Doppelklick bearbeitet"
-        | "Etapa · clique para copiar · clique duplo para editar";
+        | "Etapa · clique para copiar · clique duplo para editar"
+        | "단계 · 클릭해 복사 · 두 번 클릭해 편집"
+        | "ধাপ · কপি করতে ক্লিক · সম্পাদনায় ডাবল-ক্লিক";
     sn_scroll_hint: "Scroll to capture the page"
         | "مرّر لالتقاط الصفحة"
         | "Desplázate para capturar la página"
         | "Faites défiler pour capturer la page"
         | "Zum Erfassen der Seite scrollen"
-        | "Role para capturar a página";
+        | "Role para capturar a página"
+        | "스크롤해 페이지를 캡처하세요"
+        | "পেজ ক্যাপচার করতে স্ক্রল করুন";
     sn_page_jumped: "The page jumped: scroll back a little"
         | "قفزت الصفحة: مرّر للخلف قليلًا"
         | "La página saltó: retrocede un poco"
         | "La page a sauté : remontez un peu"
         | "Seite gesprungen: etwas zurückscrollen"
-        | "A página saltou: role um pouco para cima";
+        | "A página saltou: role um pouco para cima"
+        | "페이지가 건너뛰었습니다. 조금 위로 스크롤하세요"
+        | "পেজ লাফ দিয়েছে: একটু পেছনে স্ক্রল করুন";
     sn_limit: "Limit reached"
         | "بلغت الحد"
         | "Límite alcanzado"
         | "Limite atteinte"
         | "Limit erreicht"
-        | "Limite atingido";
+        | "Limite atingido"
+        | "한도에 도달"
+        | "সীমায় পৌঁছেছে";
     sn_scroll_back: "Scroll back"
         | "مرّر للخلف"
         | "Desplaza hacia atrás"
         | "Remonter"
         | "Zurückscrollen"
-        | "Rolar de volta";
+        | "Rolar de volta"
+        | "위로 스크롤"
+        | "পেছনে স্ক্রল করুন";
     sn_lc_tip: "Tip: drag just the part that scrolls for a cleaner page"
         | "نصيحة: اسحب الجزء الذي يتمرّر فقط لصفحة أنظف"
         | "Consejo: arrastra solo la parte desplazable para una página más limpia"
         | "Astuce : glissez juste la zone qui défile pour une page plus nette"
         | "Tipp: Nur den scrollenden Bereich ziehen für ein saubereres Ergebnis"
-        | "Dica: arraste só a área que rola para uma página mais limpa";
+        | "Dica: arraste só a área que rola para uma página mais limpa"
+        | "팁: 스크롤되는 부분만 끌면 더 깔끔해집니다"
+        | "টিপ: শুধু স্ক্রল হওয়া অংশ টানলে পেজ পরিষ্কার হয়";
     sn_keys_after_done: "Keys work after Done"
         | "المفاتيح تعمل بعد «تم»"
         | "Teclas activas tras Listo"
         | "Touches actives après Terminé"
         | "Tasten aktiv nach Fertig"
-        | "Teclas ativas após Concluído";
+        | "Teclas ativas após Concluído"
+        | "‘완료’ 후에 키가 작동합니다"
+        | "‘হয়েছে’-র পরে কী কাজ করবে";
     sn_px: "{} px"
         | "{} بكسل"
+        | "{} px"
+        | "{} px"
         | "{} px"
         | "{} px"
         | "{} px"
@@ -6868,262 +9146,350 @@ strings! {
         | "Arrastra para medir"
         | "Glisser pour mesurer"
         | "Zum Messen ziehen"
-        | "Arraste para medir";
+        | "Arraste para medir"
+        | "끌어서 측정"
+        | "টেনে মাপুন";
     sn_ruler_gap: "Point at a gap"
         | "أشر إلى فراغ"
         | "Apunta a un espacio"
         | "Pointer un espace"
         | "Auf Abstand zeigen"
-        | "Aponte para um vão";
+        | "Aponte para um vão"
+        | "간격을 가리키세요"
+        | "ফাঁকের ওপর পয়েন্টার রাখুন";
     sn_ruler_line: "Line: any angle (Shift: 45°)"
         | "خط: أي زاوية (Shift: 45°)"
         | "Línea: cualquier ángulo (Shift: 45°)"
         | "Ligne : tout angle (Shift : 45°)"
         | "Linie: beliebiger Winkel (Shift: 45°)"
-        | "Linha: qualquer ângulo (Shift: 45°)";
+        | "Linha: qualquer ângulo (Shift: 45°)"
+        | "선: 모든 각도(Shift: 45°)"
+        | "রেখা: যেকোনো কোণ (Shift: 45°)";
     sn_ruler_across: "Across: to the nearest edges"
         | "أفقي: إلى أقرب حافتين"
         | "Horizontal: hasta los bordes cercanos"
         | "Horizontal : aux bords les plus proches"
         | "Waagerecht: bis zu den nächsten Kanten"
-        | "Horizontal: até as bordas mais próximas";
+        | "Horizontal: até as bordas mais próximas"
+        | "가로: 가장 가까운 가장자리까지"
+        | "আড়াআড়ি: কাছের ধার পর্যন্ত";
     sn_ruler_updown: "Up and down: to the nearest edges"
         | "رأسي: إلى أقرب حافتين"
         | "Vertical: hasta los bordes cercanos"
         | "Vertical : aux bords les plus proches"
         | "Senkrecht: bis zu den nächsten Kanten"
-        | "Vertical: até as bordas mais próximas";
+        | "Vertical: até as bordas mais próximas"
+        | "세로: 가장 가까운 가장자리까지"
+        | "ওপর-নিচ: কাছের ধার পর্যন্ত";
     sn_ruler_box: "Box: width × height"
         | "مربع: العرض × الارتفاع"
         | "Caja: ancho × alto"
         | "Cadre : largeur × hauteur"
         | "Kasten: Breite × Höhe"
-        | "Caixa: largura × altura";
+        | "Caixa: largura × altura"
+        | "상자: 너비 × 높이"
+        | "বক্স: প্রস্থ × উচ্চতা";
     sn_close: "Close"
         | "إغلاق"
         | "Cerrar"
         | "Fermer"
         | "Schließen"
-        | "Fechar";
+        | "Fechar"
+        | "닫기"
+        | "বন্ধ";
     sn_pick_copies: "Click copies HEX"
         | "النقر ينسخ HEX"
         | "Clic copia HEX"
         | "Cliquer copie HEX"
         | "Klick kopiert HEX"
-        | "Clique copia HEX";
+        | "Clique copia HEX"
+        | "클릭하면 HEX 복사"
+        | "ক্লিকে HEX কপি হয়";
     sn_pick_recent: "Picked colours show here"
         | "تظهر هنا الألوان المختارة"
         | "Aquí aparecen los colores tomados"
         | "Couleurs prélevées ici"
         | "Gewählte Farben erscheinen hier"
-        | "Cores selecionadas aparecem aqui";
+        | "Cores selecionadas aparecem aqui"
+        | "고른 색이 여기에 표시됩니다"
+        | "তোলা রং এখানে দেখা যায়";
     ps_red_short: "Red box"
         | "مربع أحمر"
         | "Caja roja"
         | "Cadre rouge"
         | "Roter Rahmen"
-        | "Caixa vermelha";
+        | "Caixa vermelha"
+        | "빨간 상자"
+        | "লাল বক্স";
     ps_hl_short: "Highlight"
         | "تمييز"
         | "Resaltar"
         | "Surligner"
         | "Hervorheben"
-        | "Realce";
+        | "Realce"
+        | "형광 표시"
+        | "হাইলাইট";
     sn_pick_image: "Pick a colour from the image"
         | "اختر لونًا من الصورة"
         | "Tomar color de la imagen"
         | "Prélever une couleur de l’image"
         | "Farbe aus dem Bild wählen"
-        | "Escolher uma cor da imagem";
+        | "Escolher uma cor da imagem"
+        | "이미지에서 색 고르기"
+        | "ছবি থেকে রং তুলুন";
     cp_recent: "Recent"
         | "الأخيرة"
         | "Recientes"
         | "Récentes"
         | "Zuletzt"
-        | "Recentes";
+        | "Recentes"
+        | "최근"
+        | "সাম্প্রতিক";
     sn_copy_style: "Copy style"
         | "نسخ النمط"
         | "Copiar estilo"
         | "Copier le style"
         | "Stil kopieren"
-        | "Copiar estilo";
+        | "Copiar estilo"
+        | "스타일 복사"
+        | "স্টাইল কপি";
     sn_paste_style: "Paste style"
         | "لصق النمط"
         | "Pegar estilo"
         | "Coller le style"
         | "Stil einfügen"
-        | "Colar estilo";
+        | "Colar estilo"
+        | "스타일 붙여넣기"
+        | "স্টাইল পেস্ট";
     sn_presets: "Presets"
         | "الإعدادات المسبقة"
         | "Preajustes"
         | "Préréglages"
         | "Vorlagen"
-        | "Predefinições";
+        | "Predefinições"
+        | "사전 설정"
+        | "প্রিসেট";
     // added in part 2b: pins, window titles, pills, the live controller and the song search
     pin_op_100: "Opacity: 100 %"
         | "الشفافية: 100 %"
         | "Opacidad: 100 %"
         | "Opacité : 100 %"
         | "Deckkraft: 100 %"
-        | "Opacidade: 100 %";
+        | "Opacidade: 100 %"
+        | "불투명도: 100 %"
+        | "অস্বচ্ছতা: 100 %";
     pin_op_80: "Opacity: 80 %"
         | "الشفافية: 80 %"
         | "Opacidad: 80 %"
         | "Opacité : 80 %"
         | "Deckkraft: 80 %"
-        | "Opacidade: 80 %";
+        | "Opacidade: 80 %"
+        | "불투명도: 80 %"
+        | "অস্বচ্ছতা: 80 %";
     pin_op_60: "Opacity: 60 %"
         | "الشفافية: 60 %"
         | "Opacidad: 60 %"
         | "Opacité : 60 %"
         | "Deckkraft: 60 %"
-        | "Opacidade: 60 %";
+        | "Opacidade: 60 %"
+        | "불투명도: 60 %"
+        | "অস্বচ্ছতা: 60 %";
     pin_op_40: "Opacity: 40 %"
         | "الشفافية: 40 %"
         | "Opacidad: 40 %"
         | "Opacité : 40 %"
         | "Deckkraft: 40 %"
-        | "Opacidade: 40 %";
+        | "Opacidade: 40 %"
+        | "불투명도: 40 %"
+        | "অস্বচ্ছতা: 40 %";
     pin_through: "Let clicks pass through (back: tray menu)"
         | "السماح بمرور النقرات (للعودة: قائمة علبة النظام)"
         | "Dejar pasar clics (volver: bandeja del sistema)"
         | "Laisser passer les clics (retour : zone de notification)"
         | "Klicks durchlassen (zurück: Infobereich-Menü)"
-        | "Deixar cliques passarem (voltar: bandeja do sistema)";
+        | "Deixar cliques passarem (voltar: bandeja do sistema)"
+        | "클릭 통과(복귀: 트레이 메뉴)"
+        | "ক্লিক ভেদ করে যাক (ফেরত: ট্রে মেনু)";
     pin_hold_ctrl: "Hold Ctrl to move or close"
         | "اضغط Ctrl مطولاً للتحريك أو الإغلاق"
         | "Mantén Ctrl para mover o cerrar"
         | "Maintenir Ctrl pour déplacer ou fermer"
         | "Ctrl halten: verschieben/schließen"
-        | "Segure Ctrl para mover ou fechar";
+        | "Segure Ctrl para mover ou fechar"
+        | "Ctrl을 누른 채 이동하거나 닫기"
+        | "সরাতে বা বন্ধে Ctrl চেপে রাখুন";
     win_t_perm_head: "Screenshot permission"
         | "إذن التقاط الشاشة"
         | "Permiso de captura"
         | "Accès à la capture d’écran"
         | "Bildschirmfoto-Berechtigung"
-        | "Permissão de captura";
+        | "Permissão de captura"
+        | "스크린샷 권한"
+        | "স্ক্রিনশটের অনুমতি";
     win_t_pin: "OpenCircle pin"
         | "تثبيت OpenCircle"
         | "Fijación de OpenCircle"
         | "Épingle OpenCircle"
         | "OpenCircle-Pin"
-        | "Item fixado do OpenCircle";
+        | "Item fixado do OpenCircle"
+        | "OpenCircle 고정 창"
+        | "OpenCircle পিন";
     win_t_steps: "OpenCircle steps"
         | "خطوات OpenCircle"
         | "Pasos de OpenCircle"
         | "Étapes OpenCircle"
         | "OpenCircle-Schritte"
-        | "Etapas do OpenCircle";
+        | "Etapas do OpenCircle"
+        | "OpenCircle 단계"
+        | "OpenCircle ধাপ";
     win_t_update: "OpenCircle update"
         | "تحديث OpenCircle"
         | "Actualización de OpenCircle"
         | "Mise à jour OpenCircle"
         | "OpenCircle-Update"
-        | "Atualização do OpenCircle";
+        | "Atualização do OpenCircle"
+        | "OpenCircle 업데이트"
+        | "OpenCircle আপডেট";
     win_t_update_status: "OpenCircle update status"
         | "حالة تحديث OpenCircle"
         | "Estado al actualizar OpenCircle"
         | "État de mise à jour OpenCircle"
         | "OpenCircle-Updatestatus"
-        | "Status da atualização do OpenCircle";
+        | "Status da atualização do OpenCircle"
+        | "OpenCircle 업데이트 상태"
+        | "OpenCircle আপডেটের অবস্থা";
     win_t_menu: "OpenCircle menu"
         | "قائمة OpenCircle"
         | "Menú de OpenCircle"
         | "Menu OpenCircle"
         | "OpenCircle-Menü"
-        | "Menu do OpenCircle";
+        | "Menu do OpenCircle"
+        | "OpenCircle 메뉴"
+        | "OpenCircle মেনু";
     dlg_folder: "Choose the save folder"
         | "اختر مجلد الحفظ"
         | "Elegir carpeta de guardado"
         | "Choisir le dossier d’enregistrement"
         | "Speicherordner wählen"
-        | "Escolher pasta de salvamento";
+        | "Escolher pasta de salvamento"
+        | "저장 폴더 선택"
+        | "সেভ ফোল্ডার বাছুন";
     pill_blank: "Nothing was sent: this area is one plain colour. Select an area with a picture or text in it."
         | "لم يُرسَل شيء: هذه المنطقة بلون واحد. حدّد منطقة فيها صورة أو نص."
         | "No se envió nada: esta área es de un solo color. Selecciona un área con una imagen o texto."
         | "Rien n’a été envoyé : zone de couleur unie. Sélectionnez une zone avec image ou texte."
         | "Nichts gesendet: Bereich ist einfarbig. Bereich mit Bild oder Text auswählen."
-        | "Nada foi enviado: esta área tem uma única cor sólida. Selecione uma área com imagem ou texto.";
+        | "Nada foi enviado: esta área tem uma única cor sólida. Selecione uma área com imagem ou texto."
+        | "아무것도 전송하지 않았습니다. 이 영역은 한 가지 색입니다. 사진이나 글자가 있는 영역을 선택하세요."
+        | "কিছু পাঠানো হয়নি: এই অংশ একটানা এক রঙের। ছবি বা লেখা আছে এমন অংশ বাছুন।";
     pill_need_reader: "Get the text reader first: press Copy text in the overlay."
         | "نزّل قارئ النص أولًا: اضغط «نسخ النص» على الشاشة المجمّدة."
         | "Descarga primero el lector de texto: presiona Copiar texto en la superposición."
         | "Téléchargez d’abord le lecteur : cliquez sur Copier le texte dans la superposition."
         | "Zuerst Texterkennung laden: Text kopieren im Overlay wählen."
-        | "Obtenha o leitor de texto primeiro: pressione Copiar texto na sobreposição.";
+        | "Obtenha o leitor de texto primeiro: pressione Copiar texto na sobreposição."
+        | "먼저 텍스트 인식기를 받으세요. 오버레이에서 ‘텍스트 복사’를 누르세요."
+        | "আগে টেক্সট রিডার নিন: ওভারলেতে ‘লেখা কপি’ চাপুন।";
     pill_no_text: "No text found in the selection."
         | "لم يُعثر على نص في التحديد."
         | "No se encontró texto en la selección."
         | "Aucun texte trouvé dans la sélection."
         | "Kein Text in der Auswahl gefunden."
-        | "Nenhum texto encontrado na seleção.";
+        | "Nenhum texto encontrado na seleção."
+        | "선택 영역에 텍스트가 없습니다."
+        | "বাছা অংশে কোনো লেখা নেই।";
     chip_drag: "Drag"
         | "اسحب"
         | "Arrastrar"
         | "Glisser"
         | "Ziehen"
-        | "Arrastar";
+        | "Arrastar"
+        | "끌기"
+        | "টানুন";
     lc_about: "{} (about {} MB)"
         | "{} (حوالي {} MB)"
         | "{} (aprox. {} MB)"
         | "{} (environ {} Mo)"
         | "{} (ca. {} MB)"
-        | "{} (cerca de {} MB)";
+        | "{} (cerca de {} MB)"
+        | "{}(약 {} MB)"
+        | "{} (প্রায় {} MB)";
     lc_resume: "Resume"
         | "استئناف"
         | "Reanudar"
         | "Reprendre"
         | "Fortsetzen"
-        | "Retomar";
+        | "Retomar"
+        | "다시 시작"
+        | "আবার চালু";
     lc_pause: "Pause"
         | "إيقاف مؤقت"
         | "Pausar"
         | "Pause"
         | "Pausieren"
-        | "Pausar";
+        | "Pausar"
+        | "일시 중지"
+        | "বিরতি";
     lc_hide: "Hide"
         | "إخفاء"
         | "Ocultar"
         | "Masquer"
         | "Ausblenden"
-        | "Ocultar";
+        | "Ocultar"
+        | "숨기기"
+        | "লুকান";
     lc_failed: "Download failed: {}"
         | "فشل التنزيل: {}"
         | "Error de descarga: {}"
         | "Échec du téléchargement : {}"
         | "Download fehlgeschlagen: {}"
-        | "Falha ao baixar: {}";
+        | "Falha ao baixar: {}"
+        | "다운로드 실패: {}"
+        | "ডাউনলোড ব্যর্থ: {}";
     lc_needs: "Live translate needs {}. Download it? Nothing you translate leaves your PC."
         | "تحتاج الترجمة الحية إلى {}. هل تريد تنزيله؟ لا يغادر ما تترجمه جهازك."
         | "Traducción en vivo necesita {}. ¿Descargarlo? Nada de lo que traduces sale de tu PC."
         | "Traduction en direct requiert {}. Télécharger ? Rien ne quitte votre PC."
         | "Live-Übersetzung benötigt {}. Herunterladen? Übersetztes bleibt auf diesem PC."
-        | "Tradução ao vivo requer {}. Baixar? Nada traduzido sai do seu PC.";
+        | "Tradução ao vivo requer {}. Baixar? Nada traduzido sai do seu PC."
+        | "실시간 번역에는 {}이(가) 필요합니다. 다운로드할까요? 번역하는 내용은 PC를 벗어나지 않습니다."
+        | "লাইভ অনুবাদের জন্য {} লাগে। ডাউনলোড করবেন? আপনি যা অনুবাদ করেন তা PC থেকে বাইরে যায় না।";
     sg_listening: "Listening… {} s"
         | "جارٍ الاستماع… {} ث"
         | "Escuchando… {} s"
         | "Écoute… {} s"
         | "Hört zu… {} s"
-        | "Ouvindo… {} s";
+        | "Ouvindo… {} s"
+        | "듣는 중… {}초"
+        | "শুনছে… {} সে.";
     sg_identifying: "Identifying…"
         | "جارٍ التعرّف…"
         | "Identificando…"
         | "Identification…"
         | "Wird erkannt…"
-        | "Identificando…";
+        | "Identificando…"
+        | "곡 확인 중…"
+        | "চেনা হচ্ছে…";
     win_t_live: "OpenCircle live translate"
         | "الترجمة الحية في OpenCircle"
         | "Traducción en vivo de OpenCircle"
         | "Traduction en direct OpenCircle"
         | "OpenCircle-Live-Übersetzung"
-        | "Tradução ao vivo do OpenCircle";
+        | "Tradução ao vivo do OpenCircle"
+        | "OpenCircle 실시간 번역"
+        | "OpenCircle লাইভ অনুবাদ";
     win_t_live_ctl: "OpenCircle live translate controls"
         | "عناصر تحكم الترجمة الحية في OpenCircle"
         | "Controles de Traducción en vivo de OpenCircle"
         | "Contrôles Traduction en direct OpenCircle"
         | "Steuerung der OpenCircle-Live-Übersetzung"
-        | "Controles da Tradução ao vivo do OpenCircle";
+        | "Controles da Tradução ao vivo do OpenCircle"
+        | "OpenCircle 실시간 번역 컨트롤"
+        | "OpenCircle লাইভ অনুবাদ কন্ট্রোল";
     win_t_chat: "OpenCircle AI"
         | "ذكاء OpenCircle"
+        | "OpenCircle AI"
+        | "OpenCircle AI"
         | "OpenCircle AI"
         | "OpenCircle AI"
         | "OpenCircle AI"
@@ -7133,112 +9499,150 @@ strings! {
         | "Los juegos deben ejecutarse sin bordes o en ventana"
         | "Les jeux doivent être en fenêtré ou sans bordure"
         | "Spiele müssen rahmenlos oder im Fenster laufen"
-        | "Jogos devem rodar em janela ou sem bordas";
+        | "Jogos devem rodar em janela ou sem bordas"
+        | "게임은 테두리 없는 모드나 창 모드여야 합니다"
+        | "গেম অবশ্যই বর্ডারলেস বা উইন্ডো মোডে চলতে হবে";
     // added for the model update (the lighter OptimaMT decoders, 2026-11-11)
     tp_updating: "Updating the translation model · {} of {}"
         | "جارٍ تحديث نموذج الترجمة · {} من {}"
         | "Actualizando modelo de traducción · {} de {}"
         | "Mise à jour du modèle de traduction · {} sur {}"
         | "Übersetzungsmodell wird aktualisiert · {} von {}"
-        | "Atualizando modelo de tradução · {} de {}";
+        | "Atualizando modelo de tradução · {} de {}"
+        | "번역 모델 업데이트 중 · {}/{}"
+        | "অনুবাদ মডেল আপডেট হচ্ছে · {} / {}";
     tp_update_paused: "Model update paused · it continues next time"
         | "توقّف تحديث النموذج مؤقتًا · يُستأنف في المرة القادمة"
         | "Actualización pausada · continúa la próxima vez"
         | "Mise à jour en pause · reprendra la prochaine fois"
         | "Modell-Update pausiert · wird nächstes Mal fortgesetzt"
-        | "Atualização do modelo pausada · continua na próxima vez";
+        | "Atualização do modelo pausada · continua na próxima vez"
+        | "모델 업데이트 일시 중지 · 다음에 계속됩니다"
+        | "মডেল আপডেট থেমে আছে · পরের বার চলবে";
     tr_models: "Translation models"
         | "نماذج الترجمة"
         | "Modelos de traducción"
         | "Modèles de traduction"
         | "Übersetzungsmodelle"
-        | "Modelos de tradução";
+        | "Modelos de tradução"
+        | "번역 모델"
+        | "অনুবাদ মডেল";
     tr_models_old: "{} of {} are an older, heavier version"
         | "{} من أصل {} نسخة أقدم وأثقل"
         | "{} de {} son una versión anterior más pesada"
         | "{} sur {} sont d’une version plus ancienne et lourde"
         | "{} von {} sind eine ältere, größere Version"
-        | "{} de {} são de uma versão antiga e mais pesada";
+        | "{} de {} são de uma versão antiga e mais pesada"
+        | "{}/{}개가 더 오래되고 무거운 버전입니다"
+        | "{} / {}টি পুরোনো, ভারী ভার্সন";
     tr_models_update: "Update now (about {})"
         | "التحديث الآن (نحو {})"
         | "Actualizar ahora (aprox. {})"
         | "Mettre à jour (environ {})"
         | "Jetzt aktualisieren (ca. {})"
-        | "Atualizar agora (cerca de {})";
+        | "Atualizar agora (cerca de {})"
+        | "지금 업데이트(약 {})"
+        | "এখনই আপডেট (প্রায় {})";
     tr_models_updating: "Updating · {} of {}"
         | "جارٍ التحديث · {} من {}"
         | "Actualizando · {} de {}"
         | "Mise à jour · {} sur {}"
         | "Aktualisierung · {} von {}"
-        | "Atualizando · {} de {}";
+        | "Atualizando · {} de {}"
+        | "업데이트 중 · {}/{}"
+        | "আপডেট হচ্ছে · {} / {}";
     tr_models_current: "Your translation models are up to date."
         | "نماذج الترجمة لديك محدّثة."
         | "Tus modelos de traducción están al día."
         | "Vos modèles de traduction sont à jour."
         | "Übersetzungsmodelle sind aktuell."
-        | "Seus modelos de tradução estão atualizados.";
+        | "Seus modelos de tradução estão atualizados."
+        | "번역 모델이 최신 상태입니다."
+        | "আপনার অনুবাদ মডেল হালনাগাদ আছে।";
     tr_optima: "Local translation runs on OptimaMT models stored on this PC. Credits are in About."
         | "تعمل الترجمة المحلية بنماذج OptimaMT المخزّنة على جهازك. الشكر في «حول»."
         | "La traducción local usa modelos OptimaMT en este PC. Créditos en Acerca de."
         | "La traduction locale utilise les modèles OptimaMT sur ce PC. Crédits dans À propos."
         | "Lokale Übersetzung nutzt OptimaMT-Modelle auf diesem PC. Mitwirkende unter Über."
-        | "A tradução local usa modelos OptimaMT salvos neste PC. Créditos em Sobre.";
+        | "A tradução local usa modelos OptimaMT salvos neste PC. Créditos em Sobre."
+        | "로컬 번역은 이 PC에 저장된 OptimaMT 모델로 실행됩니다. 크레딧은 ‘정보’에 있습니다."
+        | "লোকাল অনুবাদ এই PC-তে রাখা OptimaMT মডেলে চলে। কৃতিত্ব ‘পরিচিতি’-তে।";
     tr_optima_link: "OptimaMT on Hugging Face"
         | "OptimaMT على Hugging Face"
         | "OptimaMT en Hugging Face"
         | "OptimaMT sur Hugging Face"
         | "OptimaMT auf Hugging Face"
-        | "OptimaMT no Hugging Face";
+        | "OptimaMT no Hugging Face"
+        | "Hugging Face의 OptimaMT"
+        | "Hugging Face-এ OptimaMT";
     // the per-game glossary (0.2.0, planning #13)
     gl_tip: "Glossary"
         | "قاموس المصطلحات"
         | "Glosario"
         | "Glossaire"
         | "Glossar"
-        | "Glossário";
+        | "Glossário"
+        | "용어집"
+        | "শব্দকোষ";
     gl_tip_on: "Glossary: {}"
         | "قاموس المصطلحات: {}"
         | "Glosario: {}"
         | "Glossaire : {}"
         | "Glossar: {}"
-        | "Glossário: {}";
+        | "Glossário: {}"
+        | "용어집: {}"
+        | "শব্দকোষ: {}";
     gl_none: "None"
         | "بدون"
         | "Ninguno"
         | "Aucun"
         | "Keines"
-        | "Nenhum";
+        | "Nenhum"
+        | "없음"
+        | "নেই";
     gl_new: "New glossary"
         | "قاموس جديد"
         | "Nuevo glosario"
         | "Nouveau glossaire"
         | "Neues Glossar"
-        | "Novo glossário";
+        | "Novo glossário"
+        | "새 용어집"
+        | "নতুন শব্দকোষ";
     gl_edit: "Edit glossaries…"
         | "تحرير القواميس…"
         | "Editar glosarios…"
         | "Modifier les glossaires…"
         | "Glossare bearbeiten…"
-        | "Editar glossários…";
+        | "Editar glossários…"
+        | "용어집 편집…"
+        | "শব্দকোষ সম্পাদনা…";
     gl_row: "Glossary"
         | "قاموس المصطلحات"
         | "Glosario"
         | "Glossaire"
         | "Glossar"
-        | "Glossário";
+        | "Glossário"
+        | "용어집"
+        | "শব্দকোষ";
     gl_row_desc: "A game's names and terms, kept as they are or always translated the same way"
         | "أسماء ومصطلحات لعبة، تبقى كما هي أو تُترجم دائمًا بالطريقة نفسها"
         | "Nombres y términos de un juego, conservados tal cual o traducidos siempre igual"
         | "Noms et termes d’un jeu, gardés tels quels ou toujours traduits pareil"
         | "Spielnamen und Begriffe unverändert lassen oder immer gleich übersetzen"
-        | "Nomes e termos de um jogo, mantidos como estão ou traduzidos sempre igual";
+        | "Nomes e termos de um jogo, mantidos como estão ou traduzidos sempre igual"
+        | "게임의 이름과 용어를 그대로 두거나 항상 같게 번역합니다"
+        | "গেমের নাম ও পরিভাষা অপরিবর্তিত থাকে বা সবসময় একইভাবে অনুবাদ হয়";
     gl_edit_btn: "Edit"
         | "تحرير"
         | "Editar"
         | "Modifier"
         | "Bearbeiten"
-        | "Editar";
+        | "Editar"
+        | "편집"
+        | "সম্পাদনা";
     gl_choice: "{} · {}"
+        | "{} · {}"
+        | "{} · {}"
         | "{} · {}"
         | "{} · {}"
         | "{} · {}"
@@ -7249,946 +9653,1262 @@ strings! {
         | "1 término"
         | "1 terme"
         | "1 Begriff"
-        | "1 termo";
+        | "1 termo"
+        | "용어 1개"
+        | "1টি শব্দ";
     gl_terms_two: "2 terms"
         | "مصطلحان"
         | "2 términos"
         | "2 termes"
         | "2 Begriffe"
-        | "2 termos";
+        | "2 termos"
+        | "용어 2개"
+        | "2টি শব্দ";
     gl_terms_few: "{} terms"
         | "{} مصطلحات"
         | "{} términos"
         | "{} termes"
         | "{} Begriffe"
-        | "{} termos";
+        | "{} termos"
+        | "용어 {}개"
+        | "{}টি শব্দ";
     gl_terms_many: "{} terms"
         | "{} مصطلحًا"
         | "{} términos"
         | "{} termes"
         | "{} Begriffe"
-        | "{} termos";
+        | "{} termos"
+        | "용어 {}개"
+        | "{}টি শব্দ";
     gl_delete_glossary: "Delete glossary"
         | "حذف القاموس"
         | "Eliminar glosario"
         | "Supprimer le glossaire"
         | "Glossar löschen"
-        | "Excluir glossário";
+        | "Excluir glossário"
+        | "용어집 삭제"
+        | "শব্দকোষ ডিলিট";
     gl_crumb: "Glossaries"
         | "القواميس"
         | "Glosarios"
         | "Glossaires"
         | "Glossare"
-        | "Glossários";
+        | "Glossários"
+        | "용어집"
+        | "শব্দকোষ";
     gl_rename: "Rename"
         | "إعادة تسمية"
         | "Renombrar"
         | "Renommer"
         | "Umbenennen"
-        | "Renomear";
+        | "Renomear"
+        | "이름 바꾸기"
+        | "নাম বদলান";
     gl_import: "Import…"
         | "استيراد…"
         | "Importar…"
         | "Importer…"
         | "Importieren…"
-        | "Importar…";
+        | "Importar…"
+        | "가져오기…"
+        | "ইমপোর্ট…";
     gl_export: "Export…"
         | "تصدير…"
         | "Exportar…"
         | "Exporter…"
         | "Exportieren…"
-        | "Exportar…";
+        | "Exportar…"
+        | "내보내기…"
+        | "এক্সপোর্ট…";
     gl_delete: "Delete"
         | "حذف"
         | "Eliminar"
         | "Supprimer"
         | "Löschen"
-        | "Excluir";
+        | "Excluir"
+        | "삭제"
+        | "ডিলিট";
     gl_delete_q: "Delete the glossary “{}”?"
         | "حذف القاموس «{}»؟"
         | "¿Eliminar el glosario “{}”?"
         | "Supprimer le glossaire “{}” ?"
         | "Glossar „{}“ löschen?"
-        | "Excluir o glossário “{}”?";
+        | "Excluir o glossário “{}”?"
+        | "용어집 “{}”을(를) 삭제할까요?"
+        | "“{}” শব্দকোষটি ডিলিট করবেন?";
     gl_name: "Glossary name"
         | "اسم القاموس"
         | "Nombre del glosario"
         | "Nom du glossaire"
         | "Glossarname"
-        | "Nome do glossário";
+        | "Nome do glossário"
+        | "용어집 이름"
+        | "শব্দকোষের নাম";
     gl_windows: "Use for windows named"
         | "استخدمه للنوافذ المسمّاة"
         | "Usar en ventanas llamadas"
         | "Pour les fenêtres nommées"
         | "Für Fenster mit Titel"
-        | "Usar em janelas chamadas";
+        | "Usar em janelas chamadas"
+        | "이 이름의 창에 사용"
+        | "যে নামের উইন্ডোতে ব্যবহার";
     gl_windows_desc: "Window titles that pick this glossary by themselves, separated by commas"
         | "عناوين نوافذ تختار هذا القاموس تلقائيًا، تفصل بينها فواصل"
         | "Títulos de ventana que activan este glosario automáticamente, separados por comas"
         | "Titres de fenêtres sélectionnant ce glossaire automatiquement, séparés par des virgules"
         | "Fenstertitel, die dieses Glossar automatisch wählen (kommagetrennt)"
-        | "Títulos de janela que ativam este glossário sozinhos, separados por vírgula";
+        | "Títulos de janela que ativam este glossário sozinhos, separados por vírgula"
+        | "이 용어집을 자동으로 고르는 창 제목(쉼표로 구분)"
+        | "যে উইন্ডো-শিরোনামে এই শব্দকোষ নিজে থেকে বাছা হয়, কমা দিয়ে আলাদা";
     gl_search: "Search terms"
         | "ابحث في المصطلحات"
         | "Buscar términos"
         | "Rechercher des termes"
         | "Begriffe suchen"
-        | "Pesquisar termos";
+        | "Pesquisar termos"
+        | "용어 검색"
+        | "শব্দ খুঁজুন";
     gl_add: "Add term"
         | "إضافة مصطلح"
         | "Añadir término"
         | "Ajouter un terme"
         | "Begriff hinzufügen"
-        | "Adicionar termo";
+        | "Adicionar termo"
+        | "용어 추가"
+        | "শব্দ যোগ";
     gl_col_screen: "On screen"
         | "على الشاشة"
         | "En pantalla"
         | "À l’écran"
         | "Auf Bildschirm"
-        | "Na tela";
+        | "Na tela"
+        | "화면의 글자"
+        | "স্ক্রিনে";
     gl_kept: "Kept as is"
         | "يبقى كما هو"
         | "Sin traducir"
         | "Gardé tel quel"
         | "Unverändert"
-        | "Mantido como está";
+        | "Mantido como está"
+        | "그대로 유지"
+        | "যেমন আছে তেমনই";
     gl_removed: "Term removed"
         | "أُزيل المصطلح"
         | "Término eliminado"
         | "Terme retiré"
         | "Begriff entfernt"
-        | "Termo removido";
+        | "Termo removido"
+        | "용어를 삭제했습니다"
+        | "শব্দ সরানো হয়েছে";
     gl_undo: "Undo"
         | "تراجع"
         | "Deshacer"
         | "Annuler"
         | "Rückgängig"
-        | "Desfazer";
+        | "Desfazer"
+        | "실행 취소"
+        | "আনডু";
     gl_merged: "{} terms added · {} kept yours · {} duplicates"
         | "أضيفت {} مصطلحات · بقيت {} من مصطلحاتك · {} مكرّرة"
         | "{} añadidos · {} tuyos conservados · {} duplicados"
         | "{} termes ajoutés · {} conservés · {} doublons"
         | "{} Begriffe hinzugefügt · {} eigene behalten · {} Duplikate"
-        | "{} termos adicionados · {} mantidos · {} duplicados";
+        | "{} termos adicionados · {} mantidos · {} duplicados"
+        | "용어 {}개 추가 · 내 것 {}개 유지 · 중복 {}개"
+        | "{}টি শব্দ যোগ · আপনার {}টি রাখা · {}টি ডুপ্লিকেট";
     gl_too_big: "Importing would make this glossary too big (at most 5,000 terms and 1 MB). Nothing was changed."
         | "سيصبح هذا القاموس أكبر من الحد المسموح (5000 مصطلح و1 ميغابايت). لم يتغير شيء."
         | "Importar haría este glosario demasiado grande (máx. 5,000 términos y 1 MB). No se cambió nada."
         | "L’importation dépasserait la limite (5 000 termes et 1 Mo max). Rien n’a été modifié."
         | "Import würde das Glossar zu groß machen (max. 5.000 Begriffe und 1 MB). Nichts geändert."
-        | "Importar deixaria este glossário grande demais (máx. 5.000 termos e 1 MB). Nada foi alterado.";
+        | "Importar deixaria este glossário grande demais (máx. 5.000 termos e 1 MB). Nada foi alterado."
+        | "가져오면 용어집이 너무 커집니다(최대 5,000개, 1 MB). 아무것도 바뀌지 않았습니다."
+        | "ইমপোর্ট করলে শব্দকোষ খুব বড় হবে (সর্বোচ্চ 5,000 শব্দ ও 1 MB)। কিছু বদলায়নি।";
     gl_more_rows: "{} more terms: search to narrow the list"
         | "{} مصطلحات أخرى: ابحث لتضييق القائمة"
         | "{} términos más: busca para filtrar la lista"
         | "{} autres termes : recherchez pour filtrer"
         | "{} weitere Begriffe: zum Eingrenzen suchen"
-        | "Mais {} termos: pesquise para filtrar";
+        | "Mais {} termos: pesquise para filtrar"
+        | "용어 {}개 더 있음: 검색해서 좁히세요"
+        | "আরও {}টি শব্দ: খুঁজে তালিকা ছোট করুন";
     gl_hint: "Leave the translation empty to keep a name as it is."
         | "اترك الترجمة فارغة لإبقاء الاسم كما هو."
         | "Deja la traducción vacía para conservar un nombre tal cual."
         | "Laissez la traduction vide pour garder un nom tel quel."
         | "Übersetzung leer lassen, um Namen unverändert zu behalten."
-        | "Deixe a tradução vazia para manter o nome como está.";
+        | "Deixe a tradução vazia para manter o nome como está."
+        | "이름을 그대로 두려면 번역을 비워 두세요."
+        | "নাম অপরিবর্তিত রাখতে অনুবাদ ফাঁকা রাখুন।";
     gl_empty: "No terms yet"
         | "لا مصطلحات بعد"
         | "Aún no hay términos"
         | "Aucun terme"
         | "Noch keine Begriffe"
-        | "Sem termos ainda";
+        | "Sem termos ainda"
+        | "아직 용어가 없습니다"
+        | "এখনো কোনো শব্দ নেই";
     gl_default_name: "New glossary"
         | "قاموس جديد"
         | "Nuevo glosario"
         | "Nouveau glossaire"
         | "Neues Glossar"
-        | "Novo glossário";
+        | "Novo glossário"
+        | "새 용어집"
+        | "নতুন শব্দকোষ";
     gl_failed: "Could not use the file: {}"
         | "تعذّر استخدام الملف: {}"
         | "No se pudo usar el archivo: {}"
         | "Impossible d’utiliser le fichier : {}"
         | "Datei konnte nicht verwendet werden: {}"
-        | "Não foi possível usar o arquivo: {}";
+        | "Não foi possível usar o arquivo: {}"
+        | "파일을 사용할 수 없습니다: {}"
+        | "ফাইলটি ব্যবহার করা যায়নি: {}";
     dlg_gl_open: "Import a glossary"
         | "استيراد قاموس"
         | "Importar un glosario"
         | "Importer un glossaire"
         | "Glossar importieren"
-        | "Importar glossário";
+        | "Importar glossário"
+        | "용어집 가져오기"
+        | "শব্দকোষ ইমপোর্ট";
     dlg_gl_save: "Export the glossary"
         | "تصدير القاموس"
         | "Exportar el glosario"
         | "Exporter le glossaire"
         | "Glossar exportieren"
-        | "Exportar glossário";
+        | "Exportar glossário"
+        | "용어집 내보내기"
+        | "শব্দকোষ এক্সপোর্ট";
     gl_add_card: "Add to glossary"
         | "إضافة إلى القاموس"
         | "Añadir al glosario"
         | "Ajouter au glossaire"
         | "Zum Glossar hinzufügen"
-        | "Adicionar ao glossário";
+        | "Adicionar ao glossário"
+        | "용어집에 추가"
+        | "শব্দকোষে যোগ করুন";
     gl_keep: "Keep as is"
         | "يبقى كما هو"
         | "Dejar tal cual"
         | "Garder tel quel"
         | "Unverändert"
-        | "Manter como está";
+        | "Manter como está"
+        | "그대로 유지"
+        | "যেমন আছে রাখুন";
     gl_always: "Always as"
         | "دائمًا"
         | "Siempre como"
         | "Toujours comme"
         | "Immer als"
-        | "Sempre como";
+        | "Sempre como"
+        | "항상 이렇게"
+        | "সবসময় এভাবে";
     gl_in_glossary: "In"
         | "في"
         | "En"
         | "Dans"
         | "In"
-        | "Em";
+        | "Em"
+        | "용어집"
+        | "শব্দকোষে";
     gl_save_tag: "“{}” saved · {}"
         | "حُفظ «{}» · {}"
         | "“{}” guardado · {}"
         | "“{}” enregistré · {}"
         | "„{}“ gespeichert · {}"
-        | "“{}” salvo · {}";
+        | "“{}” salvo · {}"
+        | "“{}” 저장됨 · {}"
+        | "“{}” সেভ হয়েছে · {}";
     gl_names: "Names seen often"
         | "أسماء تتكرر"
         | "Nombres frecuentes"
         | "Noms fréquents"
         | "Häufige Namen"
-        | "Nomes frequentes";
+        | "Nomes frequentes"
+        | "자주 보이는 이름"
+        | "প্রায়ই দেখা নাম";
     gl_names_tip: "{} · {} names to review"
         | "{} · {} أسماء للمراجعة"
         | "{} · {} nombres por revisar"
         | "{} · {} noms à vérifier"
         | "{} · {} Namen zum Prüfen"
-        | "{} · {} nomes para revisar";
+        | "{} · {} nomes para revisar"
+        | "{} · 검토할 이름 {}개"
+        | "{} · যাচাইয়ের {}টি নাম";
     gl_translate_as: "Translate as…"
         | "ترجمتها إلى…"
         | "Traducir como…"
         | "Traduire par…"
         | "Übersetzen als…"
-        | "Traduzir como…";
+        | "Traduzir como…"
+        | "번역 지정…"
+        | "অনুবাদ ঠিক করুন…";
     gl_reject: "Reject"
         | "رفض"
         | "Rechazar"
         | "Rejeter"
         | "Ablehnen"
-        | "Rejeitar";
+        | "Rejeitar"
+        | "거절"
+        | "বাতিল করুন";
     gl_sug_save: "Save"
         | "حفظ"
         | "Guardar"
         | "Enregistrer"
         | "Speichern"
-        | "Salvar";
+        | "Salvar"
+        | "저장"
+        | "সেভ";
     // added in the Arabic finish (the backend sentences the UI shows, 2026-11-12)
     tx_not_rgba: "The captured picture could not be read."
         | "تعذّرت قراءة الصورة الملتقطة."
         | "No se pudo leer la imagen capturada."
         | "Impossible de lire l’image capturée."
         | "Erfasstes Bild konnte nicht gelesen werden."
-        | "Não foi possível ler a imagem capturada.";
+        | "Não foi possível ler a imagem capturada."
+        | "캡처한 사진을 읽을 수 없습니다."
+        | "ক্যাপচার করা ছবি পড়া যায়নি।";
     tx_nothing_there: "Nothing to translate there."
         | "لا يوجد ما يُترجم هناك."
         | "No hay nada que traducir ahí."
         | "Rien à traduire ici."
         | "Dort gibt es nichts zu übersetzen."
-        | "Nada para traduzir aí.";
+        | "Nada para traduzir aí."
+        | "번역할 내용이 없습니다."
+        | "সেখানে অনুবাদ করার কিছু নেই।";
     lv_capture_failed: "Couldn't capture the screen: {}"
         | "تعذّر التقاط الشاشة: {}"
         | "No se pudo capturar la pantalla: {}"
         | "Impossible de capturer l’écran : {}"
         | "Bildschirm konnte nicht erfasst werden: {}"
-        | "Não foi possível capturar a tela: {}";
+        | "Não foi possível capturar a tela: {}"
+        | "화면을 캡처하지 못했습니다: {}"
+        | "স্ক্রিন ক্যাপচার করা যায়নি: {}";
     sh_title: "OpenCircle capture"
         | "لقطة OpenCircle"
         | "Captura de OpenCircle"
         | "Capture OpenCircle"
         | "OpenCircle-Erfassung"
-        | "Captura do OpenCircle";
+        | "Captura do OpenCircle"
+        | "OpenCircle 캡처"
+        | "OpenCircle ক্যাপচার";
     lc_what_ocr: "the {} text-recognition model"
         | "نموذج التعرّف على النص ({})"
         | "el modelo de reconocimiento de texto {}"
         | "le modèle de reconnaissance de texte {}"
         | "das {}-Texterkennungsmodell"
-        | "o modelo de reconhecimento de texto {}";
+        | "o modelo de reconhecimento de texto {}"
+        | "{} 텍스트 인식 모델"
+        | "{} লেখা-শনাক্তকরণ মডেল";
     lc_what_pair: "the {} → {} local translation model"
         | "نموذج الترجمة المحلي {} ← {}"
         | "el modelo de traducción local {} → {}"
         | "le modèle de traduction locale {} → {}"
         | "das lokale Übersetzungsmodell {} → {}"
-        | "o modelo de tradução local {} → {}";
+        | "o modelo de tradução local {} → {}"
+        | "{} → {} 로컬 번역 모델"
+        | "{} → {} লোকাল অনুবাদ মডেল";
     sc_latin: "Latin"
         | "اللاتينية"
         | "latino"
         | "latin"
         | "Lateinisch"
-        | "latino";
+        | "latino"
+        | "라틴 문자"
+        | "ল্যাটিন";
     sc_arabic: "Arabic"
         | "العربية"
         | "árabe"
         | "arabe"
         | "Arabisch"
-        | "árabe";
+        | "árabe"
+        | "아랍 문자"
+        | "আরবি";
     sc_cyrillic: "Cyrillic"
         | "السيريلية"
         | "cirílico"
         | "cyrillique"
         | "Kyrillisch"
-        | "cirílico";
+        | "cirílico"
+        | "키릴 문자"
+        | "সিরিলিক";
     sc_cjk: "Chinese and Japanese"
         | "الصينية واليابانية"
         | "chino y japonés"
         | "chinois et japonais"
         | "Chinesisch und Japanisch"
-        | "chinês e japonês";
+        | "chinês e japonês"
+        | "중국어와 일본어"
+        | "চীনা ও জাপানি";
     ai_bad_provider: "Your AI provider setting \"{}\" isn't recognised. Fix it in Settings > Ask AI."
         | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف. أصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
         | "No se reconoce tu proveedor de IA \"{}\". Corrígelo en Configuración > Preguntar a la IA."
         | "Fournisseur d’IA \"{}\" non reconnu. Corrigez-le dans Paramètres > Demander à l’IA."
         | "KI-Anbieter „{}“ nicht erkannt. In Einstellungen > KI fragen korrigieren."
-        | "O provedor de IA \"{}\" não é reconhecido. Corrija em Configurações > Perguntar à IA.";
+        | "O provedor de IA \"{}\" não é reconhecido. Corrija em Configurações > Perguntar à IA."
+        | "AI 제공업체 설정 \"{}\"을(를) 알 수 없습니다. 설정 > AI에게 묻기에서 수정하세요."
+        | "আপনার AI প্রোভাইডার সেটিং \"{}\" চেনা যায়নি। সেটিংস > AI-কে জিজ্ঞাসা থেকে ঠিক করুন।";
     ai_unreadable: "Your settings file couldn't be read; AI is off until you fix it in Settings > Ask AI."
         | "تعذّرت قراءة ملف الإعدادات؛ الذكاء الاصطناعي متوقف حتى تصلحه في الإعدادات > اسأل الذكاء الاصطناعي."
         | "No se leyó tu archivo de configuración; la IA queda inactiva hasta corregirlo en Configuración > Preguntar a la IA."
         | "Fichier de paramètres illisible ; l’IA est désactivée jusqu’à correction dans Paramètres > Demander à l’IA."
         | "Einstellungsdatei unlesbar; KI bleibt aus bis zur Korrektur in Einstellungen > KI fragen."
-        | "Não foi possível ler suas configurações; a IA fica desativada até corrigir em Configurações > Perguntar à IA.";
+        | "Não foi possível ler suas configurações; a IA fica desativada até corrigir em Configurações > Perguntar à IA."
+        | "설정 파일을 읽을 수 없어, 설정 > AI에게 묻기에서 고칠 때까지 AI가 꺼집니다."
+        | "আপনার সেটিংস ফাইল পড়া যায়নি; সেটিংস > AI-কে জিজ্ঞাসা থেকে ঠিক না করা পর্যন্ত AI বন্ধ।";
     ai_why_browser: "this needs an AI provider with an API key (Settings, Ask AI); Google AI Mode in your browser cannot send an answer back"
         | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API (الإعدادات، اسأل الذكاء الاصطناعي)؛ لا يستطيع وضع Google AI في متصفحك إرسال إجابة"
         | "Esto necesita un proveedor de IA con clave de API (Configuración, Preguntar a la IA); Google AI Mode en tu navegador no puede devolver una respuesta"
         | "Requiert un fournisseur d’IA avec clé API (Paramètres, Demander à l’IA) ; Google AI Mode dans votre navigateur ne peut pas renvoyer de réponse"
         | "Erfordert einen KI-Anbieter mit API-Schlüssel (Einstellungen, KI fragen); Google AI Mode im Browser kann keine Antwort zurücksenden"
-        | "Isso exige um provedor de IA com chave de API (Configurações, Perguntar à IA); o Google AI Mode no navegador não pode retornar uma resposta";
+        | "Isso exige um provedor de IA com chave de API (Configurações, Perguntar à IA); o Google AI Mode no navegador não pode retornar uma resposta"
+        | "API 키가 있는 AI 제공업체가 필요합니다(설정, AI에게 묻기). 브라우저의 Google AI Mode는 답변을 돌려보낼 수 없습니다"
+        | "এর জন্য API কী-সহ AI প্রোভাইডার লাগে (সেটিংস, AI-কে জিজ্ঞাসা); ব্রাউজারের Google AI Mode উত্তর ফেরত পাঠাতে পারে না";
     ai_why_invalid: "the AI provider setting \"{}\" isn't recognised (Settings, Ask AI)"
         | "إعداد مزوّد الذكاء الاصطناعي «{}» غير معروف (الإعدادات، اسأل الذكاء الاصطناعي)"
         | "No se reconoce el proveedor de IA \"{}\" (Configuración, Preguntar a la IA)"
         | "Fournisseur d’IA \"{}\" non reconnu (Paramètres, Demander à l’IA)"
         | "KI-Anbieter „{}“ nicht erkannt (Einstellungen, KI fragen)"
-        | "O provedor de IA \"{}\" não é reconhecido (Configurações, Perguntar à IA)";
+        | "O provedor de IA \"{}\" não é reconhecido (Configurações, Perguntar à IA)"
+        | "AI 제공업체 설정 \"{}\"을(를) 알 수 없습니다(설정, AI에게 묻기)"
+        | "AI প্রোভাইডার সেটিং \"{}\" চেনা যায়নি (সেটিংস, AI-কে জিজ্ঞাসা)";
     ai_why_unreadable: "the settings file couldn't be read, so AI is off (Settings, Ask AI)"
         | "تعذّرت قراءة ملف الإعدادات، لذا فالذكاء الاصطناعي متوقف (الإعدادات، اسأل الذكاء الاصطناعي)"
         | "No se pudo leer el archivo de configuración, así que la IA está desactivada (Configuración, Preguntar a la IA)"
         | "Fichier de paramètres illisible, l’IA est donc désactivée (Paramètres, Demander à l’IA)"
         | "Die Einstellungsdatei ist unlesbar, daher ist die KI aus (Einstellungen, KI fragen)"
-        | "Não foi possível ler o arquivo de configurações, então a IA está desativada (Configurações, Perguntar à IA)";
+        | "Não foi possível ler o arquivo de configurações, então a IA está desativada (Configurações, Perguntar à IA)"
+        | "설정 파일을 읽을 수 없어 AI가 꺼져 있습니다(설정, AI에게 묻기)"
+        | "সেটিংস ফাইল পড়া যায়নি, তাই AI বন্ধ (সেটিংস, AI-কে জিজ্ঞাসা)";
     ai_why_url: "the endpoint must be an http(s):// URL"
         | "يجب أن يكون عنوان الخادم رابط http(s)://"
         | "La dirección del servidor debe ser una URL http(s)://"
         | "L’adresse du serveur doit être une URL http(s)://"
         | "Die Serveradresse muss eine http(s)://-URL sein"
-        | "O endereço do servidor deve ser uma URL http(s)://";
+        | "O endereço do servidor deve ser uma URL http(s)://"
+        | "엔드포인트는 http(s):// URL이어야 합니다"
+        | "এন্ডপয়েন্ট অবশ্যই http(s):// URL হতে হবে";
     ai_why_plain: "the endpoint uses plain http:// with an API key; use https:// (http is allowed only on this PC or your local network)"
         | "عنوان الخادم يستخدم http:// دون تشفير مع مفتاح API؛ استخدم https:// (يُسمح بـ http على هذا الجهاز أو شبكتك المحلية فقط)"
         | "El servidor usa http:// sin cifrar con una clave de API; usa https:// (http solo se permite en este PC o en tu red local)"
         | "Le serveur utilise http:// non chiffré avec une clé API ; utilisez https:// (http n’est autorisé que sur ce PC ou votre réseau local)"
         | "Der Server nutzt unverschlüsseltes http:// mit API-Schlüssel; https:// verwenden (http nur auf diesem PC oder im lokalen Netz)"
-        | "O servidor usa http:// sem criptografia com uma chave de API; use https:// (http só é permitido neste PC ou na sua rede local)";
+        | "O servidor usa http:// sem criptografia com uma chave de API; use https:// (http só é permitido neste PC ou na sua rede local)"
+        | "엔드포인트가 API 키와 함께 일반 http://를 씁니다. https://를 사용하세요(http는 이 PC나 로컬 네트워크에서만 허용)"
+        | "এন্ডপয়েন্টে API কী-সহ সাধারণ http:// আছে; https:// ব্যবহার করুন (http শুধু এই PC বা লোকাল নেটওয়ার্কে চলে)";
     ai_why_server: "set the server URL first"
         | "حدّد عنوان الخادم أولًا"
         | "Define primero la URL del servidor"
         | "Définissez d’abord l’URL du serveur"
         | "Zuerst die Server-URL festlegen"
-        | "Defina primeiro a URL do servidor";
+        | "Defina primeiro a URL do servidor"
+        | "먼저 서버 URL을 설정하세요"
+        | "আগে সার্ভারের URL দিন";
     ai_why_model: "choose a model"
         | "اختر نموذجًا"
         | "Elige un modelo"
         | "Choisissez un modèle"
         | "Ein Modell wählen"
-        | "Escolha um modelo";
+        | "Escolha um modelo"
+        | "모델을 선택하세요"
+        | "একটি মডেল বাছুন";
     ai_why_provider: "choose an AI provider first"
         | "اختر مزوّد ذكاء اصطناعي أولًا"
         | "Elige primero un proveedor de IA"
         | "Choisissez d’abord un fournisseur d’IA"
         | "Zuerst einen KI-Anbieter wählen"
-        | "Escolha primeiro um provedor de IA";
+        | "Escolha primeiro um provedor de IA"
+        | "먼저 AI 제공업체를 선택하세요"
+        | "আগে AI প্রোভাইডার বাছুন";
     ai_why_key: "add your Anthropic API key"
         | "أضف مفتاح API الخاص بـ Anthropic"
         | "Añade tu clave de API de Anthropic"
         | "Ajoutez votre clé API Anthropic"
         | "Den Anthropic-API-Schlüssel hinzufügen"
-        | "Adicione sua chave de API da Anthropic";
+        | "Adicione sua chave de API da Anthropic"
+        | "Anthropic API 키를 추가하세요"
+        | "আপনার Anthropic API কী যোগ করুন";
     ai_nothing_sent: "Nothing was sent anywhere."
         | "لم يُرسَل شيء إلى أي مكان."
         | "No se envió nada a ningún sitio."
         | "Rien n’a été envoyé."
         | "Nichts wurde gesendet."
-        | "Nada foi enviado.";
+        | "Nada foi enviado."
+        | "아무것도 전송하지 않았습니다."
+        | "কোথাও কিছু পাঠানো হয়নি।";
     ai_needs_key: "This needs an AI provider with an API key: Google AI Mode in your browser cannot send text back.\n\nIn Settings > Ask AI choose AI provider, pick yours and add your key."
         | "يتطلب هذا مزوّد ذكاء اصطناعي بمفتاح API: لا يستطيع وضع Google AI في متصفحك إرسال النص عائدًا.\n\nفي الإعدادات > اسأل الذكاء الاصطناعي اختر مزوّد الذكاء الاصطناعي ثم أضف مفتاحك."
         | "Esto necesita un proveedor de IA con clave de API: Google AI Mode en tu navegador no puede devolver texto.\n\nEn Configuración > Preguntar a la IA elige Proveedor de IA, selecciona el tuyo y añade tu clave."
         | "Requiert un fournisseur d’IA avec clé API : Google AI Mode dans votre navigateur ne renvoie pas de texte.\n\nDans Paramètres > Demander à l’IA, choisissez un fournisseur et ajoutez votre clé."
         | "Erfordert einen KI-Anbieter mit API-Schlüssel: Google AI Mode im Browser kann keinen Text zurücksenden.\n\nUnter Einstellungen > KI fragen einen KI-Anbieter wählen und Schlüssel hinzufügen."
-        | "Isso exige um provedor de IA com chave de API: o Google AI Mode no navegador não pode retornar texto.\n\nEm Configurações > Perguntar à IA, escolha o provedor de IA e adicione sua chave.";
+        | "Isso exige um provedor de IA com chave de API: o Google AI Mode no navegador não pode retornar texto.\n\nEm Configurações > Perguntar à IA, escolha o provedor de IA e adicione sua chave."
+        | "API 키가 있는 AI 제공업체가 필요합니다. 브라우저의 Google AI Mode는 텍스트를 돌려보낼 수 없습니다.\n\n설정 > AI에게 묻기에서 AI 제공업체를 선택하고, 업체를 고른 뒤 키를 추가하세요."
+        | "এর জন্য API কী-সহ AI প্রোভাইডার লাগে: ব্রাউজারের Google AI Mode লেখা ফেরত পাঠাতে পারে না।\n\nসেটিংস > AI-কে জিজ্ঞাসা-তে ‘AI প্রোভাইডার’ বাছুন, নিজেরটি বেছে কী যোগ করুন।";
     ai_not_set_up: "AI is not set up yet: {}."
         | "لم يُعدّ الذكاء الاصطناعي بعد: {}."
         | "La IA aún no está configurada: {}."
         | "IA non configurée : {}."
         | "KI ist noch nicht eingerichtet: {}."
-        | "IA não configurada: {}.";
+        | "IA não configurada: {}."
+        | "AI가 아직 설정되지 않았습니다: {}."
+        | "AI এখনো সেটআপ হয়নি: {}।";
     ai_no_key: "no API key is saved"
         | "لا يوجد مفتاح API محفوظ"
         | "sin clave de API guardada"
         | "aucune clé API enregistrée"
         | "kein API-Schlüssel gespeichert"
-        | "nenhuma chave de API salva";
+        | "nenhuma chave de API salva"
+        | "저장한 API 키가 없음"
+        | "কোনো API কী সেভ করা নেই";
     ai_no_endpoint: "no endpoint (base_url) is set"
         | "لم يُحدَّد عنوان الخادم (base_url)"
         | "no se definió un endpoint (base_url)"
         | "aucun serveur (base_url) défini"
         | "kein Endpunkt (base_url) gesetzt"
-        | "nenhum endpoint (base_url) definido";
+        | "nenhum endpoint (base_url) definido"
+        | "엔드포인트(base_url)가 설정되지 않음"
+        | "কোনো এন্ডপয়েন্ট (base_url) দেওয়া নেই";
     ai_no_model: "no model is set"
         | "لم يُحدَّد نموذج"
         | "sin modelo elegido"
         | "aucun modèle défini"
         | "kein Modell gewählt"
-        | "nenhum modelo definido";
+        | "nenhum modelo definido"
+        | "모델이 설정되지 않음"
+        | "কোনো মডেল বাছা নেই";
     ai_steps: "1. In {} add:\n{}\n\n2. Save the API key in the system keyring, never in that file.\n{}\n\nThen restart OpenCircle and press A again.\n\nEasier: tray icon > Settings > Ask AI does all of this and needs no restart."
         | "1. في {} أضف:\n{}\n\n2. احفظ مفتاح API في سلسلة مفاتيح النظام، وليس في ذلك الملف.\n{}\n\nثم أعد تشغيل OpenCircle واضغط A مجددًا.\n\nالأسهل: أيقونة الشريط > الإعدادات > اسأل الذكاء الاصطناعي تفعل كل هذا دون إعادة تشغيل."
         | "1. En {} añade:\n{}\n\n2. Guarda la clave de API en el llavero del sistema, nunca en ese archivo.\n{}\n\nLuego reinicia OpenCircle y presiona A otra vez.\n\nMás fácil: bandeja del sistema > Configuración > Preguntar a la IA hace todo sin reiniciar."
         | "1. Dans {}, ajoutez :\n{}\n\n2. Enregistrez la clé API dans le trousseau système, jamais dans ce fichier.\n{}\n\nPuis redémarrez OpenCircle et appuyez sur A.\n\nPlus simple : zone de notification > Paramètres > Demander à l’IA le fait sans redémarrer."
         | "1. In {} hinzufügen:\n{}\n\n2. API-Schlüssel im System-Schlüsselbund speichern, nie in dieser Datei.\n{}\n\nDann OpenCircle neu starten und erneut A drücken.\n\nEinfacher: Infobereich-Symbol > Einstellungen > KI fragen erledigt alles ohne Neustart."
-        | "1. Em {} adicione:\n{}\n\n2. Salve a chave de API no chaveiro do sistema, nunca nesse arquivo.\n{}\n\nDepois reinicie o OpenCircle e pressione A novamente.\n\nMais fácil: bandeja do sistema > Configurações > Perguntar à IA faz tudo sem reiniciar.";
+        | "1. Em {} adicione:\n{}\n\n2. Salve a chave de API no chaveiro do sistema, nunca nesse arquivo.\n{}\n\nDepois reinicie o OpenCircle e pressione A novamente.\n\nMais fácil: bandeja do sistema > Configurações > Perguntar à IA faz tudo sem reiniciar."
+        | "1. {}에 다음을 추가하세요:\n{}\n\n2. API 키는 파일이 아니라 시스템 키링에 저장하세요.\n{}\n\n그런 다음 OpenCircle을 다시 시작하고 A를 다시 누르세요.\n\n더 쉬운 방법: 트레이 아이콘 > 설정 > AI에게 묻기에서 다 되며 다시 시작할 필요가 없습니다."
+        | "1. {}-এ যোগ করুন:\n{}\n\n2. API কী সিস্টেম কী-রিংয়ে সেভ করুন, কখনো ওই ফাইলে নয়।\n{}\n\nতারপর OpenCircle রিস্টার্ট করে আবার A চাপুন।\n\nআরও সহজ: ট্রে আইকন > সেটিংস > AI-কে জিজ্ঞাসা সব করে দেয়, রিস্টার্টও লাগে না।";
     ai_config_file: "the OpenCircle config file"
         | "ملف إعدادات OpenCircle"
         | "el archivo de configuración de OpenCircle"
         | "le fichier de config OpenCircle"
         | "der OpenCircle-Konfigurationsdatei"
-        | "arquivo de configuração do OpenCircle";
+        | "arquivo de configuração do OpenCircle"
+        | "OpenCircle 설정 파일"
+        | "OpenCircle কনফিগ ফাইল";
     ai_keyring_linux: "In a terminal: {}\nthen paste the key."
         | "في الطرفية: {}\nثم الصق المفتاح."
         | "En una terminal: {}\ny luego pega la clave."
         | "Dans un terminal : {}\npuis collez la clé."
         | "Im Terminal: {}\ndann den Schlüssel einfügen."
-        | "No terminal: {}\ndepois cole a chave.";
+        | "No terminal: {}\ndepois cole a chave."
+        | "터미널에서: {}\n그런 다음 키를 붙여 넣으세요."
+        | "টার্মিনালে: {}\nতারপর কী পেস্ট করুন।";
     ai_keyring_windows: "Credential Manager > Windows Credentials > Add a generic credential:\naddress {}.opencircle, user name {}, password = the key."
         | "مدير بيانات الاعتماد > بيانات اعتماد Windows > إضافة بيانات اعتماد عامة:\nالعنوان {}.opencircle، اسم المستخدم {}، كلمة المرور = المفتاح."
         | "Administrador de credenciales > Credenciales de Windows > Agregar una credencial genérica:\ndirección {}.opencircle, usuario {}, contraseña = la clave."
         | "Gestionnaire d’identification > Informations d’identification Windows > Ajouter des informations d’identification génériques :\nadresse {}.opencircle, utilisateur {}, mot de passe = la clé."
         | "Anmeldeinformationsverwaltung > Windows-Anmeldeinformationen > Generische Anmeldeinformationen hinzufügen:\nAdresse {}.opencircle, Benutzername {}, Kennwort = Schlüssel."
-        | "Gerenciador de Credenciais > Credenciais do Windows > Adicionar credencial genérica:\nendereço {}.opencircle, usuário {}, senha = a chave.";
+        | "Gerenciador de Credenciais > Credenciais do Windows > Adicionar credencial genérica:\nendereço {}.opencircle, usuário {}, senha = a chave."
+        | "자격 증명 관리자 > Windows 자격 증명 > 일반 자격 증명 추가:\n주소 {}.opencircle, 사용자 이름 {}, 암호 = 키."
+        | "Credential Manager > Windows Credentials > একটি জেনেরিক ক্রেডেনশিয়াল যোগ করুন:\nঠিকানা {}.opencircle, ইউজার নেম {}, পাসওয়ার্ড = কী।";
     ai_keyring_other: "Service \"opencircle\", account \"{}\"."
         | "الخدمة «opencircle»، الحساب «{}»."
         | "Servicio \"opencircle\", cuenta \"{}\"."
         | "Service \"opencircle\", compte \"{}\"."
         | "Dienst „opencircle“, Konto „{}“."
-        | "Serviço \"opencircle\", conta \"{}\".";
+        | "Serviço \"opencircle\", conta \"{}\"."
+        | "서비스 \"opencircle\", 계정 \"{}\"."
+        | "সেবা \"opencircle\", অ্যাকাউন্ট \"{}\"।";
     k_managed_gnome: "Your desktop manages this shortcut: change it in Settings → Apps → OpenCircle → Global Shortcuts"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من الإعدادات ← التطبيقات ← OpenCircle ← الاختصارات العامة"
         | "Tu escritorio gestiona este atajo: cámbialo en Configuración → Aplicaciones → OpenCircle → Atajos globales"
         | "Raccourci géré par votre bureau : modifiez-le dans Paramètres → Applications → OpenCircle → Raccourcis globaux"
         | "Desktop verwaltet dieses Tastenkürzel: ändern unter Einstellungen → Apps → OpenCircle → Globale Tastenkürzel"
-        | "Seu sistema gerencia este atalho: altere em Configurações → Aplicativos → OpenCircle → Atalhos globais";
+        | "Seu sistema gerencia este atalho: altere em Configurações → Aplicativos → OpenCircle → Atalhos globais"
+        | "데스크톱이 이 바로 가기 키를 관리합니다. 설정 → 앱 → OpenCircle → 전역 바로 가기에서 바꾸세요"
+        | "ডেস্কটপ এই শর্টকাট দেখে: সেটিংস → অ্যাপ → OpenCircle → গ্লোবাল শর্টকাট থেকে বদলান";
     k_managed_kde: "Your desktop manages this shortcut: change it in System Settings → Shortcuts → OpenCircle"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات النظام ← الاختصارات ← OpenCircle"
         | "Tu escritorio gestiona este atajo: cámbialo en Preferencias del sistema → Atajos → OpenCircle"
         | "Raccourci géré par votre bureau : modifiez-le dans Configuration du système → Raccourcis → OpenCircle"
         | "Desktop verwaltet dieses Tastenkürzel: ändern unter Systemeinstellungen → Kurzbefehle → OpenCircle"
-        | "Seu sistema gerencia este atalho: altere em Configurações do sistema → Atalhos → OpenCircle";
+        | "Seu sistema gerencia este atalho: altere em Configurações do sistema → Atalhos → OpenCircle"
+        | "데스크톱이 이 바로 가기 키를 관리합니다. 시스템 설정 → 바로 가기 → OpenCircle에서 바꾸세요"
+        | "ডেস্কটপ এই শর্টকাট দেখে: সিস্টেম সেটিংস → শর্টকাট → OpenCircle থেকে বদলান";
     k_managed_other: "Your desktop manages this shortcut: change it in its keyboard shortcut settings"
         | "يدير سطح المكتب لديك هذا الاختصار: غيّره من إعدادات اختصارات لوحة المفاتيح فيه"
         | "Tu escritorio gestiona este atajo: cámbialo en su configuración de atajos de teclado"
         | "Raccourci géré par votre bureau : modifiez-le dans ses paramètres de raccourcis clavier"
         | "Desktop verwaltet dieses Tastenkürzel: in den Tastenkürzel-Einstellungen ändern"
-        | "Seu sistema gerencia este atalho: altere nas configurações de atalhos de teclado";
+        | "Seu sistema gerencia este atalho: altere nas configurações de atalhos de teclado"
+        | "데스크톱이 이 바로 가기 키를 관리합니다. 데스크톱의 키보드 바로 가기 설정에서 바꾸세요"
+        | "ডেস্কটপ এই শর্টকাট দেখে: এর কিবোর্ড শর্টকাট সেটিংস থেকে বদলান";
     reading_count: "Reading text · {} of {} lines"
         | "جارٍ قراءة النص · {} من {} سطرًا"
         | "Leyendo texto · {} de {} líneas"
         | "Lecture de texte · {} sur {} lignes"
         | "Texterkennung · {} von {} Zeilen"
-        | "Lendo texto · {} de {} linhas";
+        | "Lendo texto · {} de {} linhas"
+        | "텍스트 읽는 중 · {}/{}줄"
+        | "লেখা পড়া হচ্ছে · {} / {} লাইন";
     no_text: "No text found on this screen"
         | "لم يُعثر على نص في هذه الشاشة"
         | "No se encontró texto en esta pantalla"
         | "Aucun texte trouvé sur cet écran"
         | "Kein Text auf diesem Bildschirm gefunden"
-        | "Nenhum texto encontrado nesta tela";
+        | "Nenhum texto encontrado nesta tela"
+        | "이 화면에 텍스트가 없습니다"
+        | "এই স্ক্রিনে কোনো লেখা নেই";
     md_read_arabic: "Read Arabic text"
         | "قراءة النص العربي"
         | "Leer texto árabe"
         | "Lire le texte arabe"
         | "Arabischen Text erkennen"
-        | "Ler texto em árabe";
+        | "Ler texto em árabe"
+        | "아랍어 텍스트 읽기"
+        | "আরবি লেখা পড়া";
     md_read_cyrillic: "Read Cyrillic text"
         | "قراءة النص السيريلي"
         | "Leer texto cirílico"
         | "Lire le texte cyrillique"
         | "Kyrillischen Text erkennen"
-        | "Ler texto em cirílico";
+        | "Ler texto em cirílico"
+        | "키릴 문자 텍스트 읽기"
+        | "সিরিলিক লেখা পড়া";
     md_read_cjk: "Read Chinese and Japanese text"
         | "قراءة النص الصيني والياباني"
         | "Leer texto chino y japonés"
         | "Lire le texte chinois et japonais"
         | "Chinesischen und japanischen Text erkennen"
-        | "Ler texto em chinês e japonês";
+        | "Ler texto em chinês e japonês"
+        | "중국어·일본어 텍스트 읽기"
+        | "চীনা ও জাপানি লেখা পড়া";
     st_menu_file: "File"
         | "ملف"
         | "Archivo"
         | "Fichier"
         | "Datei"
-        | "Arquivo";
+        | "Arquivo"
+        | "파일"
+        | "ফাইল";
     st_menu_edit: "Edit"
         | "تحرير"
         | "Editar"
         | "Édition"
         | "Bearbeiten"
-        | "Editar";
+        | "Editar"
+        | "편집"
+        | "সম্পাদনা";
     st_menu_view: "View"
         | "عرض"
         | "Ver"
         | "Affichage"
         | "Ansicht"
-        | "Exibir";
+        | "Exibir"
+        | "보기"
+        | "ভিউ";
     st_new_snip: "New snip"
         | "لقطة جديدة"
         | "Nuevo Snip"
         | "Nouveau Snip"
         | "Neuer Snip"
-        | "Novo Snip";
+        | "Novo Snip"
+        | "새 캡처"
+        | "নতুন Snip";
     st_save_as: "Save as…"
         | "حفظ باسم…"
         | "Guardar como…"
         | "Enregistrer sous…"
         | "Speichern unter…"
-        | "Salvar como…";
+        | "Salvar como…"
+        | "다른 이름으로 저장…"
+        | "অন্য নামে সেভ…";
     st_copy_picture: "Copy picture"
         | "نسخ الصورة"
         | "Copiar imagen"
         | "Copier l’image"
         | "Bild kopieren"
-        | "Copiar imagem";
+        | "Copiar imagem"
+        | "사진 복사"
+        | "ছবি কপি";
     st_prefs: "Preferences…"
         | "التفضيلات…"
         | "Preferencias…"
         | "Préférences…"
         | "Einstellungen…"
-        | "Preferências…";
+        | "Preferências…"
+        | "환경 설정…"
+        | "পছন্দ…";
     st_shortcuts: "Keyboard shortcuts"
         | "اختصارات لوحة المفاتيح"
         | "Atajos de teclado"
         | "Raccourcis clavier"
         | "Tastenkürzel"
-        | "Atalhos de teclado";
+        | "Atalhos de teclado"
+        | "바로 가기 키"
+        | "কিবোর্ড শর্টকাট";
     st_close: "Close"
         | "إغلاق"
         | "Cerrar"
         | "Fermer"
         | "Schließen"
-        | "Fechar";
+        | "Fechar"
+        | "닫기"
+        | "বন্ধ";
     st_cut: "Cut"
         | "قص"
         | "Cortar"
         | "Couper"
         | "Ausschneiden"
-        | "Recortar";
+        | "Recortar"
+        | "잘라내기"
+        | "কাট";
     st_duplicate: "Duplicate"
         | "تكرار"
         | "Duplicar"
         | "Dupliquer"
         | "Duplizieren"
-        | "Duplicar";
+        | "Duplicar"
+        | "복제"
+        | "ডুপ্লিকেট";
     st_delete: "Delete"
         | "حذف"
         | "Eliminar"
         | "Supprimer"
         | "Löschen"
-        | "Excluir";
+        | "Excluir"
+        | "삭제"
+        | "ডিলিট";
     st_forward: "Bring forward"
         | "إلى الأمام"
         | "Traer adelante"
         | "Avancer d’un plan"
         | "Nach vorn"
-        | "Avançar";
+        | "Avançar"
+        | "앞으로 가져오기"
+        | "সামনে আনুন";
     st_backward: "Send backward"
         | "إلى الخلف"
         | "Enviar atrás"
         | "Reculer d’un plan"
         | "Nach hinten"
-        | "Recuar";
+        | "Recuar"
+        | "뒤로 보내기"
+        | "পেছনে পাঠান";
     st_to_front: "Bring to front"
         | "إلى الواجهة"
         | "Traer al frente"
         | "Premier plan"
         | "Ganz nach vorn"
-        | "Trazer para frente";
+        | "Trazer para frente"
+        | "맨 앞으로"
+        | "সবার সামনে";
     st_to_back: "Send to back"
         | "إلى الخلفية"
         | "Enviar al fondo"
         | "Arrière-plan"
         | "Ganz nach hinten"
-        | "Enviar para trás";
+        | "Enviar para trás"
+        | "맨 뒤로"
+        | "সবার পেছনে";
     st_actions_menu: "Actions"
         | "إجراءات"
         | "Acciones"
         | "Actions"
         | "Aktionen"
-        | "Ações";
+        | "Ações"
+        | "동작"
+        | "কাজ";
     st_hide_steps: "Hide the Steps sidebar"
         | "إخفاء الشريط الجانبي للخطوات"
         | "Ocultar panel de Pasos"
         | "Masquer la barre Étapes"
         | "Schritte-Seitenleiste ausblenden"
-        | "Ocultar barra de Etapas";
+        | "Ocultar barra de Etapas"
+        | "단계 사이드바 숨기기"
+        | "ধাপের সাইডবার লুকান";
     st_pin_steps: "Keep open · the picture makes room"
         | "ابقِها مفتوحة · تفسح الصورة المجال"
         | "Mantener abierto · la imagen deja espacio"
         | "Garder ouverte · l’image laisse la place"
         | "Offen lassen · Bild macht Platz"
-        | "Manter aberta · a imagem dá espaço";
+        | "Manter aberta · a imagem dá espaço"
+        | "열어 두기 · 사진이 자리를 비켜 줌"
+        | "খোলা রাখুন · ছবি জায়গা দেয়";
     st_unpin_steps: "Unpin · slides over the picture"
         | "إلغاء التثبيت · تنزلق فوق الصورة"
         | "Desfijar · se desliza sobre la imagen"
         | "Détacher · glisse sur l’image"
         | "Lösen · gleitet über das Bild"
-        | "Desafixar · desliza sobre a imagem";
+        | "Desafixar · desliza sobre a imagem"
+        | "고정 해제 · 사진 위로 겹침"
+        | "আনপিন · ছবির ওপর দিয়ে আসে";
     st_step_pictures: "Pictures…"
         | "صور…"
         | "Imágenes…"
         | "Images…"
         | "Bilder…"
-        | "Imagens…";
+        | "Imagens…"
+        | "사진…"
+        | "ছবি…";
     st_step_paste: "Paste"
         | "لصق"
         | "Pegar"
         | "Coller"
         | "Einfügen"
-        | "Colar";
+        | "Colar"
+        | "붙여넣기"
+        | "পেস্ট";
     st_step_this: "This picture"
         | "هذه الصورة"
         | "Esta imagen"
         | "Cette image"
         | "Dieses Bild"
-        | "Esta imagem";
+        | "Esta imagem"
+        | "이 사진"
+        | "এই ছবি";
     st_add_step: "Add step"
         | "إضافة خطوة"
         | "Añadir paso"
         | "Ajouter une étape"
         | "Schritt hinzufügen"
-        | "Adicionar etapa";
+        | "Adicionar etapa"
+        | "단계 추가"
+        | "ধাপ যোগ";
     st_paste_step: "Paste as step"
         | "لصق كخطوة"
         | "Pegar como paso"
         | "Coller comme étape"
         | "Als Schritt einfügen"
-        | "Colar como etapa";
+        | "Colar como etapa"
+        | "단계로 붙여넣기"
+        | "ধাপ হিসেবে পেস্ট";
     st_position: "Position"
         | "الموضع"
         | "Posición"
         | "Position"
         | "Position"
-        | "Posição";
+        | "Posição"
+        | "위치"
+        | "অবস্থান";
     st_more: "More"
         | "المزيد"
         | "Más"
         | "Plus"
         | "Mehr"
-        | "Mais";
+        | "Mais"
+        | "더 보기"
+        | "আরও";
     st_show_recordings: "Show recordings"
         | "إظهار التسجيلات"
         | "Mostrar grabaciones"
         | "Afficher les enregistrements"
         | "Aufnahmen anzeigen"
-        | "Mostrar gravações";
+        | "Mostrar gravações"
+        | "녹화 보기"
+        | "রেকর্ডিং দেখান";
     st_recent_pictures: "Recent pictures"
         | "الصور الأخيرة"
         | "Imágenes recientes"
         | "Images récentes"
         | "Letzte Bilder"
-        | "Imagens recentes";
+        | "Imagens recentes"
+        | "최근 사진"
+        | "সাম্প্রতিক ছবি";
     st_opacity: "Opacity"
         | "العتمة"
         | "Opacidad"
         | "Opacité"
         | "Deckkraft"
-        | "Opacidade";
+        | "Opacidade"
+        | "불투명도"
+        | "অস্বচ্ছতা";
     st_order: "Order"
         | "الترتيب"
         | "Orden"
         | "Ordre"
         | "Reihenfolge"
-        | "Ordem";
+        | "Ordem"
+        | "순서"
+        | "ক্রম";
     st_merge: "Merge into picture"
         | "دمج في الصورة"
         | "Combinar en la imagen"
         | "Fusionner dans l’image"
         | "Mit Bild zusammenführen"
-        | "Mesclar na imagem";
+        | "Mesclar na imagem"
+        | "사진에 병합"
+        | "ছবিতে মিশিয়ে দিন";
     st_n_objects: "{} objects"
         | "{} كائنات"
         | "{} objetos"
         | "{} objets"
         | "{} Objekte"
-        | "{} objetos";
+        | "{} objetos"
+        | "개체 {}개"
+        | "{}টি বস্তু";
     st_hint_select: "Click an object to edit it"
         | "انقر كائنًا لتحريره"
         | "Haz clic en un objeto para editarlo"
         | "Cliquez un objet pour le modifier"
         | "Objekt zum Bearbeiten anklicken"
-        | "Clique em um objeto para editá-lo";
+        | "Clique em um objeto para editá-lo"
+        | "개체를 클릭해 편집하세요"
+        | "সম্পাদনা করতে বস্তুতে ক্লিক করুন";
     st_sc_title: "Keyboard shortcuts"
         | "اختصارات لوحة المفاتيح"
         | "Atajos de teclado"
         | "Raccourcis clavier"
         | "Tastenkürzel"
-        | "Atalhos de teclado";
+        | "Atalhos de teclado"
+        | "바로 가기 키"
+        | "কিবোর্ড শর্টকাট";
     st_sc_copy: "Copy, cut, paste the selection"
         | "نسخ المحدد وقصه ولصقه"
         | "Copiar, cortar y pegar la selección"
         | "Copier, couper, coller la sélection"
         | "Auswahl kopieren, ausschneiden, einfügen"
-        | "Copiar, recortar e colar a seleção";
+        | "Copiar, recortar e colar a seleção"
+        | "선택 영역 복사, 잘라내기, 붙여넣기"
+        | "বাছাই কপি, কাট, পেস্ট";
     st_sc_whole: "Copy the whole picture"
         | "نسخ الصورة كاملة"
         | "Copiar toda la imagen"
         | "Copier toute l’image"
         | "Ganzes Bild kopieren"
-        | "Copiar a imagem inteira";
+        | "Copiar a imagem inteira"
+        | "사진 전체 복사"
+        | "পুরো ছবি কপি";
     st_sc_dup: "Duplicate, delete, select all"
         | "تكرار وحذف وتحديد الكل"
         | "Duplicar, eliminar, seleccionar todo"
         | "Dupliquer, supprimer, tout sélectionner"
         | "Duplizieren, löschen, alles auswählen"
-        | "Duplicar, excluir, selecionar tudo";
+        | "Duplicar, excluir, selecionar tudo"
+        | "복제, 삭제, 모두 선택"
+        | "ডুপ্লিকেট, ডিলিট, সব বাছাই";
     st_sc_undo: "Undo, redo"
         | "تراجع وإعادة"
         | "Deshacer, rehacer"
         | "Annuler, rétablir"
         | "Rückgängig, Wiederholen"
-        | "Desfazer, refazer";
+        | "Desfazer, refazer"
+        | "실행 취소, 다시 실행"
+        | "আনডু, রিডু";
     st_sc_nudge: "Nudge 1 px, 10 px"
         | "تحريك 1 بكسل، 10 بكسل"
         | "Mover 1 px, 10 px"
         | "Décaler de 1 px, 10 px"
         | "1 px / 10 px verschieben"
-        | "Mover 1 px, 10 px";
+        | "Mover 1 px, 10 px"
+        | "1 px, 10 px 이동"
+        | "1 px, 10 px সরান";
     st_sc_order: "Bring forward, send backward"
         | "إلى الأمام وإلى الخلف"
         | "Traer adelante, enviar atrás"
         | "Avancer, reculer d’un plan"
         | "Nach vorn, nach hinten"
-        | "Avançar, recuar";
+        | "Avançar, recuar"
+        | "앞으로 가져오기, 뒤로 보내기"
+        | "সামনে আনুন, পেছনে পাঠান";
     st_ui_larger: "Interface larger"
         | "تكبير الواجهة"
         | "Interfaz más grande"
         | "Interface plus grande"
         | "Oberfläche größer"
-        | "Interface maior";
+        | "Interface maior"
+        | "인터페이스 크게"
+        | "ইন্টারফেস বড়";
     st_ui_smaller: "Interface smaller"
         | "تصغير الواجهة"
         | "Interfaz más pequeña"
         | "Interface plus petite"
         | "Oberfläche kleiner"
-        | "Interface menor";
+        | "Interface menor"
+        | "인터페이스 작게"
+        | "ইন্টারফেস ছোট";
     st_ui_reset: "Interface size: reset"
         | "حجم الواجهة: إعادة"
         | "Interfaz: restablecer"
         | "Interface : réinitialiser"
         | "Oberflächengröße: zurücksetzen"
-        | "Tamanho da interface: redefinir";
+        | "Tamanho da interface: redefinir"
+        | "인터페이스 크기 초기화"
+        | "ইন্টারফেসের আকার রিসেট";
     pf_grp_opening: "Opening"
         | "الفتح"
         | "Al abrir"
         | "Ouverture"
         | "Öffnen"
-        | "Abertura";
+        | "Abertura"
+        | "열 때"
+        | "খোলার সময়";
     pf_grp_sidebar: "Steps sidebar"
         | "الشريط الجانبي للخطوات"
         | "Panel de Pasos"
         | "Barre Étapes"
         | "Schritte-Seitenleiste"
-        | "Barra de Etapas";
+        | "Barra de Etapas"
+        | "단계 사이드바"
+        | "ধাপের সাইডবার";
     pf_grp_closing: "Closing"
         | "الإغلاق"
         | "Al cerrar"
         | "Fermeture"
         | "Schließen"
-        | "Fechamento";
+        | "Fechamento"
+        | "닫을 때"
+        | "বন্ধের সময়";
     pf_grp_theme: "Theme"
         | "السمة"
         | "Tema"
         | "Thème"
         | "Design"
-        | "Tema";
+        | "Tema"
+        | "테마"
+        | "থিম";
     pf_grp_where: "Where to save"
         | "مكان الحفظ"
         | "Dónde guardar"
         | "Où enregistrer"
         | "Speicherort"
-        | "Onde salvar";
+        | "Onde salvar"
+        | "저장 위치"
+        | "কোথায় সেভ হবে";
     pf_grp_file: "The file"
         | "الملف"
         | "El archivo"
         | "Fichier"
         | "Die Datei"
-        | "Arquivo";
+        | "Arquivo"
+        | "파일"
+        | "ফাইল";
     pf_grp_copy: "Copy"
         | "النسخ"
         | "Copiar"
         | "Copier"
         | "Kopieren"
-        | "Copiar";
+        | "Copiar"
+        | "복사"
+        | "কপি";
     pf_grp_paste: "Paste"
         | "اللصق"
         | "Pegar"
         | "Coller"
         | "Einfügen"
-        | "Colar";
+        | "Colar"
+        | "붙여넣기"
+        | "পেস্ট";
     pf_grp_drag: "Dragging a picture out"
         | "سحب الصورة إلى الخارج"
         | "Al arrastrar una imagen fuera"
         | "Glisser l’image dehors"
         | "Bild herausziehen"
-        | "Arrastar imagem para fora";
+        | "Arrastar imagem para fora"
+        | "사진 끌어 내보내기"
+        | "ছবি টেনে বাইরে নেওয়া";
     pf_grp_tools: "Tools"
         | "الأدوات"
         | "Herramientas"
         | "Outils"
         | "Werkzeuge"
-        | "Ferramentas";
+        | "Ferramentas"
+        | "도구"
+        | "টুল";
     pf_grp_view: "View"
         | "العرض"
         | "Ver"
         | "Affichage"
         | "Ansicht"
-        | "Exibir";
+        | "Exibir"
+        | "보기"
+        | "ভিউ";
     pf_grp_commands: "Studio commands"
         | "أوامر الاستوديو"
         | "Comandos de Studio"
         | "Commandes Studio"
         | "Studio-Befehle"
-        | "Comandos do Studio";
+        | "Comandos do Studio"
+        | "Studio 명령"
+        | "Studio কমান্ড";
     pf_grp_fixed: "Editing keys (fixed)"
         | "مفاتيح التحرير (ثابتة)"
         | "Teclas de edición (fijas)"
         | "Touches d’édition (fixes)"
         | "Bearbeitungstasten (fest)"
-        | "Teclas de edição (fixas)";
+        | "Teclas de edição (fixas)"
+        | "편집 키(고정)"
+        | "সম্পাদনার কী (স্থির)";
     pf_sub_general: "How the Studio opens, closes and remembers your work."
         | "كيف يفتح الاستوديو ويُغلق ويتذكر عملك."
         | "Cómo Studio se abre, se cierra y recuerda tu trabajo."
         | "Ouverture, fermeture et mémorisation dans Studio."
         | "Wie Studio öffnet, schließt und Arbeit merkt."
-        | "Como o Studio abre, fecha e lembra seu trabalho.";
+        | "Como o Studio abre, fecha e lembra seu trabalho."
+        | "Studio가 열리고 닫히고 작업을 기억하는 방식입니다."
+        | "Studio কীভাবে খোলে, বন্ধ হয় ও আপনার কাজ মনে রাখে।";
     pf_sub_appearance: "The Studio's theme and the canvas behind the picture."
         | "سمة الاستوديو وخلفية اللوحة خلف الصورة."
         | "El tema de Studio y el lienzo detrás de la imagen."
         | "Thème de Studio et toile derrière l’image."
         | "Studio-Design und Fläche hinter dem Bild."
-        | "O tema do Studio e a tela atrás da imagem.";
+        | "O tema do Studio e a tela atrás da imagem."
+        | "Studio의 테마와 사진 뒤의 캔버스입니다."
+        | "Studio-র থিম ও ছবির পেছনের ক্যানভাস।";
     pf_sub_saving: "Where pictures go and what file they become."
         | "أين تذهب الصور وبأي ملف تُحفظ."
         | "Dónde van las imágenes y qué archivo generan."
         | "Dossier de destination et format des images."
         | "Wohin Bilder gehen und in welchem Format."
-        | "Onde as imagens vão e qual arquivo geram.";
+        | "Onde as imagens vão e qual arquivo geram."
+        | "사진이 저장되는 위치와 파일 형식입니다."
+        | "ছবি কোথায় যায় ও কোন ফাইল হয়।";
     pf_sub_copy: "What copy, paste and dragging a picture out do."
         | "ما تفعله أوامر النسخ واللصق وسحب الصورة."
         | "Qué hacen copiar, pegar y arrastrar una imagen fuera."
         | "Comportement du copier, coller et glisser-déposer."
         | "Verhalten beim Kopieren, Einfügen und Herausziehen."
-        | "O que copiar, colar e arrastar imagem fazem.";
+        | "O que copiar, colar e arrastar imagem fazem."
+        | "복사, 붙여넣기, 사진 끌어 내보내기의 동작입니다."
+        | "কপি, পেস্ট ও ছবি টেনে বের করলে যা হয়।";
     pf_sub_editing: "Tools, snapping, zoom and the mouse wheel."
         | "الأدوات والالتصاق والتكبير وعجلة الفأرة."
         | "Herramientas, ajuste, zoom y rueda del ratón."
         | "Outils, magnétisme, zoom et molette."
         | "Werkzeuge, Einrasten, Zoom und Mausrad."
-        | "Ferramentas, ajuste, zoom e roda do mouse.";
+        | "Ferramentas, ajuste, zoom e roda do mouse."
+        | "도구, 맞춤, 확대와 마우스 휠입니다."
+        | "টুল, স্ন্যাপ, জুম ও মাউসের চাকা।";
     pf_sub_shortcuts: "Click a key to change it; Esc stops."
         | "انقر مفتاحاً لتغييره؛ Esc للإيقاف."
         | "Haz clic en una tecla para cambiarla; Esc detiene."
         | "Cliquez sur une touche pour la modifier ; Esc arrête."
         | "Taste zum Ändern anklicken; Esc bricht ab."
-        | "Clique em uma tecla para alterar; Esc cancela.";
+        | "Clique em uma tecla para alterar; Esc cancela."
+        | "키를 클릭해 바꾸세요. Esc로 중지합니다."
+        | "বদলাতে কী-তে ক্লিক করুন; Esc থামায়।";
     pf_key_press: "Press the new keys…"
         | "اضغط المفاتيح الجديدة…"
         | "Presiona las nuevas teclas…"
         | "Appuyez sur les touches…"
         | "Neue Tasten drücken…"
-        | "Pressione as novas teclas…";
+        | "Pressione as novas teclas…"
+        | "새 키를 누르세요…"
+        | "নতুন কী চাপুন…";
     pf_key_none: "Not set"
         | "غير محدد"
         | "Sin definir"
         | "Non défini"
         | "Nicht festgelegt"
-        | "Não definido";
+        | "Não definido"
+        | "설정 안 됨"
+        | "সেট করা নেই";
     pf_key_taken: "{} is already used by {}"
         | "{} مستخدم بالفعل في {}"
         | "{} ya lo usa {}"
         | "{} est déjà utilisé par {}"
         | "{} wird bereits von {} verwendet"
-        | "{} já está em uso por {}";
+        | "{} já está em uso por {}"
+        | "{}: 이미 {}에서 사용 중"
+        | "{} আগে থেকেই {}-এ ব্যবহার হচ্ছে";
     pf_key_fixed: "{} is a fixed editing key"
         | "{} مفتاح تحرير ثابت"
         | "{} es una tecla de edición fija"
         | "{} est une touche d’édition fixe"
         | "{} ist eine feste Bearbeitungstaste"
-        | "{} é uma tecla de edição fixa";
+        | "{} é uma tecla de edição fixa"
+        | "{}: 고정된 편집 키입니다"
+        | "{} একটি স্থির সম্পাদনার কী";
     pf_keys_reset_all: "Reset all keys"
         | "إعادة كل المفاتيح"
         | "Restablecer todas las teclas"
         | "Réinitialiser les touches"
         | "Alle Tasten zurücksetzen"
-        | "Redefinir teclas";
+        | "Redefinir teclas"
+        | "모든 키 초기화"
+        | "সব কী রিসেট";
     pf_settings_tip: "Studio preferences"
         | "تفضيلات الاستوديو"
         | "Preferencias de Studio"
         | "Préférences de Studio"
         | "Studio-Einstellungen"
-        | "Preferências do Studio";
+        | "Preferências do Studio"
+        | "Studio 환경 설정"
+        | "Studio পছন্দ";
     st_sc_ui: "Interface size"
         | "حجم الواجهة"
         | "Tamaño de interfaz"
         | "Taille de l’interface"
         | "Oberflächengröße"
-        | "Tamanho da interface";
+        | "Tamanho da interface"
+        | "인터페이스 크기"
+        | "ইন্টারফেসের আকার";
     st_sc_zoom: "Zoom in, out, fit, 100 %"
         | "تكبير وتصغير وملاءمة و100 %"
         | "Acercar, alejar, ajustar, 100 %"
         | "Zoom +, -, ajuster, 100 %"
         | "Zoom +, −, anpassen, 100 %"
-        | "Ampliar, reduzir, ajustar, 100 %";
+        | "Ampliar, reduzir, ajustar, 100 %"
+        | "확대, 축소, 맞춤, 100 %"
+        | "বড়, ছোট, ফিট, 100 %";
     st_sc_file: "Open, save, save as"
         | "فتح وحفظ وحفظ باسم"
         | "Abrir, guardar, guardar como"
         | "Ouvrir, enregistrer, enregistrer sous"
         | "Öffnen, speichern, speichern unter"
-        | "Abrir, salvar, salvar como";
+        | "Abrir, salvar, salvar como"
+        | "열기, 저장, 다른 이름으로 저장"
+        | "খুলুন, সেভ, অন্য নামে সেভ";
     st_sc_misc: "New snip, close, settings"
         | "لقطة جديدة وإغلاق وإعدادات"
         | "Nuevo Snip, cerrar, configuración"
         | "Nouveau Snip, fermer, paramètres"
         | "Neuer Snip, schließen, Einstellungen"
-        | "Novo Snip, fechar, configurações";
+        | "Novo Snip, fechar, configurações"
+        | "새 캡처, 닫기, 설정"
+        | "নতুন Snip, বন্ধ, সেটিংস";
     st_restore_title: "Restore your unsaved work?"
         | "استعادة عملك غير المحفوظ؟"
         | "¿Restaurar tu trabajo sin guardar?"
         | "Restaurer le travail non enregistré ?"
         | "Ungespeicherte Arbeit wiederherstellen?"
-        | "Restaurar trabalho não salvo?";
+        | "Restaurar trabalho não salvo?"
+        | "저장하지 않은 작업을 복원할까요?"
+        | "সেভ না করা কাজ ফিরিয়ে আনবেন?";
     st_restore_hint: "OpenCircle closed before this was saved."
         | "أُغلق OpenCircle قبل حفظ هذا."
         | "OpenCircle se cerró antes de guardar esto."
         | "OpenCircle s’est fermé avant l’enregistrement."
         | "OpenCircle wurde vor dem Speichern geschlossen."
-        | "O OpenCircle fechou antes de salvar isso.";
+        | "O OpenCircle fechou antes de salvar isso."
+        | "저장하기 전에 OpenCircle이 닫혔습니다."
+        | "সেভ হওয়ার আগেই OpenCircle বন্ধ হয়েছিল।";
     st_restore: "Restore"
         | "استعادة"
         | "Restaurar"
         | "Restaurer"
         | "Wiederherstellen"
-        | "Restaurar";
+        | "Restaurar"
+        | "복원"
+        | "ফিরিয়ে আনুন";
     st_discard: "Discard"
         | "تجاهل"
         | "Descartar"
         | "Abandonner"
         | "Verwerfen"
-        | "Descartar";
+        | "Descartar"
+        | "버리기"
+        | "বাদ দিন";
     st_actual: "Actual size"
         | "الحجم الفعلي"
         | "Tamaño real"
         | "Taille réelle"
         | "Originalgröße"
-        | "Tamanho real";
+        | "Tamanho real"
+        | "실제 크기"
+        | "আসল আকার";
     nav_studio: "OpenCircle Studio"
         | "استوديو OpenCircle"
+        | "OpenCircle Studio"
+        | "OpenCircle Studio"
         | "OpenCircle Studio"
         | "OpenCircle Studio"
         | "OpenCircle Studio"
@@ -8198,9 +10918,13 @@ strings! {
         | "Widget rápido"
         | "Widget rapide"
         | "Schnell-Widget"
-        | "Widget rápido";
+        | "Widget rápido"
+        | "빠른 위젯"
+        | "দ্রুত উইজেট";
     ss_studio: "Studio"
         | "الاستوديو"
+        | "Studio"
+        | "Studio"
         | "Studio"
         | "Studio"
         | "Studio"
@@ -8210,494 +10934,660 @@ strings! {
         | "Abrir imágenes en"
         | "Ouvrir les images dans"
         | "Bilder öffnen in"
-        | "Abrir imagens em";
+        | "Abrir imagens em"
+        | "사진 여는 위치"
+        | "ছবি খুলবে যেখানে";
     ss_open_in_d: "Where a picture opens after a snip"
         | "المكان الذي تُفتح فيه الصورة بعد اللقطة"
         | "Dónde se abre una imagen tras un Snip"
         | "Où ouvrir l’image après un Snip"
         | "Wo ein Bild nach einem Snip geöffnet wird"
-        | "Onde uma imagem abre após um Snip";
+        | "Onde uma imagem abre após um Snip"
+        | "캡처 후 사진이 열리는 곳"
+        | "Snip-এর পরে ছবি কোথায় খোলে";
     ss_reopen: "Reopen the last picture on start"
         | "إعادة فتح آخر صورة عند البدء"
         | "Reabrir la última imagen al iniciar"
         | "Rouvrir la dernière image au démarrage"
         | "Letztes Bild beim Start wieder öffnen"
-        | "Reabrir última imagem ao iniciar";
+        | "Reabrir última imagem ao iniciar"
+        | "시작할 때 마지막 사진 다시 열기"
+        | "চালুর সময় শেষ ছবি আবার খুলুন";
     ss_reopen_d: "The Studio opens with the picture you were editing"
         | "يفتح الاستوديو بالصورة التي كنت تعدّلها"
         | "Studio se abre con la imagen que estabas editando"
         | "Studio s’ouvre sur l’image en cours d’édition"
         | "Studio öffnet mit dem zuletzt bearbeiteten Bild"
-        | "O Studio abre com a imagem que você estava editando";
+        | "O Studio abre com a imagem que você estava editando"
+        | "편집하던 사진과 함께 Studio가 열립니다"
+        | "যে ছবি সম্পাদনা করছিলেন সেটি নিয়ে Studio খোলে";
     ss_ask_unsaved: "Ask before closing with unsaved changes"
         | "السؤال قبل الإغلاق مع تغييرات غير محفوظة"
         | "Preguntar al cerrar con cambios sin guardar"
         | "Demander avant de fermer si non enregistré"
         | "Vor Schließen mit ungespeicherten Änderungen fragen"
-        | "Perguntar ao fechar com alterações não salvas";
+        | "Perguntar ao fechar com alterações não salvas"
+        | "저장하지 않은 변경 사항이 있으면 닫기 전에 묻기"
+        | "সেভ না করা পরিবর্তন থাকলে বন্ধের আগে জিজ্ঞাসা";
     ss_ask_unsaved_d: "Save, Don't save or Cancel"
         | "حفظ أو عدم الحفظ أو إلغاء"
         | "Guardar, No guardar o Cancelar"
         | "Enregistrer, Ne pas enregistrer ou Annuler"
         | "Speichern, Nicht speichern oder Abbrechen"
-        | "Salvar, Não salvar ou Cancelar";
+        | "Salvar, Não salvar ou Cancelar"
+        | "저장, 저장 안 함 또는 취소"
+        | "সেভ, সেভ নয় বা বাতিল";
     ss_keep: "Keep unsaved work if OpenCircle closes unexpectedly"
         | "الاحتفاظ بالعمل غير المحفوظ عند الإغلاق المفاجئ"
         | "Conservar trabajo sin guardar si OpenCircle se cierra de golpe"
         | "Garder le travail non enregistré si OpenCircle ferme brutalement"
         | "Ungespeicherte Arbeit bei unerwartetem Schließen behalten"
-        | "Manter trabalho não salvo se o OpenCircle fechar de repente";
+        | "Manter trabalho não salvo se o OpenCircle fechar de repente"
+        | "OpenCircle이 예기치 않게 닫혀도 저장 전 작업 보관"
+        | "OpenCircle হঠাৎ বন্ধ হলেও সেভ না করা কাজ রাখুন";
     ss_keep_d: "A private copy stays on this PC while a picture is unsaved. Restore or discard it at the next start"
         | "تبقى نسخة خاصة على هذا الجهاز ما دامت الصورة غير محفوظة. يمكنك استعادتها أو حذفها عند البدء التالي"
         | "Se guarda una copia privada en este PC mientras la imagen no se guarde. Restáurala o descártala al iniciar"
         | "Une copie privée reste sur ce PC tant que l’image n’est pas enregistrée. Restaurez ou abandonnez au démarrage suivant"
         | "Eine lokale Kopie bleibt auf diesem PC, bis gespeichert wird. Beim nächsten Start wiederherstellen oder verwerfen"
-        | "Uma cópia privada fica neste PC enquanto não for salva. Restaure ou descarte ao abrir";
+        | "Uma cópia privada fica neste PC enquanto não for salva. Restaure ou descarte ao abrir"
+        | "저장 전 사진은 비공개 사본이 이 PC에 남습니다. 다음 시작 때 복원하거나 버리세요"
+        | "ছবি সেভ না থাকলে একটি ব্যক্তিগত কপি এই PC-তে থাকে। পরের বার চালুতে ফিরিয়ে আনুন বা বাদ দিন";
     ss_recent: "Recent files shown"
         | "الملفات الأخيرة المعروضة"
         | "Recientes mostrados"
         | "Fichiers récents affichés"
         | "Angezeigte letzte Dateien"
-        | "Arquivos recentes exibidos";
+        | "Arquivos recentes exibidos"
+        | "표시할 최근 파일 수"
+        | "দেখানো সাম্প্রতিক ফাইল";
     ss_recent_d: "0 hides the list"
         | "القيمة 0 تخفي القائمة"
         | "0 oculta la lista"
         | "0 masque la liste"
         | "0 blendet die Liste aus"
-        | "0 oculta a lista";
+        | "0 oculta a lista"
+        | "0이면 목록을 숨깁니다"
+        | "0 দিলে তালিকা লুকায়";
     ss_folder: "Save folder"
         | "مجلد الحفظ"
         | "Carpeta de guardado"
         | "Dossier d’enregistrement"
         | "Speicherordner"
-        | "Pasta de salvamento";
+        | "Pasta de salvamento"
+        | "저장 폴더"
+        | "সেভ ফোল্ডার";
     ss_folder_d: "Set once in Capture, under Saving"
         | "يُضبط مرة واحدة في الالتقاط، ضمن الحفظ"
         | "Se configura una vez en Captura, en Guardado"
         | "Défini une fois dans Capture, sous Enregistrement"
         | "Einmalig in Erfassung unter Speichern festgelegt"
-        | "Definido em Captura, em Salvamento";
+        | "Definido em Captura, em Salvamento"
+        | "‘캡처’의 ‘저장’에서 한 번 설정합니다"
+        | "‘ক্যাপচার’-এর ‘সেভ করা’ অংশে একবার ঠিক করা হয়";
     ss_folder_open: "Open Capture"
         | "افتح الالتقاط"
         | "Abrir Captura"
         | "Ouvrir Capture"
         | "Erfassung öffnen"
-        | "Abrir Captura";
+        | "Abrir Captura"
+        | "‘캡처’ 열기"
+        | "ক্যাপচার খুলুন";
     ss_name: "File name"
         | "اسم الملف"
         | "Nombre de archivo"
         | "Nom du fichier"
         | "Dateiname"
-        | "Nome do arquivo";
+        | "Nome do arquivo"
+        | "파일 이름"
+        | "ফাইলের নাম";
     ss_name_d: "{date} and {time} are filled in when you save"
         | "يُملأ {date} و{time} عند الحفظ"
         | "{date} y {time} se rellenan al guardar"
         | "{date} et {time} sont remplis à l’enregistrement"
         | "{date} und {time} werden beim Speichern eingesetzt"
-        | "{date} e {time} são preenchidos ao salvar";
+        | "{date} e {time} são preenchidos ao salvar"
+        | "저장할 때 {date}와 {time}이 채워집니다"
+        | "সেভের সময় {date} ও {time} বসে যায়";
     ss_format: "Default format"
         | "الصيغة الافتراضية"
         | "Formato predeterminado"
         | "Format par défaut"
         | "Standardformat"
-        | "Formato padrão";
+        | "Formato padrão"
+        | "기본 형식"
+        | "ডিফল্ট ফরম্যাট";
     ss_format_d: "The file Save writes"
         | "الملف الذي يكتبه الحفظ"
         | "Formato que escribe Guardar"
         | "Format utilisé par Enregistrer"
         | "Dateiformat beim Speichern"
-        | "Arquivo criado ao Salvar";
+        | "Arquivo criado ao Salvar"
+        | "저장할 때 만드는 파일"
+        | "‘সেভ’ যে ফাইল লেখে";
     ss_quality: "Quality"
         | "الجودة"
         | "Calidad"
         | "Qualité"
         | "Qualität"
-        | "Qualidade";
+        | "Qualidade"
+        | "품질"
+        | "মান";
     ss_quality_d: "For JPEG; higher is larger"
         | "لصيغة JPEG؛ الأعلى أكبر حجما"
         | "Para JPEG; mayor calidad pesa más"
         | "Pour JPEG ; plus élevé = plus lourd"
         | "Für JPEG; höher = größere Datei"
-        | "Para JPEG; maior gera arquivo maior";
+        | "Para JPEG; maior gera arquivo maior"
+        | "JPEG용. 높을수록 파일이 커집니다"
+        | "JPEG-এর জন্য; বেশি হলে ফাইল বড়";
     ss_size: "Picture size"
         | "حجم الصورة"
         | "Tamaño de imagen"
         | "Taille d’image"
         | "Bildgröße"
-        | "Tamanho da imagem";
+        | "Tamanho da imagem"
+        | "사진 크기"
+        | "ছবির আকার";
     ss_size_d: "Same setting as in Snip"
         | "الإعداد نفسه الموجود في اللقطة"
         | "La misma opción que en Snip"
         | "Même paramètre que dans Snip"
         | "Gleiche Einstellung wie in Snip"
-        | "Mesma configuração do Snip";
+        | "Mesma configuração do Snip"
+        | "Snip과 같은 설정입니다"
+        | "Snip-এর একই সেটিং";
     ss_ask_where: "Ask where to save every time"
         | "السؤال عن مكان الحفظ كل مرة"
         | "Preguntar dónde guardar cada vez"
         | "Toujours demander où enregistrer"
         | "Speicherort jedes Mal abfragen"
-        | "Perguntar onde salvar sempre";
+        | "Perguntar onde salvar sempre"
+        | "저장할 때마다 위치 묻기"
+        | "প্রতিবার কোথায় সেভ করবেন জিজ্ঞাসা";
     ss_ask_where_d: "Always show the Save dialog"
         | "عرض نافذة الحفظ دائما"
         | "Mostrar siempre el diálogo Guardar"
         | "Afficher la boîte Enregistrer"
         | "Speichern-Dialog immer anzeigen"
-        | "Sempre mostrar a caixa Salvar";
+        | "Sempre mostrar a caixa Salvar"
+        | "항상 저장 대화 상자를 표시합니다"
+        | "সবসময় ‘সেভ’ ডায়ালগ দেখায়";
     ss_copy_path: "Copy the file path after saving"
         | "نسخ مسار الملف بعد الحفظ"
         | "Copiar ruta del archivo tras guardar"
         | "Copier le chemin après enregistrement"
         | "Dateipfad nach dem Speichern kopieren"
-        | "Copiar caminho do arquivo após salvar";
+        | "Copiar caminho do arquivo após salvar"
+        | "저장한 뒤 파일 경로 복사"
+        | "সেভের পর ফাইলের পাথ কপি";
     ss_copy_path_d: "Paste it into a chat or a message"
         | "الصقه في محادثة أو رسالة"
         | "Pégala en un chat o mensaje"
         | "À coller dans un chat ou message"
         | "In einen Chat oder eine Nachricht einfügen"
-        | "Cole em um chat ou mensagem";
+        | "Cole em um chat ou mensagem"
+        | "채팅이나 메시지에 붙여 넣으세요"
+        | "চ্যাট বা বার্তায় পেস্ট করুন";
     ss_ctrlc: "Ctrl+C with nothing selected copies the picture"
         | "Ctrl+C دون تحديد ينسخ الصورة"
         | "Ctrl+C sin selección copia la imagen"
         | "Ctrl+C sans sélection copie l’image"
         | "Ctrl+C ohne Auswahl kopiert das Bild"
-        | "Ctrl+C sem seleção copia a imagem";
+        | "Ctrl+C sem seleção copia a imagem"
+        | "선택 없이 Ctrl+C를 누르면 사진 복사"
+        | "কিছু বাছা না থাকলে Ctrl+C ছবি কপি করে";
     ss_ctrlc_d: "Ctrl+Shift+C always copies the whole picture"
         | "Ctrl+Shift+C ينسخ الصورة كاملة دائما"
         | "Ctrl+Shift+C siempre copia toda la imagen"
         | "Ctrl+Shift+C copie toujours toute l’image"
         | "Ctrl+Shift+C kopiert immer das ganze Bild"
-        | "Ctrl+Shift+C sempre copia a imagem inteira";
+        | "Ctrl+Shift+C sempre copia a imagem inteira"
+        | "Ctrl+Shift+C는 항상 사진 전체를 복사합니다"
+        | "Ctrl+Shift+C সবসময় পুরো ছবি কপি করে";
     ss_paste_obj: "Pasted pictures stay movable objects"
         | "الصور الملصوقة تبقى عناصر قابلة للتحريك"
         | "Las imágenes pegadas siguen siendo movibles"
         | "Les images collées restent déplaçables"
         | "Eingefügte Bilder bleiben beweglich"
-        | "Imagens coladas ficam como objetos móveis";
+        | "Imagens coladas ficam como objetos móveis"
+        | "붙여넣은 사진을 이동 가능한 개체로 유지"
+        | "পেস্ট করা ছবি সরানো যায় এমন বস্তু থাকে";
     ss_paste_obj_d: "Off merges a pasted picture into the picture at once"
         | "عند الإيقاف تُدمج الصورة الملصوقة فورا"
         | "Desactivado combina la imagen pegada al instante"
         | "Désactivé : fusionne aussitôt l’image collée"
         | "Aus führt ein eingefügtes Bild sofort zusammen"
-        | "Desativado mescla a imagem colada imediatamente";
+        | "Desativado mescla a imagem colada imediatamente"
+        | "끄면 붙여넣은 사진이 바로 사진에 병합됩니다"
+        | "বন্ধ থাকলে পেস্ট করা ছবি সাথে সাথে মিশে যায়";
     ss_grow: "Grow the canvas past the edge"
         | "توسيع اللوحة خارج الحافة"
         | "Ampliar lienzo más allá del borde"
         | "Étendre la toile au-delà du bord"
         | "Fläche über den Rand hinaus erweitern"
-        | "Expandir a tela além da borda";
+        | "Expandir a tela além da borda"
+        | "가장자리를 넘어 캔버스 늘리기"
+        | "ধার ছাড়িয়ে ক্যানভাস বাড়ুক";
     ss_grow_d: "A pasted or moved object may reach beyond the picture"
         | "قد يتجاوز العنصر الملصوق أو المنقول حدود الصورة"
         | "Un objeto pegado o movido puede salir de la imagen"
         | "Un objet collé ou déplacé peut dépasser l’image"
         | "Eingefügte oder verschobene Objekte dürfen überstehen"
-        | "Um objeto colado ou movido pode passar da imagem";
+        | "Um objeto colado ou movido pode passar da imagem"
+        | "붙여넣거나 옮긴 개체가 사진 밖으로 나갈 수 있습니다"
+        | "পেস্ট বা সরানো বস্তু ছবির বাইরে যেতে পারে";
     ss_drag: "Drag-out file type"
         | "نوع الملف عند السحب للخارج"
         | "Formato al arrastrar"
         | "Format au glisser-déposer"
         | "Dateityp beim Herausziehen"
-        | "Tipo de arquivo ao arrastar";
+        | "Tipo de arquivo ao arrastar"
+        | "끌어 내보낼 파일 형식"
+        | "টেনে নেওয়ার ফাইলের ধরন";
     ss_drag_d: "The file made when you drag the picture to another app"
         | "الملف الناتج عند سحب الصورة إلى تطبيق آخر"
         | "El archivo creado al arrastrar la imagen a otra app"
         | "Fichier créé en glissant l’image vers une autre app"
         | "Erstellte Datei beim Ziehen in eine andere App"
-        | "O arquivo criado ao arrastar a imagem para outro app";
+        | "O arquivo criado ao arrastar a imagem para outro app"
+        | "사진을 다른 앱으로 끌 때 만드는 파일"
+        | "অন্য অ্যাপে ছবি টানলে যে ফাইল তৈরি হয়";
     ss_tool_styles: "Reset tool styles"
         | "إعادة ضبط أنماط الأدوات"
         | "Restablecer estilos"
         | "Réinitialiser les styles d’outils"
         | "Werkzeugstile zurücksetzen"
-        | "Redefinir estilos";
+        | "Redefinir estilos"
+        | "도구 스타일 초기화"
+        | "টুলের স্টাইল রিসেট";
     ss_tool_styles_d: "Colours and sizes go back to the defaults"
         | "تعود الألوان والأحجام إلى الافتراضي"
         | "Los colores y tamaños vuelven a sus valores iniciales"
         | "Couleurs et tailles reviennent par défaut"
         | "Farben und Größen auf Standard zurücksetzen"
-        | "Cores e tamanhos voltam ao padrão";
+        | "Cores e tamanhos voltam ao padrão"
+        | "색과 크기를 기본값으로 되돌립니다"
+        | "রং ও আকার ডিফল্টে ফেরে";
     ss_tool_styles_done: "Tool styles are at the defaults"
         | "أنماط الأدوات على الوضع الافتراضي"
         | "Estilos de herramienta por defecto"
         | "Les styles d’outils sont par défaut"
         | "Werkzeugstile sind auf Standard"
-        | "Estilos das ferramentas estão no padrão";
+        | "Estilos das ferramentas estão no padrão"
+        | "도구 스타일이 기본값입니다"
+        | "টুলের স্টাইল ডিফল্টে আছে";
     ss_prefs: "Studio preferences"
         | "تفضيلات الاستوديو"
         | "Preferencias de Studio"
         | "Préférences de Studio"
         | "Studio-Einstellungen"
-        | "Preferências do Studio";
+        | "Preferências do Studio"
+        | "Studio 환경 설정"
+        | "Studio পছন্দ";
     ss_prefs_d: "Theme, saving, copy and paste, editing"
         | "السمة والحفظ والنسخ واللصق والتحرير"
         | "Tema, guardado, copiar y pegar, edición"
         | "Thème, enregistrement, copier-coller, édition"
         | "Design, Speichern, Kopieren und Einfügen, Bearbeiten"
-        | "Tema, salvamento, copiar e colar, edição";
+        | "Tema, salvamento, copiar e colar, edição"
+        | "테마, 저장, 복사와 붙여넣기, 편집"
+        | "থিম, সেভ, কপি-পেস্ট, সম্পাদনা";
     ss_prefs_open: "Open Studio preferences"
         | "فتح تفضيلات الاستوديو"
         | "Abrir preferencias de Studio"
         | "Ouvrir les préférences Studio"
         | "Studio-Einstellungen öffnen"
-        | "Abrir preferências do Studio";
+        | "Abrir preferências do Studio"
+        | "Studio 환경 설정 열기"
+        | "Studio পছন্দ খুলুন";
     pf_tab_saving: "Saving and export"
         | "الحفظ والتصدير"
         | "Guardado y exportación"
         | "Enregistrement et export"
         | "Speichern und Exportieren"
-        | "Salvar e exportar";
+        | "Salvar e exportar"
+        | "저장 및 내보내기"
+        | "সেভ ও এক্সপোর্ট";
     pf_tab_copy: "Copy and paste"
         | "النسخ واللصق"
         | "Copiar y pegar"
         | "Copier-coller"
         | "Kopieren und Einfügen"
-        | "Copiar e colar";
+        | "Copiar e colar"
+        | "복사 및 붙여넣기"
+        | "কপি ও পেস্ট";
     pf_tab_editing: "Editing"
         | "التحرير"
         | "Edición"
         | "Édition"
         | "Bearbeiten"
-        | "Edição";
+        | "Edição"
+        | "편집"
+        | "সম্পাদনা";
     pf_theme: "Theme"
         | "السمة"
         | "Tema"
         | "Thème"
         | "Design"
-        | "Tema";
+        | "Tema"
+        | "테마"
+        | "থিম";
     pf_ui_size_d: "Text and controls of the Studio window; also in the View menu"
         | "نصوص نافذة الاستوديو وعناصر التحكم فيها؛ وهي أيضاً في قائمة عرض"
         | "Texto y controles de Studio; también en el menú Ver"
         | "Texte et contrôles de Studio ; aussi dans Affichage"
         | "Text und Elemente im Studio-Fenster; auch im Menü Ansicht"
-        | "Texto e controles da janela do Studio; também no menu Exibir";
+        | "Texto e controles da janela do Studio; também no menu Exibir"
+        | "Studio 창의 글자와 컨트롤 크기. ‘보기’ 메뉴에도 있습니다"
+        | "Studio উইন্ডোর লেখা ও কন্ট্রোল; ‘ভিউ’ মেনুতেও আছে";
     pf_theme_d: "Follow OpenCircle, or give the Studio its own theme"
         | "مثل OpenCircle، أو سمة خاصة بالاستوديو"
         | "Seguir a OpenCircle o dar a Studio su propio tema"
         | "Suivre OpenCircle ou choisir un thème pour Studio"
         | "OpenCircle folgen oder eigenes Studio-Design wählen"
-        | "Seguir o OpenCircle ou dar ao Studio seu próprio tema";
+        | "Seguir o OpenCircle ou dar ao Studio seu próprio tema"
+        | "OpenCircle을 따르거나 Studio 전용 테마를 지정"
+        | "OpenCircle-এর মতো রাখুন, বা Studio-র আলাদা থিম দিন";
     pf_theme_follow: "Follow OpenCircle"
         | "مثل OpenCircle"
         | "Seguir a OpenCircle"
         | "Suivre OpenCircle"
         | "OpenCircle folgen"
-        | "Seguir OpenCircle";
+        | "Seguir OpenCircle"
+        | "OpenCircle 따라가기"
+        | "OpenCircle-এর মতো";
     pf_steps_side: "Steps sidebar side"
         | "جانب شريط الخطوات"
         | "Lado del panel de Pasos"
         | "Côté de la barre Étapes"
         | "Position der Schritte-Leiste"
-        | "Lado da barra de Etapas";
+        | "Lado da barra de Etapas"
+        | "단계 사이드바 위치"
+        | "ধাপের সাইডবার কোন পাশে";
     pf_steps_side_d: "The tools stay on the other edge"
         | "تبقى الأدوات على الحافة الأخرى"
         | "Las herramientas quedan en el otro borde"
         | "Les outils restent de l’autre côté"
         | "Werkzeuge bleiben auf der anderen Seite"
-        | "As ferramentas ficam na outra borda";
+        | "As ferramentas ficam na outra borda"
+        | "도구는 반대쪽에 남습니다"
+        | "টুল অন্য পাশে থাকে";
     pf_side_start: "Left"
         | "اليمين"
         | "Izquierda"
         | "Gauche"
         | "Links"
-        | "Esquerda";
+        | "Esquerda"
+        | "왼쪽"
+        | "বাঁয়ে";
     pf_side_end: "Right"
         | "اليسار"
         | "Derecha"
         | "Droite"
         | "Rechts"
-        | "Direita";
+        | "Direita"
+        | "오른쪽"
+        | "ডানে";
     pf_steps_start: "Show Steps when the Studio opens"
         | "إظهار الخطوات عند فتح الاستوديو"
         | "Mostrar Pasos al abrir Studio"
         | "Afficher Étapes à l’ouverture de Studio"
         | "Schritte beim Studio-Start anzeigen"
-        | "Mostrar Etapas ao abrir o Studio";
+        | "Mostrar Etapas ao abrir o Studio"
+        | "Studio를 열 때 단계 표시"
+        | "Studio খুললে ধাপ দেখান";
     pf_steps_start_d: "Off keeps the sidebar closed until you open it"
         | "عند الإيقاف يبقى الشريط مغلقا حتى تفتحه"
         | "Desactivado mantiene el panel cerrado hasta que lo abras"
         | "Désactivé : barre fermée jusqu’à son ouverture"
         | "Aus lässt die Seitenleiste geschlossen, bis sie geöffnet wird"
-        | "Desativado mantém a barra fechada até você abrir";
+        | "Desativado mantém a barra fechada até você abrir"
+        | "끄면 직접 열 때까지 사이드바가 닫혀 있습니다"
+        | "বন্ধ থাকলে না খোলা পর্যন্ত সাইডবার বন্ধ";
     pf_start_screen: "Show the start screen"
         | "إظهار شاشة البداية"
         | "Mostrar pantalla de inicio"
         | "Afficher l’écran d’accueil"
         | "Startbildschirm anzeigen"
-        | "Mostrar tela inicial";
+        | "Mostrar tela inicial"
+        | "시작 화면 표시"
+        | "শুরুর পর্দা দেখান";
     pf_start_screen_d: "Open, Paste and recent files when no picture is open"
         | "فتح ولصق والملفات الأخيرة عند عدم وجود صورة"
         | "Abrir, Pegar y archivos recientes cuando no hay imagen abierta"
         | "Ouvrir, Coller et fichiers récents sans image ouverte"
         | "Öffnen, Einfügen und letzte Dateien, wenn kein Bild offen ist"
-        | "Abrir, Colar e recentes quando nenhuma imagem está aberta";
+        | "Abrir, Colar e recentes quando nenhuma imagem está aberta"
+        | "열린 사진이 없으면 열기, 붙여넣기, 최근 파일 표시"
+        | "কোনো ছবি না থাকলে খুলুন, পেস্ট ও সাম্প্রতিক ফাইল";
     pf_keys_note: "Your Snip key is in Settings > Shortcuts"
         | "مفتاح لقطة الشاشة في الإعدادات > الاختصارات"
         | "Tu tecla de Snip está en Configuración > Atajos"
         | "Votre touche Snip est dans Paramètres > Raccourcis"
         | "Snip-Taste unter Einstellungen > Tastenkürzel"
-        | "A tecla do Snip fica em Configurações > Atalhos";
+        | "A tecla do Snip fica em Configurações > Atalhos"
+        | "Snip 키는 설정 > 바로 가기 키에 있습니다"
+        | "Snip কী আছে সেটিংস > শর্টকাট-এ";
     sn_studio_btn: "Open in OpenCircle Studio"
         | "فتح في OpenCircle Studio"
         | "Abrir en OpenCircle Studio"
         | "Ouvrir dans OpenCircle Studio"
         | "In OpenCircle Studio öffnen"
-        | "Abrir no OpenCircle Studio";
+        | "Abrir no OpenCircle Studio"
+        | "OpenCircle Studio에서 열기"
+        | "OpenCircle Studio-তে খুলুন";
     sn_studio_hint: "Edit more in OpenCircle Studio"
         | "حرّر أكثر في OpenCircle Studio"
         | "Edita más en OpenCircle Studio"
         | "Modifier davantage dans OpenCircle Studio"
         | "Weiterbearbeiten in OpenCircle Studio"
-        | "Edite mais no OpenCircle Studio";
+        | "Edite mais no OpenCircle Studio"
+        | "OpenCircle Studio에서 더 편집"
+        | "OpenCircle Studio-তে আরও সম্পাদনা";
     mv_transition: "Transition"
         | "الانتقال"
         | "Transición"
         | "Transition"
         | "Übergang"
-        | "Transição";
+        | "Transição"
+        | "전환"
+        | "ট্রানজিশন";
     mv_tr_cut: "Cut"
         | "قطع"
         | "Corte"
         | "Coupe"
         | "Schnitt"
-        | "Corte";
+        | "Corte"
+        | "컷"
+        | "কাট";
     mv_tr_fade: "Crossfade"
         | "تلاشٍ"
         | "Fundido"
         | "Fondu enchaîné"
         | "Überblenden"
-        | "Dissolver";
+        | "Dissolver"
+        | "교차 페이드"
+        | "ক্রসফেড";
     mv_tr_slide: "Slide"
         | "انزلاق"
         | "Deslizar"
         | "Glissement"
         | "Gleiten"
-        | "Deslizar";
+        | "Deslizar"
+        | "슬라이드"
+        | "স্লাইড";
     mv_tr_push: "Push"
         | "دفع"
         | "Empujar"
         | "Poussée"
         | "Schieben"
-        | "Empurrar";
+        | "Empurrar"
+        | "밀기"
+        | "ঠেলা";
     mv_tr_zoom: "Zoom"
         | "تكبير"
         | "Zoom"
         | "Zoom"
         | "Zoom"
-        | "Zoom";
+        | "Zoom"
+        | "확대"
+        | "জুম";
     mv_tr_wipe: "Wipe"
         | "مسح"
         | "Barrido"
         | "Balayage"
         | "Wischen"
-        | "Varrer";
+        | "Varrer"
+        | "닦아내기"
+        | "ওয়াইপ";
     mv_duration: "Transition length"
         | "مدة الانتقال"
         | "Duración de transición"
         | "Durée de transition"
         | "Übergangsdauer"
-        | "Duração da transição";
+        | "Duração da transição"
+        | "전환 길이"
+        | "ট্রানজিশনের সময়";
     ss_snap: "Snap to edges and objects"
         | "الالتصاق بالحواف والعناصر"
         | "Ajustar a bordes y objetos"
         | "Aligner sur les bords et objets"
         | "An Kanten und Objekten einrasten"
-        | "Ajustar a bordas e objetos";
+        | "Ajustar a bordas e objetos"
+        | "가장자리와 개체에 맞추기"
+        | "ধার ও বস্তুতে স্ন্যাপ";
     ss_snap_d: "Guides help you line things up"
         | "خطوط إرشاد تساعدك على المحاذاة"
         | "Las guías te ayudan a alinear elementos"
         | "Des repères vous aident à aligner"
         | "Hilfslinien erleichtern das Ausrichten"
-        | "Guias ajudam a alinhar elementos";
+        | "Guias ajudam a alinhar elementos"
+        | "안내선으로 정렬을 돕습니다"
+        | "গাইড লাইন সাজাতে সাহায্য করে";
     ss_grid: "Pixel grid at high zoom"
         | "شبكة البكسل عند التكبير"
         | "Cuadrícula de píxeles (zoom)"
         | "Grille de pixels au zoom fort"
         | "Pixelraster bei starkem Zoom"
-        | "Grade de pixels em zoom alto";
+        | "Grade de pixels em zoom alto"
+        | "많이 확대하면 픽셀 격자"
+        | "বেশি জুমে পিক্সেল গ্রিড";
     ss_grid_d: "Shows each pixel when zoomed in far"
         | "تُظهر كل بكسل عند التكبير الشديد"
         | "Muestra cada píxel al acercar mucho"
         | "Affiche chaque pixel en zoom rapproché"
         | "Zeigt einzelne Pixel bei starker Vergrößerung"
-        | "Mostra cada pixel com zoom elevado";
+        | "Mostra cada pixel com zoom elevado"
+        | "크게 확대하면 각 픽셀을 표시합니다"
+        | "অনেক জুম করলে প্রতিটি পিক্সেল দেখায়";
     ss_bg: "Background around the picture"
         | "الخلفية حول الصورة"
         | "Fondo alrededor de la imagen"
         | "Arrière-plan autour de l’image"
         | "Hintergrund um das Bild"
-        | "Fundo ao redor da imagem";
+        | "Fundo ao redor da imagem"
+        | "사진 주변 배경"
+        | "ছবির চারপাশের পটভূমি";
     ss_bg_d: "What shows past the picture's edge"
         | "ما يظهر خلف حافة الصورة"
         | "Lo que se ve más allá del borde de la imagen"
         | "Visible au-delà du bord de l’image"
         | "Bereich außerhalb der Bildränder"
-        | "O que aparece além da borda da imagem";
+        | "O que aparece além da borda da imagem"
+        | "사진 가장자리 밖에 표시되는 것"
+        | "ছবির ধারের বাইরে যা দেখা যায়";
     ss_bg_theme: "Theme"
         | "السمة"
         | "Tema"
         | "Thème"
         | "Design"
-        | "Tema";
+        | "Tema"
+        | "테마"
+        | "থিম";
     ss_bg_check: "Checkerboard"
         | "رقعة الشطرنج"
         | "Damero"
         | "Damier"
         | "Schachbrett"
-        | "Quadriculado";
+        | "Quadriculado"
+        | "체크무늬"
+        | "চেকবোর্ড";
     ss_bg_dark: "Dark"
         | "داكن"
         | "Oscuro"
         | "Sombre"
         | "Dunkel"
-        | "Escuro";
+        | "Escuro"
+        | "어둡게"
+        | "গাঢ়";
     ss_bg_theme_d: "Calm, follows light or dark"
         | "هادئة، تتبع الفاتح أو الداكن"
         | "Suave, sigue claro u oscuro"
         | "Sobre, suit le mode clair ou sombre"
         | "Ruhig, folgt Hell oder Dunkel"
-        | "Suave, segue claro ou escuro";
+        | "Suave, segue claro ou escuro"
+        | "차분하며 밝기 모드를 따릅니다"
+        | "শান্ত, লাইট বা ডার্ক মেনে চলে";
     ss_bg_check_d: "Shows transparent areas"
         | "تُظهر المناطق الشفافة"
         | "Muestra las áreas transparentes"
         | "Montre les zones transparentes"
         | "Zeigt transparente Bereiche"
-        | "Mostra áreas transparentes";
+        | "Mostra áreas transparentes"
+        | "투명 영역을 보여 줍니다"
+        | "স্বচ্ছ অংশ দেখায়";
     ss_bg_dark_d: "Always dark, best for light pictures"
         | "داكنة دائمًا، الأفضل للصور الفاتحة"
         | "Siempre oscuro, ideal para imágenes claras"
         | "Toujours sombre, idéal pour images claires"
         | "Immer dunkel, ideal für helle Bilder"
-        | "Sempre escuro, ideal para imagens claras";
+        | "Sempre escuro, ideal para imagens claras"
+        | "항상 어둡게, 밝은 사진에 적합"
+        | "সবসময় গাঢ়, হালকা ছবির জন্য সেরা";
     ss_png_d: "Sharp, larger files"
         | "حادة، ملفات أكبر"
         | "Nítido, mayor tamaño"
         | "Net, fichiers plus lourds"
         | "Scharf, größere Dateien"
-        | "Nítido, arquivos maiores";
+        | "Nítido, arquivos maiores"
+        | "선명하고 파일이 큼"
+        | "ঝকঝকে, বড় ফাইল";
     ss_jpeg_d: "Smaller files, set the quality"
         | "ملفات أصغر، اختر الجودة"
         | "Archivos más pequeños, ajusta la calidad"
         | "Fichiers plus légers, qualité réglable"
         | "Kleinere Dateien, Qualität wählbar"
-        | "Arquivos menores, ajuste a qualidade";
+        | "Arquivos menores, ajuste a qualidade"
+        | "파일이 작고 품질 설정 가능"
+        | "ছোট ফাইল, মান ঠিক করা যায়";
     ss_zoom: "Zoom on open"
         | "التكبير عند الفتح"
         | "Zoom al abrir"
         | "Zoom à l’ouverture"
         | "Zoom beim Öffnen"
-        | "Zoom ao abrir";
+        | "Zoom ao abrir"
+        | "열 때 확대 비율"
+        | "খোলার সময় জুম";
     ss_zoom_d: "How big a picture first shows"
         | "حجم الصورة عند الفتح"
         | "Tamaño inicial al abrir una imagen"
         | "Taille initiale de l’image"
         | "Anfängliche Darstellungsgröße"
-        | "Tamanho inicial da imagem";
+        | "Tamanho inicial da imagem"
+        | "사진이 처음 표시되는 크기"
+        | "ছবি প্রথমে কত বড় দেখায়";
     ss_zoom_fit: "Fit"
         | "ملاءمة"
         | "Ajustar"
         | "Ajuster"
         | "Einpassen"
-        | "Ajustar";
+        | "Ajustar"
+        | "맞춤"
+        | "ফিট";
     ss_zoom_100: "100 %"
+        | "100 %"
+        | "100 %"
         | "100 %"
         | "100 %"
         | "100 %"
@@ -8708,261 +11598,349 @@ strings! {
         | "Rueda del ratón"
         | "Molette de la souris"
         | "Mausrad"
-        | "Roda do mouse";
+        | "Roda do mouse"
+        | "마우스 휠"
+        | "মাউসের চাকা";
     ss_wheel_d: "Ctrl+wheel does the other"
         | "Ctrl مع العجلة يفعل الآخر"
         | "Ctrl+rueda hace lo otro"
         | "Ctrl+molette fait l’inverse"
         | "Ctrl+Mausrad macht das andere"
-        | "Ctrl+roda faz a outra ação";
+        | "Ctrl+roda faz a outra ação"
+        | "Ctrl+휠은 반대 동작"
+        | "Ctrl+চাকা অন্যটি করে";
     ss_wheel_scroll: "Scrolls"
         | "تمرير"
         | "Desplaza"
         | "Fait défiler"
         | "Scrollt"
-        | "Rola";
+        | "Rola"
+        | "스크롤"
+        | "স্ক্রল";
     ss_wheel_zoom: "Zooms"
         | "تكبير"
         | "Hace zoom"
         | "Zoome"
         | "Zoomt"
-        | "Dá zoom";
+        | "Dá zoom"
+        | "확대"
+        | "জুম";
     st_unsaved_picture: "Unsaved picture"
         | "صورة غير محفوظة"
         | "Imagen sin guardar"
         | "Image non enregistrée"
         | "Ungespeichertes Bild"
-        | "Imagem não salva";
+        | "Imagem não salva"
+        | "저장 안 된 사진"
+        | "সেভ না করা ছবি";
     st_select_all: "Select all"
         | "تحديد الكل"
         | "Seleccionar todo"
         | "Tout sélectionner"
         | "Alles auswählen"
-        | "Selecionar tudo";
+        | "Selecionar tudo"
+        | "모두 선택"
+        | "সব বাছাই";
     st_lock_ratio: "Lock ratio"
         | "قفل النسبة"
         | "Bloquear proporción"
         | "Verrouiller les proportions"
         | "Seitenverhältnis sperren"
-        | "Travar proporção";
+        | "Travar proporção"
+        | "비율 고정"
+        | "অনুপাত লক";
     st_deselect: "Deselect"
         | "إلغاء التحديد"
         | "Deseleccionar"
         | "Désélectionner"
         | "Auswahl aufheben"
-        | "Desmarcar";
+        | "Desmarcar"
+        | "선택 해제"
+        | "বাছাই বাদ";
     st_clear: "Clear"
         | "مسح"
         | "Borrar"
         | "Effacer"
         | "Leeren"
-        | "Limpar";
+        | "Limpar"
+        | "지우기"
+        | "মুছুন";
     st_open_recent: "Open recent"
         | "فتح الأخيرة"
         | "Abrir recientes"
         | "Ouvrir récent"
         | "Zuletzt geöffnet"
-        | "Abrir recente";
+        | "Abrir recente"
+        | "최근 항목 열기"
+        | "সাম্প্রতিক খুলুন";
     st_arrange: "Arrange"
         | "ترتيب"
         | "Organizar"
         | "Disposer"
         | "Anordnen"
-        | "Organizar";
+        | "Organizar"
+        | "정렬"
+        | "সাজান";
     st_snap: "Snap to edges and objects"
         | "الالتصاق بالحواف والكائنات"
         | "Ajustar a bordes y objetos"
         | "Aligner sur les bords et objets"
         | "An Kanten und Objekten einrasten"
-        | "Ajustar a bordas e objetos";
+        | "Ajustar a bordas e objetos"
+        | "가장자리와 개체에 맞추기"
+        | "ধার ও বস্তুতে স্ন্যাপ";
     st_grid: "Pixel grid at high zoom"
         | "شبكة البكسل عند التكبير"
         | "Cuadrícula de píxeles (zoom)"
         | "Grille de pixels au zoom fort"
         | "Pixelraster bei starkem Zoom"
-        | "Grade de pixels em zoom alto";
+        | "Grade de pixels em zoom alto"
+        | "많이 확대하면 픽셀 격자"
+        | "বেশি জুমে পিক্সেল গ্রিড";
     st_untitled: "Untitled"
         | "بدون عنوان"
         | "Sin título"
         | "Sans titre"
         | "Unbenannt"
-        | "Sem título";
+        | "Sem título"
+        | "제목 없음"
+        | "শিরোনামহীন";
     st_ago_now: "just now"
         | "الآن"
         | "ahora mismo"
         | "à l’instant"
         | "gerade eben"
-        | "agora mesmo";
+        | "agora mesmo"
+        | "방금"
+        | "এইমাত্র";
     st_ago_min: "{} min ago"
         | "قبل {} د"
         | "hace {} min"
         | "il y a {} min"
         | "vor {} Min."
-        | "há {} min";
+        | "há {} min"
+        | "{}분 전"
+        | "{} মি. আগে";
     st_ago_h: "{} h ago"
         | "قبل {} س"
         | "hace {} h"
         | "il y a {} h"
         | "vor {} Std."
-        | "há {} h";
+        | "há {} h"
+        | "{}시간 전"
+        | "{} ঘ. আগে";
     st_ago_d: "{} d ago"
         | "قبل {} ي"
         | "hace {} d"
         | "il y a {} j"
         | "vor {} T."
-        | "há {} d";
+        | "há {} d"
+        | "{}일 전"
+        | "{} দিন আগে";
     st_sc_sub: "Change them in Settings > Studio"
         | "غيّرها من الإعدادات > الاستوديو"
         | "Cámbialos en Configuración > Studio"
         | "Modifiez-les dans Paramètres > Studio"
         | "Ändern unter Einstellungen > Studio"
-        | "Altere em Configurações > Studio";
+        | "Altere em Configurações > Studio"
+        | "설정 > Studio에서 바꾸세요"
+        | "সেটিংস > Studio থেকে বদলান";
     st_sc_foot: "Ctrl+C copies the selected object; with nothing selected it copies the picture. Ctrl+Shift+C always copies the picture."
         | "Ctrl+C ينسخ العنصر المحدد؛ بلا تحديد ينسخ الصورة. Ctrl+Shift+C ينسخ الصورة دائمًا."
         | "Ctrl+C copia el objeto seleccionado; sin selección copia la imagen. Ctrl+Shift+C siempre copia la imagen."
         | "Ctrl+C copie l’objet sélectionné ; sans sélection, il copie l’image. Ctrl+Shift+C copie toujours l’image."
         | "Ctrl+C kopiert das gewählte Objekt; ohne Auswahl das Bild. Ctrl+Shift+C kopiert immer das Bild."
-        | "Ctrl+C copia o objeto selecionado; sem seleção, copia a imagem. Ctrl+Shift+C sempre copia a imagem.";
+        | "Ctrl+C copia o objeto selecionado; sem seleção, copia a imagem. Ctrl+Shift+C sempre copia a imagem."
+        | "Ctrl+C는 선택한 개체를, 선택이 없으면 사진을 복사합니다. Ctrl+Shift+C는 항상 사진을 복사합니다."
+        | "Ctrl+C বাছা বস্তু কপি করে; কিছু বাছা না থাকলে ছবি কপি করে। Ctrl+Shift+C সবসময় ছবি কপি করে।";
     st_sc_edit: "Edit shortcuts…"
         | "تعديل الاختصارات…"
         | "Editar atajos…"
         | "Modifier les raccourcis…"
         | "Tastenkürzel bearbeiten…"
-        | "Editar atalhos…";
+        | "Editar atalhos…"
+        | "바로 가기 키 편집…"
+        | "শর্টকাট সম্পাদনা…";
     st_sc_pan: "Pan the picture: hold, then drag"
         | "تحريك الصورة: اضغط مطولًا ثم اسحب"
         | "Mover la imagen: mantén presionado y arrastra"
         | "Déplacer l’image : maintenir puis glisser"
         | "Bild schwenken: halten, dann ziehen"
-        | "Mover a imagem: segure e arraste";
+        | "Mover a imagem: segure e arraste"
+        | "사진 이동: 누른 채 끌기"
+        | "ছবি সরান: চেপে ধরে টানুন";
     st_sc_steps: "Add to steps"
         | "إضافة إلى الخطوات"
         | "Añadir a Pasos"
         | "Ajouter aux étapes"
         | "Zu Schritten hinzufügen"
-        | "Adicionar às etapas";
+        | "Adicionar às etapas"
+        | "단계에 추가"
+        | "ধাপে যোগ করুন";
     st_sc_g_tools: "Tools"
         | "الأدوات"
         | "Herramientas"
         | "Outils"
         | "Werkzeuge"
-        | "Ferramentas";
+        | "Ferramentas"
+        | "도구"
+        | "টুল";
     st_sc_g_edit: "Editing"
         | "التحرير"
         | "Edición"
         | "Édition"
         | "Bearbeiten"
-        | "Edição";
+        | "Edição"
+        | "편집"
+        | "সম্পাদনা";
     st_sc_g_view: "View and files"
         | "العرض والملفات"
         | "Ver y archivos"
         | "Affichage et fichiers"
         | "Ansicht und Dateien"
-        | "Exibir e arquivos";
+        | "Exibir e arquivos"
+        | "보기 및 파일"
+        | "ভিউ ও ফাইল";
     st_later: "Later"
         | "لاحقًا"
         | "Más tarde"
         | "Plus tard"
         | "Später"
-        | "Mais tarde";
+        | "Mais tarde"
+        | "나중에"
+        | "পরে";
     st_restore_failed: "This copy couldn't be restored. It is kept."
         | "تعذّرت استعادة هذه النسخة. تم الاحتفاظ بها."
         | "No se pudo restaurar esta copia. Se conserva."
         | "Impossible de restaurer cette copie. Elle est conservée."
         | "Wiederherstellung fehlgeschlagen. Kopie bleibt erhalten."
-        | "Não foi possível restaurar esta cópia. Ela foi mantida.";
+        | "Não foi possível restaurar esta cópia. Ela foi mantida."
+        | "이 사본을 복원하지 못했습니다. 그대로 보관합니다."
+        | "এই কপিটি ফিরিয়ে আনা যায়নি। এটি রাখা আছে।";
     st_grow_far: "The picture can't grow that far"
         | "لا يمكن توسيع الصورة إلى هذا الحد"
         | "La imagen no puede crecer tanto"
         | "L’image ne peut pas s’étendre si loin"
         | "Das Bild kann nicht so weit erweitert werden"
-        | "A imagem não pode expandir tanto";
+        | "A imagem não pode expandir tanto"
+        | "사진을 그만큼 늘릴 수 없습니다"
+        | "ছবি এত দূর বাড়ানো যায় না";
     st_grow_big: "The picture would get too large"
         | "ستصبح الصورة كبيرة جدًا"
         | "La imagen sería demasiado grande"
         | "L’image deviendrait trop grande"
         | "Das Bild würde zu groß werden"
-        | "A imagem ficaria grande demais";
+        | "A imagem ficaria grande demais"
+        | "사진이 너무 커집니다"
+        | "ছবিটি অতিরিক্ত বড় হয়ে যাবে";
     nav_ai_search: "AI and Search"
         | "الذكاء الاصطناعي والبحث"
         | "IA y búsqueda"
         | "IA et recherche"
         | "KI und Suche"
-        | "IA e Pesquisa";
+        | "IA e Pesquisa"
+        | "AI 및 검색"
+        | "AI ও সার্চ";
     nav_extensions: "Extensions"
         | "الإضافات"
         | "Extensiones"
         | "Extensions"
         | "Erweiterungen"
-        | "Extensões";
+        | "Extensões"
+        | "확장 기능"
+        | "এক্সটেনশন";
     pg_general: "Language, startup, saving and updates."
         | "اللغة والتشغيل والحفظ والتحديثات."
         | "Idioma, inicio, guardado y actualizaciones."
         | "Langue, démarrage, enregistrement et mises à jour."
         | "Sprache, Autostart, Speichern und Updates."
-        | "Idioma, inicialização, salvamento e atualizações.";
+        | "Idioma, inicialização, salvamento e atualizações."
+        | "언어, 시작, 저장, 업데이트."
+        | "ভাষা, চালু, সেভ ও আপডেট।";
     pg_appearance: "Themes, the glow around your screen, and the floating widgets."
         | "السمات، والتوهج حول شاشتك، والأدوات العائمة."
         | "Temas, el brillo alrededor de tu pantalla y los widgets flotantes."
         | "Thèmes, halo autour de votre écran et widgets flottants."
         | "Designs, das Leuchten um den Bildschirm und die schwebenden Widgets."
-        | "Temas, o brilho em volta da tela e os widgets flutuantes.";
+        | "Temas, o brilho em volta da tela e os widgets flutuantes."
+        | "테마, 화면 둘레의 빛, 플로팅 위젯."
+        | "থিম, স্ক্রিন ঘিরে আভা ও ভাসমান উইজেট।";
     pg_ai: "Search your screen in your browser, or ask an AI about what you circled."
         | "ابحث في شاشتك عبر المتصفح، أو اسأل ذكاءً اصطناعيًا عمّا أحطته بدائرة."
         | "Busca tu pantalla en el navegador o pregunta a una IA sobre lo que rodeaste."
         | "Recherchez ce qui est à l’écran dans votre navigateur ou interrogez une IA sur ce que vous entourez."
         | "Bildschirm im Browser durchsuchen oder die KI zum Eingekreisten fragen."
-        | "Pesquise sua tela no navegador ou pergunte à IA sobre o que circulou.";
+        | "Pesquise sua tela no navegador ou pergunte à IA sobre o que circulou."
+        | "브라우저에서 화면을 검색하거나, 동그라미 친 것을 AI에게 물어보세요."
+        | "ব্রাউজারে আপনার স্ক্রিন সার্চ করুন, বা গোল দাগ দেওয়া অংশ নিয়ে AI-কে জিজ্ঞাসা করুন।";
     pg_extensions: "Optional tools you add only when you want them. Not added means nothing on disk and nothing running."
         | "أدوات اختيارية تضيفها عندما تريد. غير المُضافة لا تشغل مساحة ولا تعمل."
         | "Herramientas opcionales que añades solo si quieres. Sin añadir no ocupan disco ni se ejecutan."
         | "Outils optionnels ajoutés seulement si voulu. Non ajouté = rien sur le disque ni en cours."
         | "Optionale Werkzeuge nur bei Bedarf. Nicht hinzugefügt heißt kein Speicherplatz und kein Hintergrundprozess."
-        | "Ferramentas opcionais adicionadas só quando quiser. Sem adicionar, nada fica no disco ou rodando.";
+        | "Ferramentas opcionais adicionadas só quando quiser. Sem adicionar, nada fica no disco ou rodando."
+        | "원할 때만 추가하는 선택 도구입니다. 추가하지 않으면 디스크에도 없고 실행되지도 않습니다."
+        | "ঐচ্ছিক টুল, চাইলেই যোগ করুন। যোগ না করলে ডিস্কে কিছু থাকে না, কিছু চলেও না।";
     pg_about: "What OpenCircle is, who made it, and what it is built on."
         | "ما هو OpenCircle، ومن صنعه، وعلى ماذا يعتمد."
         | "Qué es OpenCircle, quién lo creó y en qué se basa."
         | "Ce qu’est OpenCircle, son auteur et ses composants."
         | "Was OpenCircle ist, wer es erstellt hat und worauf es basiert."
-        | "O que é o OpenCircle, quem o fez e em que foi construído.";
+        | "O que é o OpenCircle, quem o fez e em que foi construído."
+        | "OpenCircle이 무엇이고, 누가 만들었고, 무엇으로 만들었는지."
+        | "OpenCircle কী, কে বানিয়েছে, আর কিসের ওপর তৈরি।";
     ext_none_title: "No optional tools yet"
         | "لا أدوات اختيارية بعد"
         | "Sin herramientas opcionales"
         | "Aucun outil optionnel"
         | "Noch keine optionalen Werkzeuge"
-        | "Sem ferramentas opcionais";
+        | "Sem ferramentas opcionais"
+        | "아직 선택 도구가 없습니다"
+        | "এখনো কোনো ঐচ্ছিক টুল নেই";
     ext_none_desc: "Optional tools appear here when there are some to add. Nothing is installed or running until you add one."
         | "تظهر الأدوات الاختيارية هنا عندما يتوفر ما يمكن إضافته. لا شيء مثبّت أو يعمل حتى تضيف واحدة."
         | "Las herramientas opcionales aparecen aquí cuando haya alguna para añadir. Nada se instala ni se ejecuta hasta que añadas una."
         | "Les outils optionnels s’affichent ici dès qu’il y en a. Rien n’est installé ni actif avant ajout."
         | "Optionale Werkzeuge erscheinen hier, sobald verfügbar. Nichts wird installiert oder gestartet, bis es hinzugefügt wird."
-        | "Ferramentas opcionais aparecem aqui quando disponíveis. Nada é instalado ou executado até você adicionar.";
+        | "Ferramentas opcionais aparecem aqui quando disponíveis. Nada é instalado ou executado até você adicionar."
+        | "추가할 수 있는 선택 도구가 생기면 여기에 표시됩니다. 추가하기 전에는 아무것도 설치되거나 실행되지 않습니다."
+        | "যোগ করার মতো ঐচ্ছিক টুল এলে এখানে দেখা যাবে। যোগ না করা পর্যন্ত কিছু ইনস্টল হয় না বা চলে না।";
     ext_tier_core: "Core"
         | "الأساسية"
         | "Núcleo"
         | "Essentiel"
         | "Kern"
-        | "Núcleo";
+        | "Núcleo"
+        | "기본"
+        | "মূল";
     ext_tier_core_d: "always there"
         | "موجودة دائمًا"
         | "siempre disponible"
         | "toujours présent"
         | "immer dabei"
-        | "sempre ativo";
+        | "sempre ativo"
+        | "항상 있음"
+        | "সবসময় থাকে";
     ext_tier_ext: "Extensions"
         | "الإضافات"
         | "Extensiones"
         | "Extensions"
         | "Erweiterungen"
-        | "Extensões";
+        | "Extensões"
+        | "확장 기능"
+        | "এক্সটেনশন";
     ext_tier_ext_d: "added on demand"
         | "تُضاف عند الطلب"
         | "bajo demanda"
         | "ajoutées à la demande"
         | "bei Bedarf hinzugefügt"
-        | "sob demanda";
+        | "sob demanda"
+        | "필요할 때 추가"
+        | "চাইলে যোগ হয়";
     ext_tier_labs: "Labs"
         | "ميزات تجريبية"
+        | "Labs"
+        | "Labs"
         | "Labs"
         | "Labs"
         | "Labs"
@@ -8972,75 +11950,101 @@ strings! {
         | "aún experimentales"
         | "encore expérimentaux"
         | "noch experimentell"
-        | "ainda em teste";
+        | "ainda em teste"
+        | "아직 실험 중"
+        | "এখনো পরীক্ষাধীন";
     gp_basics: "Basics"
         | "الأساسيات"
         | "Básicos"
         | "Généralités"
         | "Grundlagen"
-        | "Básico";
+        | "Básico"
+        | "기본"
+        | "প্রাথমিক";
     gp_saving: "Saving"
         | "الحفظ"
         | "Guardado"
         | "Enregistrement"
         | "Speichern"
-        | "Salvamento";
+        | "Salvamento"
+        | "저장"
+        | "সেভ করা";
     g_default_search_d: "Opens results in your browser"
         | "يفتح النتائج في متصفحك"
         | "Abre resultados en tu navegador"
         | "Ouvre les résultats dans le navigateur"
         | "Öffnet Ergebnisse im Browser"
-        | "Abre os resultados no navegador";
+        | "Abre os resultados no navegador"
+        | "브라우저에서 결과를 엽니다"
+        | "ফলাফল ব্রাউজারে খোলে";
     g_default_ai_d: "Asks about what you selected"
         | "يسأل عمّا حدّدته"
         | "Pregunta sobre lo seleccionado"
         | "Interroge l’IA sur votre sélection"
         | "Fragt nach dem Ausgewählten"
-        | "Pergunta sobre o que você selecionou";
+        | "Pergunta sobre o que você selecionou"
+        | "선택한 것에 대해 묻습니다"
+        | "বাছা অংশ নিয়ে জিজ্ঞাসা করে";
     pv_kept: "Kept on this PC"
         | "المحفوظ على هذا الجهاز"
         | "Guardado en este PC"
         | "Conservé sur ce PC"
         | "Auf diesem PC gespeichert"
-        | "Mantido neste PC";
+        | "Mantido neste PC"
+        | "이 PC에 보관"
+        | "এই PC-তে রাখা";
     t_auto_d: "Picks the best reader for the language on screen"
         | "يختار أفضل قارئ للغة المعروضة على الشاشة"
         | "Elige el mejor lector para el idioma en pantalla"
         | "Choisit le meilleur lecteur pour la langue affichée"
         | "Wählt die beste Texterkennung für die Bildschirmsprache"
-        | "Escolhe o melhor leitor para o idioma na tela";
+        | "Escolhe o melhor leitor para o idioma na tela"
+        | "화면 언어에 가장 좋은 인식기를 고릅니다"
+        | "স্ক্রিনের ভাষার জন্য সেরা রিডার বাছে";
     t_fast_d: "Windows' own reader. The quickest"
         | "قارئ Windows نفسه. الأسرع"
         | "Lector nativo de Windows. El más rápido"
         | "Lecteur intégré de Windows. Le plus rapide"
         | "Windows-eigene Erkennung. Am schnellsten"
-        | "Leitor do Windows. O mais rápido";
+        | "Leitor do Windows. O mais rápido"
+        | "Windows 내장 인식기. 가장 빠름"
+        | "Windows-এর নিজের রিডার। সবচেয়ে দ্রুত";
     t_accurate_d: "PaddleOCR. Best on small or mixed text"
         | "PaddleOCR. الأفضل للنص الصغير أو المختلط"
         | "PaddleOCR. Mejor en texto pequeño o mixto"
         | "PaddleOCR. Idéal pour texte petit ou mixte"
         | "PaddleOCR. Optimal für kleinen oder gemischten Text"
-        | "PaddleOCR. Melhor para texto pequeno ou misto";
+        | "PaddleOCR. Melhor para texto pequeno ou misto"
+        | "PaddleOCR. 작거나 섞인 텍스트에 가장 적합"
+        | "PaddleOCR। ছোট বা মিশ্র লেখায় সেরা";
     cap_snip_d: "Pictures, marked up"
         | "صور مع تدوين"
         | "Imágenes con anotaciones"
         | "Images annotées"
         | "Bilder mit Markierungen"
-        | "Imagens com anotações";
+        | "Imagens com anotações"
+        | "표시를 더한 사진"
+        | "দাগ-চিহ্নসহ ছবি";
     cap_video_d: "Screen recordings"
         | "تسجيلات الشاشة"
         | "Grabaciones de pantalla"
         | "Enregistrements d’écran"
         | "Bildschirmvideos"
-        | "Gravações de tela";
+        | "Gravações de tela"
+        | "화면 녹화"
+        | "স্ক্রিন রেকর্ডিং";
     cap_audio_d: "Sound only"
         | "صوت فقط"
         | "Solo sonido"
         | "Son uniquement"
         | "Nur Ton"
-        | "Somente áudio";
+        | "Somente áudio"
+        | "소리만"
+        | "শুধু শব্দ";
     cap_studio: "Studio"
         | "استوديو اللقطات"
+        | "Studio"
+        | "Studio"
         | "Studio"
         | "Studio"
         | "Studio"
@@ -9051,74 +12055,100 @@ strings! {
         | "Studio"
         | "Studio"
         | "Studio"
+        | "Studio"
+        | "Studio"
         | "Studio";
     cap_studio_d: "The full editor"
         | "المحرر الكامل"
         | "El editor completo"
         | "L’éditeur complet"
         | "Kompletter Editor"
-        | "O editor completo";
+        | "O editor completo"
+        | "전체 편집기"
+        | "পূর্ণ সম্পাদক";
     cap_countdown_d: "Time to get ready before recording starts"
         | "وقت للاستعداد قبل بدء التسجيل"
         | "Tiempo para prepararte antes de grabar"
         | "Temps pour vous préparer avant l’enregistrement"
         | "Vorlaufzeit vor Beginn der Aufnahme"
-        | "Tempo para se preparar antes de gravar";
+        | "Tempo para se preparar antes de gravar"
+        | "녹화 시작 전 준비 시간"
+        | "রেকর্ডিং শুরুর আগে প্রস্তুতির সময়";
     cap_mic: "Microphone at start"
         | "الميكروفون عند البدء"
         | "Micrófono al iniciar"
         | "Micro au démarrage"
         | "Mikrofon beim Start"
-        | "Microfone ao iniciar";
+        | "Microfone ao iniciar"
+        | "시작할 때 마이크"
+        | "শুরুতে মাইক্রোফোন";
     cap_mic_d: "You can mute it on the bar any time"
         | "يمكنك كتمه من الشريط في أي وقت"
         | "Puedes silenciarlo en la barra cuando quieras"
         | "Vous pouvez le couper sur la barre à tout moment"
         | "Jederzeit über die Leiste stummschaltbar"
-        | "Você pode silenciar na barra quando quiser";
+        | "Você pode silenciar na barra quando quiser"
+        | "막대에서 언제든 음소거할 수 있습니다"
+        | "যখন খুশি বার থেকে মিউট করতে পারবেন";
     cap_pc: "PC sound at start"
         | "صوت الجهاز عند البدء"
         | "Sonido del PC al inicio"
         | "Son du PC au démarrage"
         | "PC-Ton beim Start"
-        | "Som do PC ao iniciar";
+        | "Som do PC ao iniciar"
+        | "시작할 때 PC 소리"
+        | "শুরুতে PC-র শব্দ";
     cap_pc_d: "Record what your PC plays"
         | "تسجيل ما يشغّله جهازك"
         | "Grabar lo que reproduce tu PC"
         | "Enregistrer ce que joue votre PC"
         | "Tonausgabe des PCs aufnehmen"
-        | "Gravar o áudio do seu PC";
+        | "Gravar o áudio do seu PC"
+        | "PC에서 재생하는 소리를 녹음합니다"
+        | "PC যা বাজায় তা রেকর্ড করুন";
     cap_ptr: "Show mouse pointer"
         | "إظهار مؤشر الماوس"
         | "Mostrar puntero del ratón"
         | "Afficher le pointeur"
         | "Mauszeiger anzeigen"
-        | "Mostrar ponteiro do mouse";
+        | "Mostrar ponteiro do mouse"
+        | "마우스 포인터 표시"
+        | "মাউস পয়েন্টার দেখান";
     cap_ptr_d: "Draw the pointer into the video"
         | "رسم المؤشر في الفيديو"
         | "Dibujar el puntero en el video"
         | "Inclure le pointeur dans la vidéo"
         | "Mauszeiger im Video mit aufzeichnen"
-        | "Desenhar o ponteiro no vídeo";
+        | "Desenhar o ponteiro no vídeo"
+        | "동영상에 포인터를 그립니다"
+        | "ভিডিওতে পয়েন্টার আঁকুন";
     cap_res: "Resolution"
         | "الدقة"
         | "Resolución"
         | "Résolution"
         | "Auflösung"
-        | "Resolução";
+        | "Resolução"
+        | "해상도"
+        | "রেজোলিউশন";
     cap_res_d: "Lower sizes shrink the whole recording, nothing is cut off."
         | "الأحجام الأصغر تصغّر التسجيل بالكامل دون قصّ أي جزء."
         | "Tamaños menores reducen toda la grabación sin recortar nada."
         | "Les tailles inférieures réduisent tout l’enregistrement, sans rien couper."
         | "Kleinere Größen skalieren die gesamte Aufnahme, nichts wird abgeschnitten."
-        | "Tamanhos menores reduzem toda a gravação, sem cortar nada.";
+        | "Tamanhos menores reduzem toda a gravação, sem cortar nada."
+        | "낮은 크기는 녹화 전체를 줄이며 잘리는 부분은 없습니다."
+        | "কম সাইজ পুরো রেকর্ডিং ছোট করে, কিছু কাটা পড়ে না।";
     cap_res_orig: "Original"
         | "الأصلي"
         | "Original"
         | "Originale"
         | "Original"
-        | "Original";
+        | "Original"
+        | "원본"
+        | "আসল";
     cap_res_1080: "1080p"
+        | "1080p"
+        | "1080p"
         | "1080p"
         | "1080p"
         | "1080p"
@@ -9129,27 +12159,37 @@ strings! {
         | "720p"
         | "720p"
         | "720p"
+        | "720p"
+        | "720p"
         | "720p";
     cap_fps: "Frame rate"
         | "معدل الإطارات"
         | "Cuadros por segundo"
         | "Images par seconde"
         | "Bildrate"
-        | "Taxa de quadros";
+        | "Taxa de quadros"
+        | "프레임 속도"
+        | "ফ্রেম রেট";
     cap_fps_d: "Higher is sharper and makes a bigger file"
         | "الأعلى أوضح ويعطي ملفًا أكبر"
         | "Más alto se ve más nítido y pesa más"
         | "Plus élevé = plus fluide et fichier plus lourd"
         | "Höher ist flüssiger und erzeugt größere Dateien"
-        | "Mais alta fica mais nítida e gera arquivo maior";
+        | "Mais alta fica mais nítida e gera arquivo maior"
+        | "높을수록 선명하고 파일이 커집니다"
+        | "বেশি হলে মসৃণ, তবে ফাইল বড়";
     cap_border_gnome: "The recording border isn't shown on Wayland desktops."
         | "لا يظهر إطار التسجيل على أسطح مكتب Wayland."
         | "El borde de grabación no se muestra en escritorios Wayland."
         | "La bordure d’enregistrement ne s’affiche pas sous Wayland."
         | "Der Aufnahmerahmen wird auf Wayland-Desktops nicht angezeigt."
-        | "A borda de gravação não é exibida em desktops Wayland.";
+        | "A borda de gravação não é exibida em desktops Wayland."
+        | "Wayland 데스크톱에서는 녹화 테두리를 표시하지 않습니다."
+        | "Wayland ডেস্কটপে রেকর্ডিং বর্ডার দেখানো হয় না।";
 
     cap_fps_15: "15 fps"
+        | "15 fps"
+        | "15 fps"
         | "15 fps"
         | "15 fps"
         | "15 fps"
@@ -9160,8 +12200,12 @@ strings! {
         | "30 fps"
         | "30 fps"
         | "30 fps"
+        | "30 fps"
+        | "30 fps"
         | "30 fps";
     cap_fps_60: "60 fps"
+        | "60 fps"
+        | "60 fps"
         | "60 fps"
         | "60 fps"
         | "60 fps"
@@ -9172,357 +12216,477 @@ strings! {
         | "Calidad"
         | "Qualité"
         | "Qualität"
-        | "Qualidade";
+        | "Qualidade"
+        | "품질"
+        | "মান";
     cap_quality_d: "Balances sharpness and file size"
         | "يوازن بين الوضوح وحجم الملف"
         | "Equilibra nitidez y tamaño del archivo"
         | "Équilibre netteté et taille du fichier"
         | "Balance aus Schärfe und Dateigröße"
-        | "Equilibra nitidez e tamanho do arquivo";
+        | "Equilibra nitidez e tamanho do arquivo"
+        | "선명도와 파일 크기의 균형"
+        | "স্পষ্টতা ও ফাইলের আকারের ভারসাম্য";
     cap_quality_std: "Standard"
         | "عادية"
         | "Estándar"
         | "Standard"
         | "Standard"
-        | "Padrão";
+        | "Padrão"
+        | "보통"
+        | "সাধারণ";
     cap_quality_high: "High"
         | "عالية"
         | "Alta"
         | "Élevée"
         | "Hoch"
-        | "Alta";
+        | "Alta"
+        | "높음"
+        | "উচ্চ";
     cap_quality_small: "Small"
         | "صغيرة"
         | "Pequeña"
         | "Compacte"
         | "Klein"
-        | "Pequena";
+        | "Pequena"
+        | "작게"
+        | "ছোট";
     cap_devices: "Sound devices"
         | "أجهزة الصوت"
         | "Dispositivos de sonido"
         | "Périphériques audio"
         | "Audiogeräte"
-        | "Dispositivos de som";
+        | "Dispositivos de som"
+        | "소리 장치"
+        | "সাউন্ড ডিভাইস";
     cap_mic_device: "Microphone device"
         | "جهاز الميكروفون"
         | "Micrófono de entrada"
         | "Microphone"
         | "Mikrofongerät"
-        | "Dispositivo de microfone";
+        | "Dispositivo de microfone"
+        | "마이크 장치"
+        | "মাইক্রোফোন ডিভাইস";
     cap_mic_device_d: "Used by Video and Audio"
         | "يستخدمه الفيديو والصوت"
         | "Usado por Video y Audio"
         | "Utilisé par Vidéo et Audio"
         | "Genutzt von Video und Audio"
-        | "Usado por Vídeo e Áudio";
+        | "Usado por Vídeo e Áudio"
+        | "동영상과 오디오에 사용"
+        | "ভিডিও ও অডিওতে ব্যবহার হয়";
     cap_default_mic: "Default microphone"
         | "الميكروفون الافتراضي"
         | "Micrófono predeterminado"
         | "Micro par défaut"
         | "Standardmikrofon"
-        | "Microfone padrão";
+        | "Microfone padrão"
+        | "기본 마이크"
+        | "ডিফল্ট মাইক্রোফোন";
     cap_pictures: "Pictures folder"
         | "مجلد الصور"
         | "Carpeta de imágenes"
         | "Dossier Images"
         | "Bilderordner"
-        | "Pasta de imagens";
+        | "Pasta de imagens"
+        | "사진 폴더"
+        | "ছবির ফোল্ডার";
     cap_pictures_d: "Where pictures are saved"
         | "أين تُحفظ الصور"
         | "Dónde se guardan las imágenes"
         | "Où enregistrer les images"
         | "Speicherort für Bilder"
-        | "Onde as imagens são salvas";
+        | "Onde as imagens são salvas"
+        | "사진이 저장되는 곳"
+        | "ছবি যেখানে সেভ হয়";
     cap_videos: "Videos folder"
         | "مجلد الفيديو"
         | "Carpeta de videos"
         | "Dossier Vidéos"
         | "Videoordner"
-        | "Pasta de vídeos";
+        | "Pasta de vídeos"
+        | "동영상 폴더"
+        | "ভিডিওর ফোল্ডার";
     cap_videos_d: "Where videos are saved"
         | "أين يُحفظ الفيديو"
         | "Dónde se guardan los videos"
         | "Où enregistrer les vidéos"
         | "Speicherort für Videos"
-        | "Onde os vídeos são salvos";
+        | "Onde os vídeos são salvos"
+        | "동영상이 저장되는 곳"
+        | "ভিডিও যেখানে সেভ হয়";
     cap_audios: "Audio folder"
         | "مجلد الصوت"
         | "Carpeta de audio"
         | "Dossier Audio"
         | "Audioordner"
-        | "Pasta de áudio";
+        | "Pasta de áudio"
+        | "오디오 폴더"
+        | "অডিওর ফোল্ডার";
     cap_audios_d: "Where audio recordings are saved"
         | "أين تُحفظ التسجيلات الصوتية"
         | "Dónde se guardan las grabaciones de audio"
         | "Où enregistrer les fichiers audio"
         | "Speicherort für Audioaufnahmen"
-        | "Onde as gravações de áudio são salvas";
+        | "Onde as gravações de áudio são salvas"
+        | "녹음한 오디오가 저장되는 곳"
+        | "অডিও রেকর্ডিং যেখানে সেভ হয়";
     sn_capture: "Capture"
         | "الالتقاط"
         | "Captura"
         | "Capture"
         | "Erfassung"
-        | "Captura";
+        | "Captura"
+        | "캡처"
+        | "ক্যাপচার";
     sn_picture: "Picture"
         | "الصورة"
         | "Imagen"
         | "Image"
         | "Bild"
-        | "Imagem";
+        | "Imagem"
+        | "사진"
+        | "ছবি";
     sn_mode_picture: "Picture"
         | "صورة"
         | "Imagen"
         | "Image"
         | "Bild"
-        | "Imagem";
+        | "Imagem"
+        | "사진"
+        | "ছবি";
     sn_mode_video: "Video"
         | "فيديو"
         | "Video"
         | "Vidéo"
         | "Video"
-        | "Vídeo";
+        | "Vídeo"
+        | "동영상"
+        | "ভিডিও";
     sn_mode_audio: "Audio"
         | "صوت"
         | "Audio"
         | "Audio"
         | "Audio"
-        | "Áudio";
+        | "Áudio"
+        | "오디오"
+        | "অডিও";
     ss_after_d: "Where a picture opens once you have picked an area"
         | "أين تُفتح الصورة بعد اختيار منطقة"
         | "Dónde se abre la imagen tras elegir un área"
         | "Où ouvrir l’image une fois la zone choisie"
         | "Wo ein Bild nach der Bereichsauswahl geöffnet wird"
-        | "Onde a imagem abre após escolher uma área";
+        | "Onde a imagem abre após escolher uma área"
+        | "영역을 고른 뒤 사진이 열리는 곳"
+        | "অংশ বাছার পর ছবি কোথায় খোলে";
     c_see_how: "See how it works"
         | "شاهد كيف يعمل"
         | "Ver cómo funciona"
         | "Voir comment ça marche"
         | "So funktioniert es"
-        | "Veja como funciona";
+        | "Veja como funciona"
+        | "작동 방식 보기"
+        | "কীভাবে কাজ করে দেখুন";
     sec_chat: "Chat"
         | "المحادثة"
         | "Chat"
         | "Chat"
         | "Chat"
-        | "Chat";
+        | "Chat"
+        | "채팅"
+        | "চ্যাট";
     sec_languages: "Languages"
         | "اللغات"
         | "Idiomas"
         | "Langues"
         | "Sprachen"
-        | "Idiomas";
+        | "Idiomas"
+        | "언어"
+        | "ভাষা";
     sec_models: "Offline models"
         | "النماذج دون اتصال"
         | "Modelos sin conexión"
         | "Modèles hors ligne"
         | "Offline-Modelle"
-        | "Modelos offline";
+        | "Modelos offline"
+        | "오프라인 모델"
+        | "অফলাইন মডেল";
     sec_games: "Games"
         | "الألعاب"
         | "Juegos"
         | "Jeux"
         | "Spiele"
-        | "Jogos";
+        | "Jogos"
+        | "게임"
+        | "গেম";
     tr_c_local_d: "The fastest. No key, and nothing leaves your PC."
         | "الأسرع. دون مفتاح ولا يغادر شيء حاسوبك."
         | "El más rápido. Sin clave y nada sale de tu PC."
         | "Le plus rapide. Sans clé, et rien ne quitte votre PC."
         | "Am schnellsten. Ohne Schlüssel, nichts verlässt den PC."
-        | "O mais rápido. Sem chave e nada sai do seu PC.";
+        | "O mais rápido. Sem chave e nada sai do seu PC."
+        | "가장 빠름. 키가 필요 없고 PC 밖으로 나가지 않습니다."
+        | "সবচেয়ে দ্রুত। কী লাগে না, PC থেকে কিছু বাইরে যায় না।";
     tr_c_ai_d: "Your AI provider. Reads more naturally, can be slower."
         | "مزوّد الذكاء الاصطناعي لديك. أسلوبه أطبع وقد يكون أبطأ."
         | "Tu proveedor de IA. Más natural, puede ser más lento."
         | "Votre fournisseur d’IA. Plus naturel, parfois plus lent."
         | "Eigener KI-Anbieter. Klingt natürlicher, kann langsamer sein."
-        | "Seu provedor de IA. Mais natural, porém pode ser mais lento.";
+        | "Seu provedor de IA. Mais natural, porém pode ser mais lento."
+        | "내 AI 제공업체. 더 자연스럽지만 느릴 수 있습니다."
+        | "আপনার AI প্রোভাইডার। পড়তে স্বাভাবিক, তবে ধীর হতে পারে।";
     tr_c_online_d: "Free web translator. Needs internet; only the text is sent."
         | "مترجم ويب مجاني. يحتاج إنترنت ويُرسل النص فقط."
         | "Traductor web gratis. Requiere internet; solo se envía el texto."
         | "Traducteur web gratuit. Internet requis ; seul le texte est envoyé."
         | "Kostenloser Web-Übersetzer. Internet nötig; nur Text wird gesendet."
-        | "Tradutor web gratuito. Requer internet; apenas o texto é enviado.";
+        | "Tradutor web gratuito. Requer internet; apenas o texto é enviado."
+        | "무료 웹 번역기. 인터넷이 필요하며 텍스트만 보냅니다."
+        | "ফ্রি ওয়েব অনুবাদক। ইন্টারনেট লাগে; শুধু লেখা পাঠানো হয়।";
     sec_theme: "Theme"
         | "السمة"
         | "Tema"
         | "Thème"
         | "Design"
-        | "Tema";
+        | "Tema"
+        | "테마"
+        | "থিম";
     gl_glass: "Glass"
         | "زجاج"
         | "Cristal"
         | "Verre"
         | "Glas"
-        | "Vidro";
+        | "Vidro"
+        | "유리"
+        | "গ্লাস";
     gl_glass_d: "Bars over the frozen screen show a soft blur of what is behind"
         | "تُظهر الأشرطة فوق الشاشة المجمّدة ما خلفها بضبابية ناعمة"
         | "Las barras muestran, desenfocado, lo que hay detrás"
         | "Les barres laissent voir, flouté, ce qui est derrière"
         | "Die Leisten zeigen weichgezeichnet, was dahinter liegt"
-        | "As barras mostram, desfocado, o que está atrás";
+        | "As barras mostram, desfocado, o que está atrás"
+        | "멈춘 화면 위의 막대에 뒤가 부드럽게 흐려 보입니다"
+        | "স্থির স্ক্রিনের ওপরের বারে পেছনের জিনিস হালকা ঝাপসা দেখায়";
     gl_solid: "How solid"
         | "درجة العتامة"
         | "Opacidad"
         | "Opacité"
         | "Deckkraft"
-        | "Opacidade";
+        | "Opacidade"
+        | "불투명 정도"
+        | "কতটা ঘন";
     gl_solid_d: "0 % lets the most through, 100 % is a solid colour. Text always stays readable"
         | "0 % هو الأكثر شفافية، و100 % لون مصمت. يبقى النص مقروءًا دائمًا"
         | "0 % es lo más transparente, 100 % es un color sólido. El texto siempre se lee bien"
         | "0 % est le plus transparent, 100 % est une couleur unie. Le texte reste toujours lisible"
         | "0 % ist am durchsichtigsten, 100 % ist eine feste Farbe. Text bleibt immer lesbar"
-        | "0 % é o mais transparente, 100 % é uma cor sólida. O texto fica sempre legível";
+        | "0 % é o mais transparente, 100 % é uma cor sólida. O texto fica sempre legível"
+        | "0 %는 가장 많이 비치고 100 %는 단색입니다. 글자는 항상 읽을 수 있습니다"
+        | "0 % সবচেয়ে স্বচ্ছ, 100 % একেবারে ঘন রং। লেখা সবসময় পড়া যায়";
     gl_groups: "Widget style"
         | "شكل الأدوات"
         | "Estilo de los widgets"
         | "Style des widgets"
         | "Widget-Stil"
-        | "Estilo dos widgets";
+        | "Estilo dos widgets"
+        | "위젯 스타일"
+        | "উইজেট স্টাইল";
     gl_groups_d: "How floating bars look: buttons in groups, or the whole bar as one piece"
         | "شكل الأشرطة العائمة: أزرار في مجموعات، أو الشريط كله قطعة واحدة"
         | "Cómo se ven las barras flotantes: botones en grupos o toda la barra en una pieza"
         | "L’aspect des barres flottantes : boutons en groupes, ou toute la barre d’une pièce"
         | "So sehen schwebende Leisten aus: Tasten in Gruppen oder die ganze Leiste als ein Stück"
-        | "Como são as barras flutuantes: botões em grupos ou a barra toda em uma só peça";
+        | "Como são as barras flutuantes: botões em grupos ou a barra toda em uma só peça"
+        | "플로팅 막대의 모양: 그룹별 버튼 또는 막대 전체 한 덩어리"
+        | "ভাসমান বারের চেহারা: দলে ভাগ করা বোতাম, বা পুরো বার এক টুকরো";
     gl_in_groups: "Groups"
         | "مجموعات"
         | "Grupos"
         | "Groupes"
         | "Gruppen"
-        | "Grupos";
+        | "Grupos"
+        | "그룹"
+        | "দলে";
     gl_one_piece: "One piece"
         | "قطعة واحدة"
         | "Una pieza"
         | "Une pièce"
         | "Ein Stück"
-        | "Uma peça";
+        | "Uma peça"
+        | "하나로"
+        | "এক টুকরো";
     sec_border: "Screen border"
         | "حافة الشاشة"
         | "Borde de pantalla"
         | "Bordure d’écran"
         | "Bildschirmrand"
-        | "Borda da tela";
+        | "Borda da tela"
+        | "화면 테두리"
+        | "স্ক্রিন বর্ডার";
     sec_motion: "Motion"
         | "الحركة"
         | "Movimiento"
         | "Animations"
         | "Bewegung"
-        | "Movimento";
+        | "Movimento"
+        | "움직임"
+        | "গতি";
     ap_mode: "Mode"
         | "الوضع"
         | "Modo"
         | "Mode"
         | "Modus"
-        | "Modo";
+        | "Modo"
+        | "모드"
+        | "মোড";
     ap_mode_d: "Light, dark, or follow your system. With System you pick a theme for each."
         | "فاتح أو داكن أو يتبع نظامك. مع «النظام» تختار سمة لكل وضع."
         | "Claro, oscuro o según el sistema. Con Sistema eliges un tema para cada uno."
         | "Clair, sombre ou système. Avec Système, choisissez un thème pour chaque."
         | "Hell, dunkel oder System. Bei System wird für beide ein Design gewählt."
-        | "Claro, escuro ou seguir o sistema. Em Sistema, você escolhe um tema para cada.";
+        | "Claro, escuro ou seguir o sistema. Em Sistema, você escolhe um tema para cada."
+        | "밝게, 어둡게, 또는 시스템을 따릅니다. ‘시스템’이면 각각의 테마를 고릅니다."
+        | "লাইট, ডার্ক, বা সিস্টেম অনুযায়ী। ‘সিস্টেম’ দিলে দুটির জন্য থিম বাছেন।";
     ap_light: "Light"
         | "فاتح"
         | "Claro"
         | "Clair"
         | "Hell"
-        | "Claro";
+        | "Claro"
+        | "밝게"
+        | "লাইট";
     ap_light_d: "Always light"
         | "فاتح دائمًا"
         | "Siempre claro"
         | "Toujours clair"
         | "Immer hell"
-        | "Sempre claro";
+        | "Sempre claro"
+        | "항상 밝게"
+        | "সবসময় হালকা";
     ap_dark: "Dark"
         | "داكن"
         | "Oscuro"
         | "Sombre"
         | "Dunkel"
-        | "Escuro";
+        | "Escuro"
+        | "어둡게"
+        | "ডার্ক";
     ap_dark_d: "Always dark"
         | "داكن دائمًا"
         | "Siempre oscuro"
         | "Toujours sombre"
         | "Immer dunkel"
-        | "Sempre escuro";
+        | "Sempre escuro"
+        | "항상 어둡게"
+        | "সবসময় গাঢ়";
     ap_system: "System"
         | "النظام"
         | "Sistema"
         | "Système"
         | "System"
-        | "Sistema";
+        | "Sistema"
+        | "시스템"
+        | "সিস্টেম";
     ap_system_d: "Follows your system"
         | "يتبع نظامك"
         | "Sigue a tu sistema"
         | "Suit votre système"
         | "Folgt dem System"
-        | "Segue o sistema";
+        | "Segue o sistema"
+        | "시스템 설정을 따름"
+        | "সিস্টেম অনুযায়ী";
     ap_colour: "Colour theme"
         | "سمة الألوان"
         | "Tema de color"
         | "Thème de couleurs"
         | "Farbdesign"
-        | "Tema de cores";
+        | "Tema de cores"
+        | "색 테마"
+        | "রঙের থিম";
     ap_colour_d: "One theme for light, one for dark. This window and every floating widget use them."
         | "سمة للوضع الفاتح وأخرى للداكن. تستخدمها هذه النافذة وكل عنصر عائم."
         | "Un tema para claro y otro para oscuro. Se aplican a esta ventana y a los widgets flotantes."
         | "Un thème clair, un sombre. Utilisés par cette fenêtre et tous les widgets flottants."
         | "Ein Design für Hell, eines für Dunkel. Gilt für dieses Fenster und schwebende Widgets."
-        | "Um tema para o claro e outro para o escuro. Usados nesta janela e nos widgets.";
+        | "Um tema para o claro e outro para o escuro. Usados nesta janela e nos widgets."
+        | "밝은 모드와 어두운 모드에 테마를 하나씩. 이 창과 모든 플로팅 위젯에 적용됩니다."
+        | "লাইটে একটি, ডার্কে একটি থিম। এই উইন্ডো ও সব ভাসমান উইজেট এগুলো ব্যবহার করে।";
     ap_when_light: "When it is light"
         | "عندما يكون الوضع فاتحًا"
         | "En modo claro"
         | "En mode clair"
         | "Im hellen Modus"
-        | "Quando estiver claro";
+        | "Quando estiver claro"
+        | "밝을 때"
+        | "লাইট হলে";
     ap_when_dark: "When it is dark"
         | "عندما يكون الوضع داكنًا"
         | "En modo oscuro"
         | "En mode sombre"
         | "Im dunklen Modus"
-        | "Quando estiver escuro";
+        | "Quando estiver escuro"
+        | "어두울 때"
+        | "ডার্ক হলে";
     st_opening: "Opening"
         | "الفتح"
         | "Al abrir"
         | "Ouverture"
         | "Öffnen"
-        | "Abertura";
+        | "Abertura"
+        | "여는 중"
+        | "খোলা হচ্ছে";
     rec_pause: "Pause"
         | "إيقاف مؤقت"
         | "Pausar"
         | "Pause"
         | "Pausieren"
-        | "Pausar";
+        | "Pausar"
+        | "일시 중지"
+        | "বিরতি";
     rec_resume: "Resume"
         | "استئناف"
         | "Reanudar"
         | "Reprendre"
         | "Fortsetzen"
-        | "Retomar";
+        | "Retomar"
+        | "다시 시작"
+        | "আবার চালু";
     rec_stop: "Stop and save"
         | "إيقاف وحفظ"
         | "Detener y guardar"
         | "Arrêter et enregistrer"
         | "Stoppen und speichern"
-        | "Parar e salvar";
+        | "Parar e salvar"
+        | "중지하고 저장"
+        | "থামিয়ে সেভ";
     rec_discard: "Discard recording"
         | "تجاهل التسجيل"
         | "Descartar grabación"
         | "Supprimer l’enregistrement"
         | "Aufnahme verwerfen"
-        | "Descartar gravação";
+        | "Descartar gravação"
+        | "녹화 버리기"
+        | "রেকর্ডিং বাদ দিন";
     rec_mic: "Microphone"
         | "الميكروفون"
         | "Micrófono"
         | "Microphone"
         | "Mikrofon"
-        | "Microfone";
+        | "Microfone"
+        | "마이크"
+        | "মাইক্রোফোন";
     rec_mic_muted: "Mic muted"
         | "الميكروفون مكتوم"
         | "Mic. silenciado"
         | "Micro coupé"
         | "Mikrofon stumm"
-        | "Microfone mudo";
+        | "Microfone mudo"
+        | "마이크 음소거됨"
+        | "মাইক মিউট";
     rec_fps: "fps"
         | "إطار/ث"
+        | "fps"
+        | "fps"
         | "fps"
         | "fps"
         | "fps"
@@ -9532,449 +12696,599 @@ strings! {
         | "Elegir el micrófono"
         | "Choisir le microphone"
         | "Mikrofon wählen"
-        | "Escolher microfone";
+        | "Escolher microfone"
+        | "마이크 선택"
+        | "মাইক্রোফোন বাছুন";
     rec_sound: "Sound from your PC"
         | "صوت الجهاز"
         | "Sonido de tu PC"
         | "Son de votre PC"
         | "Ton vom PC"
-        | "Som do seu PC";
+        | "Som do seu PC"
+        | "PC 소리"
+        | "PC-র শব্দ";
     rec_hide: "Hide in the recording"
         | "إخفاء في التسجيل"
         | "Ocultar en la grabación"
         | "Masquer dans l’enregistrement"
         | "In der Aufnahme verbergen"
-        | "Ocultar na gravação";
+        | "Ocultar na gravação"
+        | "녹화에서 숨기기"
+        | "রেকর্ডিংয়ে লুকান";
     rec_hide_area: "Hide an area"
         | "إخفاء منطقة"
         | "Ocultar un área"
         | "Masquer une zone"
         | "Bereich verbergen"
-        | "Ocultar uma área";
+        | "Ocultar uma área"
+        | "영역 숨기기"
+        | "অংশ লুকান";
     rec_hide_app: "Hide an app"
         | "إخفاء تطبيق"
         | "Ocultar una app"
         | "Masquer une app"
         | "App verbergen"
-        | "Ocultar um app";
+        | "Ocultar um app"
+        | "앱 숨기기"
+        | "অ্যাপ লুকান";
     rec_hide_clear: "Show everything again"
         | "إظهار كل شيء من جديد"
         | "Mostrar todo de nuevo"
         | "Tout réafficher"
         | "Alles wieder anzeigen"
-        | "Mostrar tudo novamente";
+        | "Mostrar tudo novamente"
+        | "모두 다시 표시"
+        | "সব আবার দেখান";
     rec_off: "Off"
         | "إيقاف"
         | "Desactivado"
         | "Désactivé"
         | "Aus"
-        | "Desativado";
+        | "Desativado"
+        | "끔"
+        | "বন্ধ";
     sn_capture_go: "Capture"
         | "التقاط"
         | "Capturar"
         | "Capturer"
         | "Erfassen"
-        | "Capturar";
+        | "Capturar"
+        | "캡처"
+        | "ক্যাপচার";
     rec_record: "Record"
         | "تسجيل"
         | "Grabar"
         | "Démarrer"
         | "Aufnehmen"
-        | "Gravar";
+        | "Gravar"
+        | "녹화"
+        | "রেকর্ড";
     rec_press_again: "Press {} to record"
         | "اضغط {} للتسجيل"
         | "Presiona {} para grabar"
         | "Appuyez sur {} pour démarrer"
         | "{} drücken zum Aufnehmen"
-        | "Pressione {} para gravar";
+        | "Pressione {} para gravar"
+        | "녹화하려면 {} 키를 누르세요"
+        | "রেকর্ড করতে {} চাপুন";
     rec_cancel: "Cancel"
         | "إلغاء"
         | "Cancelar"
         | "Annuler"
         | "Abbrechen"
-        | "Cancelar";
+        | "Cancelar"
+        | "취소"
+        | "বাতিল";
     rec_err_mic: "No microphone found"
         | "لم يُعثر على ميكروفون"
         | "No se encontró micrófono"
         | "Aucun microphone trouvé"
         | "Kein Mikrofon gefunden"
-        | "Microfone não encontrado";
+        | "Microfone não encontrado"
+        | "마이크를 찾을 수 없음"
+        | "কোনো মাইক্রোফোন পাওয়া যায়নি";
     rec_err_mic_d: "Computer sound still works. Record without a microphone, or plug one in and try again."
         | "صوت الجهاز ما زال يعمل. سجّل بدون ميكروفون، أو وصّل واحدًا وحاول مرة أخرى."
         | "El sonido del PC sigue funcionando. Graba sin micrófono o conecta uno e inténtalo de nuevo."
         | "Le son du PC fonctionne toujours. Enregistrez sans micro ou branchez-en un et réessayez."
         | "PC-Ton funktioniert weiterhin. Ohne Mikrofon aufnehmen oder eines anschließen und erneut versuchen."
-        | "O som do PC ainda funciona. Grave sem microfone ou conecte um e tente novamente.";
+        | "O som do PC ainda funciona. Grave sem microfone ou conecte um e tente novamente."
+        | "컴퓨터 소리는 녹음됩니다. 마이크 없이 녹화하거나 연결한 뒤 다시 시도하세요."
+        | "কম্পিউটারের শব্দ ঠিকই আসবে। মাইক্রোফোন ছাড়া রেকর্ড করুন, বা একটি লাগিয়ে আবার চেষ্টা করুন।";
     rec_err_mic_fix: "Record without microphone"
         | "سجّل بدون ميكروفون"
         | "Grabar sin micrófono"
         | "Enregistrer sans micro"
         | "Ohne Mikrofon aufnehmen"
-        | "Gravar sem microfone";
+        | "Gravar sem microfone"
+        | "마이크 없이 녹화"
+        | "মাইক ছাড়া রেকর্ড";
     rec_try_again: "Try again"
         | "حاول مرة أخرى"
         | "Reintentar"
         | "Réessayer"
         | "Erneut versuchen"
-        | "Tentar novamente";
+        | "Tentar novamente"
+        | "다시 시도"
+        | "আবার চেষ্টা";
     rec_err_encoder: "Recording could not start"
         | "تعذّر بدء التسجيل"
         | "No se pudo iniciar la grabación"
         | "Impossible de démarrer l’enregistrement"
         | "Aufnahme konnte nicht starten"
-        | "Não foi possível iniciar a gravação";
+        | "Não foi possível iniciar a gravação"
+        | "녹화를 시작하지 못했습니다"
+        | "রেকর্ডিং শুরু হয়নি";
     rec_err_encoder_d: "The recorder did not start on this PC. Try again, or restart OpenCircle."
         | "لم يبدأ المسجّل على هذا الجهاز. حاول مرة أخرى أو أعد تشغيل OpenCircle."
         | "La grabadora no inició en este PC. Inténtalo de nuevo o reinicia OpenCircle."
         | "L’enregistreur n’a pas démarré sur ce PC. Réessayez ou redémarrez OpenCircle."
         | "Der Rekorder ist auf diesem PC nicht gestartet. Erneut versuchen oder OpenCircle neu starten."
-        | "O gravador não iniciou neste PC. Tente novamente ou reinicie o OpenCircle.";
+        | "O gravador não iniciou neste PC. Tente novamente ou reinicie o OpenCircle."
+        | "이 PC에서 녹화기가 시작되지 않았습니다. 다시 시도하거나 OpenCircle을 다시 시작하세요."
+        | "এই PC-তে রেকর্ডার চালু হয়নি। আবার চেষ্টা করুন, বা OpenCircle রিস্টার্ট করুন।";
     rec_err_pipewire: "Screen recording needs GStreamer's PipeWire plugin (gstreamer1.0-pipewire); install it, then restart OpenCircle."
         | "تسجيل الشاشة يحتاج إلى إضافة PipeWire لـ GStreamer (gstreamer1.0-pipewire)؛ ثبّتها ثم أعد تشغيل OpenCircle."
         | "Grabar pantalla requiere el complemento PipeWire de GStreamer (gstreamer1.0-pipewire); instálalo y reinicia OpenCircle."
         | "L’enregistrement d’écran requiert le plugin PipeWire de GStreamer (gstreamer1.0-pipewire) ; installez-le puis redémarrez OpenCircle."
         | "Bildschirmaufnahme benötigt das PipeWire-Plugin für GStreamer (gstreamer1.0-pipewire); installieren und OpenCircle neu starten."
-        | "A gravação de tela precisa do plugin PipeWire do GStreamer (gstreamer1.0-pipewire); instale e reinicie o OpenCircle.";
+        | "A gravação de tela precisa do plugin PipeWire do GStreamer (gstreamer1.0-pipewire); instale e reinicie o OpenCircle."
+        | "화면 녹화에는 GStreamer의 PipeWire 플러그인(gstreamer1.0-pipewire)이 필요합니다. 설치한 뒤 OpenCircle을 다시 시작하세요."
+        | "স্ক্রিন রেকর্ডিংয়ে GStreamer-এর PipeWire প্লাগইন (gstreamer1.0-pipewire) লাগে; ইনস্টল করে OpenCircle রিস্টার্ট করুন।";
     rec_err_write: "The recording could not be written"
         | "تعذّرت كتابة التسجيل"
         | "No se pudo escribir la grabación"
         | "Impossible d’écrire l’enregistrement"
         | "Aufnahme konnte nicht geschrieben werden"
-        | "Não foi possível gravar o arquivo";
+        | "Não foi possível gravar o arquivo"
+        | "녹화를 쓸 수 없습니다"
+        | "রেকর্ডিং লেখা যায়নি";
     rec_err_write_d: "What was recorded before is kept. Check the disk, then record again."
         | "ما سُجّل قبل ذلك محفوظ. تحقق من القرص ثم سجّل مرة أخرى."
         | "Lo grabado antes se conserva. Revisa el disco y vuelve a grabar."
         | "Ce qui a été enregistré est conservé. Vérifiez le disque puis recommencez."
         | "Bisher Aufgenommenes bleibt erhalten. Speicher prüfen und erneut aufnehmen."
-        | "O trecho gravado foi mantido. Verifique o disco e grave novamente.";
+        | "O trecho gravado foi mantido. Verifique o disco e grave novamente."
+        | "이전에 녹화한 부분은 보관됩니다. 디스크를 확인한 뒤 다시 녹화하세요."
+        | "আগে যা রেকর্ড হয়েছে তা আছে। ডিস্ক দেখে আবার রেকর্ড করুন।";
     rec_err_write_keep: "Save what was recorded"
         | "احفظ ما سُجّل"
         | "Guardar lo grabado"
         | "Enregistrer ce qui a été capturé"
         | "Aufgenommenes speichern"
-        | "Salvar o que foi gravado";
+        | "Salvar o que foi gravado"
+        | "녹화한 부분 저장"
+        | "রেকর্ড হওয়া অংশ সেভ";
     rec_save_failed: "The recording could not be saved. It is kept: press Save to try again."
         | "تعذّر حفظ التسجيل. هو محفوظ: اضغط حفظ للمحاولة مرة أخرى."
         | "No se pudo guardar la grabación. Se conserva: presiona Guardar para reintentar."
         | "Échec de l’enregistrement. Le fichier est conservé : cliquez sur Enregistrer pour réessayer."
         | "Aufnahme konnte nicht gespeichert werden. Sie bleibt erhalten: Speichern erneut drücken."
-        | "Não foi possível salvar a gravação. Ela foi mantida: clique em Salvar para tentar de novo.";
+        | "Não foi possível salvar a gravação. Ela foi mantida: clique em Salvar para tentar de novo."
+        | "녹화를 저장하지 못했습니다. 보관 중이니 저장을 눌러 다시 시도하세요."
+        | "রেকর্ডিং সেভ হয়নি। এটি রাখা আছে: আবার চেষ্টা করতে ‘সেভ’ চাপুন।";
     rec_partial: "This recording was cut off: it may play only its first seconds."
         | "انقطع هذا التسجيل: قد تُعرض ثوانيه الأولى فقط."
         | "La grabación se interrumpió: quizá solo se reproduzcan los primeros segundos."
         | "L’enregistrement a été interrompu : seules les premières secondes seront peut-être lues."
         | "Die Aufnahme wurde abgebrochen: Eventuell laufen nur die ersten Sekunden."
-        | "A gravação foi interrompida: talvez só os primeiros segundos sejam reproduzidos.";
+        | "A gravação foi interrompida: talvez só os primeiros segundos sejam reproduzidos."
+        | "이 녹화는 중간에 끊겼습니다. 처음 몇 초만 재생될 수 있습니다."
+        | "রেকর্ডিংটি মাঝপথে কেটে গেছে: হয়তো শুধু প্রথম কয়েক সেকেন্ড চলবে।";
     rec_err_disk: "Not enough disk space"
         | "لا توجد مساحة كافية على القرص"
         | "Espacio insuficiente en disco"
         | "Espace disque insuffisant"
         | "Nicht genügend Speicherplatz"
-        | "Espaço em disco insuficiente";
+        | "Espaço em disco insuficiente"
+        | "디스크 공간 부족"
+        | "ডিস্কে যথেষ্ট জায়গা নেই";
     rec_err_disk_d: "Nothing was recorded. Recording needs 2 GB free on {}: free some space there, then try again."
         | "لم يُسجَّل شيء. يحتاج التسجيل إلى 2 غيغابايت فارغة على {}: أخلِ بعض المساحة هناك ثم حاول مرة أخرى."
         | "No se grabó nada. Se necesitan 2 GB libres en {}: libera espacio e inténtalo de nuevo."
         | "Rien n’a été enregistré. Il faut 2 Go libres sur {} : libérez de l’espace puis réessayez."
         | "Nichts aufgenommen. Aufnahme benötigt 2 GB frei auf {}: Speicherplatz freigeben und erneut versuchen."
-        | "Nada foi gravado. A gravação precisa de 2 GB livres em {}: libere espaço e tente novamente.";
+        | "Nada foi gravado. A gravação precisa de 2 GB livres em {}: libere espaço e tente novamente."
+        | "아무것도 녹화되지 않았습니다. {}에 2 GB의 여유 공간이 필요합니다. 공간을 비우고 다시 시도하세요."
+        | "কিছু রেকর্ড হয়নি। {}-এ 2 GB খালি জায়গা লাগে: কিছু খালি করে আবার চেষ্টা করুন।";
     rec_err_folder: "The recording folder could not be used"
         | "تعذّر استخدام مجلد التسجيل"
         | "No se pudo usar la carpeta de grabación"
         | "Impossible d’utiliser le dossier d’enregistrement"
         | "Aufnahmeordner nicht verwendbar"
-        | "Não foi possível usar a pasta de gravação";
+        | "Não foi possível usar a pasta de gravação"
+        | "녹화 폴더를 사용할 수 없습니다"
+        | "রেকর্ডিং ফোল্ডার ব্যবহার করা যায়নি";
     rec_err_folder_d: "Nothing was recorded. Check that {} can be written to, then try again."
         | "لم يُسجَّل شيء. تحقق من إمكانية الكتابة على {} ثم حاول مرة أخرى."
         | "No se grabó nada. Comprueba que se pueda escribir en {} e inténtalo de nuevo."
         | "Rien n’a été enregistré. Vérifiez que {} est accessible en écriture puis réessayez."
         | "Nichts aufgenommen. Schreibrechte für {} prüfen und erneut versuchen."
-        | "Nada foi gravado. Verifique se {} permite escrita e tente novamente.";
+        | "Nada foi gravado. Verifique se {} permite escrita e tente novamente."
+        | "아무것도 녹화되지 않았습니다. {}에 쓸 수 있는지 확인한 뒤 다시 시도하세요."
+        | "কিছু রেকর্ড হয়নি। {}-এ লেখা যায় কি না দেখে আবার চেষ্টা করুন।";
     trim_len_unknown: "Length not known yet"
         | "الطول غير معروف بعد"
         | "Duración aún desconocida"
         | "Durée encore inconnue"
         | "Länge noch unbekannt"
-        | "Duração ainda desconhecida";
+        | "Duração ainda desconhecida"
+        | "길이를 아직 알 수 없음"
+        | "দৈর্ঘ্য এখনো জানা নেই";
     rec_move_busy: "The recording is still being saved. Wait for it."
         | "ما زال التسجيل قيد الحفظ. انتظر حتى ينتهي."
         | "La grabación aún se está guardando. Espera."
         | "Enregistrement en cours de sauvegarde. Patientez."
         | "Aufnahme wird noch gespeichert. Bitte warten."
-        | "A gravação ainda está sendo salva. Aguarde.";
+        | "A gravação ainda está sendo salva. Aguarde."
+        | "녹화를 아직 저장하는 중입니다. 기다려 주세요."
+        | "রেকর্ডিং এখনো সেভ হচ্ছে। একটু অপেক্ষা করুন।";
     rec_err_gst: "Install your system's GStreamer video plugins, then try again."
         | "ثبّت إضافات GStreamer للفيديو في نظامك ثم حاول مرة أخرى."
         | "Instala los complementos de video de GStreamer de tu sistema e inténtalo de nuevo."
         | "Installez les plugins vidéo GStreamer de votre système puis réessayez."
         | "GStreamer-Videoplugins des Systems installieren und erneut versuchen."
-        | "Instale os plugins de vídeo do GStreamer no sistema e tente novamente.";
+        | "Instale os plugins de vídeo do GStreamer no sistema e tente novamente."
+        | "시스템의 GStreamer 비디오 플러그인을 설치한 뒤 다시 시도하세요."
+        | "সিস্টেমের GStreamer ভিডিও প্লাগইন ইনস্টল করে আবার চেষ্টা করুন।";
     rec_one_screen: "The area spans two screens: only the screen with the larger part is recorded."
         | "المنطقة تمتد على شاشتين: تُسجَّل الشاشة التي تحوي الجزء الأكبر منها فقط."
         | "El área abarca dos pantallas: solo se graba la pantalla con la mayor parte."
         | "La zone couvre deux écrans : seul l’écran contenant la plus grande partie est enregistré."
         | "Bereich erstreckt sich über zwei Bildschirme: nur der Bildschirm mit dem größeren Anteil wird aufgenommen."
-        | "A área cruza duas telas: apenas a tela com a maior parte será gravada.";
+        | "A área cruza duas telas: apenas a tela com a maior parte será gravada."
+        | "영역이 두 화면에 걸쳐 있어 더 큰 쪽 화면만 녹화합니다."
+        | "অংশটি দুই স্ক্রিনে পড়েছে: যে স্ক্রিনে বেশি আছে শুধু সেটি রেকর্ড হয়।";
     rec_err_refused: "Your desktop said no"
         | "رفض سطح المكتب الطلب"
         | "Tu escritorio rechazó la solicitud"
         | "Votre bureau a refusé"
         | "Desktop hat abgelehnt"
-        | "Seu sistema recusou";
+        | "Seu sistema recusou"
+        | "데스크톱이 거부했습니다"
+        | "ডেস্কটপ না বলেছে";
     rec_err_refused_d: "Nothing was recorded. Try again and allow screen sharing when the desktop asks."
         | "لم يُسجَّل شيء. حاول مرة أخرى واسمح بمشاركة الشاشة عندما يسأل سطح المكتب."
         | "No se grabó nada. Inténtalo de nuevo y permite compartir pantalla cuando lo pida."
         | "Rien n’a été enregistré. Réessayez et autorisez le partage d’écran."
         | "Nichts aufgenommen. Erneut versuchen und Bildschirmfreigabe auf Nachfrage erlauben."
-        | "Nada foi gravado. Tente novamente e permita o compartilhamento de tela quando solicitado.";
+        | "Nada foi gravado. Tente novamente e permita o compartilhamento de tela quando solicitado."
+        | "아무것도 녹화되지 않았습니다. 다시 시도하고 데스크톱이 물으면 화면 공유를 허용하세요."
+        | "কিছু রেকর্ড হয়নি। আবার চেষ্টা করুন, ডেস্কটপ জানতে চাইলে স্ক্রিন শেয়ারের অনুমতি দিন।";
     rec_err_noanswer: "The desktop did not answer the screen share"
         | "لم يردّ سطح المكتب على مشاركة الشاشة"
         | "El escritorio no respondió al compartir pantalla"
         | "Le bureau n’a pas répondu au partage d’écran"
         | "Desktop hat auf die Bildschirmfreigabe nicht geantwortet"
-        | "O sistema não respondeu ao compartilhamento de tela";
+        | "O sistema não respondeu ao compartilhamento de tela"
+        | "데스크톱이 화면 공유에 응답하지 않았습니다"
+        | "ডেস্কটপ স্ক্রিন শেয়ারে সাড়া দেয়নি";
     rec_err_noanswer_d: "Nothing was recorded. Try again and answer the desktop's sharing dialog sooner."
         | "لم يُسجَّل شيء. حاول مرة أخرى وأجب عن نافذة المشاركة في سطح المكتب أسرع."
         | "No se grabó nada. Inténtalo de nuevo y responde antes al diálogo del escritorio."
         | "Rien n’a été enregistré. Réessayez et répondez plus vite à la boîte de partage."
         | "Nichts aufgenommen. Erneut versuchen und den Freigabedialog schneller bestätigen."
-        | "Nada foi gravado. Tente novamente e responda à caixa de compartilhamento mais rápido.";
+        | "Nada foi gravado. Tente novamente e responda à caixa de compartilhamento mais rápido."
+        | "아무것도 녹화되지 않았습니다. 다시 시도해 공유 대화 상자에 더 빨리 답하세요."
+        | "কিছু রেকর্ড হয়নি। আবার চেষ্টা করুন, শেয়ারিং ডায়ালগে দ্রুত উত্তর দিন।";
     rec_copy: "Copy"
         | "نسخ"
         | "Copiar"
         | "Copier"
         | "Kopieren"
-        | "Copiar";
+        | "Copiar"
+        | "복사"
+        | "কপি";
     rec_save: "Save"
         | "حفظ"
         | "Guardar"
         | "Enregistrer"
         | "Speichern"
-        | "Salvar";
+        | "Salvar"
+        | "저장"
+        | "সেভ";
     rec_open_with: "Open with…"
         | "فتح باستخدام…"
         | "Abrir con…"
         | "Ouvrir avec…"
         | "Öffnen mit…"
-        | "Abrir com…";
+        | "Abrir com…"
+        | "연결 프로그램…"
+        | "যা দিয়ে খুলবেন…";
     rec_mic_silent_h: "OpenCircle can't hear your microphone"
         | "لا يستطيع OpenCircle سماع الميكروفون"
         | "OpenCircle no oye tu micrófono"
         | "OpenCircle n’entend pas votre micro"
         | "OpenCircle empfängt keinen Mikrofonton"
-        | "O OpenCircle não ouve seu microfone";
+        | "O OpenCircle não ouve seu microfone"
+        | "OpenCircle에 마이크 소리가 들리지 않습니다"
+        | "OpenCircle আপনার মাইক্রোফোন শুনতে পাচ্ছে না";
     rec_mic_silent_d: "No sound is coming from your microphone. Check that it is not muted and that microphone access is allowed."
         | "لا يصل صوت من الميكروفون. تأكّد من أنه غير مكتوم وأن إذن الميكروفون مفعّل."
         | "No llega sonido de tu micrófono. Comprueba que no esté silenciado y tenga permiso de acceso."
         | "Aucun son ne provient du micro. Vérifiez qu’il n’est pas coupé et que l’accès est autorisé."
         | "Vom Mikrofon kommt kein Ton. Prüfen, ob es nicht stumm ist und Mikrofonzugriff erlaubt ist."
-        | "Nenhum som vem do microfone. Verifique se não está mudo e se o acesso está permitido.";
+        | "Nenhum som vem do microfone. Verifique se não está mudo e se o acesso está permitido."
+        | "마이크에서 소리가 나지 않습니다. 음소거되지 않았는지, 마이크 접근이 허용되었는지 확인하세요."
+        | "মাইক্রোফোন থেকে কোনো শব্দ আসছে না। মিউট করা নেই ও মাইক্রোফোনের অনুমতি আছে কি না দেখুন।";
     rec_mic_settings: "Microphone settings"
         | "إعدادات الميكروفون"
         | "Configuración del micrófono"
         | "Paramètres du micro"
         | "Mikrofoneinstellungen"
-        | "Configurações de microfone";
+        | "Configurações de microfone"
+        | "마이크 설정"
+        | "মাইক্রোফোন সেটিংস";
     rec_mic_silent_dismiss: "Dismiss"
         | "إغلاق"
         | "Descartar"
         | "Fermer"
         | "Schließen"
-        | "Dispensar";
+        | "Dispensar"
+        | "닫기"
+        | "সরান";
     rec_sound_toggle: "Record PC sound"
         | "تسجيل صوت الجهاز"
         | "Grabar sonido del PC"
         | "Enregistrer le son du PC"
         | "PC-Ton aufnehmen"
-        | "Gravar som do PC";
+        | "Gravar som do PC"
+        | "PC 소리 녹음"
+        | "PC-র শব্দ রেকর্ড";
     rec_options: "Recording options"
         | "خيارات التسجيل"
         | "Opciones de grabación"
         | "Options d’enregistrement"
         | "Aufnahmeoptionen"
-        | "Opções de gravação";
+        | "Opções de gravação"
+        | "녹화 옵션"
+        | "রেকর্ডিং অপশন";
     rec_fps_h: "Frame rate"
         | "معدل الإطارات"
         | "Cuadros por segundo"
         | "Images par seconde"
         | "Bildrate"
-        | "Taxa de quadros";
+        | "Taxa de quadros"
+        | "프레임 속도"
+        | "ফ্রেম রেট";
     rec_cursor: "Show cursor"
         | "إظهار المؤشر"
         | "Mostrar cursor"
         | "Afficher le curseur"
         | "Mauszeiger anzeigen"
-        | "Mostrar cursor";
+        | "Mostrar cursor"
+        | "커서 표시"
+        | "কার্সর দেখান";
     rec_countdown: "Countdown"
         | "العد التنازلي"
         | "Cuenta atrás"
         | "Compte à rebours"
         | "Countdown"
-        | "Contagem regressiva";
+        | "Contagem regressiva"
+        | "카운트다운"
+        | "কাউন্টডাউন";
     rec_countdown_3s: "3 seconds"
         | "3 ثوانٍ"
         | "3 segundos"
         | "3 secondes"
         | "3 Sekunden"
-        | "3 segundos";
+        | "3 segundos"
+        | "3초"
+        | "3 সেকেন্ড";
     rec_countdown_5s: "5 seconds"
         | "5 ثوانٍ"
         | "5 segundos"
         | "5 secondes"
         | "5 Sekunden"
-        | "5 segundos";
+        | "5 segundos"
+        | "5초"
+        | "5 সেকেন্ড";
     rec_countdown_10s: "10 seconds"
         | "10 ثوانٍ"
         | "10 segundos"
         | "10 secondes"
         | "10 Sekunden"
-        | "10 segundos";
+        | "10 segundos"
+        | "10초"
+        | "10 সেকেন্ড";
     rec_on: "On"
         | "مفعّل"
         | "Activado"
         | "Activé"
         | "Ein"
-        | "Ativado";
+        | "Ativado"
+        | "켬"
+        | "চালু";
     g_rec_save_on_stop: "Save recordings when they stop"
         | "حفظ التسجيلات عند إيقافها"
         | "Guardar grabaciones al detener"
         | "Sauvegarder les enregistrements à l’arrêt"
         | "Aufnahmen beim Stoppen speichern"
-        | "Salvar gravações ao parar";
+        | "Salvar gravações ao parar"
+        | "중지할 때 녹화 저장"
+        | "থামলে রেকর্ডিং সেভ";
     g_rec_save_on_stop_d: "Save video to Videos/OpenCircle and audio to Music/OpenCircle automatically on Stop"
         | "حفظ الفيديو في Videos/OpenCircle والصوت في Music/OpenCircle تلقائيًا عند الإيقاف"
         | "Guarda video en Videos/OpenCircle y audio en Music/OpenCircle automáticamente al detener"
         | "Enregistre auto la vidéo dans Videos/OpenCircle et l’audio dans Music/OpenCircle à l’arrêt"
         | "Video automatisch in Videos/OpenCircle und Audio in Music/OpenCircle bei Stopp speichern"
-        | "Salva vídeos em Videos/OpenCircle e áudio em Music/OpenCircle automaticamente ao parar";
+        | "Salva vídeos em Videos/OpenCircle e áudio em Music/OpenCircle automaticamente ao parar"
+        | "중지하면 동영상은 Videos/OpenCircle에, 오디오는 Music/OpenCircle에 자동 저장"
+        | "থামালে ভিডিও Videos/OpenCircle-এ ও অডিও Music/OpenCircle-এ নিজে থেকে সেভ হয়";
     rec_saved_in: "Saved to {}"
         | "تم الحفظ في {}"
         | "Guardado en {}"
         | "Enregistré dans {}"
         | "Gespeichert unter {}"
-        | "Salvo em {}";
+        | "Salvo em {}"
+        | "{}에 저장됨"
+        | "{}-এ সেভ হয়েছে";
     rec_show_folder: "Show in folder"
         | "إظهار في المجلد"
         | "Mostrar en carpeta"
         | "Voir dans le dossier"
         | "Im Ordner anzeigen"
-        | "Mostrar na pasta";
+        | "Mostrar na pasta"
+        | "폴더에서 보기"
+        | "ফোল্ডারে দেখান";
     rec_delete: "Delete"
         | "حذف"
         | "Eliminar"
         | "Supprimer"
         | "Löschen"
-        | "Excluir";
+        | "Excluir"
+        | "삭제"
+        | "ডিলিট";
     rec_play: "Play"
         | "تشغيل"
         | "Reproducir"
         | "Lire"
         | "Abspielen"
-        | "Reproduzir";
+        | "Reproduzir"
+        | "재생"
+        | "চালান";
     rec_play_failed: "The recording could not be played here."
         | "تعذّر تشغيل التسجيل هنا."
         | "No se pudo reproducir la grabación aquí."
         | "Impossible de lire l’enregistrement ici."
         | "Aufnahme konnte hier nicht abgespielt werden."
-        | "Não foi possível reproduzir a gravação aqui.";
+        | "Não foi possível reproduzir a gravação aqui."
+        | "여기서는 녹화를 재생할 수 없습니다."
+        | "এখানে রেকর্ডিং চালানো যায়নি।";
     rec_copied: "Copied"
         | "تم النسخ"
         | "Copiado"
         | "Copié"
         | "Kopiert"
-        | "Copiado";
+        | "Copiado"
+        | "복사됨"
+        | "কপি হয়েছে";
     rec_close: "Close"
         | "إغلاق"
         | "Cerrar"
         | "Fermer"
         | "Schließen"
-        | "Fechar";
+        | "Fechar"
+        | "닫기"
+        | "বন্ধ";
     rec_not_saved_btn: "Not saved · Save"
         | "غير محفوظ · حفظ"
         | "Sin guardar · Guardar"
         | "Non enregistré · Enregistrer"
         | "Nicht gespeichert · Speichern"
-        | "Não salvo · Salvar";
+        | "Não salvo · Salvar"
+        | "저장 안 됨 · 저장"
+        | "সেভ হয়নি · সেভ";
     win_t_record: "OpenCircle recording"
         | "تسجيل OpenCircle"
         | "Grabación de OpenCircle"
         | "Enregistrement OpenCircle"
         | "OpenCircle-Aufnahme"
-        | "Gravação do OpenCircle";
+        | "Gravação do OpenCircle"
+        | "OpenCircle 녹화"
+        | "OpenCircle রেকর্ডিং";
     rec_mute: "Mute microphone"
         | "كتم الميكروفون"
         | "Silenciar micrófono"
         | "Couper le micro"
         | "Mikrofon stummschalten"
-        | "Silenciar microfone";
+        | "Silenciar microfone"
+        | "마이크 음소거"
+        | "মাইক মিউট করুন";
     rec_unmute: "Unmute microphone"
         | "إلغاء كتم الميكروفون"
         | "Activar micrófono"
         | "Réactiver le micro"
         | "Mikrofon aktivieren"
-        | "Ativar microfone";
+        | "Ativar microfone"
+        | "마이크 음소거 해제"
+        | "মাইক আনমিউট করুন";
     ap_themes_n: "{} themes"
         | "{} سمات"
         | "{} temas"
         | "{} thèmes"
         | "{} Designs"
-        | "{} temas";
+        | "{} temas"
+        | "테마 {}개"
+        | "{}টি থিম";
     t_read_lang: "Reading language"
         | "لغة القراءة"
         | "Idioma de lectura"
         | "Langue de lecture"
         | "Erkennungssprache"
-        | "Idioma de leitura";
+        | "Idioma de leitura"
+        | "읽기 언어"
+        | "পড়ার ভাষা";
     t_read_lang_d: "Other scripts use a reader that downloads the first time you need it"
         | "تستخدم اللغات الأخرى قارئًا يُنزَّل عند أول حاجة إليه"
         | "Otras escrituras usan un lector que se descarga la primera vez que lo necesitas"
         | "Les autres alphabets utilisent un lecteur téléchargé à la première utilisation"
         | "Andere Schriften nutzen ein Modell, das beim ersten Bedarf geladen wird"
-        | "Outros alfabetos usam um leitor baixado na primeira vez que você precisa";
+        | "Outros alfabetos usam um leitor baixado na primeira vez que você precisa"
+        | "다른 문자는 처음 필요할 때 다운로드하는 인식기를 씁니다"
+        | "অন্য লিপির রিডার প্রথম দরকারে ডাউনলোড হয়";
     tr_m_ok: "Up to date"
         | "محدّث"
         | "Al día"
         | "À jour"
         | "Aktuell"
-        | "Atualizado";
+        | "Atualizado"
+        | "최신"
+        | "হালনাগাদ";
     tr_m_old: "Older version"
         | "إصدار أقدم"
         | "Versión anterior"
         | "Ancienne version"
         | "Ältere Version"
-        | "Versão antiga";
+        | "Versão antiga"
+        | "이전 버전"
+        | "পুরোনো ভার্সন";
     tr_m_update: "Update"
         | "تحديث"
         | "Actualizar"
         | "Mettre à jour"
         | "Aktualisieren"
-        | "Atualizar";
+        | "Atualizar"
+        | "업데이트"
+        | "আপডেট";
     tr_m_stopped: "Stopped"
         | "متوقف"
         | "Detenido"
         | "Arrêté"
         | "Gestoppt"
-        | "Parado";
+        | "Parado"
+        | "중지됨"
+        | "থেমে গেছে";
     tr_m_add: "Add a language pair"
         | "إضافة زوج لغات"
         | "Añadir par de idiomas"
         | "Ajouter une paire de langues"
         | "Sprachpaar hinzufügen"
-        | "Adicionar par de idiomas";
+        | "Adicionar par de idiomas"
+        | "언어 쌍 추가"
+        | "ভাষা-জোড়া যোগ";
     tr_m_get: "Download"
         | "تنزيل"
         | "Descargar"
         | "Télécharger"
         | "Herunterladen"
-        | "Baixar";
+        | "Baixar"
+        | "다운로드"
+        | "ডাউনলোড";
     tr_m_none: "No offline language pairs installed yet."
         | "لا توجد أزواج لغات مثبتة بعد."
         | "Aún no hay pares de idiomas sin conexión instalados."
         | "Aucune paire hors ligne installée."
         | "Noch keine Offline-Sprachpaare installiert."
-        | "Nenhum par de idiomas offline instalado ainda.";
+        | "Nenhum par de idiomas offline instalado ainda."
+        | "설치된 오프라인 언어 쌍이 아직 없습니다."
+        | "এখনো কোনো অফলাইন ভাষা-জোড়া ইনস্টল নেই।";
     tr_pair_meta: "{} → {} · {} MB"
         | "{} → {} · {} م.ب"
         | "{} → {} · {} MB"
         | "{} → {} · {} Mo"
+        | "{} → {} · {} MB"
+        | "{} → {} · {} MB"
         | "{} → {} · {} MB"
         | "{} → {} · {} MB";
     gl_note: "Glossaries show up only on a game screen, as a button on the translate pill. They never apply in a browser or a normal app."
@@ -9982,209 +13296,279 @@ strings! {
         | "Los glosarios solo aparecen en juegos, como un botón en la barra de traducción. Nunca se aplican en navegadores ni apps normales."
         | "Les glossaires n’apparaissent que sur un jeu, dans la bulle de traduction. Jamais dans un navigateur ou une app normale."
         | "Glossare erscheinen nur auf Spielbildschirmen als Schaltfläche in der Übersetzungsleiste. Nie im Browser oder in normalen Apps."
-        | "Glossários aparecem apenas na tela de jogos, como um botão na barra de tradução. Nunca se aplicam a navegadores ou apps comuns.";
+        | "Glossários aparecem apenas na tela de jogos, como um botão na barra de tradução. Nunca se aplicam a navegadores ou apps comuns."
+        | "용어집은 게임 화면에서만 번역 알약 버튼으로 나타납니다. 브라우저나 일반 앱에는 적용되지 않습니다."
+        | "শব্দকোষ শুধু গেমের স্ক্রিনে অনুবাদ পিলের বোতাম হিসেবে দেখা যায়। ব্রাউজার বা সাধারণ অ্যাপে কখনো খাটে না।";
     c_hide_demo: "Hide the demo"
         | "إخفاء العرض"
         | "Ocultar demo"
         | "Masquer la démo"
         | "Demo ausblenden"
-        | "Ocultar demo";
+        | "Ocultar demo"
+        | "데모 숨기기"
+        | "ডেমো লুকান";
     c_how_it_works: "How it works"
         | "كيف يعمل"
         | "Cómo funciona"
         | "Comment ça marche"
         | "So funktioniert es"
-        | "Como funciona";
+        | "Como funciona"
+        | "작동 방식"
+        | "কীভাবে কাজ করে";
     c_replay: "Replay"
         | "إعادة"
         | "Repetir"
         | "Rejouer"
         | "Erneut abspielen"
-        | "Rever";
+        | "Rever"
+        | "다시 재생"
+        | "আবার চালান";
     c_clip_of: "{} of {}"
         | "{} من {}"
         | "{} de {}"
         | "{} sur {}"
         | "{} von {}"
-        | "{} de {}";
+        | "{} de {}"
+        | "{}/{}"
+        | "{} / {}";
     c_demo_note: "Plays once when opened, then rests on the last frame. A still picture if you reduce motion."
         | "يُعرض مرة عند الفتح ثم يتوقف عند اللقطة الأخيرة. صورة ثابتة إن قلّلت الحركة."
         | "Se reproduce una vez al abrir y queda en el último cuadro. Imagen fija si reduces movimiento."
         | "Se joue une fois à l’ouverture, puis reste sur la dernière image. Image fixe si animations réduites."
         | "Spielt beim Öffnen einmal ab und bleibt beim letzten Bild. Standbild bei reduzierter Bewegung."
-        | "Reproduz uma vez ao abrir e para no último quadro. Imagem estática se reduzir movimento.";
+        | "Reproduz uma vez ao abrir e para no último quadro. Imagem estática se reduzir movimento."
+        | "열면 한 번 재생한 뒤 마지막 화면에 멈춥니다. 애니메이션 줄이기를 켜면 정지 사진입니다."
+        | "খুললে একবার চলে, তারপর শেষ ফ্রেমে থামে। অ্যানিমেশন কমালে স্থির ছবি।";
     c_bigger: "Bigger"
         | "تكبير"
         | "Más grande"
         | "Agrandir"
         | "Größer"
-        | "Maior";
+        | "Maior"
+        | "크게"
+        | "বড় করুন";
     c_rm_still: "Reduced motion: still picture"
         | "الحركة المخفّضة: صورة ثابتة"
         | "Movimiento reducido: imagen fija"
         | "Animations réduites : image fixe"
         | "Reduzierte Bewegung: Standbild"
-        | "Movimento reduzido: imagem estática";
+        | "Movimento reduzido: imagem estática"
+        | "애니메이션 줄임: 정지 사진"
+        | "কম গতি: স্থির ছবি";
     trim_eyebrow: "Trim"
         | "قص"
         | "Recortar"
         | "Rogner"
         | "Kürzen"
-        | "Aparar";
+        | "Aparar"
+        | "자르기"
+        | "ট্রিম";
     trim_video_title: "Trim recording"
         | "قص التسجيل"
         | "Recortar grabación"
         | "Rogner l’enregistrement"
         | "Aufnahme kürzen"
-        | "Aparar gravação";
+        | "Aparar gravação"
+        | "녹화 자르기"
+        | "রেকর্ডিং ট্রিম";
     trim_audio_title: "Trim audio"
         | "قص التسجيل الصوتي"
         | "Recortar audio"
         | "Rogner l’audio"
         | "Audio kürzen"
-        | "Aparar áudio";
+        | "Aparar áudio"
+        | "오디오 자르기"
+        | "অডিও ট্রিম";
     trim_video_kind: "Recording"
         | "تسجيل"
         | "Grabación"
         | "Enregistrement"
         | "Aufnahme"
-        | "Gravação";
+        | "Gravação"
+        | "녹화"
+        | "রেকর্ডিং";
     trim_audio_kind: "Audio recording"
         | "تسجيل صوتي"
         | "Grabación de audio"
         | "Enregistrement audio"
         | "Audioaufnahme"
-        | "Gravação de áudio";
+        | "Gravação de áudio"
+        | "녹음"
+        | "অডিও রেকর্ডিং";
     trim_start: "Start"
         | "البداية"
         | "Inicio"
         | "Début"
         | "Start"
-        | "Início";
+        | "Início"
+        | "시작"
+        | "শুরু";
     trim_end: "End"
         | "النهاية"
         | "Fin"
         | "Fin"
         | "Ende"
-        | "Fim";
+        | "Fim"
+        | "끝"
+        | "শেষ";
     trim_keeping: "Keeping"
         | "سيُحفظ"
         | "Conservando"
         | "Conservé"
         | "Behalten"
-        | "Mantendo";
+        | "Mantendo"
+        | "남길 부분"
+        | "রাখা হচ্ছে";
     trim_of: "of"
         | "من"
         | "de"
         | "sur"
         | "von"
-        | "de";
+        | "de"
+        | "/"
+        | "/";
     trim_save_copy: "Save as copy"
         | "حفظ كنسخة"
         | "Guardar como copia"
         | "Enregistrer une copie"
         | "Als Kopie speichern"
-        | "Salvar como cópia";
+        | "Salvar como cópia"
+        | "사본으로 저장"
+        | "কপি হিসেবে সেভ";
     trim_save: "Save trimmed"
         | "حفظ بعد القص"
         | "Guardar recorte"
         | "Enregistrer rogné"
         | "Gekürzt speichern"
-        | "Salvar aparado";
+        | "Salvar aparado"
+        | "자른 것 저장"
+        | "ট্রিম করাটি সেভ";
     trim_saving: "Saving the trimmed recording…"
         | "جارٍ حفظ التسجيل المقصوص…"
         | "Guardando la grabación recortada…"
         | "Enregistrement de la version rognée…"
         | "Gekürzte Aufnahme wird gespeichert…"
-        | "Salvando gravação aparada…";
+        | "Salvando gravação aparada…"
+        | "자른 녹화를 저장하는 중…"
+        | "ট্রিম করা রেকর্ডিং সেভ হচ্ছে…";
     trim_stop: "Stop"
         | "إيقاف"
         | "Detener"
         | "Arrêter"
         | "Stopp"
-        | "Parar";
+        | "Parar"
+        | "중지"
+        | "থামান";
     trim_saved: "Saved"
         | "تم الحفظ"
         | "Guardado"
         | "Enregistré"
         | "Gespeichert"
-        | "Salvo";
+        | "Salvo"
+        | "저장됨"
+        | "সেভ হয়েছে";
     rec_err_h264: "Playing or trimming videos needs an H.264 decoder for GStreamer, e.g. gstreamer1.0-libav; install it, then restart OpenCircle."
         | "تشغيل الفيديو أو قصّه يحتاج إلى مفكّك H.264 لـ GStreamer، مثل gstreamer1.0-libav؛ ثبّته ثم أعد تشغيل OpenCircle."
         | "Reproducir o recortar videos requiere un decodificador H.264 para GStreamer, p. ej. gstreamer1.0-libav; instálalo y reinicia OpenCircle."
         | "Lire ou rogner une vidéo requiert un décodeur H.264 pour GStreamer, ex. gstreamer1.0-libav ; installez-le puis redémarrez OpenCircle."
         | "Zum Abspielen oder Kürzen von Videos wird ein H.264-Decoder für GStreamer benötigt, z. B. gstreamer1.0-libav; installieren und OpenCircle neu starten."
-        | "Reproduzir ou aparar vídeos precisa de um decodificador H.264 para GStreamer, ex.: gstreamer1.0-libav; instale e reinicie o OpenCircle.";
+        | "Reproduzir ou aparar vídeos precisa de um decodificador H.264 para GStreamer, ex.: gstreamer1.0-libav; instale e reinicie o OpenCircle."
+        | "동영상 재생이나 자르기에는 GStreamer용 H.264 디코더(예: gstreamer1.0-libav)가 필요합니다. 설치한 뒤 OpenCircle을 다시 시작하세요."
+        | "ভিডিও চালাতে বা ট্রিম করতে GStreamer-এর H.264 ডিকোডার লাগে, যেমন gstreamer1.0-libav; ইনস্টল করে OpenCircle রিস্টার্ট করুন।";
     trim_failed: "The trimmed recording could not be saved. The original is kept."
         | "تعذّر حفظ التسجيل المقصوص. بقي الملف الأصلي كما هو."
         | "No se pudo guardar la grabación recortada. Se conserva la original."
         | "Impossible d’enregistrer la version rognée. L’original est conservé."
         | "Gekürzte Aufnahme konnte nicht gespeichert werden. Das Original bleibt erhalten."
-        | "Não foi possível salvar a gravação aparada. O original foi mantido.";
+        | "Não foi possível salvar a gravação aparada. O original foi mantido."
+        | "자른 녹화를 저장하지 못했습니다. 원본은 보관됩니다."
+        | "ট্রিম করা রেকর্ডিং সেভ হয়নি। আসলটি আছে।";
     export_more: "More ways to save"
         | "طرق حفظ أخرى"
         | "Más formas de guardar"
         | "Enregistrer autrement"
         | "Weitere Speicheroptionen"
-        | "Mais opções para salvar";
+        | "Mais opções para salvar"
+        | "다른 저장 방법"
+        | "সেভের আরও উপায়";
     export_mp4: "Save as MP4"
         | "حفظ بصيغة MP4"
         | "Guardar como MP4"
         | "Enregistrer en MP4"
         | "Als MP4 speichern"
-        | "Salvar como MP4";
+        | "Salvar como MP4"
+        | "MP4로 저장"
+        | "MP4 হিসেবে সেভ";
     export_no_sound: "Save without sound"
         | "حفظ بدون صوت"
         | "Guardar sin sonido"
         | "Enregistrer sans le son"
         | "Ohne Ton speichern"
-        | "Salvar sem som";
+        | "Salvar sem som"
+        | "소리 없이 저장"
+        | "শব্দ ছাড়া সেভ";
     export_gif: "Save as GIF"
         | "حفظ بصيغة GIF"
         | "Guardar como GIF"
         | "Enregistrer en GIF"
         | "Als GIF speichern"
-        | "Salvar como GIF";
+        | "Salvar como GIF"
+        | "GIF로 저장"
+        | "GIF হিসেবে সেভ";
     export_sound_only: "Save sound only"
         | "حفظ الصوت فقط"
         | "Guardar solo sonido"
         | "Enregistrer le son seul"
         | "Nur Ton speichern"
-        | "Salvar apenas áudio";
+        | "Salvar apenas áudio"
+        | "소리만 저장"
+        | "শুধু শব্দ সেভ";
     export_exact: "Exact cut (slower)"
         | "قص دقيق (أبطأ)"
         | "Corte exacto (más lento)"
         | "Coupe exacte (plus lent)"
         | "Exakter Schnitt (langsamer)"
-        | "Corte exato (mais lento)";
+        | "Corte exato (mais lento)"
+        | "정확히 자르기(느림)"
+        | "নিখুঁত কাট (ধীর)";
     export_gif_long: "Long clips make large GIFs"
         | "المقاطع الطويلة تعطي ملفات GIF كبيرة"
         | "Los clips largos crean GIF grandes"
         | "Les clips longs font des GIF lourds"
         | "Lange Clips ergeben große GIFs"
-        | "Clipes longos geram GIFs grandes";
+        | "Clipes longos geram GIFs grandes"
+        | "긴 클립은 GIF 파일이 커집니다"
+        | "লম্বা ক্লিপে GIF বড় হয়";
     export_gif_too_long: "A GIF can be at most 60 seconds. Trim the clip first."
         | "أقصى مدة لملف GIF هي 60 ثانية. قصّ المقطع أولاً."
         | "Un GIF puede durar como máximo 60 segundos. Recorta el clip primero."
         | "Un GIF dure 60 secondes maximum. Rognez d’abord le clip."
         | "Ein GIF darf höchstens 60 Sekunden lang sein. Clip zuerst kürzen."
-        | "Um GIF pode ter no máximo 60 segundos. Apare o clipe primeiro.";
+        | "Um GIF pode ter no máximo 60 segundos. Apare o clipe primeiro."
+        | "GIF는 최대 60초입니다. 먼저 클립을 자르세요."
+        | "GIF সর্বোচ্চ 60 সেকেন্ডের হতে পারে। আগে ক্লিপ ট্রিম করুন।";
     export_saving: "Saving…"
         | "جارٍ الحفظ…"
         | "Guardando…"
         | "Enregistrement…"
         | "Wird gespeichert…"
-        | "Salvando…";
+        | "Salvando…"
+        | "저장 중…"
+        | "সেভ হচ্ছে…";
     export_busy: "Another save is running. Wait for it or stop it first."
         | "هناك عملية حفظ أخرى جارية. انتظرها أو أوقفها أولاً."
         | "Hay otro guardado en curso. Espera o detenlo primero."
         | "Un autre enregistrement est en cours. Patientez ou arrêtez-le d’abord."
         | "Ein anderer Speichervorgang läuft. Zuerst abwarten oder stoppen."
-        | "Outro salvamento está em andamento. Aguarde ou pare primeiro.";
+        | "Outro salvamento está em andamento. Aguarde ou pare primeiro."
+        | "다른 저장이 진행 중입니다. 기다리거나 먼저 중지하세요."
+        | "আরেকটি সেভ চলছে। অপেক্ষা করুন বা আগে থামান।";
     export_failed: "The file could not be saved. The recording is kept."
         | "تعذّر حفظ الملف. بقي التسجيل كما هو."
         | "No se pudo guardar el archivo. Se conserva la grabación."
         | "Impossible d’enregistrer le fichier. L’enregistrement est conservé."
         | "Datei konnte nicht gespeichert werden. Die Aufnahme bleibt erhalten."
-        | "Não foi possível salvar o arquivo. A gravação foi mantida.";
+        | "Não foi possível salvar o arquivo. A gravação foi mantida."
+        | "파일을 저장하지 못했습니다. 녹화는 보관됩니다."
+        | "ফাইল সেভ হয়নি। রেকর্ডিং আছে।";
 }

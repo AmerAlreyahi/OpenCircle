@@ -11,13 +11,16 @@ use super::tokens::Role;
 
 /// Every font the UI registers at start (`app::run`; the headless renders too):
 /// the icons, Inter (the UI font where Segoe UI is missing), Noto Sans
-/// Arabic (Arabic where the UI font has none) and the design's mono font
+/// Arabic (Arabic where the UI font has none), Noto Sans Korean and Bengali
+/// subsets (`assets/fonts/subset.sh`) and the design's mono font
 /// (`MONO`: a Latin subset of JetBrains Mono, weights 400-600, plus ▴ ▾ ✓ → Δ).
 /// OFL licences in `assets/fonts/`.
-pub const FONTS: [&[u8]; 4] = [
+pub const FONTS: [&[u8]; 6] = [
     super::icon::FONT_BYTES,
     include_bytes!("../../../assets/fonts/Inter.ttf"),
     include_bytes!("../../../assets/fonts/NotoSansArabic.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansKR.ttf"),
+    include_bytes!("../../../assets/fonts/NotoSansBengali.ttf"),
     include_bytes!("../../../assets/fonts/JetBrainsMono.ttf"),
 ];
 
@@ -45,7 +48,13 @@ const BUNDLED: &str = "Inter";
 const ARABIC: &str = "Noto Sans Arabic";
 
 /// The bundled variable faces (`wght` 400-700; mono 400-600).
-const VARIABLE: [&str; 3] = [BUNDLED, ARABIC, "JetBrains Mono"];
+const VARIABLE: [&str; 5] = [
+    BUNDLED,
+    ARABIC,
+    "Noto Sans KR",
+    "Noto Sans Bengali",
+    "JetBrains Mono",
+];
 
 /// Registers each `VARIABLE` face at every weight.
 ///
@@ -479,14 +488,16 @@ mod tests {
         assert_ne!(super::ui_font_name(), "Inter", "Windows' fonts not loaded");
     }
 
-    /// A field's line holds the tallest Latin and Arabic text (accents, Arabic
-    /// marks above and below): a text field clips to its line (#53).
+    /// A field's line holds the tallest Latin, Arabic, Korean and Bangla text
+    /// (accents, marks above and below): a text field clips to its line (#53, L-14).
     #[test]
     fn a_line_holds_latin_and_arabic_marks() {
         let line = 14.0 * super::LINE;
         for (sample, family) in [
             ("ÅÉÎÕÛ jgpqy ÇŞ", "Inter"),
             ("إِنَّ الْعِلْمَ نُورٌ ضِّ", "Noto Sans Arabic"),
+            ("설정을 저장했습니다", "Noto Sans KR"),
+            ("ঐচ্ছিক কৃতিত্ব শুরুর ঊর্ধ্বে র্ঠুঁ", "Noto Sans Bengali"),
         ] {
             let (top, bottom) = ink(sample, family, 14.0);
             assert!(
@@ -533,6 +544,31 @@ mod tests {
         drop(fonts);
         wrong.dedup();
         assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// L-14: Korean and Bangla come from the bundled faces at every weight a
+    /// role uses.
+    #[test]
+    fn l14_korean_and_bangla_come_from_the_bundled_faces() {
+        let ui = super::ui_font_name();
+        let mut fonts = iced::advanced::graphics::text::font_system()
+            .write()
+            .unwrap();
+        let fs = fonts.raw();
+        for (sample, want) in [("설정", "Noto Sans KR"), ("বাংলা", "Noto Sans Bengali")]
+        {
+            for weight in [400, 500, 600, 700] {
+                let mut buf = Buffer::new(fs, Metrics::new(12.0, 18.0));
+                let attrs = Attrs::new().family(Family::Name(ui)).weight(W(weight));
+                buf.set_text(fs, sample, &attrs, Shaping::Advanced, None);
+                buf.shape_until_scroll(fs, false);
+                for g in buf.layout_runs().flat_map(|r| r.glyphs.iter()) {
+                    let name = &fs.db().face(g.font_id).unwrap().families[0].0;
+                    // Windows may draw them with its own faces
+                    assert!(name == want || cfg!(windows), "{want} {weight}: {name}");
+                }
+            }
+        }
     }
 
     /// The mono readouts' signs (the ruler's `·` and `Δ`) are in the bundled

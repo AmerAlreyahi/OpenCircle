@@ -21,6 +21,7 @@ pub enum Script {
     Hangul,
     Thai,
     Devanagari,
+    Bengali,
 }
 
 impl Script {
@@ -40,6 +41,7 @@ impl Script {
             Script::Hangul => matches!(c, '\u{1100}'..='\u{11FF}' | '\u{AC00}'..='\u{D7AF}'),
             Script::Thai => matches!(c, '\u{0E00}'..='\u{0E7F}'),
             Script::Devanagari => matches!(c, '\u{0900}'..='\u{097F}'),
+            Script::Bengali => matches!(c, '\u{0980}'..='\u{09FF}'),
         }
     }
 }
@@ -111,6 +113,7 @@ pub const LANGUAGES: &[Language] = &[
     row("ur", "Urdu", "اردو", Arabic, Some("arabic")),
     row("he", "Hebrew", "עברית", Hebrew, None),
     row("hi", "Hindi", "हिन्दी", Devanagari, None),
+    row("bn", "Bangla", "বাংলা", Bengali, None),
     row("id", "Indonesian", "Bahasa Indonesia", Latin, LATIN),
     row("vi", "Vietnamese", "Tiếng Việt", Latin, LATIN),
     row("th", "Thai", "ไทย", Thai, None),
@@ -678,6 +681,17 @@ mod tests {
             (name("ja"), name(AUTO), name("xx")),
             ("Japanese", "Detect", "xx")
         );
+    }
+
+    /// L-14: Bangla is a translate language: the OS's Bengali picks it, it is
+    /// read by no recognizer and drawn left to right in its own script.
+    #[test]
+    fn l14_bangla_is_a_translate_language() {
+        let bn = find("bn-BD").expect("a row");
+        assert_eq!((bn.name, bn.native, bn.ocr), ("Bangla", "বাংলা", None));
+        assert_eq!(bn.script, Script::Bengali);
+        assert!(!bn.rtl);
+        assert_eq!(yours("bn-IN"), "bn");
     }
 
     #[test]
