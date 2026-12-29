@@ -47,8 +47,8 @@ impl Preset {
     }
 }
 
-/// The first one is what the Explain quick action asks.
-pub const PRESETS: [Preset; 6] = [
+/// The start state's suggestions; the first is what the Explain quick action asks.
+pub const PRESETS: [Preset; 3] = [
     Preset {
         label: S::pre_explain,
         prompt: "Explain what this is and what it means, in simple words.",
@@ -56,20 +56,6 @@ pub const PRESETS: [Preset; 6] = [
     Preset {
         label: S::pre_summarize,
         prompt: "Summarize this in a few short points.",
-    },
-    Preset {
-        label: S::pre_scam,
-        prompt: "Could this be a scam or phishing? Point out any warning signs, \
-                 and tell me what to do.",
-    },
-    Preset {
-        label: S::pre_fact,
-        prompt: "Fact-check this. Which claims hold up, which do not, \
-                 and how can I verify them?",
-    },
-    Preset {
-        label: S::pre_solve,
-        prompt: "Solve this step by step, then give the final answer.",
     },
     Preset {
         label: S::act_translate,
@@ -244,6 +230,8 @@ pub struct Turn {
     /// The crop's size (physical px) when one went; `None` for a chat opened
     /// from History (its screenshots were not kept).
     pub shot: Option<(u32, u32)>,
+    /// That picture, small, as the chat shows it over the question.
+    pub thumb: Option<iced::widget::image::Handle>,
     /// The web pages the answer searched (web search on); not kept in History.
     pub sources: Vec<ask_ai::web::Hit>,
     /// Web search was on but no engine answered.
@@ -342,6 +330,7 @@ impl Chat {
             image: new.then(|| png.into()),
             thought: None,
             shot: None,
+            thumb: None,
             sources: Vec::new(),
             web_down: false,
         });
@@ -405,6 +394,7 @@ impl Chat {
                     image: None,
                     thought: None,
                     shot: None,
+                    thumb: None,
                     sources: Vec::new(),
                     web_down: false,
                 })
@@ -646,22 +636,12 @@ pub(crate) mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn presets_are_the_six_suggestions_in_order() {
+    fn presets_are_the_suggestions_in_order() {
         let labels: Vec<_> = PRESETS
             .iter()
             .map(|p| crate::shared::app_language::tr(p.label))
             .collect();
-        assert_eq!(
-            labels,
-            [
-                "Explain",
-                "Summarize",
-                "Is this a scam?",
-                "Fact-check",
-                "Solve step by step",
-                "Translate"
-            ]
-        );
+        assert_eq!(labels, ["Explain", "Summarise", "Translate"]);
         for (i, p) in PRESETS.iter().enumerate() {
             assert!(
                 p.prompt.len() > crate::shared::app_language::tr(p.label).len(),
@@ -672,11 +652,11 @@ pub(crate) mod tests {
             assert!(PRESETS[i + 1..].iter().all(|q| q.label != p.label));
         }
         // Only Translate names a language, and it gets the configured one.
-        assert!(PRESETS[5].text("pt-BR").contains("\"pt-BR\""));
+        assert!(PRESETS[2].text("pt-BR").contains("\"pt-BR\""));
         assert_eq!(PRESETS[0].text("ar"), PRESETS[0].prompt);
         // The browser provider puts the same text in front of the selection's text.
-        let q = ask_ai::browser::question(&PRESETS[2].text("ar"), Some("You won! Pay now"));
-        assert!(q.starts_with("Could this be a scam") && q.ends_with("Pay now"));
+        let q = ask_ai::browser::question(&PRESETS[1].text("ar"), Some("You won! Pay now"));
+        assert!(q.starts_with("Summarize this") && q.ends_with("Pay now"));
     }
 
     #[test]

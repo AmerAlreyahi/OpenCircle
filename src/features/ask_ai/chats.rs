@@ -84,8 +84,8 @@ pub struct Entry {
     pub updated: u64,
     /// A favourite: listed first.
     pub star: bool,
-    /// Its last screenshot's size, physical px.
-    pub crop: Option<(u32, u32)>,
+    /// How many questions it has.
+    pub questions: u32,
 }
 
 /// A crop size as the database keeps it ("420x260"), and back.
@@ -205,8 +205,9 @@ pub fn list(path: &Path, find: &str) -> Vec<Entry> {
         let find = find.trim().to_lowercase();
         let mut q = db
             .prepare(
-                "SELECT id, title, updated, star, crop FROM chats
-                 ORDER BY star DESC, updated DESC, id DESC",
+                "SELECT id, title, updated, star,
+                     (SELECT COUNT(*) FROM messages WHERE chat_id = chats.id AND role = 'user')
+                 FROM chats ORDER BY star DESC, updated DESC, id DESC",
             )
             .map_err(err)?;
         let rows = q
@@ -216,7 +217,7 @@ pub fn list(path: &Path, find: &str) -> Vec<Entry> {
                     title: r.get(1)?,
                     updated: r.get::<_, i64>(2)? as u64,
                     star: r.get(3)?,
-                    crop: crop_of(r.get(4)?),
+                    questions: r.get(4)?,
                 })
             })
             .map_err(err)?;
@@ -409,8 +410,8 @@ mod tests {
         save(&db, &chat("1-0", 11), generation()).unwrap(); // a later save keeps it
         let all = list(&db, "");
         assert_eq!((all[0].id.as_str(), all[0].star), ("1-0", true));
-        assert_eq!(all[0].crop, Some((420, 260)));
-        assert_eq!((all[1].star, all[1].crop), (false, None));
+        assert_eq!(load(&db, "1-0").unwrap().crop, Some((420, 260)));
+        assert_eq!((all[1].star, all[1].questions), (false, 2));
         // a save without a crop keeps the one kept
         let mut again = chat("1-0", 12);
         again.crop = None;
@@ -468,8 +469,8 @@ mod tests {
         let all = list(&db, "");
         assert_eq!(all.len(), 1);
         assert_eq!(
-            (all[0].title.as_str(), all[0].star, all[0].crop),
-            ("Old", false, None)
+            (all[0].title.as_str(), all[0].star, all[0].questions),
+            ("Old", false, 0)
         );
         star(&db, "1-0", true).unwrap();
         assert!(list(&db, "")[0].star);

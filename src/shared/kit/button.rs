@@ -345,51 +345,6 @@ fn regular_at<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// An on / off pill (the composer's Include screen, `#aiIncludeScreenToggle`):
-/// `.oc-btn`'s look at 4x10 px, radius 8, a 6 px dot (`accent` while `on`,
-/// `text_muted` while off) and the 11 px label; lighter under the cursor, a 2
-/// px inset edge while pressed.
-pub fn switch<'a, Message: Clone + 'a>(
-    label: &'a str,
-    on: bool,
-    on_press: Message,
-) -> Element<'a, Message> {
-    use super::tokens::{Role, space};
-    use iced_button::Status;
-    let dot = super::chip::dot(if on { c().accent } else { c().text_muted });
-    let line = crate::dir_row![
-        dot,
-        text(label)
-            .size(super::text::size(Role::META))
-            .font(super::text::font(Role::META))
-    ]
-    .spacing(space::GAP)
-    .align_y(Center);
-    super::focus::press(
-        super::tile::button(line)
-            .padding([4.0, 10.0])
-            .style(|_, status| {
-                let (fill, width, edge) = match status {
-                    Status::Pressed => (tile::raised_hover(), 1.0, c().rim),
-                    Status::Hovered => (tile::raised_hover(), 1.0, c().divider),
-                    _ => (tile::veil(), 1.0, c().divider),
-                };
-                iced_button::Style {
-                    background: Some(fill.into()),
-                    text_color: c().text,
-                    border: Border::default()
-                        .rounded(radius::FULL)
-                        .width(width)
-                        .color(super::glass::edge(edge)),
-                    ..iced_button::Style::default()
-                }
-            }),
-        radius::FULL,
-        Some(on_press),
-    )
-    .into()
-}
-
 /// An on / off switch (Snip's toolbar panels: Outline, Fill, Bold, Line
 /// help; every Off / On setting, `segmented::boolean`): a 32x18 pill, `accent` with its knob right
 /// while on, `track` with a `text_sub` edge and the knob left while off; the knob 12 px, white (`fixed::HANDLE`)

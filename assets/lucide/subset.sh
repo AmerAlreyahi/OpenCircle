@@ -119,6 +119,9 @@ ICONS=$(printf '%s,' \
   U+E097 `# code (About: Source code)` \
   U+E0D0 `# file-text (About: Licence)` \
   U+E0F5 `# heart (About: Credits)` \
+  U+E08B `# clock (AI chat: History)` \
+  U+E0EB `# globe (AI chat: the web)` \
+  U+E180 `# table (AI chat: a table)` \
 )
 uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'

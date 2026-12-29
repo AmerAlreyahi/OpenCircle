@@ -7,13 +7,14 @@
 //! The AI chat pins itself after a follow-up (or at once: `chat.stays_open`),
 //! or by its pin button: the App then keeps it across overlays (`App::chat`).
 //! Each answered chat is saved, text only (`store::chats`), while Keep chat
-//! history is on; its drawer (`Tab`) holds History and the chat's settings.
+//! history is on. History takes the card's place; the drawer (the composer's model
+//! button, or the logo) holds the chat's settings.
 // `State` has one variant since Search in browser lost its card; flatten it later.
 #![allow(irrefutable_let_patterns)]
 use std::sync::Arc;
 use std::time::Instant;
 
-use iced::widget::{markdown, operation, text_editor};
+use iced::widget::{image, markdown, operation, text_editor};
 use iced::{Task, task};
 
 use crate::app::background::background;
@@ -41,12 +42,10 @@ pub(crate) const INPUT: &str = "panel-input";
 /// The Ask AI conversation (scrolled to the end as the answer grows).
 const LOG: &str = "panel-log";
 
-/// The chat drawer's tabs (the design's "Workspace").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tab {
-    History,
-    Settings,
-}
+/// The start state's picture of the crop, and a turn's thumbnail of it (the long
+/// edges, px: twice what they are drawn at).
+const SHOT: u32 = 856;
+const THUMB: u32 = 128;
 
 /// A provider the drawer's quick picker offers: Settings' own list
 /// (`ask_ai::providers::PRESETS`, by real name), after the browser. Its key is that
@@ -152,6 +151,16 @@ pub enum Msg {
     Key(keys::Keyed),
     /// Ask AI: send the selection with the next question, or not.
     IncludeScreen,
+    /// The crop's picture and thumbnail (`shots`).
+    Shot(image::Handle, image::Handle),
+    /// The composer's "Web": web search on or off (saved).
+    WebToggle,
+    /// An answer's "Search the web for this": that question again, with the web, once.
+    WebOnce,
+    /// The cursor came on turn `i`'s question, or left it (its Copy / Edit show).
+    HoverTurn(Option<usize>),
+    /// The cursor came on a History row, or left it (its star / delete show).
+    HoverRow(Option<String>),
     /// Ask AI: an empty chat (the running answer stops).
     NewChat,
     /// A click in an answer: a link, or a code block's Copy.
@@ -167,8 +176,10 @@ pub enum Msg {
     Pin,
     /// The header's x: closes the chat (the App).
     Close,
-    /// The drawer opens on a tab, or closes (`None`).
-    Drawer(Option<Tab>),
+    /// The settings drawer opens, or closes.
+    Drawer(bool),
+    /// The header's History: the saved chats in the card's place, or back.
+    History,
     /// The drawer's "AI chat stays open".
     StaysOpen(StaysOpen),
     /// The drawer's quick provider picker.
@@ -187,7 +198,7 @@ pub enum Msg {
     OpenModels,
     /// "Open AI settings →" (the App opens Settings > Ask AI).
     OpenAiSettings,
-    /// The History tab's list of saved chats (newest first).
+    /// History's list of saved chats (newest first).
     Listed(Vec<chats::Entry>),
     /// History's search field: chats whose title or text hold it.
     Find(String),
@@ -240,10 +251,16 @@ pub struct AiChat {
     /// In its own window: the side its inner edge (the width) is on (the App
     /// sets it where the window docks; `None` drawn by the overlay).
     pub edge: Option<panel_frame::Side>,
-    /// The drawer's open tab, its History list (and what it was searched
-    /// for) and its Model list.
-    drawer: Option<Tab>,
+    /// The drawer is open (its Model list in `models`).
+    drawer: bool,
+    /// History shows: its list and what it was searched for.
+    history: bool,
     listed: Vec<chats::Entry>,
+    /// What the cursor is on: a question, a History row.
+    hover_turn: Option<usize>,
+    hover_row: Option<String>,
+    /// The crop as the start state shows it, and as a thumbnail.
+    shot: Option<(image::Handle, image::Handle)>,
     find: String,
     models: ModelList,
     /// The older messages' summary being written; dropping it stops that.
@@ -320,11 +337,14 @@ impl AiChat {
         let crop = self.crop.clone();
         if config::current().ai.provider == Provider::Browser {
             let ready = ask::setup(&crop).map(Arc::new);
-            return self.update(Msg::Ready(ready));
+            let shot = background(move |tx| {
+                if let Some((big, small)) = shots(&crop) {
+                    let _ = tx.unbounded_send(Msg::Shot(big, small));
+                }
+            });
+            return Task::batch([self.update(Msg::Ready(ready)), shot]);
         }
-        background(move |tx| {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
-        })
+        background(move |tx| prepare(&crop, tx))
     }
 
     /// A new capture while this chat stays open: its crop is what the next
@@ -339,12 +359,10 @@ impl AiChat {
             self.input = text_editor::Content::with_text(&question);
             self.queued = true;
         }
-        self.drawer = None;
+        (self.drawer, self.history) = (false, false);
         // always on a thread: the chat keeps its setup until the new one is ready
         let crop = self.crop.clone();
-        background(move |tx| {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
-        })
+        background(move |tx| prepare(&crop, tx))
     }
 
     /// The chat (tests).
@@ -395,8 +413,12 @@ impl AiChat {
             pinned: false,
             held: false,
             edge: None,
-            drawer: None,
+            drawer: false,
+            history: false,
             listed: Vec::new(),
+            hover_turn: None,
+            hover_row: None,
+            shot: None,
             find: String::new(),
             models: ModelList::default(),
             summarizing: None,
@@ -518,17 +540,31 @@ impl AiChat {
             (_, Msg::Pin) => self.pinned = !self.pinned,
             (_, Msg::Close) => {} // the App closes it
             (State::Ask { .. }, Msg::Card(Event::Menu)) => {
-                let tab = match self.drawer {
-                    Some(_) => None,
-                    None => Some(Tab::History),
-                };
-                return self.on(Msg::Drawer(tab));
+                return self.on(Msg::Drawer(!self.drawer));
             }
-            (State::Ask { .. }, Msg::Drawer(tab)) => {
-                self.drawer = tab;
+            (State::Ask { .. }, Msg::Drawer(open)) => {
+                self.drawer = open;
                 self.models = ModelList::of(&config::current().ai);
-                if tab == Some(Tab::History) {
+            }
+            (_, Msg::History) => {
+                (self.history, self.drawer) = (!self.history, false);
+                self.hover_row = None;
+                if self.history {
                     return list_saved(&self.find);
+                }
+            }
+            (_, Msg::Shot(big, small)) => self.shot = Some((big, small)),
+            (_, Msg::HoverTurn(turn)) => self.hover_turn = turn,
+            (_, Msg::HoverRow(row)) => self.hover_row = row,
+            (_, Msg::WebToggle) => {
+                let on = config::current().ai.web_search != Some(true);
+                return save_config(move |c| c.ai.web_search = Some(on), None);
+            }
+            (State::Ask { chat, .. }, Msg::WebOnce) => {
+                let last = chat.turns.len().checked_sub(1);
+                if let Some(question) = last.and_then(|i| chat.take_back(i)) {
+                    self.web_now = true;
+                    return self.send(&question);
                 }
             }
             (_, Msg::Listed(all)) => self.listed = all,
@@ -562,7 +598,8 @@ impl AiChat {
             }
             (State::Ask { chat, editing, .. }, Msg::Loaded(Ok(saved))) => {
                 (*chat, *editing) = (Chat::from_saved(saved), None);
-                (self.work, self.summarizing, self.drawer) = (None, None, None);
+                (self.work, self.summarizing) = (None, None);
+                (self.drawer, self.history) = (false, false);
             }
             (_, Msg::Loaded(Err(e))) => {
                 crate::log!("[opencircle] a saved chat did not open: {e}");
@@ -636,7 +673,7 @@ impl AiChat {
             }
             (_, Msg::ModelsLoaded(ai, n)) => self.models.loaded(&config::current().ai, &ai, n),
             (State::Ask { .. }, Msg::ChooseModel) => {
-                let _ = self.on(Msg::Drawer(Some(Tab::Settings)));
+                let _ = self.on(Msg::Drawer(true));
                 // the drawer is drawn first; then its list opens
                 return Task::done(Msg::OpenModels);
             }
@@ -676,7 +713,8 @@ impl AiChat {
             (State::Ask { include, .. }, Msg::IncludeScreen) => *include = !*include,
             (State::Ask { chat, editing, .. }, Msg::NewChat) => {
                 (*chat, *editing) = (Chat::default(), None);
-                (self.work, self.summarizing, self.drawer) = (None, None, None);
+                (self.work, self.summarizing) = (None, None);
+                (self.drawer, self.history) = (false, false);
                 self.input = text_editor::Content::new();
                 self.note = None;
             }
@@ -867,6 +905,7 @@ impl AiChat {
         };
         if let Some(turn) = chat.turns.last_mut().filter(|t| t.screen) {
             turn.shot = Some(size);
+            turn.thumb = self.shot.as_ref().map(|(_, small)| small.clone());
         }
         let setup = setup.clone();
         // only once the user said yes (the chat asks once: `Msg::WebSearch`)
@@ -980,9 +1019,26 @@ fn save_config(
         }
         let _ = tx.unbounded_send(Msg::Saved);
         if let Some(crop) = crop {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
+            prepare(&crop, tx);
         }
     })
+}
+
+/// What a chat needs of `crop`, on this thread: its pictures first (a queued
+/// question is sent as soon as the setup arrives, with the thumbnail).
+fn prepare(crop: &Crop, tx: &iced::futures::channel::mpsc::UnboundedSender<Msg>) {
+    if let Some((big, small)) = shots(crop) {
+        let _ = tx.unbounded_send(Msg::Shot(big, small));
+    }
+    let _ = tx.unbounded_send(Msg::Ready(ask::setup(crop).map(Arc::new)));
+}
+
+/// `crop` as the start state shows it, and as a turn's thumbnail.
+fn shots(crop: &Crop) -> Option<(image::Handle, image::Handle)> {
+    let handle = |c: Crop| image::Handle::from_rgba(c.width, c.height, c.rgba);
+    let big = crate::shared::picture::thumbnail_long_edge(crop, SHOT)?;
+    let small = crate::shared::picture::thumbnail_long_edge(&big, THUMB)?;
+    Some((handle(big), handle(small)))
 }
 
 /// Puts `text` on the clipboard (on a thread); its note says so.

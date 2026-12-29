@@ -300,15 +300,6 @@ fn button_sheet() {
             button::regular(s(ar, "Download", "تنزيل"), accent, enabled.then_some(()))
         }));
     }
-    for (state, act, on) in [
-        ("switch on", Act::Rest, true),
-        ("  hover", Act::Hover, true),
-        ("switch off", Act::Rest, false),
-    ] {
-        rows.push(row(state, act, move |ar| {
-            button::switch(s(ar, "Include screen", "تضمين الشاشة"), on, ())
-        }));
-    }
     sheet("button", Size::new(260.0, 60.0), &rows);
 }
 
@@ -386,12 +377,59 @@ fn chip_sheet() {
         row("emblem", Act::Rest, |_| {
             chip::emblem(super::super::icon::Icon::Translate)
         }),
-        row("attached", Act::Rest, |ar| {
-            let label = s(ar, "Screen selection", "تحديد الشاشة");
-            chip::attached("UI", label, "420×260 px".into())
-        }),
     ];
     sheet("chip", Size::new(200.0, 48.0), &rows);
+}
+
+/// `chat`: the AI chat's mode pills, model button, suggestion, source chip,
+/// thumbnail and History row.
+#[test]
+fn chat_sheet() {
+    use super::super::chat::{self, Row};
+    use super::super::icon::Icon;
+    let mode = |on| move |ar| chat::mode(Icon::Monitor, s(ar, "Screen", "الشاشة"), on, ());
+    let picture = || iced::widget::image::Handle::from_rgba(2, 2, vec![120; 16]);
+    let history = |lit| {
+        move |ar| {
+            chat::history_row(Row {
+                title: s(ar, "Which item costs the most?", "أي عنصر هو الأغلى؟"),
+                meta: s(ar, "14:20, 2 questions", "14:20، سؤالان").into(),
+                lit,
+                ends: Vec::new(),
+                open: (),
+                enter: (),
+                exit: (),
+            })
+        }
+    };
+    let rows = vec![
+        row("mode on", Act::Rest, mode(true)),
+        row("  hover", Act::Hover, mode(true)),
+        row("mode off", Act::Rest, mode(false)),
+        row("pill", Act::Rest, |ar| {
+            chat::plain_pill(s(ar, "Clear all", "مسح الكل"), ())
+        }),
+        row("model", Act::Rest, |_| chat::model("Llama 3.3".into(), ())),
+        row("suggestion", Act::Rest, |ar| {
+            let line = s(ar, "What it is and what it means", "ما هو وما معناه");
+            chat::suggestion(Icon::Info, s(ar, "Explain", "اشرح"), line.into(), ())
+        }),
+        row("source", Act::Rest, |ar| {
+            chat::source(1, s(ar, "Lamp price guide", "دليل أسعار المصابيح"), ())
+        }),
+        row("picture", Act::Rest, move |_| {
+            chat::picture(picture(), None)
+        }),
+        row("picture, remove", Act::Rest, move |ar| {
+            chat::picture(
+                picture(),
+                Some(((), s(ar, "Remove picture", "إزالة الصورة"))),
+            )
+        }),
+        row("history", Act::Rest, history(false)),
+        row("history lit", Act::Rest, history(true)),
+    ];
+    sheet("chat", Size::new(280.0, 110.0), &rows);
 }
 
 #[test]
@@ -419,27 +457,6 @@ fn card_sheet() {
             super::super::theme_preview::look_mini_card(&l.glow, name, selected, on)
         }
     };
-    let chat = |starred, selected| {
-        move |ar| {
-            let title = s(
-                ar,
-                "Translate Japanese RPG dialogue in-place",
-                "ترجمة حوار لعبة يابانية في مكانه",
-            );
-            card::chat(card::Chat {
-                title,
-                when: s(ar, "18m ago", "قبل 18 دقيقة").into(),
-                crop: Some("680×190 px".into()),
-                starred,
-                selected,
-                width: 228.0,
-                open: (),
-                star: (),
-                delete: (),
-                delete_label: s(ar, "Del", "حذف"),
-            })
-        }
-    };
     let rows = rows
         .into_iter()
         .chain([
@@ -450,10 +467,6 @@ fn card_sheet() {
             row("look hover", Act::Hover, look(false, Some(()))),
             row("look selected", Act::Rest, look(true, Some(()))),
             row("look not offered", Act::Rest, look(false, None)),
-            row("chat", Act::Rest, chat(false, false)),
-            row("chat hover", Act::Hover, chat(false, false)),
-            row("chat starred", Act::Rest, chat(true, false)),
-            row("chat selected", Act::Rest, chat(true, true)),
         ])
         .collect::<Vec<_>>();
     sheet("card", Size::new(260.0, 84.0), &rows);
@@ -1392,8 +1405,7 @@ fn hero_sheet() {
 }
 
 /// `text_area`, the AI chat's composer box: empty with its controls row, one
-/// line, focused, seven lines (it stops growing at five and scrolls), and with
-/// the attached screen's chip over the field.
+/// line, focused, and seven lines (it stops growing at five and scrolls).
 #[test]
 fn text_area_sheet() {
     use super::super::text_area::text_area;
@@ -1413,7 +1425,12 @@ fn text_area_sheet() {
     };
     let controls = |ar: bool| -> Element<'static, ()> {
         iced::widget::row![
-            button::switch(s(ar, "Include screen", "تضمين الشاشة"), true, ()),
+            super::super::chat::mode(
+                super::super::icon::Icon::Monitor,
+                s(ar, "Screen", "الشاشة"),
+                true,
+                (),
+            ),
             iced::widget::space::horizontal(),
             button::compact(
                 '\u{e04e}',
@@ -1428,7 +1445,7 @@ fn text_area_sheet() {
     };
     let rows = vec![
         row("placeholder", Act::Rest, move |ar| {
-            let hint = s(ar, "Message OpenCircle AI…", "راسل OpenCircle AI…");
+            let hint = s(ar, "Ask about this", "اسأل عن هذا");
             text_area(
                 "t",
                 hint,
@@ -1456,20 +1473,6 @@ fn text_area_sheet() {
                 |_| (),
                 (),
                 None,
-                controls(ar),
-                (),
-            )
-        }),
-        row("attached", Act::Rest, move |ar| {
-            let label = s(ar, "Screen selection attached", "تحديد الشاشة مرفق");
-            let chip = chip::attached("UI", label, "420×260 px".into());
-            text_area(
-                "t",
-                "",
-                content(line(ar).into()),
-                |_| (),
-                (),
-                Some(chip),
                 controls(ar),
                 (),
             )

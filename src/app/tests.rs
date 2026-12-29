@@ -5579,14 +5579,15 @@ fn a_link_in_the_selected_words_gets_a_click_only_chip() {
 }
 
 /// The result cards have no close button (the design has none); the AI chat
-/// has its "+ New" and, since C2, an x. Esc closes, and so does a click on the
+/// has its New chat and, since C2, an x. Esc closes, and so does a click on the
 /// frozen screen outside the card.
 #[test]
 fn result_cards_have_no_close_button_esc_and_an_outside_click_close_them() {
     let close = crate::shared::kit::icon::Icon::Close.glyph().to_string();
     let (app, _) = app_with_ask_panel();
     let texts = texts_of(&app, chat_window(&app).unwrap());
-    assert!(texts.contains(&"+ New".to_string()), "{texts:?}");
+    let new = crate::shared::kit::icon::Icon::Plus.glyph().to_string();
+    assert!(texts.contains(&new), "{texts:?}");
     assert!(texts.contains(&close), "C2: the chat's x: {texts:?}");
     // Esc
     let mut esc = app_with_ask_panel().0;

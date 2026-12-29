@@ -1,6 +1,6 @@
-//! The AI chat's composer (`ai-chat.js:379-411`): one `.oc-input` box (track,
-//! a `rim` edge, radius 16, 10 px in, its parts 8 px apart) holding, top to
-//! bottom, an optional line over the field (the attached screen's chip), the
+//! The AI chat's composer (owner 2026-12-28): one box (a veil, radius 18, 12 px
+//! in, its parts 10 px apart) holding, top to
+//! bottom, an optional line over the field (the attached pictures), the
 //! message field (13 px, borderless, growing with its text up to `LINES`
 //! lines, then scrolling) and its controls row. Enter is `on_enter`;
 //! Shift+Enter and Ctrl+Enter break the line. As in the design, focus changes
@@ -19,9 +19,14 @@ pub const LINES: f32 = 5.0;
 const LINE_HEIGHT: f32 = 1.5;
 /// The field's text room (`px-1.5`), the box's padding (`p-2.5`) and the gap
 /// between its parts (`gap-2`).
-const PAD: [f32; 2] = [0.0, 6.0];
-const BOX_PAD: f32 = 10.0;
-const GAP: f32 = 8.0;
+const PAD: [f32; 2] = [0.0, 2.0];
+const BOX_PAD: iced::Padding = iced::Padding {
+    top: 12.0,
+    right: 10.0,
+    bottom: 10.0,
+    left: 12.0,
+};
+const GAP: f32 = 10.0;
 
 /// Its text's height at most (`LINES` lines), logical px.
 pub fn max_height() -> f32 {
@@ -110,11 +115,8 @@ pub fn text_area<'a, M: Clone + 'a>(
         .padding(BOX_PAD)
         .width(Fill)
         .style(|_| container::Style {
-            background: Some(super::glass::well(c().track).into()),
-            border: Border::default()
-                .rounded(radius::WINDOW)
-                .width(1)
-                .color(c().rim),
+            background: Some(super::glass::well(tile::veil()).into()),
+            border: Border::default().rounded(radius::DRAWER),
             ..container::Style::default()
         });
     mouse_area(boxed)

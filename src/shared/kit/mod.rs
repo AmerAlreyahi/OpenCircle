@@ -15,6 +15,7 @@ pub mod area;
 pub mod bubble;
 pub mod button;
 pub mod card;
+pub mod chat;
 pub mod chip;
 pub mod choice_card;
 pub mod code_colors;
