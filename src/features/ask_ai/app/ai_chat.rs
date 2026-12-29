@@ -913,7 +913,17 @@ impl App {
                 // a chat pinned before this overlay opened (C4c)
                 let into_pinned = asks && resident && came_pinned;
                 let was_pinned = panel.pinned();
+                // the sheet's app must not open under the overlay
+                let sheet = open && matches!(msg, ai_chat::Msg::SheetSaved(true));
                 let task = panel.update(msg);
+                if sheet {
+                    if !panel.pinned() {
+                        let _ = panel.update(ai_chat::Msg::Pin);
+                    }
+                    self.keep_chat();
+                    self.o.close_when_idle = true;
+                    return task.map(move |msg| Message::AiChat(id, msg));
+                }
                 // a follow-up in an unpinned chat pins it again: on top again
                 let level = match resident && was_pinned != panel.pinned() {
                     true => chat_level(self.chat_win.as_ref().map(|w| w.id), panel.pinned()),

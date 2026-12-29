@@ -1,6 +1,6 @@
 //! The AI chat's own parts (the widget's four states, owner 2026-12-28): the
 //! composer's mode pills and model button, a suggestion card, a source chip, a
-//! History search box and row, a picture's thumbnail and the drop zone.
+//! History search box and row, a picture's thumbnail, the drop zone, and a table's box.
 use iced::font::Weight;
 use iced::widget::canvas::{self, Frame, LineDash, Path, Stroke};
 use iced::widget::tooltip::Position;
@@ -69,6 +69,36 @@ pub fn mode<'a, M: Clone + 'a>(glyph: Icon, label: &'a str, on: bool, press: M) 
 /// A pill with a word alone (Clear all, a table's Copy).
 pub fn plain_pill<'a, M: Clone + 'a>(label: &'a str, press: M) -> Element<'a, M> {
     pill(word(label), false, PILL, press)
+}
+
+/// The accent pill with a glyph (a table's "Open in Excel").
+pub fn accent_pill<'a, M: Clone + 'a>(glyph: Icon, label: &'a str, press: M) -> Element<'a, M> {
+    let line = crate::dir_row![
+        icon(glyph, 14.0),
+        word(label).font(weight(Weight::Semibold))
+    ]
+    .spacing(6)
+    .align_y(Center);
+    super::focus::press(
+        tile::button(container(line).center_y(Fill))
+            .height(PILL)
+            .padding([0, 12])
+            .style(|_, status| iced_button::Style {
+                background: Some(
+                    match tile::hot(status) {
+                        true => super::button::faded(c().accent, 0.85),
+                        false => c().accent,
+                    }
+                    .into(),
+                ),
+                text_color: super::themes::on(c().accent),
+                border: Border::default().rounded(radius::FULL),
+                ..iced_button::Style::default()
+            }),
+        radius::FULL,
+        Some(press),
+    )
+    .into()
 }
 
 /// The composer's model button: the model's name and a chevron, quiet.
@@ -275,6 +305,29 @@ pub fn history_row<'a, M: Clone + 'a>(row: Row<'a, M>) -> Element<'a, M> {
     mouse_area(filled)
         .on_enter(row.enter)
         .on_exit(row.exit)
+        .into()
+}
+
+/// An answer's table on the composer's fill, its actions in a row under a line.
+pub fn table_box<'a, M: 'a>(
+    table: impl Into<Element<'a, M>>,
+    actions: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let line = iced::widget::rule::horizontal(1).style(|_| iced::widget::rule::Style {
+        color: c().divider,
+        radius: 0.0.into(),
+        fill_mode: iced::widget::rule::FillMode::Full,
+        snap: true,
+    });
+    let actions = container(dir::row(actions).spacing(6)).padding(8);
+    container(column![table.into(), line, actions].width(Fill))
+        .width(Fill)
+        .clip(true)
+        .style(|_| container::Style {
+            background: Some(super::glass::well(tile::veil()).into()),
+            border: Border::default().rounded(radius::CARD),
+            ..container::Style::default()
+        })
         .into()
 }
 

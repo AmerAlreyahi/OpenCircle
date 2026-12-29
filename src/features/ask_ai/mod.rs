@@ -18,6 +18,7 @@ pub mod models;
 pub mod openai;
 pub mod providers;
 pub(crate) mod screens;
+pub(crate) mod sheet;
 pub mod sign_in;
 mod sign_in_page;
 pub(crate) mod web;

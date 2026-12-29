@@ -253,8 +253,14 @@ impl AiChat {
             }
             let busy = last && streaming;
             if let (false, Some((_, parsed))) = (turn.answer.is_empty(), answers.get(i)) {
-                answer =
-                    answer.push(markdown::markdown(parsed.items(), t!(c_copy)).map(Msg::Answer));
+                let tables = markdown::Tables {
+                    items: parsed.items(),
+                    cells: self.tables.get(i).map_or(&[][..], Vec::as_slice),
+                    open: t!(chat_open_excel),
+                    copy: t!(chat_copy_table),
+                    ready: !busy,
+                };
+                answer = answer.push(markdown::answer(t!(c_copy), tables).map(Msg::Answer));
             } else if busy {
                 answer = answer.push(match browser {
                     true => note(t!(chat_opening)).into(),
@@ -407,8 +413,15 @@ impl AiChat {
             (Icon::Info, t!(chat_ex_desc).to_string()),
             (Icon::List, t!(chat_sum_desc).to_string()),
             (Icon::Translate, fmt(S::chat_tr_desc, &[&target])),
+            (Icon::Table, t!(chat_table_desc).to_string()),
         ];
-        let cards = PRESETS.iter().zip(lines).enumerate();
+        // (the browser hand-off can't bring a table back: no card for it)
+        let browser = matches!(&self.state, State::Ask { setup: Some(Ok(s)), .. } if s.browser());
+        let cards = PRESETS
+            .iter()
+            .zip(lines)
+            .enumerate()
+            .filter(|(_, (p, _))| !(browser && p.label == S::pre_table));
         let cards: Vec<Element<'_, Msg>> = cards
             .map(|(i, (p, (glyph, line)))| {
                 kit_chat::suggestion(glyph, tr(p.label), line, Msg::Preset(i))

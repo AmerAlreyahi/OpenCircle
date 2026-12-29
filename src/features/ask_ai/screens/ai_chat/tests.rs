@@ -131,7 +131,8 @@ fn a_new_chat_offers_the_suggestions_until_the_first_question() {
     let mut panel = panel_in(State::ask(Chat::default()));
     let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
-    for preset in PRESETS {
+    // (all but the table: the browser hand-off can't bring one back)
+    for preset in PRESETS.iter().filter(|p| p.label != S::pre_table) {
         assert!(
             texts
                 .iter()
@@ -636,6 +637,24 @@ fn the_chat_matches_its_golden_images() {
             }),
         ),
         (
+            "table",
+            Box::new(move || {
+                let mut p = api_chat();
+                ask(&mut p, "Which item costs the most?");
+                let text = format!("The **desk lamps** cost the most.\n\n{TABLE}");
+                answer(&mut p, &text);
+                let hit = |title: &str| crate::features::ask_ai::web::Hit {
+                    title: title.into(),
+                    url: "https://example.org/x".into(),
+                    snippet: String::new(),
+                };
+                if let State::Ask { chat, .. } = &mut p.state {
+                    chat.turns[0].sources = vec![hit("Lamp price guide"), hit("Office shop")];
+                }
+                p
+            }),
+        ),
+        (
             "followup",
             Box::new(move || answered("What is this?", "A **cat** on a mat.", Some(Ok(())))),
         ),
@@ -890,7 +909,7 @@ fn flat(width: u32, height: u32, colour: [u8; 4]) -> Crop {
 
 fn added(panel: &mut AiChat, colour: [u8; 4]) {
     let picture = Picture::new(&flat(96, 64, colour), 2048).unwrap();
-    let _ = panel.update(Msg::Pictures(Ok(vec![picture])));
+    let _ = panel.update(Msg::Pictures(0, Ok(vec![picture])));
 }
 
 /// L-02: added pictures show in the composer with a remove button, go with
@@ -990,6 +1009,70 @@ fn a_source_titled_like_another_site_still_shows_its_host() {
     let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
     assert!(texts.iter().any(|t| t == "yourbank.com"), "{texts:?}");
     TIPS.with(|t| assert!(t.borrow().iter().any(|t| t == "evil.example")));
+}
+
+/// L-02: only as many files are opened as there are places for, however many are
+/// pasted or dropped (a drop sends one event a file).
+#[test]
+fn l02_no_more_files_are_opened_than_the_free_places() {
+    let dir = crate::shared::paths::test_dir("chat-picture-count");
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = dir.join("a.png");
+    crate::shared::picture::write_png(&real, 1, 1, &[0; 4]).unwrap();
+    // (the third would fail if it were opened)
+    let files = [real.clone(), real, dir.join("missing.png")];
+    assert_eq!(fit_files(&files, 2, 2048).unwrap().len(), 2);
+    let mut panel = api_chat();
+    added(&mut panel, [0, 0, 0, 255]);
+    for _ in 0..200 {
+        let _ = panel.update(Msg::FileDropped("photo.jpg".into()));
+    }
+    assert_eq!(panel.reading, MAX_PICTURES - 1);
+    let _ = panel.update(Msg::Pictures(MAX_PICTURES - 1, Ok(Vec::new())));
+    assert_eq!(panel.reading, 0);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+const TABLE: &str = "| Item | Qty | Total |\n|---|---|---|\n| Desk lamp | 4 | 180.00 |\n\
+    | Monitor arm | 2 | 150.00 |\n| =cmd | 10 | 60.00 |\n";
+
+/// R-22: a table in an answer has "Open in Excel" and "Copy table" once the
+/// answer is whole; "Table to Excel" sends the picture only when pressed, and
+/// the browser hand-off doesn't offer it.
+#[test]
+fn r22_a_table_can_be_opened_or_copied() {
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let mut panel = api_chat();
+    assert!(texts(&panel).iter().any(|t| t == "Table to Excel"));
+    let _ = panel.update(Msg::IncludeScreen);
+    assert!(chat(&panel).turns.is_empty(), "nothing by itself");
+    let card = PRESETS
+        .iter()
+        .position(|p| p.label == S::pre_table)
+        .unwrap();
+    let _ = panel.update(Msg::Preset(card));
+    assert_eq!(panel.include(), Some(true));
+    assert!(chat(&panel).turns[0].screen && panel.sheet_next);
+    let _ = panel.update(Msg::Delta(TABLE.into()));
+    assert!(
+        !texts(&panel).iter().any(|t| t == "Open in Excel"),
+        "still coming"
+    );
+    let _ = panel.update(Msg::Answered(Ok(())));
+    assert!(!panel.sheet_next, "used once");
+    let t = texts(&panel);
+    for want in ["Desk lamp", "180.00", "Open in Excel", "Copy table"] {
+        assert!(t.iter().any(|t| t == want), "{want}: {t:?}");
+    }
+    assert_eq!(panel.tables[0][0][3], ["=cmd", "10", "60.00"]);
+    // a typed question later never opens a sheet by itself
+    ask(&mut panel, "And the total?");
+    assert!(!panel.sheet_next);
+
+    let mut panel = panel_in(State::ask(Chat::default()));
+    let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
+    assert!(!texts(&panel).iter().any(|t| t == "Table to Excel"));
 }
 
 /// The logo (and the model button) open the settings drawer, and close it.

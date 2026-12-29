@@ -5084,6 +5084,36 @@ strings! {
         | "Retirer l’image"
         | "Bild entfernen"
         | "Remover imagem";
+    pre_table: "Table to Excel"
+        | "جدول إلى Excel"
+        | "Tabla a Excel"
+        | "Tableau vers Excel"
+        | "Tabelle nach Excel"
+        | "Tabela para Excel";
+    chat_table_desc: "Opens as a real sheet"
+        | "يُفتح كورقة حقيقية"
+        | "Se abre como una hoja de verdad"
+        | "S’ouvre en vraie feuille"
+        | "Öffnet als echte Tabelle"
+        | "Abre como uma folha real";
+    chat_open_excel: "Open in Excel"
+        | "فتح في Excel"
+        | "Abrir en Excel"
+        | "Ouvrir dans Excel"
+        | "In Excel öffnen"
+        | "Abrir no Excel";
+    chat_copy_table: "Copy table"
+        | "نسخ الجدول"
+        | "Copiar tabla"
+        | "Copier le tableau"
+        | "Tabelle kopieren"
+        | "Copiar tabela";
+    chat_sheet_saved: "Sheet saved to your save folder."
+        | "حُفظت الورقة في مجلد الحفظ."
+        | "Hoja guardada en tu carpeta de guardado."
+        | "Feuille enregistrée dans votre dossier d’enregistrement."
+        | "Tabelle in deinem Speicherordner gesichert."
+        | "Folha guardada na sua pasta de gravação.";
     chat_add_pictures: "Add pictures"
         | "إضافة صور"
         | "Añadir imágenes"

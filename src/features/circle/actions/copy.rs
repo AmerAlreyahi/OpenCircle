@@ -54,6 +54,14 @@ pub fn text(text: String) -> Result<(), String> {
     with_clipboard(|clipboard| clipboard.set_text(text))
 }
 
+/// Puts a table on the clipboard: `html` (a sheet pastes it as cells) with `plain`
+/// (tab-separated) beside it; `Err` is `COPY_FAILED`.
+pub fn table(html: String, plain: String) -> Result<(), String> {
+    #[cfg(test)]
+    copied::set_text(plain.clone());
+    with_clipboard(|clipboard| clipboard.set().html(html, Some(plain)))
+}
+
 /// Puts `files` on the clipboard as a file list (a recording: Explorer, the file managers and chat
 /// apps paste the file itself); `Err` is `COPY_FAILED`.
 pub fn files(files: &[std::path::PathBuf]) -> Result<(), String> {
@@ -95,23 +103,23 @@ pub fn read_image() -> Option<Crop> {
 }
 
 /// The pictures on the clipboard, for a paste into the AI chat: the copied
-/// picture, or copied picture files. None while it holds text (a copied range of
-/// cells holds both, and it is the words that are meant).
-pub fn read_pictures() -> Vec<Crop> {
+/// picture, or else the copied files (not opened here: the caller takes what it
+/// has room for). Neither while it holds text (a copied range of cells holds
+/// both, and it is the words that are meant).
+pub fn read_pictures() -> (Option<Crop>, Vec<std::path::PathBuf>) {
     if read_text().is_some_and(|t| !t.is_empty()) {
-        return Vec::new();
+        return (None, Vec::new());
     }
     if let Some(picture) = read_image() {
-        return vec![picture];
+        return (Some(picture), Vec::new());
     }
     #[cfg(test)]
-    return Vec::new();
+    return (None, Vec::new());
     #[cfg(not(test))]
-    read_with(|c| c.get().file_list().ok())
-        .into_iter()
-        .flatten()
-        .filter_map(|f| crate::shared::picture::read_file(&f).ok())
-        .collect()
+    (
+        None,
+        read_with(|c| c.get().file_list().ok()).unwrap_or_default(),
+    )
 }
 
 /// The picture, unless it has no pixels (an empty clipboard image is "no picture": the
@@ -170,8 +178,8 @@ fn l02_a_pasted_picture_only_without_text() {
     };
     copied::set_paste("cells");
     copied::set_paste_picture(picture());
-    assert!(read_pictures().is_empty(), "the words are meant");
-    assert_eq!(read_pictures().len(), 1);
+    assert!(read_pictures().0.is_none(), "the words are meant");
+    assert!(read_pictures().0.is_some());
 }
 
 #[test]

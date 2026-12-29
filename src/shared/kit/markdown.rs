@@ -32,6 +32,8 @@ pub enum Act {
     Link(String),
     /// A code block's Copy: its code.
     Copy(String),
+    /// A table's "Open in Excel" (`open`) or "Copy table": its cells.
+    Table { rows: Vec<Vec<String>>, open: bool },
 }
 
 /// The code block language of a formula made readable (the chat's maths).
@@ -78,11 +80,23 @@ fn settings() -> Settings {
 }
 
 /// The answer viewer; `copy` is the code blocks' Copy button (the app's language).
-struct Answer {
+struct Answer<'a> {
     copy: &'static str,
+    tables: Option<Tables<'a>>,
 }
 
-impl<'a> Viewer<'a, Act> for Answer {
+/// An answer's tables as cells (header first), in order, to draw each in a box
+/// with its actions (`open` / `copy` their words; `ready`: the answer is whole).
+#[derive(Clone, Copy)]
+pub struct Tables<'a> {
+    pub items: &'a [Item],
+    pub cells: &'a [Vec<Vec<String>>],
+    pub open: &'static str,
+    pub copy: &'static str,
+    pub ready: bool,
+}
+
+impl<'a> Viewer<'a, Act> for Answer<'a> {
     fn on_link_click(url: markdown::Uri) -> Act {
         Act::Link(url)
     }
@@ -117,8 +131,23 @@ impl<'a> Viewer<'a, Act> for Answer {
         columns: &'a [markdown::Column],
         rows: &'a [markdown::Row],
     ) -> Element<'a, Act> {
-        // (iced's own: columns as wide as their cells, a wide one scrolls across)
-        markdown::table(&Cell, settings, columns, rows)
+        // which of the answer's tables this is (iced keeps a table's cells to itself)
+        let boxed = self.tables.and_then(|tables| {
+            let n = (tables.items.iter())
+                .filter_map(|item| match item {
+                    Item::Table { rows, .. } => Some(rows.as_ptr()),
+                    _ => None,
+                })
+                .position(|at| at == rows.as_ptr())?;
+            let cells = tables.cells.get(n)?;
+            (cells.first()?.len() == columns.len()).then_some((tables, cells))
+        });
+        // (iced's own, for one inside a list or a quote: columns as wide as their
+        // cells, a wide one scrolls across)
+        match boxed {
+            Some((tables, cells)) => table(settings, columns, cells, tables),
+            None => markdown::table(&Cell, settings, columns, rows),
+        }
     }
 
     fn unordered_list(&self, settings: Settings, bullets: &'a [Bullet]) -> Element<'a, Act> {
@@ -241,6 +270,72 @@ impl<'a> Viewer<'a, Act> for Answer {
     }
 }
 
+/// A table as the design draws it: a muted header, a line between rows, numbers
+/// at the end; up to four columns fill the answer's width, more scroll across.
+fn table<'a>(
+    settings: Settings,
+    columns: &[markdown::Column],
+    cells: &'a [Vec<String>],
+    tables: Tables<'a>,
+) -> Element<'a, Act> {
+    use iced::alignment::Horizontal;
+    use iced::widget::table as grid;
+    let Some((head, body)) = cells.split_first() else {
+        return column![].into();
+    };
+    let size = Pixels(settings.text_size.0 - 0.5);
+    let number = |cell: &String| cell.trim().replace(',', "").parse::<f64>().is_ok();
+    let cell = move |line: &'a str, font: iced::Font| {
+        iced_selection::text(line)
+            .size(size)
+            .font(font)
+            .style(selectable)
+    };
+    let columns_ = head.iter().enumerate().map(|(i, name)| {
+        let end = match columns.get(i).map(|c| c.alignment) {
+            Some(pulldown_cmark::Alignment::Right) => true,
+            Some(pulldown_cmark::Alignment::None) => {
+                !body.is_empty() && body.iter().all(|r| r.get(i).is_some_and(number))
+            }
+            _ => false,
+        };
+        let header = container(cell(name, weight(Weight::Medium)))
+            .style(|_| container::Style::default().color(c().text_sub));
+        let column = grid::column(header, move |row: &'a Vec<String>| {
+            cell(row.get(i).map_or("", String::as_str), ui_font())
+        })
+        .align_x(match end {
+            true => Horizontal::Right,
+            false => Horizontal::Left,
+        });
+        match i == 0 && head.len() <= 4 {
+            true => column.width(Fill),
+            false => column,
+        }
+    });
+    let shown = grid::table(columns_, body)
+        .padding_x(10)
+        .padding_y(7)
+        .separator_x(0)
+        .separator_y(1);
+    let shown: Element<'a, Act> = match head.len() <= 4 {
+        true => shown.width(Fill).into(),
+        false => super::scroll::across(shown).into(),
+    };
+    let mut actions = Vec::new();
+    if tables.ready {
+        let act = |open| Act::Table {
+            rows: cells.to_vec(),
+            open,
+        };
+        actions = super::dir::order(vec![
+            super::chat::accent_pill(super::icon::Icon::Table, tables.open, act(true)),
+            super::chat::plain_pill(tables.copy, act(false)),
+        ]);
+    }
+    super::chat::table_box(shown, actions)
+}
+
 /// What a bullet holds.
 fn items(bullet: &Bullet) -> &[Item] {
     match bullet {
@@ -251,7 +346,7 @@ fn items(bullet: &Bullet) -> &[Item] {
 /// A list: each bullet's marker at the side its own text starts (iced's own
 /// list layout, mirrored per bullet).
 fn list<'a>(
-    viewer: &Answer,
+    viewer: &Answer<'a>,
     settings: Settings,
     bullets: &'a [Bullet],
     marker: impl Fn(usize, bool) -> Element<'a, Act>,
@@ -395,7 +490,22 @@ fn upright(line: &Text, style: Style) -> Vec<iced::advanced::text::Span<'static,
 /// `items` (parsed with `markdown::Content`) in the theme's text colour, one
 /// selection over all its blocks (`selection`).
 pub fn markdown<'a>(items: &'a [Item], copy: &'static str) -> Element<'a, Act> {
-    let answer = container(markdown::view_with(items, settings(), &Answer { copy }))
+    shown(items, Answer { copy, tables: None })
+}
+
+/// `markdown`, its tables boxed with their actions (the AI chat).
+pub fn answer<'a>(copy: &'static str, tables: Tables<'a>) -> Element<'a, Act> {
+    shown(
+        tables.items,
+        Answer {
+            copy,
+            tables: Some(tables),
+        },
+    )
+}
+
+fn shown<'a>(items: &'a [Item], viewer: Answer<'a>) -> Element<'a, Act> {
+    let answer = container(markdown::view_with(items, settings(), &viewer))
         .width(Fill)
         .style(|_| container::Style::default().color(c().text));
     selection(answer)

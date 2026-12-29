@@ -3901,6 +3901,7 @@ dependencies = [
  "minisign-verify",
  "ort",
  "png",
+ "pulldown-cmark",
  "pulseaudio",
  "qrcode",
  "rav1d",

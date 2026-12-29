@@ -127,10 +127,11 @@ pub enum Icon {
     FileText,
     /// lucide "heart" (About: Credits).
     Heart,
-    /// lucide "clock", "globe", "copy", "monitor", "list" (the AI chat: History,
-    /// the web, Copy, the screen, Summarise).
+    /// lucide "clock", "globe", "table", "copy", "monitor", "list" (the AI chat: History,
+    /// the web, a table, Copy, the screen, Summarise).
     Clock,
     Globe,
+    Table,
     Copy,
     Monitor,
     List,
@@ -140,7 +141,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 71] = [
+    pub const ALL: [Icon; 72] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -208,6 +209,7 @@ impl Icon {
         Icon::Heart,
         Icon::Clock,
         Icon::Globe,
+        Icon::Table,
         Icon::Copy,
         Icon::Monitor,
         Icon::List,
@@ -293,6 +295,7 @@ impl Icon {
             Icon::Heart => '\u{e0f5}',
             Icon::Clock => '\u{e08b}',
             Icon::Globe => '\u{e0eb}',
+            Icon::Table => '\u{e180}',
             Icon::Copy => '\u{e0a2}',
             Icon::Monitor => '\u{e120}',
             Icon::List => '\u{e10b}',

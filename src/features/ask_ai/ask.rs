@@ -48,7 +48,7 @@ impl Preset {
 }
 
 /// The start state's suggestions; the first is what the Explain quick action asks.
-pub const PRESETS: [Preset; 3] = [
+pub const PRESETS: [Preset; 4] = [
     Preset {
         label: S::pre_explain,
         prompt: "Explain what this is and what it means, in simple words.",
@@ -60,6 +60,12 @@ pub const PRESETS: [Preset; 3] = [
     Preset {
         label: S::act_translate,
         prompt: "Translate all the text here into the language with the code \"{lang}\".",
+    },
+    Preset {
+        label: S::pre_table,
+        prompt: "Read the table in this picture and give it as one Markdown table, keeping its \
+                 rows, columns and values exactly. Reply with the table only. If there is no \
+                 table, say so.",
     },
 ];
 
@@ -696,7 +702,10 @@ pub(crate) mod tests {
             .iter()
             .map(|p| crate::shared::app_language::tr(p.label))
             .collect();
-        assert_eq!(labels, ["Explain", "Summarise", "Translate"]);
+        assert_eq!(
+            labels,
+            ["Explain", "Summarise", "Translate", "Table to Excel"]
+        );
         for (i, p) in PRESETS.iter().enumerate() {
             assert!(
                 p.prompt.len() > crate::shared::app_language::tr(p.label).len(),

@@ -9,5 +9,5 @@ pub(crate) mod screens;
 pub(crate) use actions::copy as clipboard;
 pub(crate) use actions::entities;
 // The pictures' file name (`OpenCircle-<date>_<time>`), which a saved recording shares.
-pub(crate) use actions::save::{date_time, stamped_name, suffix};
+pub(crate) use actions::save::{date_time, file as save_file, stamped_name, suffix};
 pub(crate) use screens::context_menu as text_menu;

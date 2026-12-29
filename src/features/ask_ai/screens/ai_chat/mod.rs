@@ -12,7 +12,7 @@
 // `State` has one variant since Search in browser lost its card; flatten it later.
 #![allow(irrefutable_let_patterns)]
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use iced::widget::{image, markdown, operation, text_editor};
@@ -24,6 +24,7 @@ use crate::features::ask_ai;
 use crate::features::ask_ai::ask::{self, Chat, PRESETS, Picture, Setup, Status};
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list::{self, ModelList};
+use crate::features::ask_ai::sheet;
 
 use crate::shared::app_language::{S, Said};
 use crate::shared::config::{self, Provider, StaysOpen};
@@ -51,6 +52,22 @@ const SHOT: u32 = 856;
 const MAX_PICTURES: usize = 8;
 /// What a drop takes, by its name (the decoder checks what is in it).
 const PICTURE_FILES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
+
+/// Held while a picture file is open at full size: one in memory at a time.
+static DECODING: Mutex<()> = Mutex::new(());
+
+/// The picture file at `path` as `fit` leaves it (the full-size one is gone on return).
+fn one_at_a_time<T>(path: &Path, fit: impl FnOnce(Crop) -> Result<T, String>) -> Result<T, String> {
+    let _one = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
+    crate::shared::picture::read_file(path).and_then(fit)
+}
+
+/// The first `places` of `files`, each fitted to `edge` before the next is opened.
+fn fit_files(files: &[PathBuf], places: usize, edge: u32) -> Result<Vec<Picture>, String> {
+    (files.iter().take(places))
+        .map(|f| one_at_a_time(f, |c| Picture::new(&c, edge)))
+        .collect()
+}
 
 fn is_picture(path: &Path) -> bool {
     let ext = path
@@ -170,8 +187,9 @@ pub enum Msg {
     PastePictures,
     /// Picture files, picked or dropped.
     Files(Vec<PathBuf>),
-    /// Pictures read and fitted (`Err`: one could not be).
-    Pictures(Result<Vec<Picture>, ()>),
+    /// Pictures read and fitted (`Err`: one could not be), and the places
+    /// held for them while they were read.
+    Pictures(usize, Result<Vec<Picture>, ()>),
     /// The x on the composer's picture `i`.
     RemovePicture(usize),
     /// A file is held over the chat's window, was let go of it, or left.
@@ -182,6 +200,8 @@ pub enum Msg {
     Preview(PathBuf, image::Handle),
     /// The crop's picture and thumbnail (`shots`).
     Shot(image::Handle, image::Handle),
+    /// A table was written to the save folder and handed to its app (`false`: not).
+    SheetSaved(bool),
     /// The composer's "Web": web search on or off (saved).
     WebToggle,
     /// An answer's "Search the web for this": that question again, with the web, once.
@@ -290,6 +310,12 @@ pub struct AiChat {
     hover_row: Option<String>,
     /// The pictures the user added to the next question.
     pictures: Vec<Picture>,
+    /// "Table to Excel" was pressed: the answer's table opens as a sheet.
+    sheet_next: bool,
+    /// Each answer's tables, as cells (`sheet::tables`).
+    tables: Vec<Vec<sheet::Rows>>,
+    /// Places held by pictures still being read.
+    reading: usize,
     /// The picture files held over the chat, with their thumbnails once read.
     held_files: Vec<(PathBuf, Option<image::Handle>)>,
     /// The crop as the start state shows it, and as a thumbnail.
@@ -452,6 +478,9 @@ impl AiChat {
             hover_turn: None,
             hover_row: None,
             pictures: Vec::new(),
+            reading: 0,
+            sheet_next: false,
+            tables: Vec::new(),
             held_files: Vec::new(),
             shot: None,
             find: String::new(),
@@ -540,11 +569,14 @@ impl AiChat {
             return;
         };
         answers.truncate(chat.turns.len());
+        self.tables.truncate(chat.turns.len());
         seen.truncate(chat.turns.len());
         for (i, turn) in chat.turns.iter().enumerate() {
             if answers.len() == i {
                 answers.push((String::new(), markdown::Content::new()));
                 seen.push(0);
+                self.tables.truncate(i);
+                self.tables.push(Vec::new());
             }
             let now = {
                 use std::hash::{Hash, Hasher};
@@ -565,6 +597,7 @@ impl AiChat {
             let new = &text[parsed.len()..];
             md.push_str(new);
             parsed.push_str(new);
+            self.tables[i] = sheet::tables(parsed);
         }
     }
 
@@ -590,21 +623,30 @@ impl AiChat {
                 }
             }
             (_, Msg::PastePictures) if takes && !self.history && !self.drawer => {
-                return pictures(|| Ok(crate::features::circle::clipboard::read_pictures()));
-            }
-            (_, Msg::Files(files)) if takes => {
-                return pictures(move || {
-                    files
-                        .iter()
-                        .map(|f| crate::shared::picture::read_file(f))
-                        .collect()
+                return self.read_pictures(MAX_PICTURES, |places, edge| {
+                    let (picture, files) = crate::features::circle::clipboard::read_pictures();
+                    match picture {
+                        Some(c) if places > 0 => Picture::new(&c, edge).map(|p| vec![p]),
+                        _ => fit_files(&files, places, edge),
+                    }
                 });
             }
-            (_, Msg::Pictures(Ok(mut new))) if takes => {
-                new.truncate(MAX_PICTURES.saturating_sub(self.pictures.len()));
-                self.pictures.append(&mut new);
+            (_, Msg::Files(files)) if takes => {
+                return self.read_pictures(files.len(), move |places, edge| {
+                    fit_files(&files, places, edge)
+                });
             }
-            (_, Msg::Pictures(Err(()))) => self.note = Some(Err(Said(S::chat_picture_failed))),
+            (_, Msg::Pictures(places, result)) => {
+                self.reading = self.reading.saturating_sub(places);
+                match result {
+                    Ok(mut new) if takes => {
+                        new.truncate(MAX_PICTURES.saturating_sub(self.pictures.len()));
+                        self.pictures.append(&mut new);
+                    }
+                    Ok(_) => {}
+                    Err(()) => self.note = Some(Err(Said(S::chat_picture_failed))),
+                }
+            }
             (_, Msg::RemovePicture(i)) if i < self.pictures.len() => {
                 self.pictures.remove(i);
             }
@@ -614,10 +656,8 @@ impl AiChat {
                 // (two thumbnails are drawn)
                 if self.held_files.len() <= 2 {
                     return background(move |tx| {
-                        let Ok(crop) = crate::shared::picture::read_file(&path) else {
-                            return;
-                        };
-                        if let Some((_, small)) = shots(&crop) {
+                        let small = one_at_a_time(&path, |c| Ok(shots(&c)));
+                        if let Ok(Some((_, small))) = small {
                             let _ = tx.unbounded_send(Msg::Preview(path, small));
                         }
                     });
@@ -812,6 +852,8 @@ impl AiChat {
                         let _ = tx.unbounded_send(Msg::Acted(done));
                     }),
                     Act::Copy(code) => copy(code),
+                    Act::Table { rows, open: true } => open_sheet(rows),
+                    Act::Table { rows, open: false } => copy_table(rows),
                 };
             }
             (State::Ask { chat, .. }, Msg::CopyTurn(i, answer)) => {
@@ -833,10 +875,14 @@ impl AiChat {
                 }
             }
             (State::Ask { .. }, Msg::Regenerate) => return self.again(),
-            (State::Ask { .. }, Msg::Preset(i)) => {
+            (State::Ask { include, .. }, Msg::Preset(i)) => {
                 if let Some(preset) = PRESETS.get(i) {
-                    return self
-                        .send(&preset.text(&crate::shared::config::current().translate.target));
+                    // the table is read from the picture: it goes along, by this press
+                    let sheet = preset.label == S::pre_table;
+                    *include |= sheet;
+                    let task = self.send(&preset.text(&config::current().translate.target));
+                    self.sheet_next = sheet;
+                    return task;
                 }
             }
             (State::Ask { chat, .. }, Msg::Stop) => {
@@ -888,11 +934,27 @@ impl AiChat {
             (_, Msg::AllSources(i)) => self.all_sources = Some(i),
             (State::Ask { chat, .. }, Msg::Answered(result)) => {
                 self.details = false;
+                let whole = result.is_ok();
                 chat.finish(result);
                 self.work = None;
-                return self.answered();
+                let table = std::mem::take(&mut self.sheet_next)
+                    .then(|| chat.turns.last().map(|t| sheet::tables(&t.answer)))
+                    .flatten()
+                    .and_then(|tables| tables.into_iter().next())
+                    .filter(|_| whole);
+                let save = self.answered();
+                return match table {
+                    Some(rows) => Task::batch([save, open_sheet(rows)]),
+                    None => save,
+                };
             }
             (_, Msg::Acted(note)) => self.note = Some(note),
+            (_, Msg::SheetSaved(saved)) => {
+                self.note = Some(match saved {
+                    true => Ok(Said(S::chat_sheet_saved)),
+                    false => Err(Said(S::pill_not_saved)),
+                });
+            }
             _ => {}
         }
         Task::none()
@@ -941,6 +1003,28 @@ impl AiChat {
         matches!(&self.state, State::Ask { setup: Some(Ok(s)), .. } if !s.browser())
     }
 
+    /// Reads up to `want` pictures on a thread (`read` gets the places free for
+    /// them and the size to fit), holding those places until they arrive.
+    fn read_pictures(
+        &mut self,
+        want: usize,
+        read: impl FnOnce(usize, u32) -> Result<Vec<Picture>, String> + Send + 'static,
+    ) -> Task<Msg> {
+        let free = MAX_PICTURES.saturating_sub(self.pictures.len() + self.reading);
+        let places = want.min(free);
+        if places == 0 {
+            return Task::none();
+        }
+        self.reading += places;
+        background(move |tx| {
+            let edge = ask::ai_edge(&config::current().ai.provider);
+            let fitted = read(places, edge).map_err(|e| {
+                crate::log!("[opencircle] a picture was not read: {e}");
+            });
+            let _ = tx.unbounded_send(Msg::Pictures(places, fitted));
+        })
+    }
+
     /// The last question asked again, with its own pictures (the composer's
     /// draft ones stay).
     fn again(&mut self) -> Task<Msg> {
@@ -963,6 +1047,7 @@ impl AiChat {
     /// Asks `question`; the answer streams in on a thread. Nothing is sent before this.
     fn send(&mut self, question: &str) -> Task<Msg> {
         self.following = true; // a new question always follows
+        self.sheet_next = false;
         // a second question in the same chat pins it
         if let State::Ask { chat, .. } = &self.state
             && !chat.turns.is_empty()
@@ -1134,14 +1219,28 @@ fn shots(crop: &Crop) -> Option<(image::Handle, image::Handle)> {
     ))
 }
 
-/// The pictures `read` gives, fitted for the provider, off the UI thread.
-fn pictures(read: impl FnOnce() -> Result<Vec<Crop>, String> + Send + 'static) -> Task<Msg> {
+/// Writes `rows` as an `.xlsx` in the save folder and opens it in the system's app.
+fn open_sheet(rows: sheet::Rows) -> Task<Msg> {
     background(move |tx| {
-        let edge = ask::ai_edge(&config::current().ai.provider);
-        let fitted = read().and_then(|crops| crops.iter().map(|c| Picture::new(c, edge)).collect());
-        let _ = tx.unbounded_send(Msg::Pictures(fitted.map_err(|e| {
-            crate::log!("[opencircle] a picture was not read: {e}");
-        })));
+        let saved = crate::features::circle::save_file("xlsx", &sheet::xlsx(&rows));
+        let opened = saved.is_ok_and(|path| {
+            // (saved either way: an app that won't start is only logged)
+            if let Err(e) = crate::shared::platform::sys::open::open_file(&path) {
+                crate::log!("[opencircle] the sheet did not open: {e}");
+            }
+            true
+        });
+        let _ = tx.unbounded_send(Msg::SheetSaved(opened));
+    })
+}
+
+/// Puts `rows` on the clipboard as a table (on a thread); its note says so.
+fn copy_table(rows: sheet::Rows) -> Task<Msg> {
+    background(move |tx| {
+        let done = crate::features::circle::clipboard::table(sheet::html(&rows), sheet::tsv(&rows))
+            .map(|()| Said(S::chat_copied_dot))
+            .map_err(|_| Said(S::pill_copy_failed));
+        let _ = tx.unbounded_send(Msg::Acted(done));
     })
 }
 

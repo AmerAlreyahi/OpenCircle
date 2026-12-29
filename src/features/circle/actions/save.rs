@@ -102,6 +102,16 @@ fn write_into(folder: &Path, crop: &Crop, format: Format) -> Result<String, Stri
     Ok(fmt(S::pill_saved, &[&short_path(folder)]))
 }
 
+/// `bytes` as a new `OpenCircle-<date>_<time>.<ext>` in the save folder; where it went.
+pub fn file(ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let config = crate::shared::config::current();
+    let folder = start_folder(&config.general.save_folder).ok_or_else(|| NOT_SAVED.to_string())?;
+    write_new(&folder, &timestamp(), ext, bytes).map_err(|e| {
+        crate::log!("save failed: {e}");
+        NOT_SAVED.to_string()
+    })
+}
+
 /// Nothing for the first try, `-2`, `-3`, ... after: the one collision rule of every saved file
 /// (pictures and recordings).
 pub fn suffix(n: u32) -> String {
@@ -113,7 +123,7 @@ pub fn suffix(n: u32) -> String {
 
 /// Writes `OpenCircle-<stamp>.<ext>`, or `-2`, `-3`, ... if that name is taken:
 /// a second save in the same second never overwrites the first.
-fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Result<()> {
+fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
     write_new_with(folder, stamp, ext, |file| file.write_all(bytes))
 }
@@ -126,7 +136,7 @@ fn write_new_with(
     stamp: &str,
     ext: &str,
     put: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<()> {
+) -> std::io::Result<PathBuf> {
     static PARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let part = PARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = folder.join(format!(
@@ -148,10 +158,12 @@ fn write_new_with(
         {
             // the name is ours now (empty for an instant); the finished picture takes its place
             Ok(_) => {
-                return std::fs::rename(&tmp, &path).inspect_err(|_| {
-                    let _ = std::fs::remove_file(&path);
-                    let _ = std::fs::remove_file(&tmp);
-                });
+                return std::fs::rename(&tmp, &path)
+                    .inspect_err(|_| {
+                        let _ = std::fs::remove_file(&path);
+                        let _ = std::fs::remove_file(&tmp);
+                    })
+                    .map(|()| path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => {

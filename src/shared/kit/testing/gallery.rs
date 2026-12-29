@@ -433,6 +433,15 @@ fn chat_sheet() {
                 s(ar, "Drop to add 1 picture", "أفلت لإضافة صورة واحدة"),
             ))
         }),
+        row("table actions", Act::Rest, |ar| {
+            chat::table_box(
+                super::super::text::text(Role::ROW_TITLE, s(ar, "Desk lamp", "مصباح مكتب")),
+                vec![
+                    chat::accent_pill(Icon::Table, s(ar, "Open in Excel", "فتح في Excel"), ()),
+                    chat::plain_pill(s(ar, "Copy table", "نسخ الجدول"), ()),
+                ],
+            )
+        }),
         row("history", Act::Rest, history(false)),
         row("history lit", Act::Rest, history(true)),
     ];
