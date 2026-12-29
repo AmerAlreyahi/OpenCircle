@@ -63,6 +63,8 @@ pub(crate) struct Opening {
     pub(crate) alt: bool,
     /// Resizing or moving the selection.
     pub(crate) grab: Option<Grab>,
+    /// What a drawn box can settle on (`circle::app::smart_box`).
+    pub(crate) boxes: Option<Box<crate::features::circle::app::smart_box::Boxes>>,
     /// The zoomed / panned part of the frame on screen; a pan's start.
     pub(crate) view: overlay::View,
     pub(crate) pan: Option<(Point, overlay::View)>,
@@ -273,6 +275,7 @@ impl Default for Opening {
             adding: false,
             alt: false,
             grab: None,
+            boxes: None,
             view: overlay::View::new(1, 1, Size::new(1.0, 1.0)),
             pan: None,
             zoom: None,

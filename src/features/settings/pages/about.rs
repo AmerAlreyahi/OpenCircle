@@ -19,20 +19,20 @@ use crate::shared::kit::card::pill as pill_card;
 use crate::shared::kit::chip::{avatar_ring, pill};
 use crate::shared::kit::dir;
 use crate::shared::kit::divider::vertical;
-use crate::shared::kit::icon::{Icon, icon};
+use crate::shared::kit::icon::Icon;
 use crate::shared::kit::logo::logo;
 use crate::shared::kit::logo::try_decode;
+use crate::shared::kit::page_head::hero_link;
 use crate::shared::kit::text::{accent, sub, text};
-use crate::shared::kit::themes::c;
+use crate::shared::kit::tokens::Role;
 use crate::shared::kit::tokens::settings::{ABOUT_LOGO, ABOUT_TOP, ABOUT_W, CONTENT_PAD};
-use crate::shared::kit::tokens::{Role, size};
 
 pub const PROJECT: &str = "https://github.com/AmerAlreyahi/OpenCircle";
 pub const LICENSE: &str = "https://github.com/AmerAlreyahi/OpenCircle/blob/main/LICENSE.md";
 pub const NOTICE: &str = "https://github.com/AmerAlreyahi/OpenCircle/blob/main/docs/NOTICE.md";
 pub const PROFILE_URL: &str = "https://github.com/AmerAlreyahi";
 
-/// The links' gap, between two chips, a link's words and icon, and the creator card's parts.
+/// The links' gap, between two chips, and the creator card's parts.
 const LINK_GAP: f32 = 36.0;
 const BUTTON_GAP: f32 = 8.0;
 const DIVIDER_H: f32 = 36.0;
@@ -136,17 +136,6 @@ pub fn glow<'a>() -> Element<'a, Message> {
     crate::shared::kit::glow::glow(from, to)
 }
 
-/// A link in the look's accent, its icon in front of its words.
-fn link<'a>(glyph: Icon, name: &'a str, url: &str) -> Element<'a, Message> {
-    let words = dir_row![
-        icon(glyph, size::ICON_LINK).color(c().accent),
-        accent(Role::HERO_LINK, name)
-    ]
-    .spacing(BUTTON_GAP)
-    .align_y(Center);
-    button(words, Kind::Quiet, Some(Message::OpenLink(url.into())))
-}
-
 /// The hero: the logo, the name, the line under it and its chips, the links and the creator
 /// (design About v2, owner 2026-12-16).
 pub fn view(_: &State) -> Element<'_, Message> {
@@ -168,9 +157,13 @@ pub fn view(_: &State) -> Element<'_, Message> {
     ]
     .spacing(BUTTON_GAP);
     let links = dir_row![
-        link(Icon::Code, t!(ab_src), PROJECT),
-        link(Icon::FileText, t!(ab_lic), LICENSE),
-        link(Icon::Heart, t!(ab_cred), NOTICE),
+        hero_link(Icon::Code, t!(ab_src), Message::OpenLink(PROJECT.into())),
+        hero_link(
+            Icon::FileText,
+            t!(ab_lic),
+            Message::OpenLink(LICENSE.into())
+        ),
+        hero_link(Icon::Heart, t!(ab_cred), Message::OpenLink(NOTICE.into())),
     ]
     .spacing(LINK_GAP);
     let column = column![

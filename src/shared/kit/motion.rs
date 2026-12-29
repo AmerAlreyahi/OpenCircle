@@ -53,16 +53,6 @@ pub const PANEL_CLOSE: Duration = Duration::from_millis(180);
 /// is there at once: moving it whole took 20 to 30 ms a frame on a 3440x1440 screen).
 pub const PAGE_TURN: Duration = Duration::from_millis(180);
 pub const PAGE_RISE: f32 = 14.0;
-/// The sidebar widening and narrowing, Nyra's sidebar (never past its place) in our time.
-pub const SIDEBAR: Pace = Pace {
-    open: (Duration::from_millis(200), Curve::Ease),
-    close: (Duration::from_millis(160), Curve::Ease),
-};
-/// Search results opening out of the field and closing back into it.
-pub const UNFOLD: Pace = Pace {
-    open: (Duration::from_millis(160), Curve::Standard),
-    close: (Duration::from_millis(100), Curve::In),
-};
 /// A part of a page opening and closing (Settings' demo): what is under it slides down and up.
 pub const FOLD: Pace = Pace {
     open: (Duration::from_millis(220), Curve::Standard),
@@ -553,22 +543,6 @@ pub fn appear<'a, Message: 'a>(
         open: 1.0,
         live: true,
         appear: Some((key, long)),
-    })
-}
-
-/// `card` open by `open` (0..1) from the edge it hangs from: cut at that share of its height,
-/// so it comes out of its field and goes back into it. Not `live` = closing: no events.
-pub fn unfold<'a, Message: 'a>(
-    card: impl Into<Element<'a, Message>>,
-    open: f32,
-    live: bool,
-) -> Element<'a, Message> {
-    Element::new(Moved {
-        content: card.into(),
-        by: 0.0,
-        open: open.clamp(0.0, 1.0),
-        live,
-        appear: None,
     })
 }
 

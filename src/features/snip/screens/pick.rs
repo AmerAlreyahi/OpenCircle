@@ -718,6 +718,51 @@ impl Snip {
         )
     }
 
+    /// Something other than the screen is at `p`.
+    pub fn has_boxes_at(&self, p: Point) -> bool {
+        self.windows.iter().any(|w| w.rect.contains(p))
+    }
+
+    /// The target whose every edge is within `reach` of `area`'s, the nearest; one that shows
+    /// at the area's middle (nothing in front of it there).
+    pub fn near(&self, area: Rectangle, reach: f32) -> Option<Rectangle> {
+        let far = |r: &Rectangle| {
+            let (a, b) = (area.position(), area.position() + area.size().into());
+            let (c, d) = (r.position(), r.position() + r.size().into());
+            [a.x - c.x, a.y - c.y, b.x - d.x, b.y - d.y]
+                .into_iter()
+                .fold(0.0, |m: f32, e| m.max(e.abs()))
+        };
+        (self.chain(area.center()).iter().map(|t| t.rect))
+            .filter(|r| far(r) <= reach)
+            .min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// From `area` the next `bigger` (or smaller) target at `p`, by size; `drawn`, the user's own
+    /// box, is one of them.
+    pub fn next_box(
+        &self,
+        p: Point,
+        area: Rectangle,
+        drawn: Rectangle,
+        bigger: bool,
+    ) -> Option<Rectangle> {
+        let size = |r: &Rectangle| r.width * r.height;
+        let (least, now) = (overlay::MIN_SIDE, size(&area));
+        let mine = Some(drawn).filter(|d| d.contains(p));
+        let all = (self.chain(p).into_iter().map(|t| t.rect))
+            .chain(mine)
+            .filter(|r| r.width >= least && r.height >= least);
+        match bigger {
+            true => all
+                .filter(|r| size(r) > now)
+                .min_by(|a, b| size(a).total_cmp(&size(b))),
+            false => all
+                .filter(|r| size(r) < now)
+                .max_by(|a, b| size(a).total_cmp(&size(b))),
+        }
+    }
+
     /// Every window and control rectangle (starting monitor's logical px): what
     /// the picked area's edges snap to.
     pub fn edge_rects(&self) -> Vec<Rectangle> {

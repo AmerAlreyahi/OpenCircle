@@ -1,5 +1,5 @@
 //! `SettingRow`: a title (13 px / 500, `title`) and a description (11.5 px,
-//! `text_sub`) on the left, the control on the right, a hairline under it.
+//! `text_sub`) on the left, the control on the right; no line between rows (owner, 2026-12-28).
 //! Every row's control sits in one column (owner, 2026-10-28): the same left
 //! edge and width (`size::CONTROL_COLUMN`) on every page, centred on the
 //! row, which is at least `size::ROW_MIN` tall inside the same padding.
@@ -8,7 +8,6 @@ use iced::widget::text::IntoFragment;
 use iced::widget::{Id, Space, column, container};
 use iced::{Element, Fill, Padding};
 
-use super::divider::divider;
 use super::tokens::{Role, size, space};
 
 /// The id of the row `highlighting` marks (a search hit: the page scrolls to it).
@@ -19,8 +18,6 @@ const DESC_GAP: f32 = 2.0;
 /// Between the text and the control (`gap-x-4`), and its right pad (`pr-2`).
 const GAP: f32 = 16.0;
 const TEXT_PAD: f32 = 8.0;
-/// A block's gap between the text and its cards (`space-y-2`).
-const BLOCK_GAP: f32 = 8.0;
 /// The control column's container (the layout test finds every row's).
 pub const CONTROL: &str = "setting-row-control";
 /// A row's single button (`action`), for the harmony test.
@@ -40,8 +37,6 @@ thread_local! {
     static LAST_TITLE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     /// While `harvest` runs: every (title, description) built.
     static HARVEST: std::cell::RefCell<Option<Vec<(String, String)>>> = const { std::cell::RefCell::new(None) };
-    /// While `ruled_by_section` builds a section's rows: they draw no hairline of their own.
-    static SECTION_RULES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The row title `highlighting` marks.
     static HIGHLIGHT: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
@@ -61,15 +56,6 @@ pub fn highlighting<T>(title: Option<&str>, build: impl FnOnce() -> T) -> T {
     HIGHLIGHT.with(|h| *h.borrow_mut() = title.map(str::to_string));
     let built = build();
     HIGHLIGHT.with(|h| *h.borrow_mut() = None);
-    built
-}
-
-/// Runs `build` (a section's rows): every `row` and `block` in it draws no hairline, the section rules
-/// between them (Settings round 2: no rule after the last row).
-pub fn ruled_by_section<T>(build: impl FnOnce() -> T) -> T {
-    let before = SECTION_RULES.replace(true);
-    let built = build();
-    SECTION_RULES.set(before);
     built
 }
 
@@ -110,13 +96,6 @@ fn text_block<'a, Message: 'a>(
     block
 }
 
-fn ruled<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    marked: bool,
-) -> Element<'a, Message> {
-    ruled_with(content, marked, true)
-}
-
 fn highlight<'a, Message: 'a>(
     row: iced::widget::Container<'a, Message>,
 ) -> iced::widget::Container<'a, Message> {
@@ -141,25 +120,14 @@ pub fn found<'a, Message: 'a>(
     }
 }
 
-fn ruled_with<'a, Message: 'a>(
+fn padded<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
     marked: bool,
-    rule: bool,
 ) -> Element<'a, Message> {
-    let in_section = SECTION_RULES.get();
-    let rule = rule && !in_section;
-    let pad_y = if in_section {
-        super::tokens::settings::ROW_PAD_Y
-    } else {
-        space::ROW_Y
-    };
-    let row = container(content).padding([pad_y, 0.0]);
-    let row = match marked {
-        true => highlight(row.padding([pad_y, space::GAP])),
-        false => row,
-    };
-    match rule {
-        true => column![row, divider()].into(),
+    let y = super::tokens::settings::ROW_PAD_Y;
+    let row = container(content).padding([y, 0.0]);
+    match marked {
+        true => highlight(row.padding([y, space::GAP])).into(),
         false => row.into(),
     }
 }
@@ -170,24 +138,6 @@ pub fn row<'a, Message: 'a>(
     desc: impl IntoFragment<'a>,
     control: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    row_with(title, desc, control, true)
-}
-
-/// `row` without its hairline: for `card`, which rules between its rows only.
-pub fn plain<'a, Message: 'a>(
-    title: Element<'a, Message>,
-    desc: impl IntoFragment<'a>,
-    control: impl Into<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    row_with(title, desc, control, false)
-}
-
-fn row_with<'a, Message: 'a>(
-    title: Element<'a, Message>,
-    desc: impl IntoFragment<'a>,
-    control: impl Into<Element<'a, Message>>,
-    rule: bool,
-) -> Element<'a, Message> {
     let desc = desc.into_fragment();
     let marked = note(&desc);
     let text = container(text_block(title, desc))
@@ -197,7 +147,7 @@ fn row_with<'a, Message: 'a>(
     let control = container(control)
         .id(Id::new(CONTROL))
         .width(size::CONTROL_COLUMN);
-    ruled_with(
+    padded(
         // (the strut keeps a short row at the least height)
         crate::dir_row![
             Space::new().height(size::ROW_MIN),
@@ -207,7 +157,6 @@ fn row_with<'a, Message: 'a>(
         ]
         .align_y(iced::Center),
         marked,
-        rule,
     )
 }
 
@@ -275,14 +224,9 @@ pub fn block<'a, Message: 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let marked = note(desc);
-    let gap = if SECTION_RULES.get() {
-        super::tokens::settings::BLOCK_GAP
-    } else {
-        BLOCK_GAP
-    };
-    ruled(
+    padded(
         column![text_block(title, desc), content.into()]
-            .spacing(gap)
+            .spacing(super::tokens::settings::BLOCK_GAP)
             .align_x(super::dir::start()),
         marked,
     )

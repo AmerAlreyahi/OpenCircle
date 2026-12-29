@@ -121,6 +121,9 @@ impl App {
         let event = match event {
             overlay::Event::Zoom { at, notches } => {
                 if self.can_zoom() {
+                    if let Some(stepped) = self.step_box(at, notches) {
+                        return stepped;
+                    }
                     self.zoom_by(at, notches);
                 } else if let Purpose::Snip(snip) = &mut self.o.purpose {
                     snip.walk(notches); // control -> window -> screen, and back
@@ -404,8 +407,12 @@ impl App {
                 }
                 self.o.stroke = vec![p];
                 self.o.drawing = true;
+                let boxes = match self.o.purpose {
+                    Purpose::Search | Purpose::Quick(..) => self.look_for_boxes(p),
+                    _ => Task::none(),
+                };
                 // perhaps on text not read yet: its band now
-                return self.read_more();
+                return Task::batch([boxes, self.read_more()]);
             }
             overlay::Event::Move(p) if self.o.text_press.is_some() => return self.drag_text(p),
             overlay::Event::Move(p) if self.o.grab.is_some() => self.drag_grab(p),
@@ -475,7 +482,8 @@ impl App {
                         })
                         .map(|()| Message::Settled);
                     }
-                    (*sel, *kept) = overlay::snap(sel.area);
+                    let area = self.settled_box(sel.area, sel.kind);
+                    (*sel, *kept) = overlay::snap(area);
                 }
                 self.o.selection = settled.as_ref().map(|(sel, _)| *sel);
                 let drawn = match settled {

@@ -13,8 +13,9 @@ use crate::shared::kit::choice_card::{Choice, Mark, choice_cards};
 use crate::shared::kit::field::field;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::section::section;
-use crate::shared::kit::segmented::{boolean, boolean_with, segmented};
+use crate::shared::kit::segmented::{boolean, boolean_with};
 use crate::shared::kit::setting_row::{self, title};
+use crate::shared::kit::slider::sizes;
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, space};
 use crate::shared::kit::tooltip::{Why, hint, tip};
@@ -38,26 +39,14 @@ pub fn view(state: &State) -> Element<'_, Message> {
             t!(g_default_ai),
             t!(g_default_ai_d),
         ),
-        (
-            DefaultAction::Text,
-            Mark::Glyph(Icon::Text.glyph()),
-            t!(g_default_text),
-            t!(g_default_text_d),
-        ),
-        (
-            DefaultAction::Copy,
-            Mark::Glyph(Icon::Picture.glyph()),
-            t!(g_default_copy),
-            t!(g_default_copy_d),
-        ),
     ];
     let cards: Vec<_> = (actions.iter())
         .map(|&(_, mark, title, desc)| Choice { mark, title, desc })
         .collect();
-    let chosen = actions
-        .iter()
+    // (Copy text and Copy image are offered no more: whoever has one keeps it until they pick)
+    let chosen = (actions.iter())
         .position(|a| a.0 == general.default_action)
-        .unwrap_or(0);
+        .unwrap_or(usize::MAX);
     let default = setting_row::block(
         title(t!(g_default)),
         t!(g_default_desc),
@@ -66,19 +55,13 @@ pub fn view(state: &State) -> Element<'_, Message> {
         }),
     );
     let basics = section(Some(t!(gp_basics)), None, || {
-        let mut rows = vec![
-            language_row(state),
-            widget_size_row(state),
-            default,
-            start_row(state),
-            welcome_row(),
-        ];
-        // A-01: Wayland has no button (an app can't place a window there)
-        if !state.wayland {
-            rows.insert(2, touch_button_row(state));
-            rows.insert(3, touch_size_row(state));
-        }
-        rows
+        vec![language_row(state), start_row(state), default]
+    });
+    // A-01: Wayland has no button (an app can't place a window there)
+    let quick = (!state.wayland).then(|| {
+        section(Some(t!(l_touch)), None, || {
+            vec![touch_button_row(state), touch_size_row(state)]
+        })
     });
     let updates = section(Some(t!(us_updates)), None, || {
         // the Store copy has no switch: the Store updates it
@@ -88,12 +71,15 @@ pub fn view(state: &State) -> Element<'_, Message> {
         }
         rows
     });
-    column![basics, tips_card(state), updates]
+    column![basics]
+        .push(quick)
+        .push(updates)
+        .push(tips_card(state))
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
         .into()
 }
 
-/// Tips (R-17, design B3): "Show tips" and the "What can I do?" Open row, after Basics.
+/// Tips (R-17): "Show tips", and the welcome tour again.
 fn tips_card(state: &State) -> Element<'_, Message> {
     section(Some(t!(gp_tips)), None, || {
         vec![
@@ -102,11 +88,7 @@ fn tips_card(state: &State) -> Element<'_, Message> {
                 t!(g_tips_show_d),
                 switch(t!(g_tips_show), state.draft.tips.show, Message::ShowTips),
             ),
-            setting_row::row(
-                title(t!(wc_title)),
-                t!(g_tips_what_d),
-                setting_row::action(t!(g_tips_open), Kind::Elevated, Some(Message::OpenWhatCard)),
-            ),
+            welcome_row(),
         ]
     })
 }
@@ -162,50 +144,67 @@ fn language_row(state: &State) -> Element<'_, Message> {
 fn touch_button_row(state: &State) -> Element<'_, Message> {
     let on = state.draft.general.touch_button == TouchButton::On;
     setting_row::row(
-        title(t!(l_touch)),
+        title(t!(l_touch_show)),
         t!(l_touch_d),
-        boolean(t!(l_touch), off_on(), on, Message::TouchButton),
+        boolean(t!(l_touch_show), off_on(), on, Message::TouchButton),
     )
 }
 
-/// A-02: the touch button's size, S / M / L / XL or Auto (by the screen it is on).
-pub(in crate::features::settings) fn touch_size_row(state: &State) -> Element<'_, Message> {
+/// The four sizes, smallest first, and their names (Latin letters in every language).
+const SIZES: [crate::shared::config::WidgetSize; 4] = {
     use crate::shared::config::WidgetSize::{L, M, S, Xl};
+    [S, M, L, Xl]
+};
+
+fn size_names() -> &'static [&'static str] {
+    thread_local!(static NAMES: std::cell::OnceCell<&'static [&'static str]> = const { std::cell::OnceCell::new() });
+    // (the same words in every language: read once)
+    NAMES.with(|n| {
+        *n.get_or_init(|| {
+            Box::leak(Box::new([
+                t!(g_size_s),
+                t!(g_size_m),
+                t!(g_size_l),
+                t!(g_size_xl),
+            ]))
+        })
+    })
+}
+
+fn size_at(size: crate::shared::config::WidgetSize) -> usize {
+    SIZES.iter().position(|s| *s == size).unwrap_or(1)
+}
+
+/// A-02: the Quick button's size, S to XL or Auto (by the screen it is on).
+pub(in crate::features::settings) fn touch_size_row(state: &State) -> Element<'_, Message> {
     let now = state.draft.general.touch_button_size;
+    let at = size_at(now.unwrap_or_default());
+    // Auto pressed again keeps the size it stands on
+    let auto = match now {
+        None => Message::TouchButtonSize(Some(SIZES[at])),
+        Some(_) => Message::TouchButtonSize(None),
+    };
     setting_row::row(
         title(t!(l_touch_size)),
         t!(l_touch_size_d),
-        segmented(
-            &[
-                (Some(S), t!(g_size_s)),
-                (Some(M), t!(g_size_m)),
-                (Some(L), t!(g_size_l)),
-                (Some(Xl), t!(g_size_xl)),
-                (None, t!(t_auto)),
-            ],
-            now,
-            Message::TouchButtonSize,
+        sizes(
+            size_names(),
+            at,
+            Some((t!(t_auto), now.is_none(), auto)),
+            |i| Message::TouchButtonSize(Some(SIZES[i.min(3)])),
         ),
     )
 }
 
-/// Widget size (W-02): S / M / L / XL for every floating widget; the labels stay Latin in Arabic.
+/// Widget size (W-02): S to XL for every floating widget (Appearance).
 pub(in crate::features::settings) fn widget_size_row(state: &State) -> Element<'_, Message> {
-    use crate::shared::config::WidgetSize::{L, M, S, Xl};
-    let now = state.draft.general.widget_size;
+    let at = size_at(state.draft.general.widget_size);
     setting_row::row(
         title(t!(g_widget_size)),
         t!(g_widget_size_d),
-        segmented(
-            &[
-                (S, t!(g_size_s)),
-                (M, t!(g_size_m)),
-                (L, t!(g_size_l)),
-                (Xl, t!(g_size_xl)),
-            ],
-            now,
-            Message::WidgetSize,
-        ),
+        sizes(size_names(), at, None, |i| {
+            Message::WidgetSize(SIZES[i.min(3)])
+        }),
     )
 }
 

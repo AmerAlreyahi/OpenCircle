@@ -72,7 +72,7 @@ fn tabs(state: &State) -> Element<'_, Message> {
         },
     ];
     let at = CaptureTab::ALL.iter().position(|t| *t == state.capture_tab);
-    choice_tabs(&cards, at.unwrap_or(0), |i| {
+    choice_tabs(&cards, at.unwrap_or(0), super::names_only(state, 4), |i| {
         Message::CaptureTab(CaptureTab::ALL[i])
     })
 }

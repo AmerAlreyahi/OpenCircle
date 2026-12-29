@@ -1656,6 +1656,7 @@ fn appearance_values_fall_back_one_by_one_and_round_trip() {
             hidden_previews: vec!["look".into(), "ai".into()],
             button_groups: ButtonGroups::OnePiece,
             glass_solid: 80,
+            sidebar_names: true,
         },
         ..Config::default()
     };

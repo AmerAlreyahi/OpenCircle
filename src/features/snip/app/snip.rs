@@ -48,6 +48,18 @@ impl App {
         if let pick::Msg::Mode(mode) = msg {
             return self.on_pick_mode(mode);
         }
+        // Circle to Search asked for them (`smart_box`)
+        let msg = match msg {
+            pick::Msg::Controls(opening, controls)
+                if !matches!(self.o.purpose, Purpose::Snip(_)) =>
+            {
+                if opening == self.opening {
+                    self.boxes_found(controls);
+                }
+                return Task::none();
+            }
+            msg => msg,
+        };
         match msg {
             pick::Msg::Close => return self.cancel_snip(),
             pick::Msg::Record => return self.on_pick_record(),
@@ -381,13 +393,18 @@ impl App {
             let _ = tx.unbounded_send(crate::shared::history::recent::load());
         })
         .map(|recent| Message::Snip(pick::Msg::Recent(recent)));
-        let opening = self.opening;
         let recent = Task::batch([recent, self.snip_hint_timer()]);
         if !cfg!(windows) {
             return recent;
         }
-        // Ends when the snip (the sender) is gone and every read is in.
-        let controls = background(move |tx| {
+        Task::batch([recent, self.read_controls(read)])
+    }
+
+    /// The controls of each window asked for on `read` (Windows), as they are read; ends when
+    /// the asker is gone and every read is in.
+    pub(crate) fn read_controls(&self, read: std::sync::mpsc::Receiver<isize>) -> Task<Message> {
+        let opening = self.opening;
+        background(move |tx| {
             // A thread per window: a slow one (a huge page) holds up no other.
             // ponytail: a hung app's thread lives until UIA's timeout (uia.rs).
             for window in read {
@@ -400,8 +417,7 @@ impl App {
                 });
             }
         })
-        .map(move |rects| Message::Snip(pick::Msg::Controls(opening, rects)));
-        Task::batch([recent, controls])
+        .map(move |rects| Message::Snip(pick::Msg::Controls(opening, rects)))
     }
 
     /// A snip is taken: the selection on the frozen frame (`given: None`), or a

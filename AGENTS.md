@@ -1317,7 +1317,8 @@ production systems.
 - Snip bar (owner, 2026-12-28; SUPERSEDES "a group shows its last-used tool"): each group's button keeps one icon, readable at real size (22 px); the bar's layout and
   button size do not change, and names stay in the hover tooltip only; the tools are in the
   row under the bar, a press takes the group's last tool at once, and the corner mark (more inside) stays on every group of more than one tool.
-- Long capture (owner, 2026-12-28): an auto-scroll button joins scrolling by hand (SUPERSEDES "the user scrolls BY HAND" only); the height limit goes to about 100,000 px.
+- Long capture (owner, 2026-12-29, "It should remain manual"): the user scrolls BY HAND, always; no auto-scroll, not even as an optional button (WITHDRAWS the
+  auto-scroll noted on 2026-12-28). The height limit goes to about 100,000 px (owner, 2026-12-28).
 
 ## Domain quirks
 

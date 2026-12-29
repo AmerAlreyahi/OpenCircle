@@ -143,7 +143,11 @@ fn song(c: &Config) -> &str {
 /// The previews on `page` (a Labs one only while its switch is on).
 pub fn on(state: &State, page: Section) -> impl Iterator<Item = &'static Hero> {
     let labs = state.draft.labs;
-    (HEROES.iter()).filter(move |h| h.page == page && h.lab.is_none_or(|f| labs.has(f)))
+    // Help shows the clip of the task that is chosen there
+    let task = (page == Section::Help).then(|| super::pages::help::chosen(state).hero);
+    (HEROES.iter())
+        .filter(move |h| (task == Some(h.key)) || h.page == page)
+        .filter(move |h| h.lab.is_none_or(|f| labs.has(f)))
 }
 
 /// Folded: not opened with "Play preview" this session (C7: the default for every preview).
@@ -176,13 +180,18 @@ pub fn clips(
         .filter(|(_, c)| !c.is_empty())
 }
 
+/// The previews that stand over the open page (Help shows its own beside the steps).
+fn heads(state: &State) -> impl Iterator<Item = &'static Hero> {
+    on(state, state.section).filter(|_| state.section != Section::Help)
+}
+
 /// The calm line under a stage whose download failed.
 pub const FAILED: S = S::c_preview_failed;
 
 /// Settings round 2 (A3+): the page's "See how it works" link: the first preview with a clip, its
 /// name and whether it is open now. `None`: the page has no clip (no link).
 pub fn opener(state: &State) -> Option<(&'static str, bool)> {
-    on(state, state.section)
+    heads(state)
         .find(|h| {
             state.players.iter().any(|(k, _)| *k == h.key) || !chosen(h, &state.draft).is_empty()
         })
@@ -193,7 +202,7 @@ pub fn opener(state: &State) -> Option<(&'static str, bool)> {
 /// its own column and keeps its "Play preview" row; otherwise a folded preview is only the head's
 /// "See how it works" link (A3+), the stage drops in under the head once opened.
 pub fn view(state: &State, beside: bool) -> Option<Element<'_, Message>> {
-    let heroes: Vec<_> = on(state, state.section)
+    let heroes: Vec<_> = heads(state)
         .filter(|h| {
             beside
                 || !hidden(state, h)

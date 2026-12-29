@@ -26,7 +26,6 @@ pub enum WidgetKind {
     /// The toast pill, "Saved to", "Copied", the Exported card.
     Toast,
     Failure,
-    WhatCard,
     UpdateCard,
     UpdatePill,
     TrayMenu,
@@ -142,16 +141,6 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             esc: Esc::Close,
             // a transient message nobody snips: never in Snip's frozen picture either (U-D)
             capture: Capture::OutUnpicked,
-            sized: true,
-            ..B::BASE
-        },
-    ),
-    (
-        WidgetKind::WhatCard,
-        B {
-            open_at: OpenAt::Centre,
-            esc: Esc::Close,
-            capture: Capture::In,
             sized: true,
             ..B::BASE
         },
@@ -304,7 +293,6 @@ mod tests {
             Pin,
             Toast,
             Failure,
-            WhatCard,
             UpdateCard,
             UpdatePill,
             TrayMenu,
@@ -315,8 +303,8 @@ mod tests {
         ] {
             match k {
                 RecordBar | ResultWidget | TrimPlayer | ZoneOutline | AreaBorder | StepsStrip
-                | Pin | Toast | Failure | WhatCard | UpdateCard | UpdatePill | TrayMenu
-                | AiChat | LiveController | TouchButton | TouchBin => v.push(k),
+                | Pin | Toast | Failure | UpdateCard | UpdatePill | TrayMenu | AiChat
+                | LiveController | TouchButton | TouchBin => v.push(k),
             }
         }
         v
@@ -339,7 +327,7 @@ mod tests {
         for k in [Pin, TrayMenu, AiChat, LiveController, RecordBar, AreaBorder] {
             assert_eq!(behaviours(k).capture, Capture::Out, "{k:?}");
         }
-        for k in [WhatCard, UpdateCard, UpdatePill, ResultWidget, TrimPlayer] {
+        for k in [UpdateCard, UpdatePill, ResultWidget, TrimPlayer] {
             assert_eq!(behaviours(k).capture, Capture::In, "{k:?}");
         }
         for k in [
@@ -372,7 +360,7 @@ mod tests {
             assert_eq!(behaviours(k).keys, Keys::Never, "{k:?}");
         }
         for k in [
-            TrimPlayer, StepsStrip, Pin, Failure, WhatCard, UpdateCard, TrayMenu, AiChat,
+            TrimPlayer, StepsStrip, Pin, Failure, UpdateCard, TrayMenu, AiChat,
         ] {
             assert_eq!(behaviours(k).keys, Keys::OnClick, "{k:?}");
         }
@@ -383,7 +371,7 @@ mod tests {
     #[test]
     fn k5_2_esc_per_kind_is_todays() {
         use WidgetKind::*;
-        for k in [Pin, Failure, WhatCard, TrayMenu] {
+        for k in [Pin, Failure, TrayMenu] {
             assert_eq!(behaviours(k).esc, Esc::Close, "{k:?}");
         }
         assert_eq!(behaviours(TrimPlayer).esc, Esc::Ask);

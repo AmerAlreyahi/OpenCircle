@@ -14,7 +14,7 @@ use crate::features::song;
 use crate::features::translate::lang::{self, LANGUAGES};
 use crate::shared::config::{
     self, BarStyle, ColourSet, Config, DefaultAction, EdgeMode, EdgeStyle, Engine, Format,
-    LookTheme, Provider, Rgb, SelectStyle, SnipAfter, SongSource, Target, TextReader, Theme,
+    LookTheme, Provider, Rgb, SnipAfter, SongSource, Target, TextReader, Theme,
 };
 use crate::shared::kit::header::Caption;
 use crate::shared::kit::motion;
@@ -358,10 +358,7 @@ fn opens_at_a_size_that_fits_the_sidebar_and_the_content() {
         window_limits(work(3440.0, 1440.0, 1.0)).0,
         Size::new(WINDOW_SIZE.width, WINDOW_SIZE.height.max(FIT_HEIGHT))
     );
-    // The header and every sidebar page are what FIT_HEIGHT counts. The list
-    // (Studio, Labs on) is two pages past what the design's 560
-    // holds: the window opens that much taller (two nav items), never a scrolling
-    // sidebar or tighter spacing (the design's).
+    // The title bar and every sidebar page, its groups named, are what FIT_HEIGHT counts.
     const {
         assert!(
             FIT_HEIGHT > 400.0
@@ -379,7 +376,8 @@ fn hidden_features_have_no_settings_page_row_or_shortcut() {
     let (mut s, _) = state(None);
     let side = sidebar(&s);
     assert!(!side.contains(&"Song search"), "{side:?}");
-    assert!(side.contains(&"Labs") && side.contains(&"Capture"));
+    assert!(!side.contains(&"Labs") && !side.contains(&"Extensions"));
+    assert!(side.contains(&"Capture"));
     // No song shortcut field, no search-history row (Snip's are there: out of Labs).
     let shortcuts = page(&mut s, Section::Shortcuts);
     assert!(
@@ -484,7 +482,7 @@ fn a_labs_switch_saves_and_applies_at_once_and_brings_its_rows_back() {
     // Off again: gone again, and the page it was on is left.
     update(&mut s, Message::Section(Section::Song));
     update(&mut s, Message::Labs(Feature::Song, false));
-    assert_eq!(s.section, Section::Labs);
+    assert_eq!(s.section, Section::General);
     assert!(!sidebar(&s).contains(&"Song search"));
     let _ = std::fs::remove_file(&path);
 }
@@ -766,7 +764,7 @@ fn each_provider_shows_only_its_own_key() {
     assert!(
         shot::texts(view(&s))
             .iter()
-            .any(|t| t == "key saved on this PC")
+            .any(|t| t == "Connected. The key is saved on this PC")
     );
     assert!(!saved(&s), "OpenRouter never shows the key field");
     for other in ["Google Gemini", "OpenAI", "Custom server", "Anthropic"] {
@@ -937,10 +935,7 @@ fn old_configs_show_as_the_same_provider_and_save_unchanged() {
         );
         update(&mut s, Message::Section(Section::Ai));
         let texts = shot::texts(view(&s));
-        assert!(
-            texts.iter().any(|t| t == "Your own provider and key"),
-            "{texts:?}"
-        );
+        assert!(texts.iter().any(|t| t == "Your own key"), "{texts:?}");
         // a change elsewhere saves; [ai] is written as it was
         update(&mut s, Message::DefaultAction(DefaultAction::Copy));
         assert!(
@@ -981,7 +976,7 @@ fn the_browser_provider_needs_no_key_model_or_server() {
     update(&mut s, Message::Section(Section::Ai));
     assert_eq!(s.draft.ai.provider, Provider::Browser, "the default");
     let texts = shot::texts(view(&s));
-    assert!(texts.iter().any(|t| t == "Answers from"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Google AI Mode, no setup"));
     for hidden in ["API key", "Model", "Server URL", "Provider"] {
         assert!(!texts.iter().any(|t| t == hidden), "{hidden}: {texts:?}");
     }
@@ -1212,13 +1207,14 @@ fn connect_openrouter_saves_the_key_it_gets() {
     assert_eq!(*s.key.status(), KeyStatus::Saved);
     // Connected card + Model row now visible; key never shown
     let texts = shot::texts(view(&s));
-    assert!(texts.iter().any(|t| t == "Connected"), "{texts:?}");
     assert!(
-        texts.iter().any(|t| t == "key saved on this PC"),
+        texts
+            .iter()
+            .any(|t| t == "Connected. The key is saved on this PC"),
         "{texts:?}"
     );
     assert!(texts.iter().any(|t| t == "Test"), "{texts:?}");
-    assert!(texts.iter().any(|t| t == "Disconnect"), "{texts:?}");
+    assert!(texts.iter().any(|t| t == "Sign out"), "{texts:?}");
     assert!(
         texts.iter().any(|t| t == "Model"),
         "model visible when connected: {texts:?}"
@@ -1340,9 +1336,9 @@ fn no_visible_tooltip_repeats_its_control() {
     // Text that says what it is shows no tooltip: Settings has none by default.
     update(&mut s, Message::Section(Section::General));
     let _ = view(&s);
-    // (the title bar's search names its key: the one tooltip Settings shows by default)
+    // (the title bar's two icons have no words of their own)
     assert!(
-        shown().iter().all(|t| t == "Search settings · Ctrl+K"),
+        (shown().iter()).all(|t| ["Notifications", "Report a problem"].contains(&t.as_str())),
         "{:?}",
         shown()
     );
@@ -1877,14 +1873,12 @@ fn look_and_behaviour_edits_the_selection_and_the_custom_look() {
     let path = tmp("look");
     let (mut s, _) = state(Some(path.clone()));
     let behaviour = page(&mut s, Section::Look);
-    for want in ["Snap to box", "Open Appearance →"] {
-        assert!(behaviour.iter().any(|t| t == want), "{want}: {behaviour:?}");
-    }
     assert!(
-        !behaviour.iter().any(|t| t == "Spectrum"),
-        "the looks are in Appearance"
+        !behaviour.iter().any(|t| t == "Snap to box"),
+        "no Selection section (owner, 2026-12-28): {behaviour:?}"
     );
     update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Border));
     let texts = shot::texts(view(&s));
     for want in [
         "Active look screen borders",
@@ -1907,7 +1901,6 @@ fn look_and_behaviour_edits_the_selection_and_the_custom_look() {
         !texts.iter().any(|t| t == "Edge style"),
         "a preset has no custom rows"
     );
-    update(&mut s, Message::SelectStyle(SelectStyle::Shape));
     // Custom starts as the look in use (Neon here), then changes on its own
     update(&mut s, Message::Look(LookTheme::Neon));
     update(&mut s, Message::Look(LookTheme::Custom));
@@ -2167,8 +2160,6 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
             "Capture",
             "Shortcuts",
             "Privacy & data",
-            "Extensions",
-            "Labs",
             "About"
         ]
     );
@@ -2177,7 +2168,7 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
     update(&mut s, Message::Section(Section::Song));
     update(&mut s, Message::Labs(Feature::Song, false));
     assert!(!sidebar(&s).contains(&"Song search"));
-    assert_eq!(s.section, Section::Labs, "back to Labs");
+    assert_eq!(s.section, Section::General, "Labs has no row to go back to");
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
@@ -2215,75 +2206,6 @@ fn m01_a_new_page_rises_into_place() {
     motion::set_reduced(true);
     super::update(&mut s, Message::Section(Section::Labs));
     assert_eq!(s.page_rise(), 0.0);
-    motion::set_reduced(false);
-}
-
-/// M-01: the sidebar narrows from where it is, turns back half-way without a jump, stops the
-/// clock at rest and jumps with reduced motion.
-#[test]
-fn m01_the_sidebar_moves_between_its_widths() {
-    use crate::shared::kit::motion::Shown;
-    motion::set_reduced(false);
-    let (mut s, _) = state(None);
-    let ago = |ms| Instant::now() - Duration::from_millis(ms);
-    super::update(&mut s, Message::ToggleNav);
-    assert!(s.nav_collapsed && s.nav_open() > 0.8, "{}", s.nav_open());
-    assert_eq!(s.clock(), super::state::Clock::Frames);
-    s.nav = Some(Shown::closing(motion::SIDEBAR, ago(40)));
-    let mid = s.nav_open();
-    assert!(mid > 0.0 && mid < 1.0, "{mid}");
-    super::update(&mut s, Message::ToggleNav);
-    let turned = s.nav_open();
-    // (from where it was, not from either end)
-    assert!(
-        turned >= mid - 0.02 && turned < 1.0,
-        "no jump: {mid} {turned}"
-    );
-    s.nav = Some(Shown::opening(motion::SIDEBAR, ago(200)));
-    super::update(&mut s, Message::Tick);
-    assert!(s.nav.is_none() && s.nav_open() == 1.0);
-    assert_eq!(s.clock(), super::state::Clock::None);
-    motion::set_reduced(true);
-    super::update(&mut s, Message::ToggleNav);
-    assert!(s.nav.is_none() && s.nav_open() == 0.0);
-    motion::set_reduced(false);
-}
-
-/// M-01: the search results unfold out of the field and fold back into it; the closing card
-/// is gone after 100 ms and takes no click before.
-#[test]
-fn m01_the_search_card_unfolds_and_folds_back() {
-    use crate::shared::kit::motion::Shown;
-    motion::set_reduced(false);
-    let (mut s, _) = state(None);
-    let ago = |ms| Instant::now() - Duration::from_millis(ms);
-    super::update(&mut s, Message::SearchOpen);
-    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) < 0.5));
-    assert_eq!(s.clock(), super::state::Clock::Frames);
-    s.unfold = Some(Shown::opening(motion::UNFOLD, ago(160)));
-    super::update(&mut s, Message::Tick);
-    assert!(s.unfold.is_none() && s.search.is_some());
-    assert_eq!(s.clock(), super::state::Clock::None);
-    // closed at once for input; the card folds back
-    super::update(&mut s, Message::SearchClose);
-    assert!(s.search.is_none() && s.folding.is_some());
-    assert!(s.unfold.is_some_and(|u| u.at(Instant::now()) > 0.8));
-    // opened again on the way: from where it is
-    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(50)));
-    let mid = s.unfold.unwrap().at(Instant::now());
-    super::update(&mut s, Message::SearchOpen);
-    let back = s.unfold.unwrap().at(Instant::now());
-    // (a fresh opening would start from 0)
-    assert!(s.folding.is_none() && back >= mid - 0.01, "{mid} {back}");
-    super::update(&mut s, Message::SearchClose);
-    s.unfold = Some(Shown::closing(motion::UNFOLD, ago(100)));
-    super::update(&mut s, Message::Tick);
-    assert!(s.unfold.is_none() && s.folding.is_none());
-    assert_eq!(s.clock(), super::state::Clock::None);
-    motion::set_reduced(true);
-    super::update(&mut s, Message::SearchOpen);
-    super::update(&mut s, Message::SearchClose);
-    assert!(s.unfold.is_none() && s.folding.is_none());
     motion::set_reduced(false);
 }
 
@@ -2344,6 +2266,7 @@ fn every_rows_control_shares_one_column(language: &'static str) {
     let shown: Vec<_> = pages::visible(&s.draft.labs).collect();
     for page in shown {
         update(&mut s, Message::Section(page.id));
+        update(&mut s, Message::LookTab(LookTab::Widgets));
         let found = shot::containers(view(&s), WINDOW_SIZE, CONTROL);
         // (Privacy is a list; About has cards and links, no setting rows)
         if !matches!(
@@ -2666,6 +2589,7 @@ fn look_cards_write_the_stored_look_names() {
     let (mut s, _) = state(None);
     s.draft.look.theme = LookTheme::Calm;
     update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Border));
     let texts = shot::texts(view(&s));
     assert_eq!(looks::LOOKS[0].id, "sapphire_glow", "the first card");
     for l in looks::LOOKS {
@@ -3606,6 +3530,7 @@ fn no_text_is_drawn_past_its_box_on_any_page() {
         for section in shown {
             update(&mut s, Message::Section(section));
             for width in [MIN_WIDTH, WINDOW_SIZE.width, 1400.0] {
+                s.win_w = width;
                 let size = Size::new(width, 3000.0);
                 let found = shot::unreadable(|| view(&s), size);
                 if std::env::var_os("OPENCIRCLE_RENDER_DIR").is_some() {
@@ -3636,6 +3561,8 @@ fn every_settings_text_has_the_uis_base_direction() {
         (t.contains("Google") && t.contains("affiliat"))
             // Latin names shown alone: the sidebar footer's version and OS, a service's name
             || [concat!("v", env!("CARGO_PKG_VERSION")), "Linux", "Windows", "AudD"].contains(&t)
+            // the title bar's name, and the size letters
+            || ["OpenCircle", "S", "M", "L", "XL"].contains(&t)
     };
     let mut off = Vec::new();
     for language in ["en", "ar"] {
@@ -3673,7 +3600,7 @@ fn privacy_cells_in_arabic_start_at_the_columns_right_edge() {
             .map(|(b, _)| b.x + b.width)
             .collect()
     };
-    let (latin, arabic) = (rights(S::p_r7c), rights(S::p_here));
+    let (latin, arabic) = (rights(S::pv_s6c), rights(S::pv_s4c));
     app_language::set(Lang::En);
     assert!(!latin.is_empty() && !arabic.is_empty());
     for edge in latin.iter().chain(&arabic) {
@@ -3964,7 +3891,7 @@ fn about_draws_no_text_past_its_box_at_any_width() {
 /// Every page's sidebar has the quiet "Report a problem" link over the
 /// version line; it opens the Report a problem dialog (in Arabic too).
 #[test]
-fn the_sidebar_footer_reports_a_problem_from_every_page() {
+fn the_title_bar_reports_a_problem_from_every_page() {
     use crate::shared::app_language::{self, Choice, Lang};
     for (language, word) in [("en", "Report a problem"), ("ar", "\u{200F}الإبلاغ عن مشكلة")]
     {
@@ -3973,41 +3900,21 @@ fn the_sidebar_footer_reports_a_problem_from_every_page() {
         update(&mut s, Message::AppLanguage(Choice(language)));
         let shown: Vec<_> = pages::visible(&s.draft.labs).map(|p| p.id).collect();
         for section in shown {
-            let texts = page(&mut s, section);
-            let n = texts.iter().filter(|t| *t == word).count();
-            assert_eq!(n, 1, "{language} {section:?}: {texts:?}");
+            update(&mut s, Message::Section(section));
+            let at = iced::Point::new(WINDOW_SIZE.width - 168.0, 24.0);
+            let sent = shot::click(view(&s), WINDOW_SIZE, at);
+            assert!(
+                matches!(sent.as_slice(), [Message::ReportOpen]),
+                "{language} {section:?}: {sent:?}"
+            );
         }
         update(&mut s, Message::Section(Section::General));
         update(&mut s, Message::ReportOpen);
         assert!(s.reporting && s.section == Section::General);
         let open = shot::texts(view(&s));
-        assert_eq!(open.iter().filter(|t| *t == word).count(), 2, "{open:?}");
+        assert_eq!(open.iter().filter(|t| *t == word).count(), 1, "{open:?}");
     }
     app_language::set(Lang::En);
-}
-
-/// The sidebar footer with its link, on another page, in both languages.
-#[test]
-fn the_sidebar_footer_link_matches_its_golden_images() {
-    use crate::shared::app_language::{self, Choice, Lang};
-    use crate::shared::kit::testing::golden;
-    use crate::shared::kit::themes::{self, DAYLIGHT, SAPPHIRE};
-    let mut failed = Vec::new();
-    for language in ["en", "ar"] {
-        for theme in [&SAPPHIRE, &DAYLIGHT] {
-            let (mut s, _) = state(None);
-            update(&mut s, Message::AppLanguage(Choice(language)));
-            update(&mut s, Message::Section(Section::Privacy));
-            themes::set(theme);
-            let file = format!("settings-sidebar-footer-{language}-{}", theme.id);
-            failed.extend(golden::check("screens", &file, WINDOW_SIZE, &[1.0], || {
-                view(&s)
-            }));
-        }
-    }
-    themes::set(&SAPPHIRE);
-    app_language::set(Lang::En);
-    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// Keyboard navigation (v0.1.8, `kit::focus`): Tab walks the sidebar top to
@@ -4028,18 +3935,16 @@ fn tab_walks_the_sidebar_then_the_page_in_both_directions() {
         let rtl = app_language::rtl();
         assert_eq!(rtl, language == "ar");
         let shown: Vec<_> = pages::visible(&s.draft.labs).map(|p| p.id).collect();
-        // (F13: the header's search field is the first stop)
-        let tabs = vec![key(Named::Tab); shown.len() + 7];
+        // (the title bar's bell and Report a problem are the first stops)
+        let tabs = vec![key(Named::Tab); shown.len() + 9];
         let (_, at) = shot::focus_walk(|| view(&s), WINDOW_SIZE, &tabs);
         let mut at: Vec<_> = at
             .into_iter()
             .map(|r| r.expect("Tab always focuses"))
             .collect();
-        let search = at.remove(0);
-        assert!(
-            search.y < 40.0,
-            "{language}: the search field, in the header"
-        );
+        for r in at.drain(..2) {
+            assert!(r.y < 48.0, "{language}: in the title bar: {r:?}");
+        }
         let side = |r: &iced::Rectangle| match rtl {
             false => r.x + r.width <= SIDEBAR + 1.0,
             true => r.x >= WINDOW_SIZE.width - SIDEBAR - 1.0,
@@ -4058,12 +3963,8 @@ fn tab_walks_the_sidebar_then_the_page_in_both_directions() {
             "{language}: the page top to bottom {page:#?}"
         );
         // Enter on the second item opens its page
-        let events = [
-            key(Named::Tab),
-            key(Named::Tab),
-            key(Named::Tab),
-            key(Named::Enter),
-        ];
+        let mut events = vec![key(Named::Tab); 4];
+        events.push(key(Named::Enter));
         let (sent, _) = shot::focus_walk(|| view(&s), WINDOW_SIZE, &events);
         assert!(
             matches!(sent.as_slice(), [Message::Section(p)] if *p == shown[1]),
@@ -4508,15 +4409,8 @@ fn chat_zoom_and_web_search_have_their_settings() {
     assert!(texts.iter().any(|t| t == "Chat text size"), "{texts:?}");
     update(&mut s, Message::ChatZoom(super::state::ChatZoom(125)));
     assert_eq!(s.draft().ai.chat_zoom, 125);
-    update(&mut s, Message::Section(Section::Privacy));
-    assert!(
-        !shot::texts(view(&s))
-            .iter()
-            .any(|t| t == "Ask AI web search")
-    );
     update(&mut s, Message::WebSearch(true));
-    let texts = shot::texts(view(&s));
-    assert!(texts.iter().any(|t| t == "Ask AI web search"), "{texts:?}");
+    assert_eq!(s.draft().ai.web_search, Some(true));
 }
 
 /// Settings > Studio in Arabic (mirrored; English is in the every-page goldens), tall, so
@@ -4595,13 +4489,12 @@ fn r17_general_has_the_tips_card() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::General));
     let words = crate::shared::kit::testing::shot::texts(view(&s));
-    for want in ["TIPS", "Show tips", "What can I do?", "Open"] {
+    for want in ["TIPS", "Show tips", "Welcome tour"] {
         assert!(words.iter().any(|t| t == want), "{want}: {words:?}");
     }
     assert!(s.draft.tips.show);
     update(&mut s, Message::ShowTips(false));
     assert!(!s.draft.tips.show);
-    assert_eq!(update(&mut s, Message::OpenWhatCard), Outcome::OpenWhatCard);
 }
 
 #[test]
@@ -4621,10 +4514,12 @@ fn the_studio_page_opens_the_studio_preferences() {
 fn f10_default_action_names_say_what_they_do() {
     let (mut s, _) = state(None);
     let texts = page(&mut s, Section::General);
-    for want in ["Search", "Ask AI", "Copy text", "Copy image"] {
+    for want in ["Search", "Ask AI"] {
         assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
     }
-    assert!(!texts.iter().any(|t| t == "Text"), "{texts:?}");
+    for gone in ["Copy text", "Copy image"] {
+        assert!(!texts.iter().any(|t| t == gone), "{gone}: {texts:?}");
+    }
     let (c, w) = Config::parse("[general]\ndefault_action = \"text\"\n");
     assert!(w.is_empty(), "{w:?}");
     assert_eq!(
@@ -4775,9 +4670,9 @@ fn f13_enter_jumps_to_the_row_and_marks_it_and_the_keys_work() {
 fn f13_the_results_match_their_golden_image() {
     use crate::shared::kit::testing::{golden, shot};
     use crate::shared::kit::themes;
-    let _still = shot::still(); // (the card unfolds from the first letter on)
     golden::each_theme(|theme, failed| {
         let (mut s, _) = state(None);
+        update(&mut s, Message::SearchOpen);
         update(&mut s, Message::SearchInput("language".into()));
         themes::set(theme);
         let words = shot::texts(view(&s));
@@ -4948,16 +4843,6 @@ fn f13_the_index_has_every_page_and_each_row_its_own_title() {
         key.mark.as_deref().is_some_and(|m| m != key.title),
         "{key:?}"
     );
-    // a Labs-only page: its rows open Labs and mark its switch
-    let lab = rows.iter().all(|e| e.section != Section::Song);
-    if lab {
-        let mut find = super::search::Search::open(&s);
-        find.typed("song".into());
-        assert!(
-            find.all_hits().iter().any(|e| e.section == Section::Labs),
-            "found under Labs"
-        );
-    }
 }
 
 /// W02-12: General has a "Widget size" row, S M L XL, right under "App language"; the search
@@ -4968,23 +4853,25 @@ fn w02_12_the_widget_size_row_is_found_and_changes_the_draft() {
     let (mut s, _) = state(None);
     let titles: Vec<String> = super::search::rows(&s)
         .into_iter()
-        .filter(|e| e.section == Section::General && !e.is_page)
+        .filter(|e| e.section == Section::Appearance && !e.is_page)
         .map(|e| e.title)
         .collect();
-    let at = titles.iter().position(|t| t == "App language").unwrap();
-    assert_eq!(titles[at + 1], "Widget size", "{titles:?}");
+    let at = titles.iter().position(|t| t == "Glass").unwrap();
+    assert_eq!(titles[at - 1], "Widget size", "{titles:?}");
     let mut find = super::search::Search::open(&s);
     find.typed("widget size".into());
     let hit = find.all_hits().into_iter().next().cloned().expect("a hit");
     assert_eq!(
         (hit.section, hit.title.as_str()),
-        (Section::General, "Widget size")
+        (Section::Appearance, "Widget size")
     );
-    let words = shot::texts(view(&s));
-    for letter in ["S", "M", "L", "XL"] {
+    update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Widgets));
+    for (size, letter) in [(WidgetSize::S, "S"), (WidgetSize::Xl, "XL")] {
+        update(&mut s, Message::WidgetSize(size));
+        let words = shot::texts(view(&s));
         assert!(words.iter().any(|w| w == letter), "{letter} in {words:?}");
     }
-    update(&mut s, Message::WidgetSize(WidgetSize::Xl));
     assert_eq!(s.draft.general.widget_size, WidgetSize::Xl);
     {
         let _ar = crate::shared::kit::testing::arabic();
@@ -5059,47 +4946,6 @@ fn w107_report_dialog_header_is_never_mirrored() {
     app_language::set(Lang::En);
 }
 
-/// W107 fix 1: a header pill ("N problems to fix", a notice, the close question) is never covered by the
-/// search: at the smallest, the usual and a wide window the field stays centred within 0.5 px, clear of the
-/// pill, which is clear of the buttons.
-#[test]
-fn w107_the_search_never_covers_the_header_pill() {
-    use crate::features::settings::state::MIN_WIDTH;
-    use crate::shared::kit::tokens::size::CAPTION_BUTTON;
-    use iced::keyboard::key::Named;
-    let tab = shot::named(Named::Tab, false)[1].clone();
-    for notice in [
-        "Saving failed",
-        "A very long notice that does not fit in the header at all",
-    ] {
-        let (mut s, _) = state(None);
-        s.notice = Some(notice.to_string());
-        for width in [MIN_WIDTH, WINDOW_SIZE.width, 1000.0] {
-            let size = Size::new(width, WINDOW_SIZE.height);
-            let (_, at) = shot::focus_walk(|| view(&s), size, std::slice::from_ref(&tab));
-            let field = at[0].expect("Tab focuses the search first");
-            assert!(
-                (field.x + field.width / 2.0 - width / 2.0).abs() < 0.51,
-                "{width}: centred: {field:?}"
-            );
-            assert!(
-                field.width >= 60.0,
-                "{width}: the field keeps its icon and keys: {field:?}"
-            );
-            let pill = shot::texts_at(view(&s), size)
-                .into_iter()
-                .find(|(_, t)| t.starts_with(&notice[..6]))
-                .expect("the pill's text")
-                .0;
-            assert!(
-                field.x + field.width <= pill.x
-                    && pill.x + pill.width <= width - 3.0 * CAPTION_BUTTON,
-                "{width}: {notice:?}: search {field:?}, pill {pill:?}"
-            );
-        }
-    }
-}
-
 /// W107-3: goldens of the Settings title bar, English and Arabic (the same layout, only the text),
 /// light and dark, at the smallest and the usual width.
 #[test]
@@ -5126,38 +4972,27 @@ fn w107_3_the_title_bar_matches_its_golden_images() {
 /// the usual and a wide window; it clears the title (at the left) and the caption buttons (at the
 /// right), and the title bar is the same in Arabic: logo and title at the left, only the text differs.
 #[test]
-fn w107_3_the_search_is_centred_and_the_title_bar_is_never_mirrored() {
+fn w107_3_the_title_bar_is_never_mirrored() {
     use crate::features::settings::state::MIN_WIDTH;
     use crate::shared::app_language::{self, Choice, Lang};
-    use crate::shared::kit::tokens::size::CAPTION_BUTTON;
-    use iced::keyboard::key::Named;
-    let tab = shot::named(Named::Tab, false)[1].clone();
     for language in ["en", "ar"] {
         let (mut s, _) = state(None);
         update(&mut s, Message::AppLanguage(Choice(language)));
         for width in [MIN_WIDTH, WINDOW_SIZE.width, 1400.0] {
             let size = Size::new(width, WINDOW_SIZE.height);
-            let (_, at) = shot::focus_walk(|| view(&s), size, std::slice::from_ref(&tab));
-            let field = at[0].expect("Tab focuses the search first");
-            let middle = field.x + field.width / 2.0;
-            assert!(
-                (middle - width / 2.0).abs() < 0.51,
-                "{language} {width}: the search is at {middle}, the window's middle is {}",
-                width / 2.0
-            );
-            assert!(
-                field.x + field.width <= width - 2.0 * CAPTION_BUTTON - CAPTION_BUTTON,
-                "{language} {width}: clear of the buttons: {field:?}"
-            );
             let title = shot::texts_at(view(&s), size)
                 .into_iter()
-                .find(|(_, t)| t.contains("OpenCircle"))
+                .find(|(_, t)| t == "OpenCircle")
                 .expect("the title")
                 .0;
-            assert!(
-                title.x < 60.0 && title.x + title.width < field.x,
-                "{language} {width}: the title is at the left, clear of the search: {title:?} {field:?}"
-            );
+            assert!(title.x < 60.0, "{language} {width}: {title:?}");
+            // the bell, then Report a problem, right before the caption buttons
+            let at = |x: f32| {
+                let sent = shot::click(view(&s), size, iced::Point::new(width - x, 24.0));
+                sent.iter().map(|e| format!("{e:?}")).collect::<Vec<_>>()
+            };
+            assert_eq!(at(202.0), ["Notices"], "{language} {width}");
+            assert_eq!(at(168.0), ["ReportOpen"], "{language} {width}");
         }
     }
     app_language::set(Lang::En);
@@ -5256,6 +5091,7 @@ fn w112_the_custom_look_colour_uses_the_one_picker() {
         Message::Palette(PaletteChoice(ColourSet::TwoColour)),
     );
     update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Border));
     update(&mut s, Message::Picker(0));
     let green = Hsv {
         h: 120.0,
@@ -5302,6 +5138,7 @@ fn w117_settings_colour_picker_puts_handle_under_pointer() {
     use crate::shared::kit::tokens::space;
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Border));
     update(&mut s, Message::Look(LookTheme::Custom));
     update(
         &mut s,
@@ -5360,7 +5197,7 @@ fn w117_settings_colour_picker_puts_handle_under_pointer() {
 fn ai_has_three_setup_path_cards() {
     let (mut s, _) = state(None);
     let texts = page(&mut s, Section::Ai);
-    for card in ["Browser", "OpenRouter account", "Your own provider and key"] {
+    for card in ["Browser", "OpenRouter", "Your own key"] {
         assert!(texts.iter().any(|t| t == card), "{card}: {texts:?}");
     }
     assert!(!texts.iter().any(|t| t == "API key"), "browser: no key row");
@@ -5535,29 +5372,6 @@ fn the_studio_page_has_the_designs_rows() {
     assert_eq!(s.studio_rows(&all).len(), all.len());
 }
 
-/// D-01c.6: the search marks the matched words of a hit's title (case, Arabic marks and alef
-/// forms ignored), merged and in order.
-#[test]
-fn the_search_marks_the_matched_words_of_a_title() {
-    let (mut s, _) = state(None);
-    update(&mut s, Message::SearchOpen);
-    update(&mut s, Message::SearchInput("SNIP key".into()));
-    let search = s.search.as_ref().unwrap();
-    let t = "Snip shortcut key";
-    assert_eq!(search.marks(t), vec![(0, 4), (14, 17)]);
-    // overlapping words merge
-    update(&mut s, Message::SearchInput("sh short".into()));
-    assert_eq!(s.search.as_ref().unwrap().marks(t), vec![(5, 10)]);
-    // Arabic: the query without marks matches the title with them
-    update(&mut s, Message::SearchInput("لغه".into()));
-    let ar = "لُغة التطبيق";
-    let m = s.search.as_ref().unwrap().marks(ar);
-    assert_eq!(m.len(), 1);
-    assert_eq!(&ar[m[0].0..m[0].1], "لُغة");
-    update(&mut s, Message::SearchInput("zzz".into()));
-    assert!(s.search.as_ref().unwrap().marks(t).is_empty());
-}
-
 /// Review fix 1: a query word that folds to nothing (a lone Arabic mark, the tatweel) never
 /// panics the title marks, and marks nothing.
 #[test]
@@ -5572,15 +5386,11 @@ fn a_lone_arabic_mark_in_the_search_is_harmless() {
             hits == 0 || q.ends_with("key"),
             "{q:?} must not match everything"
         );
-        for t in ["Snip shortcut key", "لُغة التطبيق", ""] {
-            let _ = search.marks(t);
-        }
     }
-    // short mixed strings, every title: never out of range, marks stay on char boundaries
+    // short mixed strings: never a panic
     let alphabet = [
         "a", "k", " ", "\u{064B}", "\u{0640}", "ل", "أ", "ة", "İ", "ß",
     ];
-    let titles: Vec<String> = s.search.as_ref().unwrap().index_titles();
     for i in 0..alphabet.len().pow(3) {
         let q: String = (0..3)
             .map(|k| alphabet[(i / alphabet.len().pow(k)) % alphabet.len()])
@@ -5588,11 +5398,6 @@ fn a_lone_arabic_mark_in_the_search_is_harmless() {
         update(&mut s, Message::SearchInput(q));
         let search = s.search.as_ref().unwrap();
         let _ = search.all_hits();
-        for t in titles.iter().map(String::as_str).chain(["لُغة", "Straße"]) {
-            for (a, b) in search.marks(t) {
-                assert!(a < b && t.is_char_boundary(a) && t.is_char_boundary(b));
-            }
-        }
     }
 }
 
@@ -5669,64 +5474,6 @@ fn after_a_capture_writes_studio_open_in() {
         Config::load_from(&path).0.studio.open_in,
         StudioOpenIn::Studio
     );
-}
-
-/// Review fix 3 and 4: Most used shows the current Theme mode, Updates line and AI provider name,
-/// and the Shortcuts pick never has an empty title.
-#[test]
-fn most_used_shows_current_values() {
-    use crate::shared::config::{Provider, Theme};
-    let (mut s, _) = state(None);
-    s.draft.theme = Theme::Dark;
-    s.draft.ai.provider = Provider::Browser;
-    let q = super::search::most_used(&s);
-    let val = |sec: Section, t: &str| {
-        q.iter()
-            .find(|x| x.section == sec && x.title == t)
-            .and_then(|x| x.value.clone())
-    };
-    assert_eq!(
-        val(Section::Appearance, t!(a_themes)).as_deref(),
-        Some(t!(ap_dark))
-    );
-    assert_eq!(
-        val(Section::Ai, t!(ai_prov)).as_deref(),
-        Some(t!(ai_browser))
-    );
-    assert!(val(Section::General, t!(us_updates)).is_some_and(|v| !v.is_empty()));
-    s.draft.theme = Theme::Light;
-    let q2 = super::search::most_used(&s);
-    assert_eq!(
-        q2.iter()
-            .find(|x| x.title == t!(a_themes))
-            .unwrap()
-            .value
-            .as_deref(),
-        Some(t!(ap_light))
-    );
-    assert!(q.iter().all(|x| !x.title.is_empty()));
-    // no Snip action configured: the title is still the action's name
-    s.draft.quick_actions.clear();
-    assert!(
-        super::search::most_used(&s)
-            .iter()
-            .all(|x| !x.title.is_empty())
-    );
-}
-
-/// Review fix 4: with a named provider, Most used shows that provider's name.
-#[test]
-fn most_used_names_the_real_ai_provider() {
-    let (mut s, _) = state(None);
-    s.draft.ai.provider = crate::shared::config::Provider::Anthropic;
-    let q = super::search::most_used(&s);
-    let v = q
-        .iter()
-        .find(|x| x.title == t!(ai_prov))
-        .unwrap()
-        .value
-        .clone();
-    assert_eq!(v.as_deref(), Some("Anthropic"));
 }
 
 /// Review fix 5: the settings screens draw icons through `kit::icon::Icon`, never a raw code.
@@ -5876,6 +5623,7 @@ fn appearance_uses_mini_theme_cards_and_design_tokens() {
 fn appearance_shows_look_cards_in_preview_grid() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Appearance));
+    update(&mut s, Message::LookTab(LookTab::Border));
     let texts = shot::texts(view(&s));
     assert!(texts.iter().any(|t| t == "Sapphire Glow"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "Custom"), "{texts:?}");
@@ -6564,62 +6312,6 @@ fn u06_the_preview_card_starts_level_with_the_first_content_card() {
     app_language::set(Lang::En);
 }
 
-/// U-06 item 19: the search menu closes on a click anywhere outside it (the page, the sidebar,
-/// empty space) and when the window loses the focus; a click on a row opens that row; a click on
-/// the card itself keeps it open.
-#[test]
-fn u06_the_search_menu_closes_on_an_outside_press_and_on_focus_loss() {
-    let (mut s, _) = state(None);
-    update(&mut s, Message::SearchOpen);
-    assert!(s.search.is_some());
-    let size = Size::new(1280.0, 800.0);
-    let first = super::search::most_used(&s)[0].title.clone();
-    let texts = shot::texts_at(view(&s), size);
-    let row = texts.iter().find(|(_, t)| *t == first).expect("a row").0;
-    let head = texts
-        .iter()
-        .find(|(_, t)| t.eq_ignore_ascii_case(t!(win_search_most)))
-        .expect("the card's head")
-        .0;
-    let click = |s: &State, at: iced::Point| shot::click(view(s), size, at);
-    // a row opens its row (and is not an outside press)
-    let msgs = click(&s, row.center());
-    assert!(
-        msgs.iter().any(|m| matches!(m, Message::QuickPick(_))),
-        "{msgs:?}"
-    );
-    assert!(
-        !msgs.iter().any(|m| matches!(m, Message::SearchClose)),
-        "{msgs:?}"
-    );
-    // the card's own heading keeps the menu open
-    let msgs = click(&s, head.center());
-    assert!(
-        !msgs.iter().any(|m| matches!(m, Message::SearchClose)),
-        "{msgs:?}"
-    );
-    // the page, the sidebar and empty space close it
-    for at in [
-        iced::Point::new(900.0, 700.0),
-        iced::Point::new(120.0, 400.0),
-        iced::Point::new(1260.0, 780.0),
-    ] {
-        let msgs = click(&s, at);
-        assert!(
-            msgs.iter().any(|m| matches!(m, Message::SearchClose)),
-            "{at:?}: {msgs:?}"
-        );
-    }
-    // losing the focus closes it
-    let lost = super::state::search_away(
-        iced::Event::Window(iced::window::Event::Unfocused),
-        iced::event::Status::Ignored,
-    );
-    assert!(matches!(lost, Some(Message::SearchClose)));
-    update(&mut s, Message::SearchClose);
-    assert!(s.search.is_none());
-}
-
 #[test]
 fn ultrawide_preview_column_and_content_form_one_centred_group() {
     use crate::features::settings::window::{PAGE_ID, PREVIEW_COL_ID};
@@ -7050,14 +6742,14 @@ fn openrouter_connection_card_four_states_and_transitions() {
     );
     assert_eq!(store.get("openrouter").as_deref(), Some(FAKE_KEY));
     let t = shot::texts(view(&s));
-    assert!(t.iter().any(|x| x == "Connected"));
-    assert!(t.iter().any(|x| x == "key saved on this PC"));
+    assert!(
+        t.iter()
+            .any(|x| x == "Connected. The key is saved on this PC")
+    );
     assert!(t.iter().any(|x| x == "Test"));
-    assert!(t.iter().any(|x| x == "Disconnect"));
+    assert!(t.iter().any(|x| x == "Sign out"));
     assert!(t.iter().any(|x| x == "Model"));
     assert!(!t.iter().any(|x| x.contains("FAKE")));
-
-    assert!(t.iter().any(|x| x == "Signed in with OpenRouter."));
 
     // Disconnect returns to Not connected and hides Model row
     update(&mut s, Message::ApiKey(KeyMessage::Remove));
@@ -7216,7 +6908,7 @@ fn openrouter_card_surfaces_keyring_unavailable_and_save_remove_errors() {
         )),
     );
     let t = shot::texts(view(&s));
-    assert!(t.iter().any(|x| x == "Connected"), "still connected: {t:?}");
+    assert!(t.iter().any(|x| x == "Sign out"), "still connected: {t:?}");
     assert!(t.iter().any(|x| x == "Remove failed"), "remove fail: {t:?}");
 }
 
@@ -7289,25 +6981,79 @@ fn openrouter_clock_uses_beats_under_reduced_motion() {
 /// C-02 AC-4: one click on the closed search box opens the results menu at once (a press on the
 /// field sends `SearchOpen`), and the "Ctrl K" tooltip is not drawn once it is open.
 #[test]
-fn c02_one_click_on_the_search_box_opens_the_results() {
+fn ctrl_k_opens_help_at_its_search_and_an_answer_or_a_setting_is_found() {
     let (mut s, _) = state(None);
-    let size = WINDOW_SIZE;
-    let sent = shot::click(view(&s), size, iced::Point::new(size.width / 2.0, 20.0));
-    let sent: Vec<_> = sent.iter().map(|e| format!("{e:?}")).collect();
-    assert_eq!(sent, ["SearchOpen"], "a single click");
-    update(&mut s, Message::SearchOpen);
-    assert!(s.search.is_some());
+    assert_eq!(
+        update(&mut s, Message::SearchOpen),
+        Outcome::Focus(super::search::FIELD)
+    );
+    assert_eq!(s.section, Section::Help);
+    let words = shot::texts(view(&s));
+    for want in [
+        "POPULAR",
+        "Capture a whole page",
+        "Try it now",
+        "Still stuck?",
+    ] {
+        assert!(
+            words.iter().any(|t| t.eq_ignore_ascii_case(want)),
+            "{want}: {words:?}"
+        );
+    }
+    assert!(
+        !words
+            .iter()
+            .any(|t| t.to_lowercase().contains("auto-scroll")),
+        "the user scrolls (owner, 2026-12-29)"
+    );
+    // a task by a word of its steps, a setting by its name
+    update(&mut s, Message::SearchInput("glass".into()));
+    let words = shot::texts(view(&s));
+    assert!(words.iter().any(|t| t == "Glass"), "{words:?}");
+    update(&mut s, Message::SearchInput("mouse wheel".into()));
+    let words = shot::texts(view(&s));
+    assert!(words.iter().any(|t| t == "Capture a whole page"));
+    assert!(!words.iter().any(|t| t == "Record the screen"), "{words:?}");
+    // a task shows its steps and one open answer; Try it now starts it
+    update(&mut s, Message::HelpTask(3));
+    update(&mut s, Message::HelpOpen(0));
     let words = shot::texts(view(&s));
     assert!(
         words
             .iter()
-            .any(|t| t.to_lowercase() == t!(win_search_most).to_lowercase()),
-        "{words:?}"
+            .any(|t| t.starts_with("Turn on the microphone"))
     );
-    assert!(
-        !words.iter().any(|t| t == "Search settings · Ctrl+K"),
-        "no tooltip once open: {words:?}"
+    use crate::shared::platform::tray::Entry;
+    let tried = update(&mut s, Message::Try(Entry::RecordVideo));
+    assert_eq!(tried, Outcome::Try(Entry::RecordVideo));
+    // leaving the page forgets what was typed
+    update(&mut s, Message::Section(Section::General));
+    assert!(s.search.is_none());
+}
+
+/// The bell: what was saved shows until cleared; opening it is having seen it.
+#[test]
+fn the_bell_lists_saved_files_and_counts_what_is_new() {
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Notices);
+    let words = shot::texts(view(&s));
+    assert!(words.iter().any(|t| t == "All caught up"), "{words:?}");
+    update(&mut s, Message::Notices);
+    crate::shared::notices::saved("/home/me/Videos/film.mp4".into());
+    assert_eq!(super::notices::unseen(&s), 1);
+    update(&mut s, Message::Notices);
+    assert_eq!(super::notices::unseen(&s), 0);
+    let words = shot::texts(view(&s));
+    for want in ["Video saved", "Show in folder", "Clear all"] {
+        assert!(words.iter().any(|t| t == want), "{want}: {words:?}");
+    }
+    let path = PathBuf::from("/home/me/Videos/film.mp4");
+    assert_eq!(
+        update(&mut s, Message::ShowSaved(path.clone())),
+        Outcome::ShowSaved(path)
     );
+    update(&mut s, Message::NoticesClear);
+    assert!(crate::shared::notices::all().is_empty());
 }
 
 /// C-02 AC-2: the Studio rows live on Capture's Studio tab and the search finds them there: a hit
@@ -7333,7 +7079,10 @@ fn c02_studio_rows_are_found_by_search_and_open_the_studio_tab() {
         .expect("a Studio row");
     assert_eq!(
         (hit.section, hit.tab),
-        (Section::Capture, Some(CaptureTab::Studio))
+        (
+            Section::Capture,
+            Some(super::search::Tab::Capture(CaptureTab::Studio))
+        )
     );
     s.search = Some(find);
     update(&mut s, Message::SearchPick(0));
@@ -7651,7 +7400,7 @@ fn c02_a_saving_hit_scrolls_down_and_the_studio_tab_has_one_saving_section() {
     );
     let (name, tab) = at(t!(ss_name)).expect("a Studio saving row");
     assert!(name > 0.4, "{name}");
-    assert_eq!(tab, Some(CaptureTab::Studio));
+    assert_eq!(tab, Some(super::search::Tab::Capture(CaptureTab::Studio)));
     update(&mut s, Message::Section(Section::Capture));
     update(&mut s, Message::CaptureTab(CaptureTab::Studio));
     let words = shot::texts(view(&s));
@@ -7722,7 +7471,10 @@ fn c02_a_first_run_search_hit_on_a_video_row_still_lists_the_mics_and_scrolls() 
         .hit(0)
         .cloned()
         .expect("a Video row");
-    assert_eq!(hit.tab, Some(CaptureTab::Video));
+    assert_eq!(
+        hit.tab,
+        Some(super::search::Tab::Capture(CaptureTab::Video))
+    );
     let out = update(&mut s, Message::SearchPick(0));
     assert!(
         matches!(out, Outcome::Fetch("snip", _)),
@@ -8148,12 +7900,17 @@ fn r17s_video_tab_shows_resolution_fps_quality_and_search_finds_them() {
             .cloned()
             .unwrap_or_else(|| panic!("search did not find {query}"));
         assert_eq!(hit.section, Section::Capture, "{query}");
-        assert_eq!(hit.tab, Some(CaptureTab::Video), "{query}");
+        assert_eq!(
+            hit.tab,
+            Some(super::search::Tab::Capture(CaptureTab::Video)),
+            "{query}"
+        );
     }
 
     // Arabic labels.
     let prev = crate::shared::app_language::current();
     crate::shared::app_language::set(crate::shared::app_language::Lang::Ar);
+    update(&mut s, Message::Section(Section::Capture));
     let words_ar = shot::texts(view(&s));
     crate::shared::app_language::set(prev);
     for want in [
@@ -8487,15 +8244,12 @@ fn f01_the_wheel_scrolls_the_page_from_beside_it() {
     }
 }
 
-/// F-05 (owner, 2026-12-22): About is the sidebar's last item, after Labs, in its group.
+/// F-05 (owner, 2026-12-22): About is the sidebar's last item.
 #[test]
 fn f05_about_is_the_last_sidebar_item() {
     for labs in [Labs::default(), Labs::all_on()] {
         let shown: Vec<_> = pages::visible(&labs).collect();
-        let tail: Vec<_> = shown[shown.len() - 3..].iter().map(|p| p.id).collect();
-        assert_eq!(tail, [Section::Extensions, Section::Labs, Section::About]);
-        let group = pages::of(Section::Extensions).group;
-        assert!(shown[shown.len() - 3..].iter().all(|p| p.group == group));
+        assert_eq!(shown.last().map(|p| p.id), Some(Section::About));
     }
 }
 
@@ -8508,8 +8262,9 @@ fn a01_the_touch_button_row_is_in_general_and_is_not_shown_on_wayland() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::General));
     s.wayland = false;
-    let has =
-        |view: iced::Element<'_, Message>| shot::texts(view).iter().any(|t| t == tr(S::l_touch));
+    let has = |view: iced::Element<'_, Message>| {
+        (shot::texts(view).iter()).any(|t| t == tr(S::l_touch_show))
+    };
     let shown = |s: &State| has(pages::general::view(s));
     assert!(shown(&s) && !has(pages::look::view(&s)));
     assert_eq!(s.draft.general.touch_button, TouchButton::Off);
@@ -8531,10 +8286,13 @@ fn a02_the_touch_button_size_row_is_under_the_switch() {
         .filter(|e| e.section == Section::General && !e.is_page)
         .map(|e| e.title)
         .collect();
-    let at = titles.iter().position(|t| t == "Touch button").unwrap();
-    assert_eq!(titles[at + 1], "Touch button size", "{titles:?}");
+    let at = titles
+        .iter()
+        .position(|t| t == "Show the Quick button")
+        .unwrap();
+    assert_eq!(titles[at + 1], "Quick button size", "{titles:?}");
     let words = shot::texts(pages::touch_size_row(&s));
-    for word in ["S", "M", "L", "XL", "Auto"] {
+    for word in ["M", "Auto"] {
         assert!(words.iter().any(|w| w == word), "{word} in {words:?}");
     }
     assert_eq!(s.draft.general.touch_button_size, None);
@@ -8546,22 +8304,22 @@ fn a02_the_touch_button_size_row_is_under_the_switch() {
     assert!(
         !shot::texts(pages::general::view(&s))
             .iter()
-            .any(|t| t == "Touch button size")
+            .any(|t| t == "Quick button size")
     );
 }
 
-/// A-01: searching finds the one row, in General, by "touch", "button", "tablet" and
+/// A-01: searching finds the one row, in General, by "touch", "button", "pen" and
 /// "floating" and by each language's words for them.
 #[test]
 fn a01_the_touch_button_is_found_by_search_in_every_language() {
     use crate::shared::app_language::{self, Lang, S, tr};
     let words = [
-        (Lang::En, ["touch", "button", "tablet", "floating"]),
-        (Lang::Ar, ["اللمس", "زر", "اللوحية", "عائم"]),
-        (Lang::Es, ["táctil", "botón", "tableta", "flotante"]),
-        (Lang::Fr, ["tactile", "bouton", "tablette", "flottant"]),
-        (Lang::De, ["touch", "taste", "tablet", "schwebend"]),
-        (Lang::Pt, ["toque", "botão", "tablet", "flutuante"]),
+        (Lang::En, ["touch", "button", "pen", "floating"]),
+        (Lang::Ar, ["اللمس", "زر", "القلم", "عائم"]),
+        (Lang::Es, ["dedo", "botón", "lápiz", "flotante"]),
+        (Lang::Fr, ["doigt", "bouton", "stylet", "flottant"]),
+        (Lang::De, ["finger", "taste", "stift", "schwebend"]),
+        (Lang::Pt, ["toque", "botão", "caneta", "flutuante"]),
     ];
     let mut bad = Vec::new();
     for (lang, words) in words {
@@ -8573,7 +8331,7 @@ fn a01_the_touch_button_is_found_by_search_in_every_language() {
         for word in words {
             update(&mut s, Message::SearchInput(word.into()));
             let rows: Vec<_> = (s.search.iter().flat_map(|q| q.all_hits()))
-                .filter(|e| e.title == tr(S::l_touch))
+                .filter(|e| e.title == tr(S::l_touch_show))
                 .map(|e| e.section)
                 .collect();
             if rows != [Section::General] {
@@ -8598,7 +8356,7 @@ fn the_demo_folds_open_and_closed() {
     let size = Size::new(1000.0, 900.0);
     let below = |s: &State| {
         let all = shot::texts_at(view(s), size);
-        let row = all.iter().find(|(_, t)| t == "Answers from");
+        let row = all.iter().find(|(_, t)| t == "Google AI Mode, no setup");
         row.expect("the page's first row").0.y
     };
     // (by the clock, and a busy machine is late: asked again until it is seen on its way)
@@ -8633,6 +8391,7 @@ fn the_demo_folds_open_and_closed() {
 fn g02_the_glass_rows_change_the_draft() {
     use crate::shared::config::ButtonGroups;
     let (mut s, _) = state(None);
+    s.look_tab = LookTab::Widgets;
     let shows = |s: &State| {
         let words = shot::texts(pages::appearance::view(s));
         words.iter().any(|w| w == "Widget style")
@@ -8649,4 +8408,63 @@ fn g02_the_glass_rows_change_the_draft() {
     }
     update(&mut s, Message::Glass(false));
     assert!(!s.draft.glass_effect && !shows(&s), "nothing to group");
+}
+
+/// Every page as it stands, for looking at (`OPENCIRCLE_LOOK=<folder> cargo test look_at_the_window -- --ignored`).
+#[test]
+#[ignore]
+fn look_at_the_window() {
+    let out = PathBuf::from(std::env::var("OPENCIRCLE_LOOK").expect("OPENCIRCLE_LOOK=<folder>"));
+    let _still = shot::still();
+    let draw = |name: &str, s: &State, h: f32| {
+        let px = shot::render(view(s), 1280, h as u32);
+        crate::shared::picture::write_png(&out.join(format!("{name}.png")), 1280, h as u32, &px)
+            .unwrap();
+    };
+    let light = std::env::var_os("OPENCIRCLE_LOOK_LIGHT").is_some();
+    let (mut s, _) = state(None);
+    if let Ok(l) = std::env::var("OPENCIRCLE_LOOK_LANG") {
+        update(
+            &mut s,
+            Message::AppLanguage(crate::shared::app_language::Choice(l.leak())),
+        );
+    }
+    if light {
+        crate::shared::kit::themes::set(&crate::shared::kit::themes::DAYLIGHT);
+    }
+    draw("general", &s, 1160.0);
+    update(&mut s, Message::Section(Section::Appearance));
+    for (tab, name) in LookTab::ALL.into_iter().zip(["theme", "border", "widgets"]) {
+        update(&mut s, Message::LookTab(tab));
+        draw(&format!("look-{name}"), &s, 1000.0);
+    }
+    update(&mut s, Message::SidebarNames(true));
+    crate::shared::notices::saved("/home/me/Videos/OpenCircle/film.mp4".into());
+    s.set_update(
+        Some(("1.3.0".into(), crate::shared::update::How::Restart)),
+        None,
+    );
+    draw("bell", &s, 800.0);
+    update(&mut s, Message::Notices);
+    draw("notices", &s, 800.0);
+    update(&mut s, Message::Notices);
+    update(&mut s, Message::SidebarNames(false));
+    for (section, name) in [
+        (Section::Help, "help"),
+        (Section::Privacy, "privacy"),
+        (Section::Look, "circle"),
+        (Section::Ai, "ai-browser"),
+        (Section::Translate, "translate"),
+        (Section::Capture, "capture"),
+        (Section::Shortcuts, "shortcuts"),
+        (Section::About, "about"),
+    ] {
+        update(&mut s, Message::Section(section));
+        draw(name, &s, 1130.0);
+    }
+    update(&mut s, Message::Section(Section::Ai));
+    update(&mut s, Message::Preset(PRESETS[0]));
+    draw("ai-openrouter", &s, 1000.0);
+    update(&mut s, Message::Preset(PRESETS[1]));
+    draw("ai-own", &s, 1000.0);
 }

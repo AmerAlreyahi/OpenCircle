@@ -400,31 +400,19 @@ mod tests {
         });
     }
 
-    /// R17-AC14: F1 in one of our windows and the tray's "What can I do?" row open the card;
-    /// Esc / its x close it; asking again brings the open one forward.
+    /// F1 in one of our windows and the tray's Help row open the main window on Help.
     #[test]
-    fn f1_and_the_tray_open_the_card() {
-        use crate::app::screens::what_card;
+    fn f1_and_the_tray_open_help() {
         let mut w = Windows::default();
-        assert!(!w.what_card_open());
+        assert!(!w.help_open());
         let _ = w.update(WinMsg::F1);
-        assert!(w.what_card_open(), "F1");
-        let id = w.what_card_id().unwrap();
-        // Esc in another window leaves the card alone; Esc in its own closes it
-        let acts = |task: Task<WinMsg>| iced_runtime::task::into_stream(task).is_some();
-        assert!(!acts(w.update(WinMsg::Esc(iced::window::Id::unique()))));
-        assert!(acts(w.update(WinMsg::Esc(id))));
-        let _ = w.update(WinMsg::WhatCard(what_card::Msg::Close));
-        // (the window closing is the OS's answer)
-        let _ = w.update(WinMsg::Closed(id));
-        assert!(!w.what_card_open());
-        // the tray row runs the trigger the app opens it with
+        assert!(w.help_open(), "F1");
         assert!(matches!(
-            crate::shared::platform::tray::Entry::WhatCanIDo.trigger(Instant::now()),
-            Trigger::OpenWhatCard
+            crate::shared::platform::tray::Entry::Help.trigger(Instant::now()),
+            Trigger::OpenHelp
         ));
         let mut app = open_app(400, 300, 1.0);
-        let _ = app.update(Message::Trigger(Trigger::OpenWhatCard));
-        assert!(app.windows.what_card_open(), "the tray");
+        let _ = app.update(Message::Trigger(Trigger::OpenHelp));
+        assert!(app.windows.help_open(), "the tray");
     }
 }

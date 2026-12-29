@@ -180,7 +180,7 @@ fn one_settings_window_at_a_time() {
     // A second request focuses the open window: same id, state kept.
     let _ = windows.open(Kind::Settings);
     assert_eq!(windows.id(Kind::Settings), Some(id));
-    assert_eq!(windows.title(id), "OpenCircle Settings");
+    assert_eq!(windows.title(id), "OpenCircle");
     assert!(windows.view(id).is_some());
     assert!(windows.view(window::Id::unique()).is_none());
     assert_eq!(windows.id(Kind::Onboarding), None);
@@ -883,10 +883,7 @@ fn normal_windows_draw_their_own_header() {
     let (id, other) = (window::Id::unique(), window::Id::unique());
     windows.settings = Some((id, settings_state()));
     let texts = shot::texts(windows.view(id).unwrap());
-    assert!(
-        texts.iter().any(|t| t == "OpenCircle Settings"),
-        "{texts:?}"
-    );
+    assert!(texts.iter().any(|t| t == "OpenCircle"), "{texts:?}");
     assert!(windows.mode(id).resizable && !windows.mode(id).maximised);
     // Maximised once the OS says so; edges are gone, restore shows.
     windows.chrome.insert(id, Chrome::default());
@@ -994,7 +991,7 @@ fn k5_a_never_widget_is_created_no_activate() {
         let id = open(kind);
         assert!(NO_ACTIVATED.with(|s| s.borrow().contains(&id)), "{kind:?}");
     }
-    for kind in [WidgetKind::Failure, WidgetKind::Pin, WidgetKind::WhatCard] {
+    for kind in [WidgetKind::Failure, WidgetKind::Pin, WidgetKind::UpdateCard] {
         let id = open(kind);
         assert!(!NO_ACTIVATED.with(|s| s.borrow().contains(&id)), "{kind:?}");
     }
@@ -1914,13 +1911,6 @@ fn w02_16_every_sized_widget_grows_with_the_setting() {
     grows("translate list", &|| {
         scale::scoped(percent_now(), || scaled::list().height)
     });
-    grows("what card", &|| {
-        host::sized(host::WidgetKind::WhatCard, || {
-            crate::app::screens::what_card::Card::new(&Config::default())
-                .size()
-                .width
-        })
-    });
     grows("toast", &|| toast_size("Copied").width);
     grows("update pill", &|| {
         host::sized(host::WidgetKind::UpdatePill, || {
@@ -1986,7 +1976,7 @@ fn w02_19_the_widget_size_is_saved_and_later_changes_still_save() {
 }
 
 /// W02-20: a new Widget size resizes every open sized window from the one list, not only the bar,
-/// the result widget and the strip: here the result widget and the what card.
+/// the result widget and the strip: here the result widget and the failure card.
 #[test]
 fn w02_20_a_new_size_resizes_every_open_sized_window() {
     use crate::features::snip::screens::record_result::Thumb;
@@ -1998,8 +1988,12 @@ fn w02_20_a_new_size_resizes_every_open_sized_window() {
     config::with_test_config(c, || {
         let mut w = Windows::default();
         let _ = w.show_record_thumb(Thumb::new(false, secs), screen);
-        let _ = w.open_what_card();
-        let (thumb, card) = (w.record_thumb_window().unwrap(), w.what_card_id().unwrap());
+        let _ = w.failure(failure::step_failed("why".into()));
+        let thumb = w.record_thumb_window().unwrap();
+        let (card, card_m) = {
+            let (id, f, open) = w.failure.as_ref().unwrap();
+            (*id, spoken_as(WidgetKind::Failure, || f.size(*open)))
+        };
         platform::monitor::PLACED.with(|r| r.borrow_mut().clear());
         let _ = w.update(Msg::Settings(settings::Message::WidgetSize(Xl)));
         let got = |id| {
@@ -2013,8 +2007,7 @@ fn w02_20_a_new_size_resizes_every_open_sized_window() {
         };
         // each is put back at its spot at its new size (a docked one grows from its corner)
         assert_eq!(got(thumb).map(|s| s.width), Some(494.0));
-        let card_m = Size::new(540.0, crate::shared::kit::what_card::size(8).height);
-        let now = got(card).expect("the what card was resized");
+        let now = got(card).expect("the failure card was resized");
         assert!(
             now.width > card_m.width && now.height > card_m.height,
             "{now:?}"
@@ -2469,7 +2462,7 @@ mod k2_active_screen {
             && y + p.px.1 as i32 <= screen.origin.1 + screen.px.1 as i32
     }
 
-    /// The What card, the update card, the failure card and a toast with no place go to the
+    /// The update card, the failure card and a toast with no place go to the
     /// pointer's screen (before: the primary one), centred, at that screen's scale.
     #[test]
     fn k2_a_card_opened_by_an_action_on_screen_2_lands_on_screen_2() {
@@ -2477,7 +2470,6 @@ mod k2_active_screen {
             test_screens(vec![A, B], Some(pointer));
             PLACED.with(|p| p.borrow_mut().clear());
             let mut w = Windows::default();
-            let _ = w.open_what_card();
             let _ = w.update_card(update_card::Card::preview(
                 "0.6.2",
                 "Notes",
@@ -2496,7 +2488,6 @@ mod k2_active_screen {
                 2000,
             );
             let ids = [
-                w.what_card_id().unwrap(),
                 w.update_card.as_ref().unwrap().0,
                 w.failure.as_ref().unwrap().0,
                 w.toasts.last().unwrap().0,

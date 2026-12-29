@@ -25,7 +25,7 @@ page (see the [README](../README.md#install)).
 - **Windows, no install:** `OpenCircle-<version>-x64-portable.exe` runs as it is.
 - **Linux (preview):** install the `.deb` or `.rpm`, or run the `.AppImage`.
 
-OpenCircle lives in the system tray. Left-click its icon to open Settings; right-click for the menu (Circle to Search, Translate screen, Snip, Record video, Record audio, Studio, What can I do?, Settings, Quit). Starting it again while it runs hands the
+OpenCircle lives in the system tray. Left-click its icon to open Settings; right-click for the menu (Circle to Search, Translate screen, Snip, Record video, Record audio, Studio, Help, Settings, Quit). Starting it again while it runs hands the
 request to the running copy. It starts with Windows by default; turn that off
 in **Settings > General**.
 
@@ -57,7 +57,7 @@ Français, Deutsch or Português yourself. In Arabic the whole layout is mirrore
 right to left. Any other language picked at the first start sets the translate
 target only.
 
-**Settings > General > Widget size** (S, M, L or XL) sets how big the floating
+**Settings > Appearance > Widgets and motion > Widget size** (S, M, L or XL) sets how big the floating
 bars, toolbars and cards are: the recording bar, the Snip toolbar, the Steps strip
 and messages. M is the usual size.
 
@@ -81,7 +81,7 @@ a box. Nothing is sent until you pick an action.
 The box can be adjusted before you choose: drag inside it to move it (not over
 text; hold `Alt` to move it over text), drag its edges or corners to resize it,
 and use the arrow keys to nudge it (`Shift` = 10 px; `Ctrl`+arrows resize from
-the bottom-right). It opens on the screen your mouse is on, so it works with several monitors; the edge glow follows the mouse, or the screen a finger or pen touches. Scroll the mouse wheel to zoom the frozen screen and drag with the middle button to pan.
+the bottom-right). It opens on the screen your mouse is on, so it works with several monitors; the edge glow follows the mouse, or the screen a finger or pen touches. Scroll the mouse wheel to zoom the frozen screen and drag with the middle button to pan. A box or circle you draw close around a window, or on Windows also a picture or a button, settles on it exactly; with the pointer over the box, the wheel steps to the next bigger or smaller item instead of zooming (not on Wayland, which tells no app where the windows are).
 
 ## The bottom bar
 
@@ -215,7 +215,11 @@ goes from 0 % (see-through) to 100 % (solid colour); **Widget style** shows the 
 The record bar, messages and other small windows over your apps are glass on Windows 10 (version 1809 or later) and Windows 11,
 and solid on Linux, on battery saver, or with transparency turned off in Windows.
 
-**Settings > General > Tips**: turn one-time hints on or off (**Show tips**), or open the **What can I do?** card (also opened by `F1` in any OpenCircle window, or from the tray menu).
+**Settings > General > Tips**: turn one-time hints on or off (**Show tips**).
+
+**Help** (`F1` in any OpenCircle window, the tray menu, or the foot of the sidebar) answers "what do you want to do?": each task has its steps, a short clip, **Try it now** and what to do when something goes wrong. Its search finds settings too, and works without internet.
+
+The **bell** in the title bar lists a waiting update, downloads and the files you saved since OpenCircle started. The list is kept in memory only.
 
 Feature pages in Settings open with a live preview clip at the top; click **Bigger** for a larger view. **Settings > Translate** lists your installed language pairs with **Update** and **Add a language pair**.
 
@@ -253,7 +257,7 @@ looked; **Check now** looks at once, on request.
 
 ## Settings and config file
 
-Settings (tray icon, left-click) has a title bar with search (`Ctrl+K` or `Ctrl+F`), a collapsible sidebar (`Ctrl+B`), and page cards for General, Appearance, Circle to Search (with Text reading), AI and Search, Translate, Capture (Snip, Video, Audio and Studio tabs), Shortcuts, Privacy & data (with History), Extensions, Labs and About. It works with the keyboard too: `Tab` / `Shift+Tab` move through the
+Settings (tray icon, left-click) is the main OpenCircle window. Its pages: General, Appearance (Theme, Screen border, Widgets and motion), Circle to Search (with Text reading), AI and Search, Translate, Capture (Snip, Video, Audio and Studio), Shortcuts, Privacy & data (with History), About, and Help at the foot. `Ctrl+K` or `Ctrl+F` searches. It works with the keyboard too: `Tab` / `Shift+Tab` move through the
 sidebar and the page, `Enter` / `Space` press, the arrow keys change a choice, `Esc` closes a menu or
 a question. It writes a plain TOML file you may
 also edit by hand:
@@ -274,7 +278,7 @@ crashes the app. API keys are never in this file.
   `libayatana-appindicator3-1`, Fedora: `libayatana-appindicator-gtk3`). The
   shortcuts and `opencircle capture` still work.
 - **Something broke.** OpenCircle keeps a small log on your PC (see
-  [Privacy](privacy.md)). The **Report a problem** item at the foot of the Settings
-  sidebar opens a small window with **Copy diagnostics**, which puts a report
+  [Privacy](privacy.md)). The **Report a problem** flag in the main window's
+  title bar opens a small window with **Copy diagnostics**, which puts a report
   (no keys, no folders) on your clipboard, and **Report a problem**, which opens a
   pre-filled GitHub issue in your browser. Nothing is sent by OpenCircle.

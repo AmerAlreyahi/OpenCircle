@@ -34,7 +34,7 @@ use crate::shared::widget::spot::{Corner, Spot};
 use crate::shared::widget::{Dismiss, Esc, click_through, spawn};
 use crate::shared::widget::{drag, esc, focus, memory, screen, stacking};
 use crate::{
-    app::screens::{update_card, update_pill, what_card},
+    app::screens::{update_card, update_pill},
     features::settings,
     shared::platform::shape,
 };
@@ -111,10 +111,9 @@ pub enum Msg {
     /// From the update card.
     UpdateCard(update_card::Msg),
     /// From the "What can I do?" card.
-    WhatCard(what_card::Msg),
     /// Esc in a window (`widget::esc`): the host does what that window's widget asked.
     Esc(window::Id),
-    /// F1 in one of our windows: the "What can I do?" card.
+    /// F1 in one of our windows: Help.
     F1,
     /// From the update pill (`app::App` decides what its buttons do).
     UpdatePill(update_pill::Msg),
@@ -255,8 +254,6 @@ pub struct Windows {
     strip_undo: Option<(u32, Countdown)>,
     /// The "Exported" card (a toast window with two actions): its window and what it made.
     exported: Option<(window::Id, std::path::PathBuf)>,
-    /// The "What can I do?" card, at most one.
-    what_card: Option<(window::Id, what_card::Card)>,
     /// The update card (release notes), at most one.
     update_card: Option<(window::Id, update_card::Card)>,
     /// The update pill above the tray, at most one, and when it opened (the
@@ -1194,7 +1191,6 @@ impl Windows {
     /// Whether a window that answers Esc is open (`esc::pressed` listens only then).
     fn hears_esc(&self) -> bool {
         !self.pins.is_empty()
-            || self.what_card.is_some()
             || self.tray_menu.is_some()
             || self.failure.is_some()
             || self.trim_player_window().is_some()
@@ -1204,8 +1200,6 @@ impl Windows {
     fn esc_kind(&self, id: window::Id) -> Option<WidgetKind> {
         if self.pins.iter().any(|p| p.id == id) {
             Some(WidgetKind::Pin)
-        } else if self.what_card.as_ref().is_some_and(|(w, _)| *w == id) {
-            Some(WidgetKind::WhatCard)
         } else if self.failure.as_ref().is_some_and(|(w, ..)| *w == id) {
             Some(WidgetKind::Failure)
         } else if self.tray_menu.as_ref().is_some_and(|(w, _)| *w == id) {
@@ -1280,7 +1274,26 @@ fn copy_image(crop: Crop) -> bool {
     }
 }
 
-/// F1 (the "What can I do?" card) in whichever of our windows has the focus.
+/// What the tray's row `entry` starts, once what just left the screen is off it (a capture waits
+/// `SETTLE`: a thread sleeps, the UI never waits).
+fn run_settled(entry: platform::tray::Entry) -> Task<Msg> {
+    let trigger = entry.trigger(std::time::Instant::now());
+    let settle = match entry.captures() {
+        true => platform::tray::SETTLE,
+        false => Duration::ZERO,
+    };
+    Task::future(async move {
+        let (done, wait) = iced::futures::channel::oneshot::channel();
+        std::thread::spawn(move || {
+            std::thread::sleep(settle);
+            let _ = done.send(());
+        });
+        let _ = wait.await;
+        Msg::Run(trigger)
+    })
+}
+
+/// F1 (Help) in whichever of our windows has the focus.
 fn help_key() -> Subscription<Msg> {
     iced::event::listen_with(|event, _status, _window| match event {
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -1738,42 +1751,17 @@ impl Windows {
         self.held.clear();
     }
 
-    /// The "What can I do?" card (F1, the tray row, Settings > General > Tips): opens it
-    /// with the keys the config has now, or brings the open one forward.
-    pub fn open_what_card(&mut self) -> Task<Msg> {
-        if let Some((id, _)) = &self.what_card {
-            return focus::gain(host::behaviours(WidgetKind::WhatCard), *id);
-        }
-        let card = what_card::Card::new(&config::current());
-        let size = spoken_as(WidgetKind::WhatCard, || card.size());
-        let place = Spot::Centre.place_active(None, size, false);
-        let (id, open) = host::open(
-            WidgetKind::WhatCard,
-            window::Settings {
-                size,
-                position: spawn::position(place, Position::Centered),
-                visible: place.is_none(),
-                resizable: false,
-                ..window::Settings::default()
-            },
-            host::sized(WidgetKind::WhatCard, || half(what_card::RADIUS)),
-            POPUP,
-        );
-        self.what_card = Some((id, card));
-        spawn::placed(id, open, place, POPUP)
-            .chain(focus::gain(host::behaviours(WidgetKind::WhatCard), id))
+    /// Help (F1 in any of our windows, the tray row): the main window on its Help page.
+    pub fn open_help(&mut self) -> Task<Msg> {
+        let open = self.open(Kind::Settings);
+        let page = settings::Message::Section(settings::Section::Help);
+        Task::batch([open, self.update(Msg::Settings(page))])
     }
 
-    /// The card's window (tests).
+    /// Whether Help shows (tests).
     #[cfg(test)]
-    pub fn what_card_id(&self) -> Option<window::Id> {
-        self.what_card.as_ref().map(|(id, _)| *id)
-    }
-
-    /// Whether the card is open (tests).
-    #[cfg(test)]
-    pub fn what_card_open(&self) -> bool {
-        self.what_card.is_some()
+    pub fn help_open(&self) -> bool {
+        (self.settings.as_ref()).is_some_and(|(_, s)| s.shows(settings::Section::Help))
     }
 
     /// The update card (release notes) with `card`; replaces an open one's content.
@@ -1948,21 +1936,8 @@ impl Windows {
         if menu.is_touch() && entry.captures() {
             self.touch_aim();
         }
-        let trigger = entry.trigger(std::time::Instant::now());
-        let settle = match entry.captures() {
-            true => platform::tray::SETTLE,
-            false => Duration::ZERO,
-        };
-        // after the fade-out (`close` waits for it); a thread sleeps, the UI never waits
-        close(id).chain(Task::future(async move {
-            let (done, wait) = iced::futures::channel::oneshot::channel();
-            std::thread::spawn(move || {
-                std::thread::sleep(settle);
-                let _ = done.send(());
-            });
-            let _ = wait.await;
-            Msg::Run(trigger)
-        }))
+        // after the fade-out (`close` waits for it)
+        close(id).chain(run_settled(entry))
     }
 
     /// Linux: our floating windows that are out of captures (`Behaviours::leaves`: by
@@ -2063,7 +2038,6 @@ impl Windows {
             TrimPlayer => one(self.trim_player_window()),
             ZoneOutline => self.zone_outlines.iter().map(|(id, _)| *id).collect(),
             AreaBorder => one(self.area_border.as_ref().map(|(id, _)| *id)),
-            WhatCard => one(self.what_card.as_ref().map(|(id, _)| *id)),
             UpdateCard => one(self.update_card.as_ref().map(|(id, _)| *id)),
             UpdatePill => one(self.update_pill.as_ref().map(|(id, ..)| *id)),
             // closed for good (a pill, a menu) or not ours (the chat, `App::leave_frame`;
@@ -2393,22 +2367,8 @@ impl Windows {
                     }
                 }
             }
-            Msg::F1 => return self.open_what_card(),
+            Msg::F1 => return self.open_help(),
             Msg::Esc(window) => return self.on_esc(window),
-            Msg::WhatCard(msg) => {
-                let Some((id, _)) = &self.what_card else {
-                    return Task::none();
-                };
-                match msg {
-                    what_card::Msg::Close => return close(*id),
-                    what_card::Msg::Drag => return drag::start(*id),
-                    what_card::Msg::DontShow => {
-                        crate::shared::config::update_in_background(|c| {
-                            crate::shared::tips::hide_all(&mut c.tips)
-                        });
-                    }
-                }
-            }
             Msg::UpdatePill(_) => {} // the App's (`App::on_update_pill`)
             Msg::ShowCard(card) => {
                 let pill = match self.update_pill.as_ref().is_some_and(|(_, p, _)| p.spins()) {
@@ -2584,9 +2544,6 @@ impl Windows {
                 }
                 if self.update_card.as_ref().is_some_and(|(c, _)| *c == id) {
                     self.update_card = None;
-                }
-                if self.what_card.as_ref().is_some_and(|(c, _)| *c == id) {
-                    self.what_card = None;
                 }
                 if self.update_pill.as_ref().is_some_and(|(p, ..)| *p == id) {
                     self.update_pill = None;
@@ -2866,12 +2823,6 @@ impl Windows {
             let id = pin.id;
             return Some(pin_view(pin).map(move |msg| Msg::Pin(id, msg)));
         }
-        if let Some((_, card)) = self.what_card.as_ref().filter(|(c, _)| *c == window) {
-            return Some(
-                host::sized_view(WidgetKind::WhatCard, || spoken(|| what_card::view(card)))
-                    .map(Msg::WhatCard),
-            );
-        }
         if let Some((_, card)) = self.update_card.as_ref().filter(|(c, _)| *c == window) {
             let radius = host::sized(WidgetKind::UpdateCard, || {
                 shape::radius(half(update_card::RADIUS))
@@ -3036,9 +2987,6 @@ impl Windows {
         {
             return crate::t!(win_t_record);
         }
-        if self.what_card.as_ref().is_some_and(|(c, _)| *c == window) {
-            return crate::t!(wc_title);
-        }
         if self.update_card.as_ref().is_some_and(|(c, _)| *c == window) {
             return crate::t!(win_t_update);
         }
@@ -3054,7 +3002,7 @@ impl Windows {
             return menu.focused_name().unwrap_or_else(|| crate::t!(win_t_menu));
         }
         match (self.id(Kind::Settings), self.id(Kind::Onboarding)) {
-            (Some(id), _) if id == window => crate::t!(win_title),
+            (Some(id), _) if id == window => crate::shared::APP,
             (_, Some(id)) if id == window => crate::t!(o_title),
             _ => "OpenCircle",
         }
@@ -3401,8 +3349,17 @@ impl Windows {
                 settings::Outcome::Write(w) => return Task::batch([keys, write_task(w)]),
                 settings::Outcome::Browse => return Task::batch([keys, pick_folder()]),
                 // Settings > Studio's button: the Studio opens with its preferences dialog
-                settings::Outcome::OpenWhatCard => {
-                    return Task::batch([keys, self.open_what_card()]);
+                settings::Outcome::Try(entry) => {
+                    // the window out of the way, then as the tray's row runs it
+                    let away = (self.id(Kind::Settings))
+                        .map_or(Task::none(), |id| window::minimize(id, true));
+                    let run = run_settled(entry);
+                    return Task::batch([keys, away.chain(run)]);
+                }
+                settings::Outcome::ShowSaved(path) => {
+                    if let Err(e) = platform::sys::open::show_in_folder(&path) {
+                        crate::log!("[opencircle] cannot show {}: {e}", path.display());
+                    }
                 }
                 settings::Outcome::ShowWelcome => {
                     return Task::batch([keys, self.open(Kind::Onboarding)]);

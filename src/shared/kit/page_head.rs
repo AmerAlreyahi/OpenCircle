@@ -54,6 +54,61 @@ pub fn page_head<'a, Message: 'a>(
         .into()
 }
 
+/// An accent-coloured link: words that open another page.
+pub fn link<'a, Message: Clone + 'a>(label: &'a str, on_press: Message) -> Element<'a, Message> {
+    button(accent(Role::CONTROL, label), Kind::Quiet, Some(on_press))
+}
+
+/// A splash page's link in the accent, its icon in front of its words (About, Privacy).
+pub fn hero_link<'a, Message: Clone + 'a>(
+    mark: Icon,
+    label: &'a str,
+    on_press: Message,
+) -> Element<'a, Message> {
+    let words = super::dir::row([
+        icon_glyph(mark.glyph(), size::ICON_LINK)
+            .color(c().accent)
+            .into(),
+        accent(Role::HERO_LINK, label).into(),
+    ])
+    .spacing(space::GAP)
+    .align_y(Center);
+    button(words, Kind::Quiet, Some(on_press))
+}
+
+/// A page's one big statement: its icon on a disc, the words, a line, and what follows (`links`).
+pub fn hero<'a, Message: 'a>(
+    mark: Icon,
+    title: &'a str,
+    line: &'a str,
+    links: Element<'a, Message>,
+) -> Element<'a, Message> {
+    const DISC: f32 = 76.0;
+    const MARK: f32 = 34.0;
+    const LINE_W: f32 = 500.0;
+    let disc = container(icon_glyph(mark.glyph(), MARK).color(c().accent))
+        .center(DISC)
+        .style(|_| container::Style {
+            background: Some(tile::tint().into()),
+            border: Border::default().rounded(DISC / 2.0),
+            ..container::Style::default()
+        });
+    let line =
+        container(sub(Role::HERO_TAG, line).line_height(1.45).align_x(Center)).max_width(LINE_W);
+    let all = column![
+        disc,
+        Space::new().height(16),
+        text(Role::PAGE_TITLE, title).size(super::text::size(Role::HERO_NAME) * 0.82),
+        Space::new().height(8),
+        line,
+        Space::new().height(18),
+        links
+    ]
+    .align_x(Center)
+    .width(iced::Fill);
+    container(all).padding([12.0, 0.0]).into()
+}
+
 /// Accent-coloured link with a small chevron beside it (`"See how it works"` / `"Hide the demo"`).
 pub fn link_chevron<'a, Message: Clone + 'a>(
     label: &'a str,

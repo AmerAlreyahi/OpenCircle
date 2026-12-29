@@ -200,6 +200,37 @@ pub fn hero<'a, Message: Clone + 'a>(h: Hero<'a, Message>) -> Element<'a, Messag
         .into()
 }
 
+/// A clip alone, as wide as its room: its `frame` (or still) with one control at the lower start
+/// corner (Watch, or that it downloads) and a `note` under it (the download failed).
+pub fn stage<'a, Message: Clone + 'a>(
+    frame: Option<Handle>,
+    size: (Arc<AtomicU32>, f32, f32),
+    control: Option<(&'a str, Option<Message>)>,
+    note: Option<&'a str>,
+) -> Element<'a, Message> {
+    let base = media_box(frame, size, None, None, "");
+    let control = control.map(|(words, on)| {
+        container(super::button::labelled(
+            Icon::Play.glyph(),
+            words,
+            super::button::labelled_width(words),
+            Kind::Accent,
+            false,
+            on,
+        ))
+        .padding(settings::PREVIEW_BIGGER_INSET)
+        .width(Fill)
+        .height(Fill)
+        .align_x(super::dir::start())
+        .align_y(iced::alignment::Vertical::Bottom)
+    });
+    let shown = stack![base].push(control);
+    column![shown]
+        .push(note.map(|n| paragraph(muted(Role::ROW_DESC, n))))
+        .spacing(6)
+        .into()
+}
+
 fn media_box<'a, Message: Clone + 'a>(
     frame: Option<Handle>,
     (width, scale, win_h): (Arc<AtomicU32>, f32, f32),

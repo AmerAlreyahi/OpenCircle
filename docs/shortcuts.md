@@ -20,9 +20,9 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Screen ruler | unset | Measure distances on screen |
 | Live pin (Labs) | unset | Pin a window's area, updating live (Windows: clicks pass through; hold `Ctrl` to use it) |
 
-## Touch button and the "Circle to Search" entry
+## Quick button and the "Circle to Search" entry
 
-**Settings > General > Touch button** (off by default; Windows and Linux X11; also
+**Settings > General > Show the Quick button** (off by default; Windows and Linux X11; also
 a switch in the tray menu) puts a small round button on the screen. Tap or click it
 and six tools fan out around it: Circle to Search, Translate, Snip, Record video,
 Record audio and OpenCircle Studio (arrows, Enter and Esc work too); tap or click
@@ -31,7 +31,7 @@ Search on that screen. Drag it to move it: it stays where you drop it, on any
 screen, and the tools open towards the side with more room. To put it away, drag it
 onto the **x** that shows at the top centre while you drag (**Undo** in the message
 brings it back); `Esc` during a drag leaves it where it was. It is hidden during
-captures and over full-screen apps and games. **Touch button size** (S, M, L, XL
+captures and over full-screen apps and games. **Quick button size** (S, M, L, XL
 or Auto) sizes the button and its tools apart from Widget size; Auto, the default,
 goes by the screen's size and scale: M on laptops and 1080p, larger on a bigger
 desktop screen.
@@ -44,11 +44,11 @@ can't place windows there; use the pinned entry. Run as an AppImage or a bare
 binary on Wayland, OpenCircle writes the entry itself. The Windows portable exe
 adds no entry.
 
-In any OpenCircle window: `F1` opens the **What can I do?** card (the core
-features with your own keys; `Esc` closes it). The tray menu has it too.
+In any OpenCircle window: `F1` opens **Help** (what you can do, step by step, with
+your own keys). The tray menu has it too.
 
-In Settings: `Ctrl+K` (or `Ctrl+F`) searches settings; `Ctrl+B` collapses or
-expands the sidebar.
+In the main window: `Ctrl+K` (or `Ctrl+F`) opens Help at its search, which finds
+settings too.
 
 In the AI chat: `Ctrl+=` larger text, `Ctrl+-` smaller, `Ctrl+0` back to 100 %
 (also **Settings > AI and Search > Chat text size**); `Ctrl+C` copies selected text.

@@ -79,6 +79,7 @@ impl Config {
                 &mut w,
                 within(GLASS_SOLID, " %"),
             );
+            c.appearance.sidebar_names = get(t, p, "sidebar_names", d.sidebar_names, &mut w);
         } else if file_version < Some(4) {
             // Schema 4: the old widget theme becomes that mode's app theme.
             match widget_theme {

@@ -1,21 +1,19 @@
-//! Settings round 2: the sidebar card. Pages as icon + label rows in hairline-separated groups, the open
-//! one a soft accent fill with a thin accent bar at its start edge; a tail (a count, "Exp") at the row's
-//! end; at the foot "Report a problem" and "Collapse" with its keys. Collapsed it is icons only
-//! (`tokens::settings::NAV_THIN`), each with its name as a tooltip.
+//! The main window's sidebar (owner, 2026-12-28: open, no card behind it and no lines): the pages as
+//! icon + label rows, a gap between their groups (or the group's name over it), the open one a soft
+//! accent fill with a thin accent bar at its start edge; Help with its key alone at the foot.
+//! `entry_list` is also a dialog's own page list, on a card, its groups parted by hairlines.
 use super::tile;
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Center, Element, Fill, Padding};
 
 use super::divider::divider;
-use super::floating_card::floating_card;
 use super::icon::glyph as icon_glyph;
 use super::keycap::keycap;
 use super::scroll::scroll;
-use super::text::{sub, text};
+use super::text::{muted, sub, text};
 use super::themes::c;
-use super::tokens::settings::{NAV, NAV_THIN};
+use super::tokens::settings::NAV;
 use super::tokens::{Role, radius, size};
-use super::tooltip::{Why, hint};
 
 /// One page in the list.
 #[derive(Debug, Clone, Copy)]
@@ -25,22 +23,34 @@ pub struct Entry<'a> {
     pub glyph: char,
     /// A small chip at the row's end: a count, "Exp".
     pub tail: Option<&'a str>,
-    /// Rows of one group sit together; a hairline lies between groups.
+    /// Rows of one group sit together.
     pub group: u8,
 }
 
-/// A foot item: its glyph and name, what pressing it sends, and its keys (Collapse: "Ctrl", "B").
+/// What parts two groups.
+#[derive(Debug, Clone, Copy)]
+pub enum Between<'a> {
+    Line,
+    Gap,
+    /// Each group's name over it, by its number.
+    Names([&'a str; 3]),
+}
+
+/// The foot's item: its glyph and name, its keys, whether it is the open one, what a press sends.
 pub struct Foot<'a, Message> {
     pub label: &'a str,
     pub glyph: char,
     pub keys: &'a [&'a str],
+    pub active: bool,
     pub on_press: Message,
 }
 
-/// The card's vertical padding, a hairline's room (its padding and the line), the gap between
-/// rows and the rows' height: what a caller sums to size a card for its rows.
+/// The list's vertical padding, the room of a hairline and of a gap between two groups, a group's
+/// name, the gap between rows and the rows' height: what a caller sums to size a window for its rows.
 pub const CARD_PAD_V: f32 = 10.0;
 pub const SEPARATOR: f32 = 13.0;
+pub const GROUP_GAP: f32 = 20.0;
+pub const GROUP_NAME: f32 = 30.0;
 pub const ROW_GAP: f32 = 2.0;
 /// The card's horizontal padding.
 pub const CARD_PAD_H: f32 = 8.0;
@@ -57,74 +67,48 @@ fn item<'a, Message: Clone + 'a>(
     tail: Option<&'a str>,
     keys: &'a [&'a str],
     active: bool,
-    open: f32,
     on_press: Message,
 ) -> Element<'a, Message> {
-    // 0 = icons only; between, the wide row cut at the card's width, its words fading
-    let collapsed = open <= 0.0;
-    let moving = !collapsed && open < 1.0;
     let tint = match active {
         true => c().accent,
         false => c().text_sub,
     };
-    let icon = icon_glyph(glyph, size::ICON).color(tint);
-    let line: Element<'a, Message> = if collapsed {
-        container(icon).center(Fill).into()
-    } else {
-        let bar = container(Space::new())
-            .width(BAR_W)
-            .height(BAR_H)
-            .style(move |_| container::Style {
-                // (the glide draws it while it travels)
-                background: (active && !tile::gliding()).then(|| c().accent.into()),
-                border: Border::default().rounded(BAR_W),
-                ..container::Style::default()
-            });
-        let name = match active {
-            true => text(Role::NAV, label),
-            false => sub(Role::NAV, label),
-        };
-        let name = match moving {
-            true => {
-                let ink = if active { c().text } else { c().text_sub };
-                // anchored beside its icon (right to left: at the right), so the card
-                // cuts its far end and it never runs over the icon
-                let side = match super::dir::rtl() {
-                    true => iced::widget::text::Alignment::Right,
-                    false => iced::widget::text::Alignment::Left,
-                };
-                name.color(ink.scale_alpha(open))
-                    .wrapping(iced::widget::text::Wrapping::None)
-                    .width(Fill)
-                    .align_x(side)
-            }
-            false => name,
-        };
-        let mut parts: Vec<Element<'a, Message>> = vec![bar.into(), icon.into(), name.into()];
-        if !moving {
-            parts.push(Space::new().width(Fill).into());
-        }
-        if let Some(tail) = tail.filter(|_| !moving) {
-            parts.push(super::chip::badge(tail));
-        }
-        // (a plain row: the keys read "Ctrl B" in every language)
-        if !keys.is_empty() && !moving {
-            parts.push(
-                iced::widget::Row::with_children(keys.iter().map(|key| {
-                    let w = 8.0 + 7.0 * key.chars().count().max(2) as f32;
-                    Element::from(container(keycap(*key)).width(w))
-                }))
-                .spacing(2)
-                .into(),
-            );
-        }
-        super::dir::row(parts)
-            // (narrowing, the gap closes on where the icon stands alone: it stays put)
-            .spacing(ICON_GAP - 5.0 * (1.0 - open))
-            .height(Fill)
-            .align_y(Center)
-            .into()
+    let bar = container(Space::new())
+        .width(BAR_W)
+        .height(BAR_H)
+        .style(move |_| container::Style {
+            // (the glide draws it while it travels)
+            background: (active && !tile::gliding()).then(|| c().accent.into()),
+            border: Border::default().rounded(BAR_W),
+            ..container::Style::default()
+        });
+    let name = match active {
+        true => text(Role::NAV, label),
+        false => sub(Role::NAV, label),
     };
+    let icon = icon_glyph(glyph, size::ICON).color(tint);
+    let mut parts: Vec<Element<'a, Message>> = vec![
+        bar.into(),
+        icon.into(),
+        name.into(),
+        Space::new().width(Fill).into(),
+    ];
+    parts.extend(tail.map(super::chip::badge));
+    // (a plain row: keys read left to right in every language)
+    if !keys.is_empty() {
+        parts.push(
+            iced::widget::Row::with_children(keys.iter().map(|key| {
+                let w = 8.0 + 7.0 * key.chars().count().max(2) as f32;
+                Element::from(container(keycap(*key)).width(w))
+            }))
+            .spacing(2)
+            .into(),
+        );
+    }
+    let line = super::dir::row(parts)
+        .spacing(ICON_GAP)
+        .height(Fill)
+        .align_y(Center);
     let body = super::tile::button(line)
         .chosen(active)
         .width(Fill)
@@ -146,78 +130,83 @@ fn item<'a, Message: Clone + 'a>(
                 ..button::Style::default()
             }
         });
-    let pressed = super::focus::press(body, radius::TRACK, Some(on_press));
-    let marked: Element<'a, Message> = pressed.into();
-    match collapsed {
-        true => hint(
-            marked,
-            label,
-            Why::Icon,
-            iced::widget::tooltip::Position::Right,
-        ),
-        false => marked,
-    }
+    super::focus::press(body, radius::TRACK, Some(on_press)).into()
 }
 
-/// The entries alone (grouped by hairlines, the open one marked): what `nav_card` lists, for a
-/// dialog's own page list.
+/// The entries alone, the open one marked (`None`: none of them is open).
 pub fn entry_list<'a, Message: Clone + 'a>(
     entries: &[Entry<'a>],
-    active: usize,
-    open: f32,
+    active: Option<usize>,
+    between: Between<'a>,
     on: impl Fn(usize) -> Message,
 ) -> iced::widget::Column<'a, Message> {
     let mut list = column![].spacing(ROW_GAP);
     for (i, e) in entries.iter().enumerate() {
-        if i > 0 && entries[i - 1].group != e.group {
-            list = list.push(container(divider()).padding([(SEPARATOR - 1.0) / 2.0, 4.0]));
+        let first = i == 0;
+        if first || entries[i - 1].group != e.group {
+            let part: Option<Element<'a, Message>> = match between {
+                Between::Line => (!first).then(|| {
+                    container(divider())
+                        .padding([(SEPARATOR - 1.0) / 2.0, 4.0])
+                        .into()
+                }),
+                Between::Gap => (!first).then(|| Space::new().height(GROUP_GAP - ROW_GAP).into()),
+                Between::Names(names) => names.get(e.group as usize).map(|name| {
+                    container(muted(Role::META, *name))
+                        .width(Fill)
+                        .height(GROUP_NAME)
+                        .align_x(super::dir::start())
+                        .align_bottom(GROUP_NAME)
+                        .padding(super::dir::pad(Padding::ZERO.left(PAD + 3.0).bottom(6.0)))
+                        .into()
+                }),
+            };
+            list = list.push(part);
         }
         list = list.push(item(
             e.glyph,
             e.label,
             e.tail,
             &[],
-            i == active,
-            open,
+            Some(i) == active,
             on(i),
         ));
     }
     list
 }
 
-/// The card, as tall as its room: `entries` (the scrolling list), the open one `active`, `foot` under a hairline.
+/// The sidebar, as tall as its room: `entries` (they scroll where the window is too low), the open
+/// one `active`, `foot` at the bottom.
 pub fn nav_card<'a, Message: Clone + 'a>(
     entries: &[Entry<'a>],
-    active: usize,
-    open: f32,
+    active: Option<usize>,
+    between: Between<'a>,
     on: impl Fn(usize) -> Message,
-    report: Foot<'a, Message>,
-    collapse: Foot<'a, Message>,
+    foot: Foot<'a, Message>,
 ) -> Element<'a, Message> {
     let pill = tile::Pill {
         fill: tile::tint,
         edge: || iced::Color::TRANSPARENT,
         radius: radius::TRACK,
-        bar: (open > 0.0).then_some(tile::Bar {
+        bar: Some(tile::Bar {
             colour: || c().accent,
             size: iced::Size::new(BAR_W, BAR_H),
             inset: PAD - 4.0,
             rtl: super::dir::rtl(),
         }),
     };
-    let list = tile::glide(entry_list(entries, active, open, on), Some(active), pill);
-    let foot = |f: Foot<'a, Message>| item(f.glyph, f.label, None, f.keys, false, open, f.on_press);
-    let body = column![
-        scroll(list).height(Fill),
-        container(divider()).padding([(SEPARATOR - 1.0) / 2.0, 4.0]),
-        foot(report),
-        foot(collapse),
-    ]
-    .spacing(ROW_GAP);
-    floating_card(body)
-        .padding([CARD_PAD_V, CARD_PAD_H])
-        .width(NAV_THIN + (NAV - NAV_THIN) * open)
-        .clip(open > 0.0 && open < 1.0)
+    let list = tile::glide(entry_list(entries, active, between, on), active, pill);
+    let foot = item(
+        foot.glyph,
+        foot.label,
+        None,
+        foot.keys,
+        foot.active,
+        foot.on_press,
+    );
+    container(column![scroll(list).height(Fill), foot].spacing(ROW_GAP))
+        .padding(Padding::ZERO.top(CARD_PAD_V).bottom(CARD_PAD_V))
+        .width(NAV)
         .height(Fill)
         .into()
 }
@@ -238,13 +227,14 @@ mod tests {
         };
         let view = |active| {
             let entries = [entry("One"), entry("Two"), entry("Three")];
-            let foot = || Foot {
+            let foot = Foot {
                 label: "Foot",
                 glyph: '\u{e0a2}',
                 keys: &[],
+                active: false,
                 on_press: (),
             };
-            nav_card(&entries, active, 1.0, |_| (), foot(), foot())
+            nav_card(&entries, Some(active), Between::Gap, |_| (), foot)
         };
         let mut w = Window::new(iced::Size::new(260.0, 260.0), 1.0);
         let mut at = |active, ms| w.frame(view(active), ms, None, &[]);

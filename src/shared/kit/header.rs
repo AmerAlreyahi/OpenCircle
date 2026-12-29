@@ -384,25 +384,16 @@ fn edges<'a, Message: Clone + 'a>(on: &impl Fn(Event) -> Message) -> Element<'a,
     column![top, middle, bottom].into()
 }
 
-/// What a header keeps clear on each side of the window's middle for a centred part: the title and the
-/// logo at the left, the caption buttons (and a status) at the right; the same both sides, so the part
-/// is centred on the window itself.
-pub const CENTRE_MARGIN: f32 = 200.0;
-
-/// `header` with `centre` EXACTLY on the window's middle, as wide as `widest` and narrower when the window
-/// is (never reaching the title or the buttons): a layer over the whole header that takes only the
-/// presses of the part itself. `margin`: what it keeps clear on each side (at least `CENTRE_MARGIN`); the part
-/// narrows (the window's smallest width leaves it 100 px) before it would reach anything.
-pub fn with_centre<'a, Message: 'a>(
-    header: Element<'a, Message>,
-    centre: Element<'a, Message>,
-    widest: f32,
-    margin: f32,
-) -> Element<'a, Message> {
-    let part = container(centre).max_width(widest).width(Fill);
-    let layer = container(part).padding([0.0, margin]).center(Fill);
-    stack![header, layer]
-        .height(super::tokens::settings::HEADER)
+/// The title bar's tools, before the caption buttons: round icon buttons on one capsule.
+pub fn tools<'a, Message: 'a>(buttons: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+    const PAD: f32 = 3.0;
+    container(row(buttons).align_y(Center))
+        .padding(PAD)
+        .style(|_| container::Style {
+            background: Some(c().widget.into()),
+            border: Border::default().rounded(radius::FULL),
+            ..container::Style::default()
+        })
         .into()
 }
 
