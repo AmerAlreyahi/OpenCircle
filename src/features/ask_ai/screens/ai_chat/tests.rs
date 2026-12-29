@@ -1,5 +1,6 @@
 //! The result cards' behaviour and looks (Search, Ask AI).
 use super::*;
+use crate::features::ask_ai::ask::Picture;
 use crate::shared::kit::icon::Icon;
 use crate::shared::kit::panel_frame;
 use crate::shared::kit::panel_frame::Event;
@@ -605,6 +606,36 @@ fn the_chat_matches_its_golden_images() {
             }),
         ),
         (
+            "drop",
+            Box::new(|| {
+                let mut p = api_chat();
+                for (name, colour) in [
+                    ("a.png", [215, 190, 160, 255]),
+                    ("b.png", [240, 244, 250, 255]),
+                ] {
+                    let _ = p.update(Msg::FileHovered(name.into()));
+                    let (_, small) = shots(&flat(110, 80, colour)).unwrap();
+                    let _ = p.update(Msg::Preview(name.into(), small));
+                }
+                p
+            }),
+        ),
+        (
+            "pictures",
+            Box::new(move || {
+                let mut p = api_chat();
+                added(&mut p, [215, 190, 160, 255]);
+                ask(
+                    &mut p,
+                    "Which item costs the most? Is that lamp a fair price?",
+                );
+                answer(&mut p, "The **desk lamps** cost the most.");
+                added(&mut p, [215, 190, 160, 255]);
+                added(&mut p, [120, 150, 230, 255]);
+                p
+            }),
+        ),
+        (
             "followup",
             Box::new(move || answered("What is this?", "A **cat** on a mat.", Some(Ok(())))),
         ),
@@ -846,6 +877,97 @@ fn the_placeholder_turns_into_a_follow_up() {
     ask(&mut panel, "Hi");
     answer(&mut panel, "Hello");
     assert_eq!(view::placeholder(chat(&panel)), "Ask a follow-up");
+}
+
+/// A flat picture of `colour`, `width` x `height`.
+fn flat(width: u32, height: u32, colour: [u8; 4]) -> Crop {
+    Crop {
+        width,
+        height,
+        rgba: colour.repeat((width * height) as usize),
+    }
+}
+
+fn added(panel: &mut AiChat, colour: [u8; 4]) {
+    let picture = Picture::new(&flat(96, 64, colour), 2048).unwrap();
+    let _ = panel.update(Msg::Pictures(Ok(vec![picture])));
+}
+
+/// L-02: added pictures show in the composer with a remove button, go with
+/// the question after the screen's, and go again when it is asked again.
+#[test]
+fn l02_added_pictures_go_with_the_question() {
+    let x = Icon::Close.glyph().to_string();
+    let crosses = |p: &AiChat| {
+        let texts = crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+        texts.iter().filter(|t| **t == x).count()
+    };
+    let mut panel = api_chat();
+    added(&mut panel, [200, 80, 30, 255]);
+    added(&mut panel, [30, 80, 200, 255]);
+    assert_eq!(crosses(&panel), 3, "the header's and one per picture");
+    assert!(chat(&panel).turns.is_empty(), "nothing is sent by adding");
+    let _ = panel.update(Msg::RemovePicture(0));
+    assert_eq!(panel.pictures.len(), 1);
+    ask(&mut panel, "What is this?");
+    let turn = &chat(&panel).turns[0];
+    assert_eq!((turn.screen, turn.pictures.len()), (true, 1));
+    assert!(panel.pictures.is_empty(), "they left the composer");
+    answer(&mut panel, "A square");
+    added(&mut panel, [1, 2, 3, 255]); // a draft for the next question
+    let _ = panel.update(Msg::Regenerate);
+    assert_eq!(chat(&panel).turns[0].pictures.len(), 1, "its own picture");
+    assert_eq!(panel.pictures.len(), 1, "the draft stays");
+}
+
+#[test]
+fn l02_a_message_carries_the_screen_then_the_pictures() {
+    let picture = Picture::new(&flat(4000, 2000, [9, 9, 9, 255]), 2048).unwrap();
+    let read = ::image::load_from_memory(&picture.bytes).unwrap();
+    assert_eq!((read.width(), read.height()), (2048, 1024), "fitted");
+    let mut chat = Chat::default();
+    let sent = chat
+        .ask_with("Which?", b"png", std::slice::from_ref(&picture))
+        .unwrap();
+    let images = &sent.last().unwrap().images;
+    assert_eq!(images.len(), 2);
+    assert_eq!(
+        (&images[0][..], &images[1][..]),
+        (&b"png"[..], &picture.bytes[..])
+    );
+    // Screen off: the pictures alone, and History notes there was one (text only)
+    let mut chat = Chat::default();
+    let sent = chat.ask_with("Which?", &[], &[picture]).unwrap();
+    assert_eq!(sent.last().unwrap().images.len(), 1);
+    assert!(chat.saved().turns[0].screen);
+}
+
+/// L-02: files held over the chat show the drop zone; the browser hand-off
+/// carries no pictures, so it offers none.
+#[test]
+fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let mut panel = api_chat();
+    let plus = Icon::Plus.glyph().to_string();
+    let pluses = |t: &[String]| t.iter().filter(|t| **t == plus).count();
+    assert_eq!(pluses(&texts(&panel)), 2, "New chat and Add pictures");
+    let _ = panel.update(Msg::FileHovered("notes.txt".into()));
+    assert!(panel.held_files.is_empty(), "not a picture");
+    for name in ["a.PNG", "b.jpg", "c.webp"] {
+        let _ = panel.update(Msg::FileHovered(name.into()));
+    }
+    let t = texts(&panel);
+    assert!(t.iter().any(|t| t == "Drop to add 3 pictures"), "{t:?}");
+    let _ = panel.update(Msg::FilesLeft);
+    assert!(!texts(&panel).iter().any(|t| t.starts_with("Drop to add")));
+
+    let mut panel = panel_in(State::ask(Chat::default()));
+    let _ = panel.update(Msg::Ready(Ok(Arc::new(ask::tests::browser_setup()))));
+    assert_eq!(pluses(&texts(&panel)), 1, "New chat only");
+    added(&mut panel, [0, 0, 0, 255]);
+    let _ = panel.update(Msg::FileHovered("a.png".into()));
+    assert!(panel.pictures.is_empty() && panel.held_files.is_empty());
 }
 
 /// The logo (and the model button) open the settings drawer, and close it.

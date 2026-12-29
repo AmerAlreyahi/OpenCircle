@@ -5084,6 +5084,48 @@ strings! {
         | "Retirer l’image"
         | "Bild entfernen"
         | "Remover imagem";
+    chat_add_pictures: "Add pictures"
+        | "إضافة صور"
+        | "Añadir imágenes"
+        | "Ajouter des images"
+        | "Bilder hinzufügen"
+        | "Adicionar imagens";
+    chat_drop_one: "Drop to add 1 picture"
+        | "أفلت لإضافة صورة واحدة"
+        | "Suelta para añadir 1 imagen"
+        | "Déposez pour ajouter 1 image"
+        | "Ablegen, um 1 Bild hinzuzufügen"
+        | "Largue para adicionar 1 imagem";
+    chat_drop_many: "Drop to add {} pictures"
+        | "أفلت لإضافة الصور: {}"
+        | "Suelta para añadir {} imágenes"
+        | "Déposez pour ajouter {} images"
+        | "Ablegen, um {} Bilder hinzuzufügen"
+        | "Largue para adicionar {} imagens";
+    chat_drop_paste: "You can also paste with Ctrl + V, or press + below."
+        | "يمكنك أيضًا اللصق بـ Ctrl + V، أو الضغط على + في الأسفل."
+        | "También puedes pegar con Ctrl + V o pulsar + abajo."
+        | "Vous pouvez aussi coller avec Ctrl + V ou appuyer sur + ci-dessous."
+        | "Du kannst auch mit Ctrl + V einfügen oder unten + drücken."
+        | "Também pode colar com Ctrl + V ou premir + em baixo.";
+    chat_drop_send: "Nothing is sent until you press Send."
+        | "لا يُرسل شيء حتى تضغط إرسال."
+        | "No se envía nada hasta que pulses Enviar."
+        | "Rien n’est envoyé tant que vous n’appuyez pas sur Envoyer."
+        | "Nichts wird gesendet, bis du auf Senden drückst."
+        | "Nada é enviado até premir Enviar.";
+    chat_ph_pictures: "Ask about these pictures"
+        | "اسأل عن هذه الصور"
+        | "Pregunta sobre estas imágenes"
+        | "Posez une question sur ces images"
+        | "Frag etwas zu diesen Bildern"
+        | "Pergunte sobre estas imagens";
+    chat_picture_failed: "Couldn't read that picture"
+        | "تعذّرت قراءة تلك الصورة"
+        | "No se pudo leer esa imagen"
+        | "Impossible de lire cette image"
+        | "Das Bild konnte nicht gelesen werden"
+        | "Não foi possível ler essa imagem";
     chat_start_title: "What about this?"
         | "ماذا عن هذا؟"
         | "¿Qué hay de esto?"

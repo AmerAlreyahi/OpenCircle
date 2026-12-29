@@ -94,6 +94,26 @@ pub fn read_image() -> Option<Crop> {
     })
 }
 
+/// The pictures on the clipboard, for a paste into the AI chat: the copied
+/// picture, or copied picture files. None while it holds text (a copied range of
+/// cells holds both, and it is the words that are meant).
+pub fn read_pictures() -> Vec<Crop> {
+    if read_text().is_some_and(|t| !t.is_empty()) {
+        return Vec::new();
+    }
+    if let Some(picture) = read_image() {
+        return vec![picture];
+    }
+    #[cfg(test)]
+    return Vec::new();
+    #[cfg(not(test))]
+    read_with(|c| c.get().file_list().ok())
+        .into_iter()
+        .flatten()
+        .filter_map(|f| crate::shared::picture::read_file(&f).ok())
+        .collect()
+}
+
 /// The picture, unless it has no pixels (an empty clipboard image is "no picture": the
 /// Studio's pill says so, and nothing draws on a zero-size canvas).
 fn with_pixels(crop: Crop) -> Option<Crop> {
@@ -138,6 +158,20 @@ fn an_empty_clipboard_picture_is_none() {
         rgba: vec![0; 4],
     });
     assert!(read_image().is_some());
+}
+
+/// L-02: a paste takes the clipboard's picture only while it holds no text.
+#[test]
+fn l02_a_pasted_picture_only_without_text() {
+    let picture = || Crop {
+        width: 1,
+        height: 1,
+        rgba: vec![0; 4],
+    };
+    copied::set_paste("cells");
+    copied::set_paste_picture(picture());
+    assert!(read_pictures().is_empty(), "the words are meant");
+    assert_eq!(read_pictures().len(), 1);
 }
 
 #[test]

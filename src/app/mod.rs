@@ -545,6 +545,16 @@ impl App {
                     iced::Event::Window(window::Event::Moved(at)) => {
                         Some(Message::ChatMoved(id, at))
                     }
+                    iced::Event::Window(event) => {
+                        use crate::features::ask_ai::screens::ai_chat::Msg;
+                        let msg = match event {
+                            window::Event::FileHovered(path) => Msg::FileHovered(path),
+                            window::Event::FileDropped(path) => Msg::FileDropped(path),
+                            window::Event::FilesHoveredLeft => Msg::FilesLeft,
+                            _ => return None,
+                        };
+                        Some(Message::ChatFile(id, msg))
+                    }
                     _ => None,
                 }),
                 match panel.spinning() || window.glide.is_some() {

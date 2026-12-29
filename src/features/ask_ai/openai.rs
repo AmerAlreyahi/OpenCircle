@@ -97,11 +97,13 @@ pub(crate) fn build_request(
                 Role::User => "user",
                 Role::Assistant => "assistant",
             };
-            let content = match &m.image_png {
-                // Text-only stays a plain string: the widest compatibility (Ollama, LM Studio).
-                None => json!(m.text),
-                Some(png) => {
-                    let mut parts = vec![json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(png), png_b64(png))}})];
+            // Text-only stays a plain string: the widest compatibility (Ollama, LM Studio).
+            let content = match m.images.is_empty() {
+                true => json!(m.text),
+                false => {
+                    let mut parts: Vec<Value> = (m.images.iter())
+                        .map(|png| json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(png), png_b64(png))}}))
+                        .collect();
                     if !m.text.is_empty() {
                         parts.push(json!({"type": "text", "text": m.text}));
                     }
@@ -374,6 +376,22 @@ data: {"id":"never read","choices":[{"delta":{"content":"X"}}]}
         );
         // No key: no Authorization header (local servers).
         assert!(req.headers.iter().all(|(k, _)| *k != "authorization"));
+    }
+
+    /// L-02: several pictures in one message, each its own part, before the words.
+    #[test]
+    fn l02_every_picture_is_a_part() {
+        let png = vec![0x89, b'P', b'N', b'G'];
+        let msgs = [Message::user("Which?")
+            .with_image(png.clone())
+            .with_image(png)];
+        let req = build_request(&cfg(), None, &msgs, None).unwrap();
+        let parts = req.body["messages"][0]["content"].as_array().unwrap();
+        let kinds: Vec<_> = parts.iter().map(|p| p["type"].clone()).collect();
+        assert_eq!(
+            kinds,
+            [json!("image_url"), json!("image_url"), json!("text")]
+        );
     }
 
     #[test]

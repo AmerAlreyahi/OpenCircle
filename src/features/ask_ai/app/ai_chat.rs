@@ -867,6 +867,12 @@ impl App {
                 self.o.chat_fixed = None; // (to its dock, at the design's width)
             }
             ai_chat::Msg::Card(card::Event::Grab(_) | card::Event::Hover(_)) => {}
+            // the file dialog, owned by the window the chat is drawn in (it opens above it)
+            ai_chat::Msg::AddPictures => {
+                let over = self.chat_win.as_ref().map_or(self.overlay, |w| w.id);
+                return pick_pictures(over)
+                    .map(move |files| Message::AiChat(id, ai_chat::Msg::Files(files)));
+            }
             ai_chat::Msg::Search if open => return self.run(&search_in_browser::ACTION),
             ai_chat::Msg::Search => {}
             // A card's focused field gave Ctrl+C back (nothing selected in it).
@@ -1189,4 +1195,24 @@ fn dock_side(r: Rectangle, screen: Size) -> card::Side {
         true => card::Side::Left,
         false => card::Side::Right,
     }
+}
+
+/// The picture files the user picks, in a dialog owned by `over` (it blocks: its own thread).
+fn pick_pictures(over: window::Id) -> Task<Vec<std::path::PathBuf>> {
+    let dialog = window::run(over, |parent| {
+        rfd::FileDialog::new()
+            .set_parent(&parent)
+            .set_title(crate::t!(chat_add_pictures))
+            .add_filter(
+                crate::t!(st_pictures),
+                &["png", "jpg", "jpeg", "webp", "bmp"],
+            )
+    });
+    dialog.then(|dialog| {
+        background(move |tx| {
+            if let Some(files) = dialog.clone().pick_files() {
+                let _ = tx.unbounded_send(files);
+            }
+        })
+    })
 }

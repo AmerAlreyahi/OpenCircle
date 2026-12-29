@@ -1,10 +1,11 @@
 //! The AI chat's own parts (the widget's four states, owner 2026-12-28): the
 //! composer's mode pills and model button, a suggestion card, a source chip, a
-//! History search box and row, and a picture's thumbnail.
+//! History search box and row, a picture's thumbnail and the drop zone.
 use iced::font::Weight;
+use iced::widget::canvas::{self, Frame, LineDash, Path, Stroke};
 use iced::widget::tooltip::Position;
 use iced::widget::{button as iced_button, column, container, mouse_area, stack, text as plain};
-use iced::{Border, Center, Element, Fill, Size};
+use iced::{Border, Center, Element, Fill, Point, Rectangle, Renderer, Size, Theme, mouse};
 
 use super::dir;
 use super::icon::{Icon, icon};
@@ -148,7 +149,8 @@ pub fn source<'a, M: Clone + 'a>(n: usize, title: &str, press: M) -> Element<'a,
     pill(line, false, SOURCE, press)
 }
 
-/// A picture's thumbnail (64x46), `remove` a round x over its top corner and its name.
+/// A picture's thumbnail (64x46, cut to it beforehand), `remove` a round x over its
+/// top corner and its name.
 pub fn picture<'a, M: Clone + 'a>(
     handle: iced::widget::image::Handle,
     remove: Option<(M, &'a str)>,
@@ -156,8 +158,7 @@ pub fn picture<'a, M: Clone + 'a>(
     let picture = iced::widget::image(handle)
         .width(THUMB.width)
         .height(THUMB.height)
-        .content_fit(iced::ContentFit::Cover)
-        .border_radius(radius::CONTROL);
+        .content_fit(iced::ContentFit::Fill);
     let Some((msg, tip)) = remove else {
         return picture.into();
     };
@@ -271,4 +272,49 @@ pub fn history_row<'a, M: Clone + 'a>(row: Row<'a, M>) -> Element<'a, M> {
         .on_enter(row.enter)
         .on_exit(row.exit)
         .into()
+}
+
+/// The dashed accent box over the chat while files are held above it.
+pub fn drop_zone<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let dashes = iced::widget::canvas(Dashes).width(Fill).height(Fill);
+    let content = container(content.into()).center(Fill).padding(16);
+    stack![dashes, content].width(Fill).height(Fill).into()
+}
+
+struct Dashes;
+
+impl<M> canvas::Program<M> for Dashes {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        const LINE: f32 = 2.0;
+        let mut frame = Frame::new(renderer, bounds.size());
+        let inner = Size::new(
+            (bounds.width - LINE).max(0.0),
+            (bounds.height - LINE).max(0.0),
+        );
+        let path = Path::rounded_rectangle(
+            Point::new(LINE / 2.0, LINE / 2.0),
+            inner,
+            radius::DRAWER.into(),
+        );
+        frame.fill(&path, super::button::faded(c().accent, 0.10));
+        frame.stroke(
+            &path,
+            Stroke {
+                line_dash: LineDash {
+                    segments: &super::area::DASH,
+                    offset: 0,
+                },
+                ..Stroke::default().with_color(c().accent).with_width(LINE)
+            },
+        );
+        vec![frame.into_geometry()]
+    }
 }

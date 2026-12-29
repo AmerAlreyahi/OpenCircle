@@ -161,6 +161,11 @@ impl AiChat {
             true => self.history_view(),
             false => self.ask_view(setup.as_ref(), chat, answers, *include, at),
         };
+        // files held over the chat: the drop zone takes the log's place
+        let body = match self.held_files.is_empty() {
+            true => body,
+            false => self.drop_view(),
+        };
         let header = Header {
             glyph: crate::features::ask_ai::ask::ACTION.icon,
             title: CHAT_TITLE,
@@ -353,6 +358,25 @@ impl AiChat {
         (body.width(Fill).height(Fill).into(), Some(input))
     }
 
+    /// "Drop to add N pictures", over two of them.
+    fn drop_view(&self) -> Element<'_, Msg> {
+        let thumbs = self.held_files.iter().filter_map(|(_, t)| t.clone());
+        let thumbs = dir::row(thumbs.map(|t| kit_chat::picture(t, None))).spacing(len(6.0));
+        let title = match self.held_files.len() {
+            1 => t!(chat_drop_one).to_string(),
+            n => fmt(S::chat_drop_many, &[&n]),
+        };
+        let line = |s| sub(Role::NOTE, s).center().width(Fill);
+        let words = column![
+            thumbs,
+            text::text(Role::PAGE_HEAD, title).center().width(Fill),
+            column![line(t!(chat_drop_paste)), line(t!(chat_drop_send))],
+        ]
+        .spacing(len(14.0))
+        .align_x(Center);
+        kit_chat::drop_zone(words)
+    }
+
     /// A new chat: the crop (while it goes along), what about it, and the suggestions.
     fn start(&self, include: bool, at: Rectangle) -> Element<'_, Msg> {
         let mut top = column![].spacing(len(12.0)).width(Fill);
@@ -399,14 +423,16 @@ impl AiChat {
     /// an answer streams).
     fn question<'a>(&'a self, i: usize, turn: &'a Turn, editable: bool) -> Element<'a, Msg> {
         let mut side = column![].spacing(len(6.0)).align_x(dir::end()).width(Fill);
-        match &turn.thumb {
-            Some(thumb) => side = side.push(kit_chat::picture(thumb.clone(), None)),
-            // (opened from History: the picture was not kept)
-            None if turn.screen && turn.image.is_none() => {
-                let gone = t!(chat_no_shot).to_string();
-                side = side.push(chip::status(gone, Tone::Busy));
-            }
-            None => {}
+        let added = turn.pictures.iter().map(|p| p.thumb.clone());
+        let thumbs: Vec<_> = turn.thumb.iter().cloned().chain(added).collect();
+        if !thumbs.is_empty() {
+            let thumbs = thumbs.into_iter().map(|t| kit_chat::picture(t, None));
+            let thumbs = iced::widget::row(dir::order(thumbs.collect()));
+            side = side.push(thumbs.spacing(len(6.0)).wrap());
+        } else if turn.screen && turn.image.is_none() {
+            // (opened from History: the pictures were not kept)
+            let gone = t!(chat_no_shot).to_string();
+            side = side.push(chip::status(gone, Tone::Busy));
         }
         let mut line = dir::row([]).align_y(Center).spacing(len(2.0));
         if self.hover_turn == Some(i) {
@@ -442,11 +468,21 @@ impl AiChat {
         let streaming = chat.status == Status::Streaming;
         // a new capture asked into an old chat: what goes with the next message
         let screen = include && !browser && !chat.turns.is_empty() && chat.takes(&ready.png);
-        let thumb = self.shot.as_ref().filter(|_| screen);
-        let top = thumb.map(|(_, small)| {
-            let remove = (Msg::IncludeScreen, t!(chat_remove_pic));
-            dir::row([kit_chat::picture(small.clone(), Some(remove))]).into()
+        let thumbs = self.shot.as_ref().filter(|_| screen);
+        let thumb = |handle: &iced::widget::image::Handle, msg| {
+            let remove = (msg, t!(chat_remove_pic));
+            kit_chat::picture(handle.clone(), Some(remove))
+        };
+        let screen = thumbs.map(|(_, small)| thumb(small, Msg::IncludeScreen));
+        let added = self.pictures.iter().enumerate();
+        let added = added.map(|(i, p)| thumb(&p.thumb, Msg::RemovePicture(i)));
+        let shown: Vec<_> = screen.into_iter().chain(added).collect();
+        let top = (!shown.is_empty()).then(|| {
+            let shown = iced::widget::row(dir::order(shown));
+            shown.spacing(len(7.0)).wrap().into()
         });
+        let add =
+            (!browser).then(|| icon_action(Icon::Plus, t!(chat_add_pictures), Msg::AddPictures));
         let round = |icon: Icon, msg| compact_round(icon.glyph(), len(widget_e::SEND), msg);
         let send = match streaming {
             true => hint(
@@ -484,13 +520,14 @@ impl AiChat {
                 .unwrap_or_default()
                 .into(),
         };
-        // what the other controls leave (they are about 270 px)
-        let room = (at.width - 290.0).max(40.0);
+        // what the other controls leave (they are about 310 px)
+        let room = (at.width - 330.0).max(40.0);
         let size = text::size(Role::CONTROL);
         let short = text::cut(&model, size, text::font(Role::CONTROL), room);
         let pick = kit_chat::model(short, Msg::Drawer(!self.drawer));
         let pick = hint(pick, t!(ai_model), Why::Icon, Position::Top);
         let controls = dir::row([])
+            .push(add)
             .push(screen_pill)
             .push(web)
             .push(iced::widget::space::horizontal())
@@ -500,7 +537,10 @@ impl AiChat {
             .align_y(Center);
         let composer = text_area(
             super::INPUT,
-            placeholder(chat),
+            match self.pictures.len() + self.held_files.len() {
+                0 | 1 => placeholder(chat),
+                _ => t!(chat_ph_pictures),
+            },
             &self.input,
             Msg::Edit,
             Msg::Submit,
@@ -826,7 +866,8 @@ pub(super) fn placeholder(chat: &Chat) -> &'static str {
     }
 }
 
-/// Ctrl+= (or +) / Ctrl+- / Ctrl+0 that no widget took: `Msg::Zoom`.
+/// Ctrl+= (or +) / Ctrl+- / Ctrl+0 that no widget took: `Msg::Zoom`; Ctrl+V:
+/// the clipboard's pictures.
 struct ZoomKeys;
 
 impl Hook<Msg> for ZoomKeys {
@@ -852,11 +893,17 @@ impl Hook<Msg> for ZoomKeys {
             ..
         }) = event
             && modifiers.command()
-            && !shell.is_event_captured()
-            && let Some(zoom) = zoom_key(key.to_latin(*physical_key))
         {
-            shell.publish(Msg::Zoom(zoom));
-            shell.capture_event();
+            let key = key.to_latin(*physical_key);
+            // the field pasted its text already; a picture is added beside it
+            if key == Some('v') {
+                shell.publish(Msg::PastePictures);
+            } else if !shell.is_event_captured()
+                && let Some(zoom) = zoom_key(key)
+            {
+                shell.publish(Msg::Zoom(zoom));
+                shell.capture_event();
+            }
         }
     }
 }

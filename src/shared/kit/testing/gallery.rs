@@ -426,6 +426,12 @@ fn chat_sheet() {
                 Some(((), s(ar, "Remove picture", "إزالة الصورة"))),
             )
         }),
+        row("drop zone", Act::Rest, |ar| {
+            chat::drop_zone(super::super::text::text(
+                Role::ROW_TITLE,
+                s(ar, "Drop to add 1 picture", "أفلت لإضافة صورة واحدة"),
+            ))
+        }),
         row("history", Act::Rest, history(false)),
         row("history lit", Act::Rest, history(true)),
     ];
