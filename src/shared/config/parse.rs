@@ -432,7 +432,7 @@ impl Config {
             c.snip.long_max = get_checked(t, p, "long_max", d.snip.long_max, &mut w, |n: &u32| {
                 (LONG_MAX.contains(n))
                     .then_some(())
-                    .ok_or_else(|| "expected 5000, 10000 or 20000 px".to_string())
+                    .ok_or_else(|| "expected 5000 to 100000 px".to_string())
             });
             if let Some(r) = sub_section(t, p, "recording", &mut w) {
                 let (p, d) = ("snip.recording.", d.snip.recording);

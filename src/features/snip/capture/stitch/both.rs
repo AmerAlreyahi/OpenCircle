@@ -9,7 +9,7 @@
 //! `UP`, rows below from `DOWN` (each paints the half towards its own end again, which
 //! takes out a fixed bar nobody had seen move yet).
 
-use super::{MAX_HEIGHT, Push, Step, Stitcher};
+use super::{MAX_BYTES, MAX_HEIGHT, Push, Step, Stitcher};
 
 const DOWN: usize = 0;
 const UP: usize = 1;
@@ -52,7 +52,8 @@ impl BothWays {
 
     /// Stops growing at `max` px in all.
     pub fn limit(mut self, max: u32) -> Self {
-        self.max = max.clamp(1, MAX_HEIGHT);
+        let most = MAX_BYTES / (self.sides[DOWN].w * 4).max(1);
+        self.max = max.clamp(1, MAX_HEIGHT.min(most as u32));
         self.share();
         self
     }
@@ -81,7 +82,7 @@ impl BothWays {
     /// Rows gathered above the first frame.
     fn above(&self) -> usize {
         let up = &self.sides[UP];
-        let rows = up.page.len() / (up.w * 4).max(1);
+        let rows = up.page.rows();
         // (its "footer" is the page's header: cut off its page once it added rows)
         (up.fixed).map_or(0, |(_, header)| (rows + header).saturating_sub(up.h))
     }
@@ -150,7 +151,7 @@ impl BothWays {
     fn cut(&self) -> usize {
         let [down, up] = &self.sides;
         let (footer, header) = up.fixed.unwrap_or_default();
-        let rows = down.page.len() / (down.w * 4).max(1);
+        let rows = down.page.rows();
         (down.h / 2)
             .max(header)
             .min(down.h - footer.min(down.h))
@@ -186,11 +187,18 @@ impl BothWays {
             return down.finish();
         }
         let (w, stride) = (down.w, down.w * 4);
-        let mut out = Vec::with_capacity(height as usize * stride);
+        let mut out = Vec::with_capacity((height as usize + up.h) * stride);
         out.extend(flipped(&up.foot, stride)); // the page's fixed header
-        out.extend(flipped(&up.page[(up.h - cut) * stride..], stride));
-        drop(up);
-        out.extend_from_slice(&down.page[cut * stride..]);
+        let above = out.len() + (up.page.rows() - (up.h - cut)) * stride;
+        for block in up.page.into_blocks().rev() {
+            out.extend(flipped(&block, stride));
+        }
+        out.truncate(above);
+        let mut skip = cut * stride;
+        for block in down.page.into_blocks() {
+            out.extend_from_slice(&block[skip.min(block.len())..]);
+            skip = skip.saturating_sub(block.len());
+        }
         out.extend_from_slice(&down.foot);
         let height = (out.len() / stride) as u32;
         (out, w as u32, height)
@@ -445,5 +453,12 @@ mod tests {
             st.push(&covered(s).px);
         }
         exact(st, &truth(&b, 1700, 2000 + VH), "covered");
+    }
+
+    /// The finished picture stays under `MAX_BYTES`: a very wide screen's page is shorter.
+    #[test]
+    fn a_wide_area_stops_before_the_picture_is_too_big() {
+        let most = |w| BothWays::new(w, 1).limit(MAX_HEIGHT).max;
+        assert_eq!((most(1920), most(5120)), (100_000, 52_428));
     }
 }

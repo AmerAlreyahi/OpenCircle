@@ -113,7 +113,7 @@
 //! cursor = false                    # draw the mouse pointer into the capture
 //! history = false                   # keep the last 20 captures (user data dir only)
 //! delay = 0                         # timer before a snip: 0 (off) | 3 | 5 | 10 seconds
-//! long_max = 20000                  # a long capture stops at this height: 5000 | 10000 | 20000 px
+//! long_max = 100000                 # a long capture stops at this height: 5000 to 100000 px
 //!                                   # (written only when not 20000)
 //! steps_spot = [0, 0, 1700, 300]    # where the Steps strip was left: [screen x, screen y, x, y]
 //!                                   # (logical px; written only once it was dragged)
@@ -228,10 +228,10 @@ pub const LIVE_INTERVAL_MS: std::ops::RangeInclusive<u32> = 500..=5000;
 /// without shrinking it again themselves. `0` = original size.
 pub const DEFAULT_MAX_EDGE: u32 = 0;
 pub const MAX_EDGE: std::ops::RangeInclusive<u32> = 256..=8192;
-/// The heights (px) a long capture may grow to (`snip.long_max`): the choices
-/// in Settings > Snip; the tallest is the default.
-pub const LONG_MAX: [u32; 3] = [5_000, 10_000, 20_000];
-pub const DEFAULT_LONG_MAX: u32 = 20_000;
+/// The heights (px) a long capture may grow to (`snip.long_max`): a slider
+/// in Settings > Capture; the tallest is the default.
+pub const LONG_MAX: std::ops::RangeInclusive<u32> = 5_000..=100_000;
+pub const DEFAULT_LONG_MAX: u32 = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -578,7 +578,7 @@ pub struct SnipConfig {
     pub history: bool,
     /// Seconds to wait (the overlay hidden) before a snip captures; 0 = off.
     pub delay: u8,
-    /// A long capture stops growing at this height (px, one of `LONG_MAX`).
+    /// A long capture stops growing at this height (px, in `LONG_MAX`).
     /// Written only when changed: the default file stays as it was.
     #[serde(skip_serializing_if = "is_default_long_max")]
     pub long_max: u32,

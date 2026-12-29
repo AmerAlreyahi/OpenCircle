@@ -220,8 +220,9 @@ header, a chat's message box) are kept once. **Copy** or **Save** finishes it.
   <img src="images/long-capture.png" alt="Long capture: the page so far appears beside the area, with its height." width="800">
 </p>
 
-It stops at 20,000 px by default (Settings > Capture > Snip > Long capture: 5,000, 10,000
-or 20,000). Nothing is scrolled for you, and only the area is grabbed.
+It stops at 100,000 px by default (Settings > Capture > Snip > Long capture: 5,000 to
+100,000), a little earlier on very wide screens. A picture taller than 65,535 px is
+saved as PNG, because JPEG can't hold it. Nothing is scrolled for you, and only the area is grabbed.
 
 On Wayland the page so far, with Copy, Save, Done and Cancel, shows in a small
 pop-up beside the area, and the tray icon shows a record dot while it runs: see

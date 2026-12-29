@@ -3131,7 +3131,7 @@ fn the_capture_page_has_its_shortcuts_folder_and_long_capture_limit() {
         "A",
         "Pictures folder",
         "Long capture",
-        "20,000 px",
+        "100,000 px",
         "Recent captures",
         "Open History",
     ] {

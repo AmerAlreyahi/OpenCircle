@@ -13,10 +13,16 @@ use std::borrow::Cow;
 use crate::shared::platform::capture::shrink::Shrink;
 
 mod both;
+mod page;
 pub use both::BothWays;
+use page::Page;
 
 /// Hard cap on the stitched height, in pixels.
-pub const MAX_HEIGHT: u32 = 20_000;
+pub const MAX_HEIGHT: u32 = 100_000;
+/// And on the finished picture's pixels: Copy and Save need it whole, once more or twice (100,000
+/// rows at up to 2,684 px wide, 52,000 on a 5,120 px screen).
+// ponytail: one number for every PC; ask how much memory is free if someone needs more.
+const MAX_BYTES: usize = 1 << 30;
 
 /// Pixels per signature bin. Fine enough that two text lines differing in one
 /// character differ in a bin (64 bins over the width could not tell them apart).
@@ -43,6 +49,8 @@ const EXACT: f64 = 0.5;
 /// The same for a place found once the page was lost, or far off: a guess at a page that repeats
 /// itself, so it must be plain.
 const EXACT_LOST: f64 = 0.75;
+/// Rows looked at to see whether a place may be `EXACT` (`Stitcher::plausible`).
+const SAMPLE: usize = 64;
 /// How far above the best mean cost a place with more rows is still looked at (share of the cap).
 const WIDER: f64 = 0.05;
 /// Rows (px) in place in a row that make something floating: more than the gap between lines.
@@ -56,7 +64,8 @@ const RIVAL_GAP: usize = 8;
 /// leave too little overlap to tell from a blank-row coincidence.
 const MAX_STEP_PCT: usize = 90;
 
-/// Per-row signatures: mean R, G, B of every `BIN_PX` bin, row after row.
+/// Per-row signatures: the mean of every `BIN_PX` bin, row after row; in a row all bins' R, then
+/// their G, then B (`mismatched` compares 32 bins at once that way).
 #[derive(Clone, Default)]
 struct Rows {
     /// Bytes per row (3 per bin).
@@ -101,22 +110,24 @@ fn rows(rgba: &[u8], w: usize, h: usize, strip: usize) -> Rows {
     let (mut sig, mut info) = (Vec::with_capacity(n * h), Vec::with_capacity(h));
     for row in rgba.chunks_exact(w * 4).take(h) {
         let start = sig.len();
-        for bin in row.as_chunks::<4>().0[..px].chunks(BIN_PX) {
+        sig.resize(start + n, 0);
+        let r = &mut sig[start..];
+        for (i, bin) in row.as_chunks::<4>().0[..px].chunks(BIN_PX).enumerate() {
             let mut sum = [0u32; 3];
             for p in bin {
                 sum[0] += p[0] as u32;
                 sum[1] += p[1] as u32;
                 sum[2] += p[2] as u32;
             }
-            sig.extend(sum.map(|v| (v / bin.len() as u32) as u8));
+            for (c, v) in sum.into_iter().enumerate() {
+                r[c * bins + i] = (v / bin.len() as u32) as u8;
+            }
         }
-        let r = &sig[start..];
-        let range = |c: usize| {
-            let (mn, mx) =
-                (r.iter().skip(c).step_by(3)).fold((255u8, 0u8), |(a, b), &v| (a.min(v), b.max(v)));
+        let range = |plane: &[u8]| {
+            let (mn, mx) = (plane.iter()).fold((255u8, 0u8), |(a, b), &v| (a.min(v), b.max(v)));
             mx.saturating_sub(mn)
         };
-        info.push((0..3).any(|c| range(c) >= FLAT));
+        info.push(r.chunks_exact(bins).any(|plane| range(plane) >= FLAT));
     }
     Rows {
         n,
@@ -129,19 +140,55 @@ fn rows(rgba: &[u8], w: usize, h: usize, strip: usize) -> Rows {
 /// Bins of `b`'s row that are not `a`'s to the pixel, those that did not change since `prev`
 /// left out (`bad`).
 fn unlike(a: &[u8], b: &[u8], prev: &[u8]) -> u32 {
-    let far = |x: &[u8; 3], y: &[u8; 3]| x.iter().zip(y).any(|(p, q)| p.abs_diff(*q) > FINE);
-    let (a, b, prev) = (
-        a.as_chunks::<3>().0,
-        b.as_chunks::<3>().0,
-        prev.as_chunks::<3>().0,
-    );
-    (a.iter().zip(b).zip(prev))
-        .filter(|((x, y), z)| far(x, y) && far(z, y))
-        .count() as u32
+    mismatched(a, b, prev, FINE, u32::MAX)
 }
 
-fn differ(x: &[u8; 3], y: &[u8; 3]) -> bool {
-    x.iter().zip(y).any(|(p, q)| p.abs_diff(*q) > BIN_BAD)
+/// Bins where `b` is further than `far` from `a` in a channel, and from `z` too, counted up to
+/// `cap`. The stitcher's hot loop (a frame that fits nowhere: a million rows, 230-640 ms on a
+/// laptop bin by bin, 2026-12-28): plain loops over 32 bins, which the compiler vectorises.
+fn mismatched(a: &[u8], b: &[u8], z: &[u8], far: u8, cap: u32) -> u32 {
+    const LANES: usize = 32;
+    let bins = b.len() / 3;
+    let mut n = 0;
+    for i in (0..bins).step_by(LANES) {
+        n += match bins - i >= LANES {
+            true => apart::<LANES>(a, b, z, bins, i, LANES, far),
+            false => apart::<LANES>(a, b, z, bins, i, bins - i, far),
+        };
+        if n >= cap {
+            return cap;
+        }
+    }
+    n
+}
+
+/// `mismatched` for the `m` (at most `N`) bins from `i` on.
+#[inline(always)]
+fn apart<const N: usize>(
+    a: &[u8],
+    b: &[u8],
+    z: &[u8],
+    bins: usize,
+    i: usize,
+    m: usize,
+    far: u8,
+) -> u32 {
+    let differ = |x: &[u8]| {
+        let mut on = [0u8; N];
+        for c in 0..3 {
+            let at = c * bins + i;
+            for ((on, x), y) in on.iter_mut().zip(&x[at..at + m]).zip(&b[at..at + m]) {
+                *on |= u8::from(x.abs_diff(*y) > far);
+            }
+        }
+        on
+    };
+    let first = differ(a);
+    if first == [0; N] {
+        return 0;
+    }
+    let both = first.iter().zip(differ(z)).map(|(x, y)| u32::from(x & y));
+    both.sum()
 }
 
 /// Bins where two rows differ by more than `BIN_BAD` in a channel, counted up
@@ -149,17 +196,7 @@ fn differ(x: &[u8; 3], y: &[u8; 3]) -> bool {
 /// spot), bins where b did not change are left out: a popup or chat bubble that
 /// floats over the page stays put while the page scrolls under it.
 fn bad(a: &[u8], b: &[u8], still: Option<&[u8]>, cap: u32) -> u32 {
-    let mut n = 0;
-    let s = still.unwrap_or(a).as_chunks::<3>().0;
-    for ((x, y), z) in a.as_chunks::<3>().0.iter().zip(b.as_chunks::<3>().0).zip(s) {
-        if differ(x, y) && differ(z, y) {
-            n += 1;
-            if n >= cap {
-                break;
-            }
-        }
-    }
-    n
+    mismatched(a, b, still.unwrap_or(a), BIN_BAD, cap)
 }
 
 /// Same row, give or take one spoilt bin (a blinking cursor).
@@ -604,7 +641,7 @@ impl Preview {
     /// (`Stitcher::whole`). `beside`: page rows shown with these at the same scale.
     fn show(
         &mut self,
-        page: &[u8],
+        page: &Page,
         settled: usize,
         foot: &[u8],
         max_h: usize,
@@ -613,20 +650,19 @@ impl Preview {
         let stride = self.w * 4;
         let w0 = self.base.out_w();
         if settled > self.fed {
-            for row in page[self.fed * stride..settled * stride].chunks_exact(stride) {
-                self.base.feed(row, &mut self.small);
-            }
+            let (base, small) = (&mut self.base, &mut self.small);
+            page.each(self.fed, settled, |row| base.feed(row, small));
             self.fed = settled;
         }
         let mut rest = self.base.clone();
         let mut end = Vec::new();
-        let unsettled = page[self.fed * stride..].chunks_exact(stride);
-        for row in unsettled.chain(foot.chunks_exact(stride)) {
+        page.each(self.fed, page.rows(), |row| rest.feed(row, &mut end));
+        for row in foot.chunks_exact(stride) {
             rest.feed(row, &mut end);
         }
         rest.flush(&mut end);
         // the widest step that fits the height: w0 * (1 - STEP)^i
-        let total = (page.len() + foot.len()) / stride + beside;
+        let total = page.rows() + foot.len() / stride + beside;
         let fits = |w1: usize| (total * w1).div_ceil(self.w) <= max_h;
         let mut i = self.step;
         while i > 0 && fits(width_at(w0, i - 1)) {
@@ -736,7 +772,7 @@ pub struct Stitcher {
     fixed: Option<(usize, usize)>,
     /// The bands of the last `RECENT` moving pairs (their median is used).
     recent: Vec<(usize, usize)>,
-    page: Vec<u8>,
+    page: Page,
     foot: Vec<u8>,
     /// The height cap (`MAX_HEIGHT` unless `limit` lowers it).
     max: u32,
@@ -764,7 +800,7 @@ impl Stitcher {
             sigs: Rows::default(),
             fixed: None,
             recent: Vec::new(),
-            page: Vec::new(),
+            page: Page::new(width as usize * 4),
             foot: Vec::new(),
             max: MAX_HEIGHT,
             preview: None,
@@ -799,7 +835,7 @@ impl Stitcher {
 
     /// Height of the image `finish` would return (0 before the first frame).
     pub fn height(&self) -> u32 {
-        ((self.page.len() + self.foot.len()) / (self.w * 4).max(1)) as u32
+        (self.page.rows() + self.foot.len() / (self.w * 4).max(1)) as u32
     }
 
     /// True once the height cap is reached; further frames are rejected.
@@ -819,7 +855,7 @@ impl Stitcher {
         let push = self.place(rgba, afar);
         self.lost = push == Push::Rejected;
         self.step.at = self.at;
-        self.step.page = self.page.len() / (self.w * 4).max(1);
+        self.step.page = self.page.rows();
         self.step.bands = self.fixed.unwrap_or_default();
         push
     }
@@ -831,7 +867,7 @@ impl Stitcher {
         }
         let rows = rows(rgba, self.w, self.h, self.cover.0);
         let Some(prev) = &self.prev else {
-            self.page = rgba.to_vec();
+            self.page.extend(rgba);
             self.sigs = rows.clone();
             self.prev = Some(rows);
             self.step.d = Some(0);
@@ -845,7 +881,7 @@ impl Stitcher {
         // sticky bar that appeared after the first pairs) say nothing
         let body = self.h - t - b;
         let max_d = (body * MAX_STEP_PCT / 100) as isize;
-        let page_rows = self.page.len() / stride;
+        let page_rows = self.page.rows();
         let at = self.at + t as isize;
         // around the position first (0, then down, then up: the order a tie
         // goes), else anywhere in the page, if one place clearly wins
@@ -858,7 +894,15 @@ impl Stitcher {
             .filter(|&y| rows.info[y] && same(prev.row(y), rows.row(y)))
             .collect();
         let floats = Floats::of(prev, &rows, self.tail);
-        let found = match afar {
+        // Most of the frame changed and no step nearby has the page's own pixels: gone too far, or
+        // something plays over it. No place is taken without them (`exact`), so none is searched.
+        let evidence = Evidence::of(prev, &rows, t, body);
+        let gone = !evidence.whole
+            && quiet.len() <= evidence.rows.len()
+            && !near.iter().any(|&d| {
+                d != 0 && self.plausible(prev, &rows, (t, b), &evidence.rows, d, &floats)
+            });
+        let found = match afar || gone {
             true => None,
             false => offset(
                 &self.sigs,
@@ -944,7 +988,7 @@ impl Stitcher {
         let before = self.height();
         if self.fixed.is_none() {
             // the first rows added: the first frame's footer goes
-            self.page.truncate(ends * stride);
+            self.page.truncate(ends);
             self.sigs.truncate(ends);
         }
         // ponytail: a footer shrinking by more than the step reaches into the
@@ -961,13 +1005,13 @@ impl Stitcher {
             .max(top)
             .max(self.cover.1.min(end));
         let keep = (to + from as isize) as usize;
-        self.page.truncate(keep * stride);
+        self.page.truncate(keep);
         self.sigs.truncate(keep);
         let room = (self.max as usize).saturating_sub(keep + bot);
         let take = end.saturating_sub(from).min(room);
         self.fixed = Some((top, bot));
         self.page
-            .extend_from_slice(&rgba[from * stride..(from + take) * stride]);
+            .extend(&rgba[from * stride..(from + take) * stride]);
         self.sigs.extend(&rows, from..from + take);
         self.foot = rgba[end * stride..].to_vec();
         (self.at, self.prev, self.tail) = (to, Some(rows), (to, from));
@@ -997,10 +1041,39 @@ impl Stitcher {
         same as f64 / n.max(1) as f64
     }
 
+    /// Whether `exact` may reach `EXACT` at `d`: a sample of the evidence rows (`ys`), half of
+    /// that share asked.
+    fn plausible(
+        &self,
+        prev: &Rows,
+        b: &Rows,
+        (t, foot): (usize, usize),
+        ys: &[usize],
+        d: isize,
+        floats: &Floats,
+    ) -> bool {
+        let at = self.at + t as isize + d;
+        let solid = self.solid(foot) as isize;
+        let on = |y: usize| at + y as isize;
+        let lo = ys.partition_point(|&y| on(y) < t as isize);
+        let hi = ys.partition_point(|&y| on(y) < solid);
+        let ys = &ys[lo..hi.max(lo)];
+        let (mut same, mut n) = (0, 0);
+        for &y in ys.iter().step_by((ys.len() / SAMPLE).max(1)) {
+            let p = on(y);
+            if !floats.holds(p) {
+                n += 1;
+                let (page, now, was) = (self.sigs.row(p as usize), b.row(t + y), prev.row(t + y));
+                same += u32::from(mismatched(page, now, was, FINE, 2) <= 1);
+            }
+        }
+        n > 0 && f64::from(same) >= EXACT / 2.0 * f64::from(n)
+    }
+
     /// The page's rows that show the document: all, but the first frame's fixed bottom band
     /// (`foot` rows) while that is still on it.
     fn solid(&self, foot: usize) -> usize {
-        let rows = self.page.len() / (self.w * 4);
+        let rows = self.page.rows();
         match self.fixed {
             Some(_) => rows,
             None => rows.saturating_sub(foot),
@@ -1023,7 +1096,7 @@ impl Stitcher {
         quiet: &[usize],
         floats: &Floats,
     ) -> Option<isize> {
-        let page_rows = self.page.len() / (self.w * 4);
+        let page_rows = self.page.rows();
         let at = self.at + t as isize;
         let rows = Evidence::of(prev, b, t, h).rows;
         let mut ds = Vec::new();
@@ -1042,6 +1115,8 @@ impl Stitcher {
         }
         ds.sort_unstable();
         ds.dedup();
+        // (one of these is the answer or there is none)
+        ds.retain(|&d| self.plausible(prev, b, (t, foot), &rows, d, floats));
         if ds.is_empty() {
             return None;
         }
@@ -1083,17 +1158,21 @@ impl Stitcher {
         // first frame's footer may still be cut off the page), but for the
         // last frame's height (`push` may paint its tail again)
         let settled = match self.fixed {
-            Some(_) => (self.page.len() / (self.w * 4)).saturating_sub(self.h),
+            Some(_) => self.page.rows().saturating_sub(self.h),
             None => 0,
         };
         p.show(&self.page, settled, &self.foot, max_h as usize, beside)
     }
 
     /// The stitched RGBA image and its width and height (empty when nothing was pushed).
-    pub fn finish(mut self) -> (Vec<u8>, u32, u32) {
+    pub fn finish(self) -> (Vec<u8>, u32, u32) {
         let height = self.height();
-        self.page.append(&mut self.foot);
-        (self.page, self.w as u32, height)
+        let mut out = Vec::with_capacity(height as usize * self.w * 4);
+        for block in self.page.into_blocks() {
+            out.extend_from_slice(&block);
+        }
+        out.extend_from_slice(&self.foot);
+        (out, self.w as u32, height)
     }
 }
 
@@ -1671,7 +1750,7 @@ mod tests {
             s += 37;
         }
         let image = st.height() as usize * W * 4;
-        let kept = st.page.capacity() + st.foot.capacity();
+        let kept = st.page.bytes() + st.foot.capacity();
         assert!(st.height() > 10_000);
         assert!(
             kept <= 2 * image,
@@ -1691,8 +1770,10 @@ mod tests {
         let page = synth::readme(w, 13_000, 1.0, 2);
         let mut p = Preview::new(w, 280);
         let mut widths = Vec::new();
+        let mut so_far = Page::new(w * 4);
         for h in (1440..=12_583).step_by(331).chain([12_583]) {
-            let (px, pw, ph) = p.show(&page.px[..h * w * 4], h, &[], 1112, 0);
+            so_far.extend(&page.px[so_far.rows() * w * 4..h * w * 4]);
+            let (px, pw, ph) = p.show(&so_far, h, &[], 1112, 0);
             assert_eq!(px.len(), (pw * ph * 4) as usize);
             assert!(ph <= 1112);
             // all of it: as tall as the page at that width (give or take a row)
@@ -1876,12 +1957,12 @@ mod tests {
     #[test]
     fn height_is_capped() {
         let (w, vh) = (100, 700);
-        let rig = Rig::new(w, 36_000, vh, 81, 40);
+        let rig = Rig::new(w, 104_000, vh, 81, 40);
         let mut st = Stitcher::new(w as u32, vh as u32);
         let mut s = 0;
         while !st.is_full() && s <= rig.max_scroll() {
             assert_ne!(st.push(&rig.frame(s).px), Push::Rejected);
-            s += 500;
+            s += 300;
         }
         assert_eq!(st.height(), MAX_HEIGHT);
         assert_eq!(st.push(&rig.frame(s).px), Push::Rejected);

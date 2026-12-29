@@ -1467,24 +1467,12 @@ strings! {
         | "Hauteur maximale d’une capture longue ; plus haut utilise plus de mémoire"
         | "Maximale Höhe einer langen Erfassung; höher braucht mehr Arbeitsspeicher"
         | "Altura máxima da captura longa; maior usa mais memória";
-    s_px5: "5,000 px"
-        | "5,000"
-        | "5,000 px"
-        | "5 000 px"
-        | "5.000 px"
-        | "5.000 px";
-    s_px10: "10,000 px"
-        | "10,000"
-        | "10,000 px"
-        | "10 000 px"
-        | "10.000 px"
-        | "10.000 px";
-    s_px20: "20,000 px"
-        | "20,000"
-        | "20,000 px"
-        | "20 000 px"
-        | "20.000 px"
-        | "20.000 px";
+    s_px100: "100,000 px"
+        | "100,000"
+        | "100,000 px"
+        | "100 000 px"
+        | "100.000 px"
+        | "100.000 px";
     s_recent: "Recent captures"
         | "اللقطات الأخيرة"
         | "Capturas recientes"

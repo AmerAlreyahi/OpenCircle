@@ -116,7 +116,7 @@ pub fn by_hand(
     cover: (u32, u32),
     max: u32,
     stop: &AtomicBool,
-    each: impl FnMut(Update),
+    mut each: impl FnMut(Update),
 ) -> Result<Crop, String> {
     let mut st = BothWays::new(region.2, region.3)
         .limit(max)
@@ -124,7 +124,7 @@ pub fn by_hand(
     let started = Instant::now();
     let source = std::cell::RefCell::new(Frames::open(region));
     // (unhooked when it goes, as this returns: what it held is replayed)
-    let paced = super::pace::over(region);
+    let paced = std::cell::RefCell::new(super::pace::over(region));
     let grab = || source.borrow_mut().next(FRAME_WAIT);
     // duplication waits for frames itself: no input check, no period
     let idle = || match source.borrow().fast() {
@@ -136,9 +136,17 @@ pub fn by_hand(
         false => PERIOD,
     };
     let moved = || {
-        if let Some(p) = &paced {
+        if let Some(p) = &*paced.borrow() {
             p.moved();
         }
+    };
+    // At the limit nothing is read any more, so nothing would let the wheel go: it is the page's
+    // again (B-22: "it locked scrolling until I copied").
+    let each = |update: Update| {
+        if update.full {
+            paced.take();
+        }
+        each(update);
     };
     let ran = run(
         &mut st,
@@ -585,8 +593,8 @@ mod tests {
 
     #[test]
     fn the_height_limit_stops_adding_and_says_so() {
-        let rig = Rig::new(100, 26_000, 700, 3, 40);
-        let at: Vec<usize> = (0..100).map(|i| i * 300).collect();
+        let rig = Rig::new(100, 104_000, 700, 3, 40);
+        let at: Vec<usize> = (0..340).map(|i| i * 300).collect();
         let (updates, grabs, image) = drive(&rig, &at);
         assert_eq!(image.height, MAX_HEIGHT);
         let first_full = updates.iter().position(|u| u.full).unwrap();

@@ -293,7 +293,7 @@ fn an_online_choice_from_labs_stays_only_when_its_switch_was_on() {
 }
 
 #[test]
-fn the_long_capture_limit_is_one_of_three_heights() {
+fn the_long_capture_limit_is_from_5000_to_100000() {
     let (c, w) = Config::parse("version = 4\n[snip]\nlong_max = 10000\n");
     assert!(w.is_empty() && c.snip.long_max == 10_000, "{w:?}");
     let text = toml::to_string_pretty(&c).unwrap();

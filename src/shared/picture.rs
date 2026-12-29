@@ -270,6 +270,11 @@ pub fn rgb_on_white(crop: &Crop) -> Vec<u8> {
         .collect()
 }
 
+/// A JPEG's side is at most 65,535 px (a long capture can be taller: it is a PNG then).
+pub fn fits_jpeg(crop: &Crop) -> bool {
+    crop.width.max(crop.height) <= u32::from(u16::MAX)
+}
+
 /// `crop` as a JPEG of `quality` (1..=100); its alpha is blended onto white.
 pub fn encode_jpeg(crop: &Crop, quality: u8) -> Result<Vec<u8>, String> {
     let rgb = rgb_on_white(crop);

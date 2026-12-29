@@ -23,14 +23,25 @@ pub fn slider<'a, Message: Clone + 'a>(
     unit: &'a str,
     on_change: impl Fn(u8) -> Message + 'a,
 ) -> Element<'a, Message> {
+    said(range, value, format!("{value}{unit}"), VALUE, on_change)
+}
+
+/// `slider` whose value reads as `shown`, in a column `room` wide ("100,000 px").
+pub fn said<'a, Message: Clone + 'a>(
+    range: RangeInclusive<u8>,
+    value: u8,
+    shown: String,
+    room: f32,
+    on_change: impl Fn(u8) -> Message + 'a,
+) -> Element<'a, Message> {
     let role = Role::KEYCAP;
     crate::dir_row![
         line(range, value, false, on_change),
-        text(format!("{value}{unit}"))
+        text(shown)
             .size(super::text::size(role))
             .font(font(role))
             .color(c().text_sub)
-            .width(VALUE)
+            .width(room)
             .align_x(super::dir::end()),
     ]
     .spacing(space::GAP)

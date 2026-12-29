@@ -421,10 +421,13 @@ fn snip(state: &State) -> Element<'_, Message> {
         pick(
             t!(s_long),
             t!(s_long_desc),
-            segmented(
-                &LONG_MAX.map(|px| (px, px_label(px))),
-                d.long_max,
-                move |px| edit(&|s| s.long_max = px),
+            // (in thousands; the number is written as each language does)
+            crate::shared::kit::slider::said(
+                (LONG_MAX.start() / 1000) as u8..=(LONG_MAX.end() / 1000) as u8,
+                (d.long_max / 1000) as u8,
+                t!(s_px100).replacen("100", &(d.long_max / 1000).to_string(), 1),
+                76.0,
+                move |k| edit(&|s| s.long_max = u32::from(k) * 1000),
             ),
         ),
         history::link(t!(s_recent), recent),
@@ -435,15 +438,6 @@ fn snip(state: &State) -> Element<'_, Message> {
     ]
     .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
     .into()
-}
-
-/// A long-capture limit as the page shows it.
-fn px_label(px: u32) -> &'static str {
-    match px {
-        5_000 => t!(s_px5),
-        10_000 => t!(s_px10),
-        _ => t!(s_px20),
-    }
 }
 
 /// Windows' keyboard settings, where its Print Screen switch is (never

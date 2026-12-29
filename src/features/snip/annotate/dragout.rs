@@ -83,7 +83,7 @@ impl DragFile {
     /// The drag-out file as a PNG, or a JPEG at the Studio's own quality
     /// (`[studio] drag_type`, `quality`).
     pub fn write_as(crop: &Crop, jpeg: bool) -> Result<Self, String> {
-        match jpeg {
+        match jpeg && crate::shared::picture::fits_jpeg(crop) {
             false => Self::write(crop),
             true => Self::write_jpeg(crop, crate::shared::config::current().studio.quality),
         }

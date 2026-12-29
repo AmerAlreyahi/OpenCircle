@@ -84,6 +84,10 @@ fn store(crop: Crop, format: Format, config: &Config) -> Result<String, String> 
 }
 
 fn write_into(folder: &Path, crop: &Crop, format: Format) -> Result<String, String> {
+    let format = match crate::shared::picture::fits_jpeg(crop) {
+        true => format,
+        false => Format::Png,
+    };
     let ext = match format {
         Format::Png => "png",
         Format::Jpeg => "jpg",
@@ -303,6 +307,15 @@ mod tests {
             "{said}"
         );
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // taller than a JPEG can be: saved all the same, as a PNG
+        let tall = super::Crop {
+            width: 1,
+            height: 65_536,
+            rgba: vec![200; 4 * 65_536],
+        };
+        super::write_into(&dir, &tall, crate::shared::config::Format::Jpeg).unwrap();
+        let files = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path());
+        assert_eq!(files.filter(|f| f.extension().unwrap() == "png").count(), 2);
         let _ = std::fs::remove_dir_all(&dir);
         let said = super::write_into(&dir, &crop(), crate::shared::config::Format::Png);
         assert_eq!(
