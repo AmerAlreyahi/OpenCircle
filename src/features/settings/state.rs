@@ -29,8 +29,8 @@ use crate::features::song::{self, SERVICE, Service};
 use crate::features::translate::lang::{self, LANGUAGES, Language};
 use crate::shared::config::{
     self, BarStyle, BracketColour, BracketStyle, ColourSet, Config, DefaultAction, EdgeMode,
-    EdgeStyle, Engine, Look, LookConfig, LookTheme, Provider, Rgb, SelectStyle, SnipConfig,
-    SongSource, StaysOpen, Target, TextReader, Theme, TouchButton, parse_shortcut,
+    EdgeStyle, Engine, Look, LookConfig, LookTheme, Provider, Rgb, SnipConfig, SongSource,
+    StaysOpen, Target, TextReader, Theme, TouchButton, parse_shortcut,
 };
 use crate::shared::history::{Counts, Kind};
 use crate::shared::kit::header::Caption;
@@ -52,12 +52,12 @@ use super::previews;
 pub const WINDOW_SIZE: Size = Size::new(1280.0, 800.0);
 
 /// The sidebar card's rows the least height shows (more scroll: only on a small screen).
-const LISTED: usize = 10;
-/// The sidebar card's padding and hairlines, and its foot (two items under a hairline).
+const LISTED: usize = 9;
+/// The sidebar's padding, its three groups' names, and its foot (Help).
 const NAV_CHROME: f32 = 2.0 * nav_card::CARD_PAD_V
-    + 3.0 * nav_card::SEPARATOR
-    + nav_card::SEPARATOR
-    + 2.0 * (nav_card::ITEM + nav_card::ROW_GAP);
+    + 3.0 * (nav_card::GROUP_NAME + nav_card::ROW_GAP)
+    + nav_card::ITEM
+    + nav_card::ROW_GAP;
 
 /// The height that shows the title bar and every sidebar row (Labs on).
 pub const FIT_HEIGHT: f32 = settings::HEADER
@@ -521,6 +521,20 @@ pub enum Section {
     Privacy,
     Labs,
     About,
+    Help,
+}
+
+/// The Appearance page's tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LookTab {
+    #[default]
+    Theme,
+    Border,
+    Widgets,
+}
+
+impl LookTab {
+    pub const ALL: [LookTab; 3] = [LookTab::Theme, LookTab::Border, LookTab::Widgets];
 }
 
 /// The Capture page's tool tabs (a view switch: each tab its own rows; Saving always below).
@@ -701,16 +715,15 @@ pub struct State {
     /// The window was asked to close with unsaved changes: the footer asks
     /// Save / Discard / Keep editing (#136).
     pub(super) asking_close: bool,
-    /// Settings round 2: the sidebar card shows icons only (Ctrl+B, or its Collapse item).
-    pub(super) nav_collapsed: bool,
-    /// The sidebar on its way between wide and icons only (1 = wide), while it moves.
-    pub(super) nav: Option<Shown>,
-    /// The search card unfolding, or folding back, while it moves.
-    pub(super) unfold: Option<Shown>,
+    /// Appearance's tab.
+    pub(super) look_tab: LookTab,
+    /// Help: the task whose steps show, and which of its questions is open.
+    pub(super) help_task: usize,
+    pub(super) help_open: Option<usize>,
+    /// The title bar's notifications are open.
+    pub(super) notices_open: bool,
     /// The page's demo opening, or closing (still there meanwhile), while it moves.
     pub(super) demo: Option<(&'static str, Shown)>,
-    /// The search just closed: its card folds back into the field.
-    pub(super) folding: Option<super::search::Search>,
     /// Save or Discard answered: the shell closes the window now.
     pub(super) leaving: bool,
     /// Every valid change is written at once (the real window; `State::new`
@@ -791,17 +804,23 @@ static EDITOR_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 #[derive(Debug, Clone)]
 pub enum Message {
     Section(Section),
-    /// Settings search (F13): Ctrl+K / Ctrl+F, typing, up / down, Enter, a click, Esc.
+    /// Help's search: Ctrl+K / Ctrl+F (from any page), typing, up / down, Enter, a click, Esc.
     SearchOpen,
     SearchInput(String),
     SearchMove(i32),
     SearchGo,
     SearchPick(usize),
     SearchClose,
-    /// A quick pick of the empty search (its `i`th "Most used" row).
-    QuickPick(usize),
-    /// The sidebar card's Collapse (Ctrl+B).
-    ToggleNav,
+    /// Help: this task's steps; its question opens or closes; Try it now.
+    HelpTask(usize),
+    HelpOpen(usize),
+    Try(crate::shared::platform::tray::Entry),
+    /// The bell: its panel opens or closes; Clear all; a saved file's Show in folder.
+    Notices,
+    NoticesClear,
+    ShowSaved(PathBuf),
+    /// Appearance > Widgets and motion > Sidebar: a name over each group.
+    SidebarNames(bool),
     /// The header: drag, minimise, maximise, close (the shell does them).
     Caption(Caption),
     DefaultAction(DefaultAction),
@@ -824,13 +843,12 @@ pub enum Message {
     ShowWelcome,
     /// Settings > General > Tips: "Show tips" (off hides every one-time hint).
     ShowTips(bool),
-    /// Settings > General > Tips: open the "What can I do?" card.
-    OpenWhatCard,
     /// General's "Saving now uses one folder" line: dismissed.
     DismissFolderNote,
     /// The Browse button: the shell opens the folder picker.
     BrowseFolder,
-    /// The Capture page's tab.
+    /// Appearance's tab, the Capture page's tab.
+    LookTab(LookTab),
     CaptureTab(CaptureTab),
     /// Capture with Saving in view (the Studio's preferences point here: its folder is set there).
     OpenCaptureSaving,
@@ -901,7 +919,6 @@ pub enum Message {
     Engine(Engine),
     /// What was typed in the live-interval field.
     LiveInterval(String),
-    SelectStyle(SelectStyle),
     /// Appearance: the widgets over the frozen screen are glass, and its button groups (G-02).
     Glass(bool),
     ButtonGroups(crate::shared::config::ButtonGroups),
@@ -1080,8 +1097,10 @@ pub enum Outcome {
     StudioChanged,
     /// Open the welcome tour (onboarding) again.
     ShowWelcome,
-    /// Open the "What can I do?" card.
-    OpenWhatCard,
+    /// Show this saved file in its folder.
+    ShowSaved(PathBuf),
+    /// Help's Try it now: this, as the tray's row starts it, this window out of the way.
+    Try(crate::shared::platform::tray::Entry),
     /// Open this link in the browser (the user clicked it on the About page).
     OpenLink(String),
     /// Copy the diagnostics report (the shell does it and shows the pill).
@@ -1414,11 +1433,11 @@ impl State {
             recognizers,
             profile,
             asking_close: false,
-            nav_collapsed: false,
-            nav: None,
-            unfold: None,
+            look_tab: LookTab::default(),
+            help_task: 0,
+            help_open: None,
+            notices_open: false,
             demo: None,
-            folding: None,
             leaving: false,
             auto: false,
             writing: false,
@@ -1921,60 +1940,14 @@ pub(super) fn issue(problems: &[Problem], key: &str) -> Option<String> {
     problems.iter().find(|p| p.key == key).map(Problem::words)
 }
 
-/// Opens the search (if closed): its card unfolds out of the field.
+/// The search over what the pages say now (its index is read once, at the first letter).
 fn open_search(state: &mut State) {
-    if state.search.is_some() {
-        return;
-    }
-    // (a turn goes from where the card is at the click, not after the index is built)
-    let now = Instant::now();
-    state.search = Some(super::search::Search::open(state));
-    state.folding = None;
-    motion::refresh();
-    match &mut state.unfold {
-        Some(s) => s.open(now),
-        None => {
-            // (a new card: its motion starts once it is ready to draw)
-            let ready = Instant::now();
-            state.unfold = (!motion::reduced()).then(|| Shown::opening(motion::UNFOLD, ready));
-        }
+    if state.search.is_none() {
+        state.search = Some(super::search::Search::open(state));
     }
 }
 
-/// Closes the search: its card folds back.
-fn close_search(state: &mut State) {
-    let Some(search) = state.search.take() else {
-        return;
-    };
-    if motion::reduced() {
-        (state.unfold, state.folding) = (None, None);
-        return;
-    }
-    let now = Instant::now();
-    match &mut state.unfold {
-        Some(s) => s.close(now),
-        None => state.unfold = Some(Shown::closing(motion::UNFOLD, now)),
-    }
-    state.folding = Some(search);
-}
-
-/// Settings search: opens the `at`th hit's page and marks its row (or the choice that
-/// reveals it), scrolling to it.
-/// The empty search's `i`th quick pick: its page, the row marked.
-fn open_quick(state: &mut State, i: usize) -> Outcome {
-    let Some(pick) = super::search::most_used(state).into_iter().nth(i) else {
-        return Outcome::None;
-    };
-    close_search(state);
-    let out = update(state, Message::Section(pick.section));
-    state.marked = Some(pick.mark).filter(|m| !m.is_empty());
-    state.marked_at = state.marked.as_ref().map(|_| Instant::now());
-    match (out, state.marked.is_some()) {
-        (Outcome::None, true) => Outcome::ScrollTo(pick.at),
-        (out, _) => out,
-    }
-}
-
+/// Opens the `at`th hit's page and marks its row (or the choice that reveals it), scrolling to it.
 fn open_hit(state: &mut State, at: Option<usize>) -> Outcome {
     let hit = (state.search.as_ref())
         .zip(at)
@@ -1988,10 +1961,11 @@ fn open_hit(state: &mut State, at: Option<usize>) -> Outcome {
 
 /// Opens the page (and tab) of `hit`, marks its row and scrolls to it.
 pub(super) fn open_entry(state: &mut State, hit: super::search::Entry) -> Outcome {
-    close_search(state);
     let out = update(state, Message::Section(hit.section));
-    if let Some(tab) = hit.tab {
-        state.set_capture_tab(tab);
+    match hit.tab {
+        Some(super::search::Tab::Capture(tab)) => drop(state.set_capture_tab(tab)),
+        Some(super::search::Tab::Look(tab)) => state.look_tab = tab,
+        None => {}
     }
     state.marked = hit.mark;
     state.marked_at = state.marked.as_ref().map(|_| Instant::now());
@@ -2050,6 +2024,7 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::PreviewSeek(..)
             | Message::Caption(_)
             | Message::SearchOpen
+            | Message::LookTab(_)
             | Message::CaptureTab(_)
             | Message::OpenCaptureSaving
             | Message::Mics(_)
@@ -2058,8 +2033,12 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::SearchGo
             | Message::SearchPick(_)
             | Message::SearchClose
-            | Message::QuickPick(_)
-            | Message::ToggleNav
+            | Message::HelpTask(_)
+            | Message::HelpOpen(_)
+            | Message::Notices
+            | Message::NoticesClear
+            | Message::ShowSaved(_)
+            | Message::Try(_)
             | Message::CloseSave
             | Message::CloseDiscard
             | Message::CloseKeep
@@ -2093,7 +2072,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
     match message {
         Message::Caption(_) => {}
         Message::SearchOpen => {
-            open_search(state);
+            if state.section != Section::Help {
+                let _ = apply(state, Message::Section(Section::Help));
+            }
             return Outcome::Focus(super::search::FIELD);
         }
         Message::SearchInput(q) => {
@@ -2107,23 +2088,33 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 s.step(by);
             }
         }
-        Message::SearchClose => close_search(state),
-        Message::ToggleNav => state.toggle_nav(),
-        Message::QuickPick(i) => return open_quick(state, i),
+        Message::SearchClose => state.search = None,
+        Message::LookTab(tab) => state.look_tab = tab,
+        Message::HelpTask(i) => {
+            (state.help_task, state.help_open) = (i, None);
+            state.preview_max = None;
+            state.pause(false);
+            state.play();
+        }
+        Message::HelpOpen(i) => state.help_open = (state.help_open != Some(i)).then_some(i),
+        Message::Try(entry) => return Outcome::Try(entry),
+        Message::Notices => {
+            state.notices_open = !state.notices_open;
+            if state.notices_open {
+                super::notices::seen(state);
+            }
+        }
+        Message::NoticesClear => crate::shared::notices::clear(),
+        Message::ShowSaved(path) => return Outcome::ShowSaved(path),
+        Message::SidebarNames(on) => state.draft.appearance.sidebar_names = on,
         Message::SearchGo => {
             let at = state.search.as_ref().map(|s| s.at);
-            if state
-                .search
-                .as_ref()
-                .is_some_and(|s| s.query.trim().is_empty())
-            {
-                return open_quick(state, at.unwrap_or(0));
-            }
             return open_hit(state, at);
         }
         Message::SearchPick(i) => return open_hit(state, Some(i)),
         Message::Section(s) => {
             state.marked = None;
+            (state.search, state.notices_open) = (None, false);
             if s != state.section {
                 state.moved = Some((state.section, Instant::now()));
             }
@@ -2316,7 +2307,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.refresh_quick_text();
         }
         Message::WidgetSize(size) => state.draft.general.widget_size = size,
-        Message::SelectStyle(v) => state.draft.selection.style = v,
         Message::Glass(on) => state.draft.glass_effect = on,
         Message::ButtonGroups(groups) => state.draft.appearance.button_groups = groups,
         Message::GlassSolid(solid) => state.draft.appearance.glass_solid = solid,
@@ -2485,7 +2475,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         }
         Message::ShowWelcome => return Outcome::ShowWelcome,
         Message::ShowTips(on) => state.draft.tips.show = on,
-        Message::OpenWhatCard => return Outcome::OpenWhatCard,
         Message::DismissFolderNote => state.draft.general.folder_note.clear(),
         Message::BrowseFolder => return Outcome::Browse,
         Message::BrowseRec(kind) => {
@@ -2648,14 +2637,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 state.moved = None;
             }
             let now = Instant::now();
-            if state.nav.is_some_and(|s| !s.moving(now)) {
-                state.nav = None;
-            }
             if state.demo.is_some_and(|(_, s)| !s.moving(now)) {
                 state.settle_demo();
-            }
-            if state.unfold.is_some_and(|s| !s.moving(now)) {
-                (state.unfold, state.folding) = (None, None);
             }
         }
         Message::CloseSave => {
@@ -2672,6 +2655,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         // (the close question went with every message but Save / Discard)
         Message::Dismiss => {
             (state.resetting, state.clearing_all, state.reporting) = (false, false, false);
+            state.notices_open = false;
             state.preview_max = None;
             state.pause(false);
         }
@@ -2824,7 +2808,7 @@ pub(super) fn written(state: &mut State, done: Box<Done>) -> Outcome {
                 .lab
                 .is_some_and(|f| !cfg.labs.has(f))
             {
-                state.section = Section::Labs;
+                state.section = Section::General;
             }
         }
     }
@@ -2856,27 +2840,22 @@ pub fn subscription(state: &State) -> Subscription<Message> {
         || state.asking_close
         || state.reporting
         || state.preview_max.is_some()
+        || state.notices_open
     {
         let esc = event::listen_with(|event, status, _window| {
             (status == event::Status::Ignored).then(|| cancel_question(event))?
         });
         return Subscription::batch([esc, clock]);
     }
-    // F13: Ctrl+K (Ctrl+F too) opens the search; with it open the arrows move, Esc closes
     let find = match state.search.is_some() {
-        true => event::listen_with(|event, status, _window| {
-            find_key(event.clone(), true).or_else(|| search_away(event, status))
-        }),
+        true => event::listen_with(|event, _status, _window| find_key(event, true)),
         false => event::listen_with(|event, _status, _window| find_key(event, false)),
     };
     if state.recording.is_none() {
-        // (only keys nothing took: a text field keeps its Home and End; the search menu is over the page)
-        let page = match state.search.is_some() {
-            true => Subscription::none(),
-            false => event::listen_with(|event, status, window| {
-                (status == event::Status::Ignored).then(|| page_key(event, window))?
-            }),
-        };
+        // (only keys nothing took: a text field keeps its Home and End)
+        let page = event::listen_with(|event, status, window| {
+            (status == event::Status::Ignored).then(|| page_key(event, window))?
+        });
         return Subscription::batch([clock, find, page]);
     }
     let keys = event::listen_with(|event, _status, _window| {
@@ -2888,7 +2867,7 @@ pub fn subscription(state: &State) -> Subscription<Message> {
     Subscription::batch([keys, clock])
 }
 
-/// F13: Ctrl+K (and Ctrl+F) opens Settings search; with it `open`, the arrows move and Esc closes it.
+/// Ctrl+K (and Ctrl+F) opens Help at its search; with something typed (`open`), the arrows move and Esc clears it.
 pub(super) fn find_key(event: iced::Event, open: bool) -> Option<Message> {
     use keyboard::key::{Code, Physical};
     let iced::Event::Keyboard(keyboard::Event::KeyPressed {
@@ -2905,9 +2884,6 @@ pub(super) fn find_key(event: iced::Event, open: bool) -> Option<Message> {
             if modifiers.control() && !modifiers.alt() && !modifiers.shift() =>
         {
             Some(Message::SearchOpen)
-        }
-        Code::KeyB if modifiers.control() && !modifiers.alt() && !modifiers.shift() => {
-            Some(Message::ToggleNav)
         }
         Code::ArrowDown if open && bare => Some(Message::SearchMove(1)),
         Code::ArrowUp if open && bare => Some(Message::SearchMove(-1)),
@@ -2937,21 +2913,6 @@ pub(super) fn page_key(event: iced::Event, window: iced::window::Id) -> Option<M
     modifiers
         .is_empty()
         .then_some(Message::PageKey(window, views))
-}
-
-/// With the search menu open: the window losing the focus, or a press nothing took (the header's
-/// empty space), closes it. (A press on the page, the sidebar or the empty window is the
-/// scrim's, `window::page`; a press on the field or the menu is theirs.)
-pub(super) fn search_away(event: iced::Event, status: event::Status) -> Option<Message> {
-    match event {
-        iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::SearchClose),
-        iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left))
-            if status == event::Status::Ignored =>
-        {
-            Some(Message::SearchClose)
-        }
-        _ => None,
-    }
 }
 
 /// Esc while a question asks (Reset shortcuts, Clear all, closing): cancel it.
@@ -3007,11 +2968,15 @@ impl State {
         }
     }
 
+    /// This page shows (tests).
+    #[cfg(test)]
+    pub fn shows(&self, page: Section) -> bool {
+        self.section == page
+    }
+
     /// Something moves by the clock: a glide, a preview.
     pub fn animating(&self) -> bool {
         self.moved.is_some()
-            || self.nav.is_some()
-            || self.unfold.is_some()
             || self.demo.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
@@ -3060,29 +3025,6 @@ impl State {
         (self.demo).map_or(1.0, |(_, s)| s.at(Instant::now()))
     }
 
-    /// Ctrl+B / Collapse: the sidebar moves to its other width from where it is.
-    fn toggle_nav(&mut self) {
-        self.nav_collapsed = !self.nav_collapsed;
-        motion::refresh();
-        if motion::reduced() {
-            self.nav = None;
-            return;
-        }
-        let (now, collapsed) = (Instant::now(), self.nav_collapsed);
-        match &mut self.nav {
-            Some(s) if collapsed => s.close(now),
-            Some(s) => s.open(now),
-            None if collapsed => self.nav = Some(Shown::closing(motion::SIDEBAR, now)),
-            None => self.nav = Some(Shown::opening(motion::SIDEBAR, now)),
-        }
-    }
-
-    /// How wide the sidebar is: 1 wide, 0 icons only.
-    pub(super) fn nav_open(&self) -> f32 {
-        let rest = if self.nav_collapsed { 0.0 } else { 1.0 };
-        self.nav.map_or(rest, |s| s.at(Instant::now()))
-    }
-
     /// How far below its place the page's head is now (it rises after a change).
     pub(super) fn page_rise(&self) -> f32 {
         self.moved.map_or(0.0, |(_, t)| {
@@ -3098,24 +3040,12 @@ impl State {
         if let Some((_, t)) = &mut self.moved {
             *t = then;
         }
-        if self.nav.is_some() {
-            self.nav = Some(match self.nav_collapsed {
-                true => Shown::closing(motion::SIDEBAR, then),
-                false => Shown::opening(motion::SIDEBAR, then),
-            });
-        }
         if let Some((key, _)) = self.demo {
             let shown = match self.opened.contains(&key) {
                 true => Shown::opening(motion::FOLD, then),
                 false => Shown::closing(motion::FOLD, then),
             };
             self.demo = Some((key, shown));
-        }
-        if self.unfold.is_some() {
-            self.unfold = Some(match self.search.is_some() {
-                true => Shown::opening(motion::UNFOLD, then),
-                false => Shown::closing(motion::UNFOLD, then),
-            });
         }
     }
 

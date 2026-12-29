@@ -720,7 +720,7 @@ fn a01_dropped_on_the_target_it_is_switched_off_with_undo() {
         );
         assert_eq!(
             said(w),
-            ["Touch button is off. Turn it on again in Settings > General"]
+            ["Quick button is off. Turn it on again in General"]
         );
         assert!(w.touch_undo_pending());
         let _ = w.touch_undo();

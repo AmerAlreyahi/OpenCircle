@@ -1,93 +1,105 @@
-//! Privacy (`settings-window.js` "PRIVACY"): what leaves this PC, for each
-//! feature, and where it goes, as a card with three columns; what is true
-//! today (docs/privacy.md), Labs features only while on.
+//! Privacy (design approved by the owner, 2026-12-28): the answer first, links to the documents that
+//! say it in full, what never leaves this PC, what is sent and only when, and what is kept here with
+//! its switches. What is true today (docs/privacy.md); Labs features only while on.
 use iced::widget::{column, container};
-use iced::{Element, Fill, Length};
+use iced::{Center, Element, Fill, Length};
 
 use super::super::state::{Message, State};
 use crate::features::settings::labs::Feature;
 use crate::shared::app_language::{S, tr};
-use crate::shared::kit::dir;
-use crate::shared::kit::divider::divider;
+use crate::shared::kit::icon::Icon;
 use crate::shared::kit::section::section;
-use crate::shared::kit::setting_row;
 use crate::shared::kit::text::{sub, text};
-use crate::shared::kit::tokens::{Role, space};
+use crate::shared::kit::tokens::{Role, settings, space};
+use crate::shared::kit::{card, dir, page_head, setting_row};
 use crate::t;
 
-/// (feature, what leaves your PC, where it goes). Ask AI with no key sends
-/// the circled part too (owner, 2026-11-08): the browser posts the crop.
-const ROWS: [(S, S, S); 7] = [
-    (S::p_r1a, S::p_r1b, S::p_r1c),
-    (S::p_r2a, S::p_r3b, S::p_r2c),
-    (S::p_r3a, S::p_r3b, S::p_r3c),
-    (S::p_r4a, S::p_r4b, S::p_r4c),
-    (S::p_r5a, S::p_nothing, S::p_here),
-    (S::p_r6a, S::p_nothing, S::p_here),
-    (S::p_r7a, S::p_r7b, S::p_r7c),
+const DOCS: &str = "https://github.com/AmerAlreyahi/OpenCircle/blob/main/docs";
+const SOURCE: &str = "https://github.com/AmerAlreyahi/OpenCircle";
+
+/// What stays: a name and one line.
+const NEVER: [(S, S); 3] = [
+    (S::pv_n1, S::pv_n1d),
+    (S::pv_n2, S::pv_n2d),
+    (S::pv_n3, S::pv_n3d),
 ];
 
-const SONG: (S, S, S) = (S::p_song_a, S::p_song_b, S::p_song_c);
-const ONLINE: (S, S, S) = (S::p_online_a, S::p_online_b, S::p_online_c);
-/// Ask AI's web search, while it is on (`ai.web_search`).
-const WEB: (S, S, S) = (S::p_web_a, S::p_web_b, S::p_web_c);
+/// What is sent: its icon, the feature, what goes, where. Ask AI sends the circled part (owner,
+/// 2026-11-08), in the browser too.
+type Sent = (Icon, S, S, S);
+const SENT: [Sent; 6] = [
+    (Icon::Search, S::pv_s1, S::pv_s1b, S::pv_s1c),
+    (Icon::Chat, S::pv_s2, S::pv_s2b, S::pv_s2c),
+    (Icon::Globe, S::pv_s3, S::pv_s3b, S::pv_s3c),
+    (Icon::Translate, S::pv_s4, S::pv_s4b, S::pv_s4c),
+    (Icon::Download, S::pv_s5, S::pv_s5b, S::pv_s5c),
+    (Icon::Refresh, S::pv_s6, S::pv_s6b, S::pv_s6c),
+];
+/// Song search, while its Labs switch is on.
+const SONG: Sent = (Icon::Music, S::p_song_a, S::p_song_b, S::p_song_c);
 
 pub fn view(state: &State) -> Element<'_, Message> {
-    // the search finds every line, also those this state hides
-    for (feature, leaves, goes) in ROWS.iter().chain([&SONG, &ONLINE, &WEB]) {
-        setting_row::indexed(tr(*feature), &format!("{} {}", tr(*leaves), tr(*goes)));
+    // the search finds every line, also the one this state hides
+    for (_, feature, what, to) in SENT.iter().chain([&SONG]) {
+        setting_row::indexed(tr(*feature), &format!("{} {}", tr(*what), tr(*to)));
     }
-    let mut lines = ROWS.to_vec();
+    let link = |mark, words, url: String| page_head::hero_link(mark, words, Message::OpenLink(url));
+    let links = crate::dir_row![
+        link(Icon::FileText, t!(pv_detail), format!("{DOCS}/privacy.md")),
+        link(Icon::Lock, t!(pv_security), format!("{DOCS}/SECURITY.md")),
+        link(Icon::Code, t!(ab_src), SOURCE.to_string()),
+    ]
+    .spacing(space::PAGE[0]);
+    let never = card::grid_spaced(
+        NEVER.len(),
+        settings::CARD_GAP,
+        NEVER
+            .iter()
+            .map(|(name, line)| card::kept(tr(*name), tr(*line))),
+    );
+    let mut sent = SENT.to_vec();
     if state.draft.labs.has(Feature::Song) {
-        lines.insert(lines.len() - 1, SONG);
-    }
-    lines.insert(lines.len() - 1, ONLINE);
-    if state.draft.ai.web_search == Some(true) {
-        lines.insert(lines.len() - 1, WEB);
-    }
-    let cells = |a: Element<'static, Message>, b, c| {
-        container(
-            crate::dir_row![
-                container(a)
-                    .width(Length::FillPortion(3))
-                    .align_x(dir::start()),
-                container(b)
-                    .width(Length::FillPortion(4))
-                    .align_x(dir::start()),
-                container(c)
-                    .width(Length::FillPortion(4))
-                    .align_x(dir::start()),
-            ]
-            .spacing(space::GAP),
-        )
-        .padding([space::ROW_Y, 0.0])
-    };
-    let head = |s| sub(Role::CARD_TITLE, s).into();
-    // (a hit on a line this state hides marks the table's head)
-    let hidden: Vec<&str> = [SONG, ONLINE, WEB]
-        .iter()
-        .filter(|line| !lines.contains(line))
-        .map(|line| tr(line.0))
-        .collect();
-    let mut table = column![setting_row::found(
-        &hidden,
-        cells(head(t!(p_h1)), head(t!(p_h2)), head(t!(p_h3)))
-    )];
-    for (feature, leaves, goes) in lines {
-        table = table.push(divider()).push(setting_row::found(
-            &[tr(feature)],
-            cells(
-                text(Role::CONTROL, tr(feature)).into(),
-                sub(Role::NOTE, tr(leaves)).into(),
-                sub(Role::NOTE, tr(goes)).into(),
-            ),
-        ));
+        sent.push(SONG);
     }
     column![
-        section(Some(t!(p_h2)), None, || vec![table.width(Fill).into()]),
+        page_head::hero(Icon::Shield, t!(pv_head), t!(pv_line), links.into()),
+        section(Some(t!(pv_never)), None, || {
+            vec![container(never).padding([settings::ROW_PAD_Y, 0.0]).into()]
+        }),
+        section(Some(t!(pv_sent)), None, || {
+            sent.into_iter().map(line).collect()
+        }),
         section(Some(t!(pv_kept)), None, || super::history::kept(state)),
-        section(None, None, || vec![super::history::clear_all(state)]),
     ]
-    .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
+    .spacing(settings::SECTION_GAP)
     .into()
+}
+
+/// One thing that is sent: what it is, what goes, and to whom.
+fn line<'a>((mark, name, what, to): Sent) -> Element<'a, Message> {
+    let part = |e: Element<'a, Message>, share| {
+        container(e)
+            .width(Length::FillPortion(share))
+            .align_x(dir::start())
+    };
+    let named = crate::dir_row![
+        crate::shared::kit::icon::icon(mark, crate::shared::kit::tokens::size::ICON)
+            .color(crate::shared::kit::themes::c().accent),
+        text(Role::ROW_TITLE, tr(name))
+    ]
+    .spacing(space::PAGE[0] * 0.75)
+    .align_y(Center);
+    let row = crate::dir_row![
+        part(named.into(), 5),
+        part(text(Role::NOTE, tr(what)).into(), 7),
+        part(sub(Role::NOTE, tr(to)).into(), 6),
+    ]
+    .spacing(space::PAGE[0])
+    .align_y(Center);
+    setting_row::found(
+        &[tr(name)],
+        container(row)
+            .padding([settings::ROW_PAD_Y, 0.0])
+            .width(Fill),
+    )
 }

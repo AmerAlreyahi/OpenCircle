@@ -19,6 +19,7 @@
 //!                                   # (written only when one_piece)
 //! glass_solid = 25                  # how solid glass is: 0 (see-through) to 100 (solid); written only
 //!                                   # when it isn't 25
+//! sidebar_names = false             # a name over each group of the sidebar; written only when true
 //!
 //! [general]
 //! default_action = "lens"           # Enter on the action bar: lens | ai | text | copy
@@ -267,6 +268,9 @@ pub struct AppearanceConfig {
     /// How solid glass is (`GLASS_SOLID`).
     #[serde(skip_serializing_if = "is_own_glass")]
     pub glass_solid: u8,
+    /// The main window's sidebar names its groups.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sidebar_names: bool,
 }
 
 /// `[appearance] glass_solid`: 0 (see-through) to 100 (solid).
@@ -304,6 +308,7 @@ impl Default for AppearanceConfig {
             hidden_previews: Vec::new(),
             button_groups: ButtonGroups::Groups,
             glass_solid: GLASS_OWN,
+            sidebar_names: false,
         }
     }
 }

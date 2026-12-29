@@ -2,6 +2,9 @@
 //! layer, config, the app language, storage, updates, setup and the small
 //! services (log, paths, secrets, network). Never imports a feature or the app
 //! shell (`arch_tests::shared_never_imports_features_or_app`).
+/// The app's name: its main window's too.
+pub(crate) const APP: &str = "OpenCircle";
+
 pub(crate) mod app_language;
 pub(crate) mod config;
 pub(crate) mod diagnostics;
@@ -11,6 +14,7 @@ pub(crate) mod history;
 pub(crate) mod kit;
 pub(crate) mod log;
 pub(crate) mod net;
+pub(crate) mod notices;
 pub(crate) mod on_screen;
 pub(crate) mod paths;
 pub(crate) mod picture;

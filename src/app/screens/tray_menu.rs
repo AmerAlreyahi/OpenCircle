@@ -384,7 +384,7 @@ fn lead(entry: Entry) -> (Icon, bool) {
         Entry::Live => (Icon::AudioLines, true),
         Entry::Song => (Icon::Music, true),
         Entry::TouchButton => (Icon::Focus, true),
-        Entry::WhatCanIDo => (Icon::Info, false),
+        Entry::Help => (Icon::Help, false),
         Entry::ClickPins => (Icon::Pin, false),
         Entry::Settings => (Icon::Settings, false),
         Entry::Quit => (Icon::Close, false),
@@ -465,7 +465,7 @@ mod tests {
             RecordAudio,
             Studio,
             TouchButton,
-            WhatCanIDo,
+            Help,
             Settings,
             Quit,
         ];

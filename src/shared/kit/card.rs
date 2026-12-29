@@ -110,6 +110,33 @@ fn dot<'a, Message: 'a>(colour: Color) -> Element<'a, Message> {
         .into()
 }
 
+/// A quiet card that says one thing is so: a check, `title`, and `desc` under it (Privacy).
+pub fn kept<'a, Message: 'a>(title: &'a str, desc: &'a str) -> Element<'a, Message> {
+    let words = column![
+        text(Role::ROW_TITLE, title),
+        sub(Role::ROW_DESC, desc).line_height(super::dir::line(1.5))
+    ]
+    .spacing(LINE_GAP)
+    .width(Fill)
+    .align_x(super::dir::start());
+    let line = super::dir::row([
+        super::icon::icon(super::icon::Icon::Check, super::tokens::size::ICON)
+            .color(super::tokens::fixed::SUCCESS)
+            .into(),
+        words.into(),
+    ])
+    .spacing(super::tokens::settings::CARD_GAP);
+    container(line)
+        .padding(super::tokens::settings::CHOICE_PAD)
+        .width(Fill)
+        .style(|_| container::Style {
+            background: Some(c().card_idle.into()),
+            border: Border::default().rounded(radius::CARD),
+            ..container::Style::default()
+        })
+        .into()
+}
+
 /// A card that shows what it is set to and is picked to change it: `title`, the `value` large,
 /// `desc` under it (onboarding's two languages).
 pub fn value_card<'a, Message: Clone + 'a>(
@@ -365,16 +392,6 @@ pub enum ConnectionState<'a, Message> {
         /// The way without the callback: its link, or (chosen) the code's field.
         by_code: Result<Element<'a, Message>, (&'a str, Message)>,
     },
-    Connected {
-        title: &'a str,
-        saved: &'a str,
-        desc: &'a str,
-        error: Option<&'a str>,
-        test: &'a str,
-        on_test: Message,
-        disconnect: &'a str,
-        on_disconnect: Message,
-    },
     Failed {
         title: &'a str,
         desc: &'a str,
@@ -440,9 +457,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
     use super::button::button;
     use super::button::compact_accent;
     use super::button::compact_elevated;
-    use super::button::danger_pill;
     use super::button::faded;
-    use super::button::label;
     use super::colour::mix;
     use super::icon::Icon;
     use super::icon::glyph;
@@ -595,57 +610,6 @@ pub fn connection_card<'a, Message: Clone + 'a>(
                 fixed::DEMO_DARK_BG
             };
             (bg, c().divider, settings::CONCARD_PAD, row.into())
-        }
-        ConnectionState::Connected {
-            title,
-            saved,
-            desc,
-            error: err_line,
-            test,
-            on_test,
-            disconnect,
-            on_disconnect,
-        } => {
-            let head = super::dir::row([
-                text(Role::CONCARD_OK_HEAD, title).into(),
-                muted(Role::ROW_TITLE, "·").into(),
-                text(Role::CONCARD_OK_HEAD, saved)
-                    .color(fixed::SUCCESS)
-                    .into(),
-            ])
-            .spacing(space::GAP)
-            .align_y(Center);
-            let mut info = column![head, sub(Role::ROW_DESC, desc)]
-                .spacing(LINE_GAP)
-                .width(Fill)
-                .align_x(super::dir::start());
-            if let Some(why) = err_line {
-                info = info.push(error(Role::ROW_DESC, why));
-            }
-            let actions = super::dir::row([
-                button(label(test), Kind::Quiet, Some(on_test)),
-                danger_pill(disconnect, Some(on_disconnect)),
-            ])
-            .spacing(space::ROW_Y)
-            .align_y(Center);
-            let row = super::dir::row([
-                tone_tile(
-                    Icon::Check,
-                    fixed::SUCCESS,
-                    settings::CONCARD_OK_TILE_A,
-                    settings::CONCARD_OK_TILE_RIM_A,
-                ),
-                info.into(),
-                actions.into(),
-            ])
-            .spacing(settings::CONCARD_GAP)
-            .align_y(Center);
-            (
-                mix(c().widget, fixed::SUCCESS, settings::CONCARD_OK_TINT),
-                faded(fixed::SUCCESS, settings::CONCARD_OK_BORDER_A),
-                settings::CONCARD_OK_PAD,
-                row.into(),
-            )
         }
         ConnectionState::Failed {
             title,

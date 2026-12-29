@@ -119,6 +119,16 @@ ICONS=$(printf '%s,' \
   U+E097 `# code (About: Source code)` \
   U+E0D0 `# file-text (About: Licence)` \
   U+E0F5 `# heart (About: Credits)` \
+  U+E08B `# clock (AI chat: History)` \
+  U+E0EB `# globe (AI chat: the web; Privacy)` \
+  U+E180 `# table (AI chat: a table; Help)` \
+  U+E05D `# bell (the title bar: notifications)` \
+  U+E082 `# circle-help (the sidebar: Help)` \
+  U+E072 `# chevron-left (Help: a task, right to left)` \
+  U+E073 `# chevron-right (Help: a task)` \
+  U+E10E `# lock (Privacy: Security)` \
 )
 uvx --from fonttools pyftsubset "$tmp/lucide.ttf" --unicodes="${ICONS%,}" \
   --output-file=lucide-subset.ttf --no-hinting --layout-features='' --name-IDs='*'
+# U+E900: OpenRouter's own mark, not one of Lucide's
+uvx --from fonttools python add-openrouter.py

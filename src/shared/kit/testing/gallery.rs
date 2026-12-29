@@ -9,9 +9,9 @@ use iced::{Element, Event, Fill, Point, Size, mouse};
 use super::super::themes::{self, c};
 use super::super::tokens::{Role, radius};
 use super::super::{
-    button, card, chip, choice_card, divider, error_card, field, floating_card, header, height_of,
-    nav_card, page_head, panel_frame, progress, scroll, search_card, section, segmented,
-    setting_row, surface, theme_preview, tip_hint, toast, what_card,
+    button, card, chat_sample, chip, choice_card, divider, error_card, field, floating_card, guide,
+    header, height_of, nav_card, notice_panel, page_head, panel_frame, progress, scene, scroll,
+    section, segmented, setting_row, surface, theme_preview, tip_hint, toast,
 };
 use super::{golden, shot};
 
@@ -2125,7 +2125,7 @@ fn floating_card_sheet() {
 
 #[test]
 fn nav_card_sheet() {
-    let view = |active: usize, collapsed: bool| {
+    let view = |active: usize, named: bool| {
         move |ar| {
             let items = [
                 nav_card::Entry {
@@ -2147,26 +2147,28 @@ fn nav_card_sheet() {
                     group: 2,
                 },
             ];
-            let foot = |label, glyph, keys: &'static [&'static str]| nav_card::Foot {
-                label,
-                glyph,
-                keys,
+            let foot = nav_card::Foot {
+                label: s(ar, "Help", "المساعدة"),
+                glyph: '\u{e082}',
+                keys: &["F1"],
+                active: false,
                 on_press: (),
             };
-            nav_card::nav_card(
-                &items,
-                active,
-                if collapsed { 0.0 } else { 1.0 },
-                |_| (),
-                foot(s(ar, "Report a problem", "الإبلاغ عن مشكلة"), '\u{e0d6}', &[]),
-                foot(s(ar, "Collapse", "طي"), '\u{e12d}', &["Ctrl", "B"]),
-            )
+            let between = match named {
+                true => nav_card::Between::Names([
+                    s(ar, "App", "التطبيق"),
+                    s(ar, "Tools", "الأدوات"),
+                    s(ar, "You", "أنت"),
+                ]),
+                false => nav_card::Between::Gap,
+            };
+            nav_card::nav_card(&items, Some(active), between, |_| (), foot)
         }
     };
     let rows = vec![
         row("first", Act::Rest, view(0, false)),
         row("second", Act::Rest, view(1, false)),
-        row("collapsed", Act::Rest, view(1, true)),
+        row("named groups", Act::Rest, view(1, true)),
     ];
     sheet("nav_card", Size::new(280.0, 300.0), &rows);
 }
@@ -2219,12 +2221,12 @@ fn section_sheet() {
     let rows = vec![row("rest", Act::Rest, |ar| {
         section::section(Some(s(ar, "Basics", "الأساسيات")), None, || {
             vec![
-                setting_row::plain(
+                setting_row::row(
                     setting_row::title(s(ar, "App language", "لغة التطبيق")),
                     s(ar, "The language of the windows", "لغة النوافذ"),
                     super::super::text::text(Role::CONTROL, "English"),
                 ),
-                setting_row::plain(
+                setting_row::row(
                     setting_row::title(s(ar, "Welcome tour", "جولة الترحيب")),
                     "",
                     super::super::text::text(Role::CONTROL, "..."),
@@ -2233,6 +2235,108 @@ fn section_sheet() {
         })
     })];
     sheet("section", Size::new(460.0, 190.0), &rows);
+}
+
+#[test]
+fn guide_sheet() {
+    let task = |chosen: bool| {
+        move |ar| {
+            let line = s(ar, "The words change in place", "تتغيّر الكلمات في مكانها");
+            guide::task('\u{e103}', s(ar, "Translate", "الترجمة"), line, chosen, ())
+        }
+    };
+    let question = |open: bool| {
+        move |ar| {
+            let answer = s(ar, "Look in Capture.", "انظر في الالتقاط.");
+            guide::question(s(ar, "Where is it?", "أين هو؟"), answer, open, ())
+        }
+    };
+    let rows = vec![
+        row("task", Act::Rest, task(false)),
+        row("task hover", Act::Hover, task(false)),
+        row("task chosen", Act::Rest, task(true)),
+        row("step", Act::Rest, |ar| {
+            guide::step(2, s(ar, "Press Enter.", "اضغط Enter.").to_string())
+        }),
+        row("question", Act::Rest, question(false)),
+        row("answered", Act::Rest, question(true)),
+        row("heading", Act::Rest, |ar| {
+            guide::panel(guide::heading(
+                s(ar, "Snip", "لقطة"),
+                vec!["Alt".into(), "A".into()],
+            ))
+        }),
+    ];
+    sheet("guide", Size::new(300.0, 84.0), &rows);
+}
+
+#[test]
+fn notice_panel_sheet() {
+    use super::super::icon::Icon;
+    use notice_panel::{Notice, Words, bell, panel};
+    let of = |full: bool| {
+        move |ar| {
+            let words = Words {
+                title: s(ar, "Notifications", "الإشعارات"),
+                clear: s(ar, "Clear all", "مسح الكل"),
+                none: s(ar, "All caught up", "لا جديد"),
+                none_d: s(ar, "Updates show here", "تظهر التحديثات هنا"),
+            };
+            let notice = |title: &str, share, actions, main| Notice {
+                glyph: Icon::Send,
+                title: title.to_string(),
+                line: s(ar, "just now", "الآن").to_string(),
+                share,
+                actions,
+                main,
+            };
+            let all = match full {
+                true => vec![
+                    notice(
+                        s(ar, "Ready", "جاهز"),
+                        None,
+                        vec![(s(ar, "Restart now", "أعد التشغيل"), ())],
+                        true,
+                    ),
+                    notice(
+                        s(ar, "Downloading", "جارٍ التنزيل"),
+                        Some(0.4),
+                        vec![],
+                        false,
+                    ),
+                ],
+                false => Vec::new(),
+            };
+            panel(all, words, full.then_some(()), 400.0)
+        }
+    };
+    let rows = vec![
+        row("bell", Act::Rest, |_| bell(0, false, ())),
+        row("bell, new", Act::Rest, |_| bell(3, false, ())),
+        row("panel", Act::Rest, of(true)),
+        row("empty", Act::Rest, of(false)),
+    ];
+    sheet("notice_panel", Size::new(400.0, 260.0), &rows);
+}
+
+#[test]
+fn chat_sample_sheet() {
+    let line = |zoom: f32| {
+        move |ar| chat_sample::line(s(ar, "Your answers look so.", "هكذا تبدو الإجابات."), zoom)
+    };
+    let rows = vec![
+        row("100 %", Act::Rest, line(1.0)),
+        row("150 %", Act::Rest, line(1.5)),
+    ];
+    sheet("chat_sample", Size::new(320.0, 70.0), &rows);
+}
+
+#[test]
+fn scene_sheet() {
+    let rows = vec![row("rest", Act::Rest, |_| {
+        iced::widget::image(scene::picture(300, 80, 10.0)).into()
+    })];
+    sheet("scene", Size::new(300.0, 80.0), &rows);
 }
 
 #[test]
@@ -2335,43 +2439,6 @@ fn theme_preview_sheet() {
     sheet("theme_preview", Size::new(600.0, 260.0), &rows);
 }
 
-#[test]
-fn search_card_sheet() {
-    use search_card::{Hit, search_card};
-    let rows = vec![row("most used", Act::Rest, |ar| {
-        let hits = vec![
-            Hit {
-                glyph: '\u{e157}',
-                title: s(ar, "App language", "لغة التطبيق").into(),
-                marks: vec![(0, s(ar, "App", "لغة").len())],
-                crumb: s(ar, "General", "عام").into(),
-                value: Some("English".into()),
-                selected: true,
-                on_press: (),
-            },
-            Hit {
-                glyph: '\u{e151}',
-                title: s(ar, "Snip shortcut", "اختصار اللقطة").into(),
-                marks: vec![],
-                crumb: s(ar, "Shortcuts", "الاختصارات").into(),
-                value: None,
-                selected: false,
-                on_press: (),
-            },
-        ];
-        search_card(
-            Some((
-                s(ar, "Most used", "الأكثر استخدامًا"),
-                s(ar, "Type to search", "اكتب للبحث"),
-            )),
-            hits,
-            "-",
-            (s(ar, "Enter opens", "Enter للفتح"), String::new()),
-        )
-    })];
-    sheet("search_card", Size::new(420.0, 190.0), &rows);
-}
-
 /// `recording`: the bar's pieces (dot, timer, Stop, the device button muted and
 /// not, the paused tag), a thumbnail's actions, the duration chip, the levels.
 #[test]
@@ -2447,62 +2514,4 @@ fn tip_hint_sheet() {
         row("bold lead", Act::Rest, lead),
     ];
     sheet("tip_hint", Size::new(620.0, 60.0), &rows);
-}
-
-#[test]
-fn what_card_sheet() {
-    use super::super::choice_card::Mark;
-    use super::super::icon::Icon;
-    use what_card::{Tile, Words, view};
-    let card = |ar: bool| {
-        let _dir = super::super::dir::scope(ar);
-        let tile = |mark, name, desc: &'static str, keys: &[&str]| Tile {
-            mark,
-            name,
-            desc: desc.into(),
-            keys: keys.iter().map(|k| k.to_string()).collect(),
-        };
-        let tiles = [
-            tile(
-                Mark::Glyph(Icon::Focus.glyph()),
-                s(ar, "Circle to Search", "البحث بالدائرة"),
-                s(
-                    ar,
-                    "Circle, drag or tap anything on screen to search it.",
-                    "ارسم دائرة أو اسحب أو انقر أي شيء على الشاشة للبحث عنه.",
-                ),
-                &["Ctrl", "Shift", "Space"],
-            ),
-            tile(
-                Mark::Glyph(Icon::Translate.glyph()),
-                s(ar, "Translate", "الترجمة"),
-                s(
-                    ar,
-                    "Replace the text on screen with your language.",
-                    "استبدل النص على الشاشة بلغتك.",
-                ),
-                &["Alt", "Shift", "T"],
-            ),
-            tile(
-                Mark::Logo,
-                s(ar, "Ask AI", "اسأل الذكاء الاصطناعي"),
-                s(
-                    ar,
-                    "Ask about exactly what you circled.",
-                    "اسأل عن ما أحطته بدائرة بالضبط.",
-                ),
-                &["Ctrl", "Shift", "E"],
-            ),
-        ];
-        let words = Words {
-            title: s(ar, "What can I do?", "ماذا يمكنني أن أفعل؟"),
-            footer: s(ar, "Open this any time", "افتح هذه النافذة في أي وقت"),
-            key: "F1",
-            tray: s(ar, "tray menu", "قائمة الأيقونة"),
-            dont_show: s(ar, "Don\u{2019}t show tips", "عدم إظهار النصائح"),
-        };
-        view(&tiles, words, (), (), ())
-    };
-    let rows = vec![row("three tiles", Act::Rest, card)];
-    sheet("what_card", Size::new(560.0, 350.0), &rows);
 }

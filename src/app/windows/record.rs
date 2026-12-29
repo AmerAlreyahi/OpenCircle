@@ -303,7 +303,7 @@ impl Windows {
     /// the overlay's widgets are laid out again by the overlay; a pin keeps its picture's size; the
     /// area border (a 2 px ring) and the zone outlines are not sized at all.
     fn sized_windows(&self) -> Vec<(window::Id, platform::monitor::Place, f32)> {
-        use super::{spoken_as, what_card};
+        use super::spoken_as;
         let scale = self.record_place.scale;
         let centred = |size: Size| {
             Spot::Centre
@@ -321,11 +321,6 @@ impl Windows {
             let radius = host::sized(k, || half(trim_player::RADIUS));
             let (_, place) = self.trim_fit(host::sized(k, || p.size()), self.thumb_screen);
             all.push((*id, place, radius));
-        }
-        if let Some((id, c)) = &self.what_card {
-            let k = WidgetKind::WhatCard;
-            let radius = host::sized(k, || half(what_card::RADIUS));
-            all.push((*id, centred(spoken_as(k, || c.size())), radius));
         }
         if let Some((id, p, _)) = &self.update_pill {
             let k = WidgetKind::UpdatePill;

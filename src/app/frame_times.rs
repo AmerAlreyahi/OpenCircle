@@ -946,30 +946,6 @@ fn motion_frame_times() {
                 report(&format!("{name} first #{run}"), size, k, &t[..1]);
                 report(&format!("{name} rise #{run}"), size, k, &t[1..]);
             }
-            for (name, to) in [("sidebar close", true), ("sidebar open", false)] {
-                let mut s = settings_at(Section::General);
-                if !to {
-                    let _ = settings::update(&mut s, M::ToggleNav);
-                    s.age(1000);
-                    let _ = settings::update(&mut s, M::Tick);
-                }
-                let t = drawn(
-                    &mut s,
-                    size,
-                    k,
-                    settings_view,
-                    13,
-                    false,
-                    |s, i, _| {
-                        if i == 1 {
-                            let _ = settings::update(s, M::ToggleNav);
-                        }
-                        s.age(16 * u64::from(i.saturating_sub(1)));
-                    },
-                    still,
-                );
-                report(&format!("{name} #{run}"), size, k, &t);
-            }
             let mut s = settings_at(Section::General);
             let t = drawn(
                 &mut s,

@@ -17,6 +17,7 @@ mod extensions;
 pub(super) mod general;
 pub(in crate::features::settings) use general::updates_words;
 pub(crate) mod glossaries;
+pub(super) mod help;
 pub(super) mod history;
 mod labs;
 pub(super) mod look;
@@ -62,6 +63,8 @@ pub struct Page {
     /// The view lays out its own `section`s (the default); false = the shell frames its rows in one (a
     /// page not yet rebuilt into sections: Appearance, AI and Search, Translate, Song search, About).
     pub sectioned: bool,
+    /// The page opens with its own statement: no header over it (Privacy).
+    pub own_head: bool,
     /// A splash page (About): no header over it, the look's glow behind it.
     pub splash: bool,
 }
@@ -85,14 +88,16 @@ const fn page(
         line,
         nav: true,
         sectioned: true,
+        own_head: false,
         splash: false,
     }
 }
 
-/// In the design's order (Settings round 2): General, Appearance | Circle to Search (its Text reading
-/// section included), AI and Search, Translate, Capture | Shortcuts, Privacy and data (History included)
-/// | Extensions, Labs, About (About is last; owner, 2026-12-22). Song (Labs) and the two pages whose content moved have no sidebar row.
-pub const PAGES: [Page; 14] = [
+/// The sidebar's order (owner, 2026-12-28): General, Appearance | Circle to Search (its Text reading section
+/// included), AI and Search, Translate, Capture | Shortcuts, Privacy and data (History included), About. Help
+/// is the sidebar's foot. Extensions and Labs are hidden until something in them is ready; Song (Labs) and the
+/// two pages whose content moved have no sidebar row either.
+pub const PAGES: [Page; 15] = [
     Page {
         ..page(
             Section::General,
@@ -191,15 +196,19 @@ pub const PAGES: [Page; 14] = [
         S::k_note,
         shortcuts::view,
     ),
-    page(
-        Section::Privacy,
-        S::nav_privacy,
-        Icon::Shield.glyph(),
-        2,
-        S::p_note,
-        privacy::view,
-    ),
     Page {
+        own_head: true,
+        ..page(
+            Section::Privacy,
+            S::nav_privacy,
+            Icon::Shield.glyph(),
+            2,
+            S::p_note,
+            privacy::view,
+        )
+    },
+    Page {
+        nav: false,
         ..page(
             Section::Extensions,
             S::nav_extensions,
@@ -210,6 +219,7 @@ pub const PAGES: [Page; 14] = [
         )
     },
     Page {
+        nav: false,
         badge: Some(S::nav_exp),
         ..page(
             Section::Labs,
@@ -226,9 +236,20 @@ pub const PAGES: [Page; 14] = [
             Section::About,
             S::nav_about,
             Icon::Info.glyph(),
-            3,
+            2,
             S::pg_about,
             about::view,
+        )
+    },
+    Page {
+        nav: false,
+        ..page(
+            Section::Help,
+            S::nav_help,
+            Icon::Help.glyph(),
+            3,
+            S::pg_help,
+            help::view,
         )
     },
 ];
@@ -240,6 +261,14 @@ pub fn visible(labs: &Labs) -> impl Iterator<Item = &'static Page> {
         .iter()
         .filter(move |p| p.lab.is_none_or(|f| labs.has(f)))
         .filter(|p| p.nav)
+}
+
+/// A page's `n` tabs have no room for their second line in this window (`choice_tabs`).
+fn names_only(state: &State, n: usize) -> bool {
+    /// What stands beside the tabs (the sidebar and the page's margins), and a tab's least width.
+    const BESIDE: f32 = 420.0;
+    const LEAST: f32 = 190.0;
+    (state.win_w - BESIDE) / (n as f32) < LEAST
 }
 
 /// `id`'s page.

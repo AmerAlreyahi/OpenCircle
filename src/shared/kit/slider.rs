@@ -50,6 +50,36 @@ pub fn said<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// S to XL as a slider (`names`, smallest first; `at`: the one in use) with, where the size can follow
+/// the screen, its Auto button (label, on, what a press sends).
+pub fn sizes<'a, Message: Clone + 'a>(
+    names: &'a [&'a str],
+    at: usize,
+    auto: Option<(&'a str, bool, Message)>,
+    on_change: impl Fn(usize) -> Message + 'a,
+) -> Element<'a, Message> {
+    /// The name's column.
+    const NAME: f32 = 26.0;
+    let dim = auto.as_ref().is_some_and(|(_, on, _)| *on);
+    let last = names.len().saturating_sub(1) as u8;
+    let name = text(names.get(at).copied().unwrap_or(""))
+        .size(super::text::size(Role::CONTROL))
+        .font(font(Role::CONTROL))
+        .color(super::button::faded(c().text, if dim { 0.45 } else { 1.0 }))
+        .width(NAME)
+        .align_x(Center);
+    let auto = auto.map(|(words, on, press)| super::button::regular(words, on, Some(press)));
+    crate::dir_row![
+        line(0..=last, at as u8, dim, move |i| on_change(i.into())),
+        name
+    ]
+    .push(auto)
+    .spacing(space::GAP)
+    .width(size::CONTROL_COLUMN)
+    .align_y(Center)
+    .into()
+}
+
 /// The rail alone, `width` across (Snip's toolbar panels: the value shows
 /// in the panel's row); `dim`: faded (Auto decides; dragging it still works).
 pub fn bare<'a, Message: Clone + 'a>(

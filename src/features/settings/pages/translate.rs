@@ -224,6 +224,16 @@ impl Models {
         true
     }
 
+    /// The download under way: the pair's name (none: the installed ones being updated) and how
+    /// far it is.
+    pub(crate) fn under_way(&self) -> Option<(Option<&str>, f32)> {
+        match (&self.adding, &self.now) {
+            (Some(a), _) if !a.failed => Some((Some(&a.row.name), a.share)),
+            (_, Now::Updating(share)) => Some((None, *share)),
+            _ => None,
+        }
+    }
+
     pub(crate) fn add_progress(&mut self, share: f32) {
         if let Some(a) = self.adding.as_mut().filter(|a| !a.failed) {
             a.share = share;

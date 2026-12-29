@@ -122,9 +122,7 @@ impl App {
             }
             // (answered in `update`, before this)
             Message::Tip(_) | Message::TipFade(_) | Message::Lapse(_) => Task::none(),
-            Message::Trigger(Trigger::OpenWhatCard) => {
-                self.windows.open_what_card().map(Message::Windows)
-            }
+            Message::Trigger(Trigger::OpenHelp) => self.windows.open_help().map(Message::Windows),
             Message::Trigger(Trigger::TouchButton) => self
                 .windows
                 .touch_set(!crate::shared::config::touch_button())

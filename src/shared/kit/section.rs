@@ -1,20 +1,18 @@
-//! Settings round 2: a page's section, a bordered 12 px box on the page card with a small upper-case
-//! label, its rows (`setting_row::plain`) ruled between, none after the last. No shadow of its own.
+//! A page's section: a soft box on the page card (`themes::soft`: its fill alone, no outline and no
+//! lines between rows; owner, 2026-12-28) with a small upper-case label over its rows.
 use iced::widget::{Space, column, container};
 use iced::{Border, Element, Fill};
 
-use super::divider::divider;
 use super::text::muted;
-use super::themes::c;
+use super::themes::soft;
 use super::tokens::{Role, settings};
 
-/// `rows` (built by the closure: its `setting_row`s draw no rule of their own) under `label` (`None`: no label); `after` sits at the label's end ("See how it works").
+/// `rows` under `label` (`None`: no label); `after` sits at the label's end ("See how it works").
 pub fn section<'a, Message: 'a>(
     label: Option<&'a str>,
     after: Option<Element<'a, Message>>,
     rows: impl FnOnce() -> Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let rows = super::setting_row::ruled_by_section(rows);
     let mut list = column![];
     if label.is_some() || after.is_some() {
         let head = container(
@@ -32,20 +30,15 @@ pub fn section<'a, Message: 'a>(
         );
         list = list.push(head);
     }
-    for (i, row) in rows.into_iter().enumerate() {
-        if i > 0 {
-            list = list.push(divider());
-        }
+    for row in rows() {
         list = list.push(row);
     }
     container(list)
         .padding(settings::SECTION_PAD)
         .width(Fill)
         .style(|_| container::Style {
-            border: Border::default()
-                .rounded(settings::SECTION_RADIUS)
-                .width(1)
-                .color(c().divider),
+            background: Some(soft().into()),
+            border: Border::default().rounded(settings::SECTION_RADIUS),
             ..container::Style::default()
         })
         .into()

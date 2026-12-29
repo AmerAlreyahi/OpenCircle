@@ -23,7 +23,7 @@ use crate::shared::kit::dropdown::dropdown;
 use crate::shared::kit::field::field;
 use crate::shared::kit::floating_card::{floating_card, pane};
 use crate::shared::kit::icon::Icon;
-use crate::shared::kit::nav_card::{self, Entry, entry_list};
+use crate::shared::kit::nav_card::{self, Between, Entry, entry_list};
 use crate::shared::kit::scroll::scroll;
 use crate::shared::kit::section::section;
 use crate::shared::kit::segmented::{boolean, segmented};
@@ -368,9 +368,9 @@ impl Dialog {
             tail: None,
             group: 0,
         });
-        let active = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
+        let active = Tab::ALL.iter().position(|t| *t == self.tab);
         // (as the Settings sidebar: the padding is the card's, so the list scrolls clear of its edge)
-        let nav = floating_card(scroll(entry_list(&entries, active, 1.0, |i| {
+        let nav = floating_card(scroll(entry_list(&entries, active, Between::Line, |i| {
             Msg::Tab(Tab::ALL[i])
         })))
         .padding([nav_card::CARD_PAD_V, nav_card::CARD_PAD_H])
@@ -403,9 +403,7 @@ impl Dialog {
     /// The rows of the open section, in bordered sections with a small heading each.
     fn rows(&self) -> Element<'_, Msg> {
         let mut page = column![].spacing(settings::SECTION_GAP);
-        // (built under the sections' rule: a card block draws no rule of its own)
-        let groups = setting_row::ruled_by_section(|| self.groups(self.tab, &|_| true));
-        for (heading, rows) in groups {
+        for (heading, rows) in self.groups(self.tab, &|_| true) {
             let rows: Vec<_> = rows.into_iter().map(|(_, e)| e).collect();
             let heading = Some(heading).filter(|h| !h.is_empty());
             page = page.push(section(heading, None, move || rows));
@@ -455,7 +453,7 @@ impl Dialog {
         macro_rules! row {
             ($name:expr, $desc:expr, $control:expr $(,)?) => {{
                 let n: &'static str = $name;
-                want(n).then(|| (n, setting_row::plain(title(n), $desc, $control)))
+                want(n).then(|| (n, setting_row::row(title(n), $desc, $control)))
             }};
         }
         macro_rules! switch {
@@ -834,7 +832,7 @@ impl Dialog {
                     }
                     None => String::new(),
                 };
-                setting_row::plain(title(tr(cmd.name())), desc, control)
+                setting_row::row(title(tr(cmd.name())), desc, control)
             })
             .collect();
         let fixed: Vec<Element<'_, Msg>> = keys::FIXED_ROWS
@@ -846,10 +844,10 @@ impl Dialog {
                 }))
                 .spacing(space::GAP)
                 .wrap();
-                setting_row::plain(title(tr(*what)), "", caps)
+                setting_row::row(title(tr(*what)), "", caps)
             })
             .collect();
-        let reset_all = setting_row::plain(
+        let reset_all = setting_row::row(
             title(t!(pf_keys_reset_all)),
             t!(pf_keys_note),
             setting_row::action(

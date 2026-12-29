@@ -2872,7 +2872,6 @@ fn file_name(path: &std::path::Path) -> Option<String> {
 
 /// "2.1 MB · 3 min ago" for a recent file (blank where the OS says nothing).
 pub fn recent_line(path: &std::path::Path) -> String {
-    use crate::shared::app_language::{S, fmt, tr};
     let Ok(meta) = std::fs::metadata(path) else {
         return String::new();
     };
@@ -2882,12 +2881,7 @@ pub fn recent_line(path: &std::path::Path) -> String {
         .ok()
         .and_then(|t| t.elapsed().ok())
         .map_or(0, |d| d.as_secs());
-    let when = match secs {
-        0..=59 => tr(S::st_ago_now).to_string(),
-        60..=3599 => fmt(S::st_ago_min, &[&(secs / 60)]),
-        3600..=86399 => fmt(S::st_ago_h, &[&(secs / 3600)]),
-        _ => fmt(S::st_ago_d, &[&(secs / 86400)]),
-    };
+    let when = crate::shared::app_language::ago(secs);
     [size, when].join(" · ")
 }
 

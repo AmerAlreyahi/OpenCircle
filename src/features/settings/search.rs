@@ -1,11 +1,11 @@
-//! Settings search (F13, Ctrl+K; Ctrl+F too): over the page titles and every row's title and
+//! Help's search (Ctrl+K, Ctrl+F too, from any page): over the page titles and every row's title and
 //! description, in the app's language. The index is read from the pages themselves
 //! (`setting_row::harvest`: no second list of words to keep), built once when the
 //! search opens, for the pages as they show now and for the rows only a choice
-//! reveals (another provider, a Labs switch). A hit lists "row title . page"; Enter
+//! reveals (another provider). A hit lists "row title . page"; Enter
 //! or a click opens the page and marks the row, or the choice that reveals it.
 use super::pages;
-use super::state::{CaptureTab, Section, State};
+use super::state::{CaptureTab, LookTab, Section, State};
 use crate::shared::app_language::fold;
 use crate::shared::app_language::tr;
 use crate::shared::kit::setting_row;
@@ -16,10 +16,15 @@ pub const FIELD: &str = "settings-search";
 pub const MAX_HITS: usize = 8;
 /// The page's scroll area (`operation::snap_to`).
 pub const PAGE: &str = "settings-page-scroll";
-/// The empty search's quick picks (`most_used`).
-pub const QUICK: usize = 7;
 /// The marked row stays marked this long.
 pub const MARK: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// A page's tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Capture(CaptureTab),
+    Look(LookTab),
+}
 
 /// One thing the search can find.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,8 +42,8 @@ pub struct Entry {
     pub mark: Option<String>,
     /// Where the row is down its page, 0 (first row) to 1 (last): the scroll to it.
     pub at: f32,
-    /// The Capture tab the row is on (`None`: any, or not on Capture).
-    pub tab: Option<CaptureTab>,
+    /// The tab the row is on (`None`: any, or the page has none).
+    pub tab: Option<Tab>,
 }
 
 #[derive(Debug, Default)]
@@ -95,35 +100,6 @@ impl Search {
         found.into_iter().map(|(_, e)| e).collect()
     }
 
-    /// The byte ranges of `title` the query's words match (the same folding as the search:
-    /// case, Arabic marks and alef forms ignored), merged and in order.
-    pub fn marks(&self, title: &str) -> Vec<(usize, usize)> {
-        // the folded title, each folded char knowing the original char it came from
-        let (mut folded, mut origin) = (String::new(), Vec::new());
-        for (at, ch) in title.char_indices() {
-            let f = fold(&ch.to_string());
-            origin.extend(f.chars().map(|_| (at, at + ch.len_utf8())));
-            folded.push_str(&f);
-        }
-        let mut found: Vec<(usize, usize)> = Vec::new();
-        for word in self.words() {
-            for (at, _) in folded.match_indices(&word) {
-                let first = folded[..at].chars().count();
-                let last = first + word.chars().count() - 1;
-                found.push((origin[first].0, origin[last].1));
-            }
-        }
-        found.sort_unstable();
-        let mut out: Vec<(usize, usize)> = Vec::new();
-        for (a, b) in found {
-            match out.last_mut() {
-                Some(l) if a <= l.1 => l.1 = l.1.max(b),
-                _ => out.push((a, b)),
-            }
-        }
-        out
-    }
-
     /// The hits listed (the first `MAX_HITS`).
     pub fn hits(&self) -> Vec<&Entry> {
         self.all_hits().into_iter().take(MAX_HITS).collect()
@@ -131,11 +107,7 @@ impl Search {
 
     /// Up (-1) or down (+1) the list.
     pub fn step(&mut self, by: i32) {
-        let n = match self.query.trim().is_empty() {
-            true => QUICK,
-            false => self.hits().len(),
-        };
-        let last = n.saturating_sub(1);
+        let last = self.hits().len().saturating_sub(1);
         self.at = (self.at as i32 + by).clamp(0, last as i32) as usize;
     }
 
@@ -179,7 +151,7 @@ impl<K> crate::shared::secrets::KeyStore<K> for NoKeys {
 
 /// A group of rows with where it sits down its page: `offset` rows before it, `total` rows in all.
 struct Group {
-    tab: Option<CaptureTab>,
+    tab: Option<Tab>,
     offset: usize,
     total: usize,
     rows: Rows,
@@ -208,7 +180,7 @@ fn capture_groups(state: &State) -> Vec<Group> {
             let total = own.len() + shared.len();
             let offset = own.len();
             groups.push(Group {
-                tab: Some(t),
+                tab: Some(Tab::Capture(t)),
                 offset: 0,
                 total,
                 rows: own,
@@ -222,18 +194,20 @@ fn capture_groups(state: &State) -> Vec<Group> {
         } else {
             let total = own.len() + shared.len() + more;
             groups.push(Group {
-                tab: Some(t),
+                tab: Some(Tab::Capture(t)),
                 offset: 0,
                 total,
                 rows: own,
             });
         }
     }
-    let studio = groups.iter().find(|g| g.tab == Some(CaptureTab::Studio));
+    let studio = groups
+        .iter()
+        .find(|g| g.tab == Some(Tab::Capture(CaptureTab::Studio)));
     let offset = studio.map_or(0, |g| g.rows.len() + shared.len());
     let total = studio.map_or(0, |g| g.total);
     groups.push(Group {
-        tab: Some(CaptureTab::Studio),
+        tab: Some(Tab::Capture(CaptureTab::Studio)),
         offset,
         total,
         rows: extra,
@@ -270,6 +244,17 @@ pub(super) fn rows(state: &State) -> Vec<Entry> {
         // whole page: the tab's rows, then Saving's.
         let groups: Vec<Group> = match page.id {
             Section::Capture => capture_groups(state),
+            Section::Appearance => (LookTab::ALL.iter())
+                .map(|&t| {
+                    let rows = harvest_titles(|| drop(pages::appearance::tab(state, t)));
+                    Group {
+                        tab: Some(Tab::Look(t)),
+                        offset: 0,
+                        total: rows.len(),
+                        rows,
+                    }
+                })
+                .collect(),
             _ => {
                 let rows = harvest_titles(|| drop((page.view)(state)));
                 vec![Group {
@@ -338,8 +323,6 @@ fn index(state: &State) -> Vec<Entry> {
         fresh(cfg)
     };
     let variants = [
-        // Labs features on: their pages and rows (listed under Labs, marking their switch)
-        (variant(&|c| c.labs = super::labs::Labs::all_on()), None),
         // another provider: its key and model rows (marking the provider choice)
         (
             variant(&|c| c.ai.provider = Provider::Anthropic),
@@ -359,16 +342,7 @@ fn index(state: &State) -> Vec<Entry> {
             {
                 continue;
             }
-            let shown = pages::visible(&state.draft.labs).any(|p| p.id == e.section);
-            if !shown {
-                // a Labs feature's own page is not in the sidebar: its switch is under Labs
-                let switch = e
-                    .is_page
-                    .then(|| e.title.clone())
-                    .or_else(|| Some(e.page.to_string()));
-                (e.section, e.page, e.mark) =
-                    (Section::Labs, tr(pages::of(Section::Labs).title), switch);
-            } else if !e.is_page {
+            if !e.is_page {
                 e.mark = parent.clone().or(e.mark);
             }
             all.push(e);
@@ -384,115 +358,6 @@ impl Search {
     pub(super) fn index_titles(&self) -> Vec<String> {
         self.index.iter().map(|e| e.title.clone()).collect()
     }
-}
-
-/// A quick pick of the empty search (Settings round 2, "Most used": the drawn list, later ordered by
-/// real use): the setting, where it lives, and what it is now.
-pub struct Quick {
-    pub section: Section,
-    pub glyph: char,
-    pub title: String,
-    pub crumb: String,
-    pub value: Option<String>,
-    /// The row it marks, as in `Entry::mark`.
-    pub mark: String,
-    pub at: f32,
-}
-
-/// The drawn list, with each setting's current value.
-pub(super) fn most_used(state: &State) -> Vec<Quick> {
-    use crate::shared::config::Provider;
-    use crate::shared::platform::hotkey::QuickId;
-    let d = &state.draft;
-    let page = |s: Section| tr(pages::of(s).title);
-    let glyph = |s: Section| pages::of(s).glyph;
-    let pick = |section: Section, title: &str, group: &str, value: Option<String>, at: f32| Quick {
-        section,
-        glyph: glyph(section),
-        title: title.to_string(),
-        crumb: match group.is_empty() {
-            true => page(section).to_string(),
-            false => format!("{} \u{203A} {}", page(section), group),
-        },
-        value,
-        mark: title.to_string(),
-        at,
-    };
-    let on_off = |on: bool| {
-        Some(
-            tr(if on {
-                crate::shared::app_language::S::c_on
-            } else {
-                crate::shared::app_language::S::c_off
-            })
-            .to_string(),
-        )
-    };
-    let language = crate::shared::app_language::CHOICES
-        .into_iter()
-        .find(|c| c.0 == d.general.app_language)
-        .map(|c| c.to_string());
-    let provider = match d.ai.provider {
-        Provider::Browser => tr(crate::shared::app_language::S::ai_browser).to_string(),
-        _ => super::state::Preset::of(&d.ai).map_or_else(
-            || tr(crate::shared::app_language::S::ai_provider).to_string(),
-            |p| p.to_string(),
-        ),
-    };
-    let mode = {
-        use crate::shared::app_language::S;
-        use crate::shared::config::Theme;
-        tr(match d.theme {
-            Theme::Light => S::ap_light,
-            Theme::Dark => S::ap_dark,
-            Theme::System => S::ap_system,
-        })
-        .to_string()
-    };
-    let target = super::state::TARGETS
-        .iter()
-        .find(|l| l.0.code == d.translate.target)
-        .map(|l| l.to_string());
-    use crate::shared::app_language::S;
-    let snip = d
-        .quick_actions
-        .iter()
-        .position(|q| q.action == QuickId::Snip);
-    // never an empty title: the action's own name until the labels are read
-    let snip_title = snip
-        .and_then(|i| state.quick_text.get(i))
-        .map_or("", |t| t.label.as_str());
-    let snip_title = match snip_title.is_empty() {
-        true => tr(S::nav_snip),
-        false => snip_title,
-    };
-    vec![
-        pick(Section::General, tr(S::g_lang), "", language, 0.0),
-        pick(Section::Appearance, tr(S::a_themes), "", Some(mode), 0.2),
-        pick(Section::Ai, tr(S::ai_prov), "", Some(provider), 0.0),
-        pick(Section::Translate, tr(S::tr_target), "", target, 0.2),
-        pick(
-            Section::Shortcuts,
-            snip_title,
-            "",
-            snip.map(|i| d.quick_actions[i].shortcut.clone()),
-            0.3,
-        ),
-        pick(
-            Section::General,
-            tr(S::g_start_win),
-            "",
-            on_off(d.general.autostart),
-            0.5,
-        ),
-        pick(
-            Section::General,
-            tr(S::us_updates),
-            "",
-            Some(super::pages::updates_words(state).1),
-            1.0,
-        ),
-    ]
 }
 
 /// Test support: every row hit of `page`.

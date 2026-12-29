@@ -19,6 +19,7 @@ Downloaded on first use, under their own licences. Settings > About > Credits op
 | tiny-skia | Yevhenii Reizner | BSD-3-Clause |
 | cosmic-text | System76 | MIT / Apache-2.0 |
 | Lucide icons | Lucide contributors | ISC |
+| OpenRouter mark (from Simple Icons) | OpenRouter; Simple Icons contributors | CC0-1.0 (the file; the mark is OpenRouter's) |
 | Inter font | Rasmus Andersson | OFL-1.1 |
 | Noto Sans Arabic | Google | OFL-1.1 |
 | JetBrains Mono | JetBrains | OFL-1.1 |

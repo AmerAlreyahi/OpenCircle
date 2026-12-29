@@ -54,6 +54,20 @@ pub enum Icon {
     /// "arrow-right": the language pill's source -> target.
     ChevronDown,
     ChevronUp,
+    /// lucide "chevron-left" / "chevron-right": on to a task's steps (Help).
+    ChevronLeft,
+    ChevronRight,
+    /// lucide "bell" and "circle-help": the title bar's notifications, the sidebar's Help.
+    Bell,
+    Help,
+    /// lucide "lock" (Privacy: Security) and "globe".
+    Lock,
+    Globe,
+    /// lucide "monitor" and "list" (Appearance's tabs).
+    Monitor,
+    List,
+    /// OpenRouter's mark (`assets/lucide/openrouter.svg`).
+    OpenRouter,
     Forward,
     /// lucide "rotate-ccw" (Restart now), "shield" (Windows asks for permission)
     /// and "external-link" (a page in the browser: the release notes, Get it).
@@ -68,10 +82,6 @@ pub enum Icon {
     Eye,
     /// lucide "flag".
     Flag,
-    /// lucide "panel-left".
-    PanelLeft,
-    /// lucide "square".
-    Square,
     /// lucide "circle".
     Circle,
     /// lucide "refresh-cw".
@@ -136,7 +146,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 65] = [
+    pub const ALL: [Icon; 72] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -159,6 +169,15 @@ impl Icon {
         Icon::Search,
         Icon::ChevronDown,
         Icon::ChevronUp,
+        Icon::ChevronLeft,
+        Icon::ChevronRight,
+        Icon::Bell,
+        Icon::Help,
+        Icon::Lock,
+        Icon::Globe,
+        Icon::Monitor,
+        Icon::List,
+        Icon::OpenRouter,
         Icon::Forward,
         Icon::Restart,
         Icon::Shield,
@@ -167,8 +186,6 @@ impl Icon {
         Icon::Glossary,
         Icon::Eye,
         Icon::Flag,
-        Icon::PanelLeft,
-        Icon::Square,
         Icon::Circle,
         Icon::Refresh,
         Icon::Zap,
@@ -238,6 +255,15 @@ impl Icon {
             Icon::Search => '\u{e154}',
             Icon::ChevronDown => '\u{e071}',
             Icon::ChevronUp => '\u{e074}',
+            Icon::ChevronLeft => '\u{e072}',
+            Icon::ChevronRight => '\u{e073}',
+            Icon::Bell => '\u{e05d}',
+            Icon::Help => '\u{e082}',
+            Icon::Lock => '\u{e10e}',
+            Icon::Globe => '\u{e0eb}',
+            Icon::Monitor => '\u{e120}',
+            Icon::List => '\u{e10b}',
+            Icon::OpenRouter => '\u{e900}',
             Icon::Forward => '\u{e04d}',
             Icon::Restart => '\u{e14b}',
             Icon::Shield => '\u{e15b}',
@@ -246,8 +272,6 @@ impl Icon {
             Icon::Glossary => '\u{e548}',
             Icon::Eye => '\u{e0be}',
             Icon::Flag => '\u{e0d6}',
-            Icon::PanelLeft => '\u{e12d}',
-            Icon::Square => '\u{e16a}',
             Icon::Circle => '\u{e07a}',
             Icon::Refresh => '\u{e148}',
             Icon::Zap => '\u{e1b3}',

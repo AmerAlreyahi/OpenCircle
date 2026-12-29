@@ -78,24 +78,30 @@ fn ring<'a, Message: 'a>(chosen: bool) -> Element<'a, Message> {
         .into()
 }
 
+/// How a card stands.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// The icon beside the words, the ring at the end.
+    Wide,
+    /// The icon over the words.
+    Tall,
+    /// A view switch: low, the icon beside the words, no ring (the chosen card says it alone).
+    Tab,
+}
+
 fn card<'a, Message: Clone + 'a>(
     option: Choice<'a>,
     chosen: bool,
-    tall: bool,
-    radio: bool,
+    look: Look,
     on_press: Message,
 ) -> Element<'a, Message> {
-    // a view switch (tabs) draws no ring: the chosen card says it alone
-    let ring = |chosen| match radio {
-        true => ring(chosen),
-        false => Space::new().into(),
-    };
-    let words = column![
-        text(Role::CHOICE_TITLE, option.title),
-        sub(Role::CHOICE_DESC, option.desc).line_height(1.5)
-    ]
-    .spacing(if tall { 4 } else { 3 })
-    .align_x(super::dir::start());
+    let tall = look == Look::Tall;
+    let words = column![text(Role::CHOICE_TITLE, option.title)]
+        .push(
+            (!option.desc.is_empty()).then(|| sub(Role::CHOICE_DESC, option.desc).line_height(1.5)),
+        )
+        .spacing(if tall { 4 } else { 3 })
+        .align_x(super::dir::start());
     let body: Element<'a, Message> = match tall {
         true => column![
             super::dir::row([
@@ -109,17 +115,23 @@ fn card<'a, Message: Clone + 'a>(
         .into(),
         false => super::dir::row([
             tile(option.mark, chosen),
-            container(words).width(Fill).into(),
-            ring(chosen),
+            container(words)
+                .width(Fill)
+                .align_x(super::dir::start())
+                .into(),
         ])
+        .push((look == Look::Wide).then(|| ring(chosen)))
         .spacing(12)
-        .align_y(iced::Alignment::Start)
+        .align_y(match look {
+            Look::Tab => iced::Alignment::Center,
+            _ => iced::Alignment::Start,
+        })
         .into(),
     };
-    let min = if tall {
-        settings::CHOICE_TALL_H
-    } else {
-        settings::CHOICE_WIDE_H
+    let min = match look {
+        Look::Wide => settings::CHOICE_WIDE_H,
+        Look::Tall => settings::CHOICE_TALL_H,
+        Look::Tab => settings::CHOICE_TAB_H,
     };
     super::focus::press(
         super::tile::button(
@@ -138,8 +150,8 @@ fn card<'a, Message: Clone + 'a>(
                 }),
                 border: Border::default()
                     .rounded(radius::CARD)
-                    .width(if chosen { 1.5 } else { 1.0 })
-                    .color(if chosen { c().accent } else { c().divider }),
+                    .width(if chosen { 1.5 } else { 0.0 })
+                    .color(c().accent),
                 ..button::Style::default()
             }
         }),
@@ -156,24 +168,29 @@ pub fn choice_cards<'a, Message: Clone + 'a>(
     chosen: usize,
     pick: impl Fn(usize) -> Message,
 ) -> Element<'a, Message> {
-    let tall = options.len() > 2;
+    let look = match options.len() > 2 {
+        true => Look::Tall,
+        false => Look::Wide,
+    };
     let cards = options
         .iter()
         .enumerate()
-        .map(|(i, o)| card(*o, i == chosen, tall, true, pick(i)));
+        .map(|(i, o)| card(*o, i == chosen, look, pick(i)));
     super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
 }
 
-/// `choice_cards` as a view switch (Capture's tool tabs): the same cards in one row of up to four,
-/// with no radio ring.
+/// `choice_cards` as a view switch, the one kind of tabs a page has (Appearance, Capture, AI and
+/// Search): low cards in one row of up to four, with no radio ring. `names_only`: no room for the
+/// second line (a small window).
 pub fn choice_tabs<'a, Message: Clone + 'a>(
     options: &[Choice<'a>],
     chosen: usize,
+    names_only: bool,
     pick: impl Fn(usize) -> Message,
 ) -> Element<'a, Message> {
-    let cards = options
-        .iter()
-        .enumerate()
-        .map(|(i, o)| card(*o, i == chosen, true, false, pick(i)));
+    let cards = options.iter().enumerate().map(|(i, o)| {
+        let desc = if names_only { "" } else { o.desc };
+        card(Choice { desc, ..*o }, i == chosen, Look::Tab, pick(i))
+    });
     super::card::grid_spaced(options.len().clamp(1, 4), settings::CARD_GAP, cards)
 }

@@ -28,6 +28,22 @@ pub fn still(name: &str) -> Option<&'static [u8]> {
         .map(|(_, b)| *b)
 }
 
+/// The clip `name`'s still as a picture, decoded once (UI thread).
+pub fn picture(name: &'static str) -> Option<Handle> {
+    thread_local!(static SEEN: std::cell::RefCell<Vec<(&'static str, Handle)>> = const { std::cell::RefCell::new(Vec::new()) });
+    if let Some(h) =
+        SEEN.with_borrow(|s| s.iter().find(|(n, _)| *n == name).map(|(_, h)| h.clone()))
+    {
+        return Some(h);
+    }
+    let picture = still_at(still(name)?, STILL_W)?;
+    SEEN.with_borrow_mut(|s| s.push((name, picture.clone())));
+    Some(picture)
+}
+
+/// Wide enough for Help's stage on a scaled screen.
+const STILL_W: u32 = 900;
+
 /// The stage's width in px, as last laid out (0: not yet, full size).
 pub type Width = Arc<AtomicU32>;
 

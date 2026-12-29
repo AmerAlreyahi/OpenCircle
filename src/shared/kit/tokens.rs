@@ -46,10 +46,9 @@ pub mod focus {
 pub mod settings {
     /// The title bar's height (`r2` `.tbar`: 48 px).
     pub const HEADER: f32 = 48.0;
-    /// The sidebar card's width, and its collapsed (icons only) width.
+    /// The sidebar's width.
     pub const NAV: f32 = 246.0;
-    pub const NAV_THIN: f32 = 60.0;
-    /// The gap round and between the two floating cards.
+    /// The gap round the page's card, and to the sidebar.
     pub const GUTTER: f32 = 12.0;
     pub const CARD_RADIUS: f32 = 18.0;
     /// The page's widest (padding included), and its padding `[top, side]`.
@@ -61,9 +60,8 @@ pub mod settings {
     pub const ABOUT_W: f32 = 560.0;
     pub const ABOUT_TOP: f32 = 96.0;
     pub const ABOUT_LOGO: f32 = 112.0;
-    /// The title bar's search, at its widest, and its height (as tall as a sidebar row).
-    pub const SEARCH_W: f32 = 620.0;
-    pub const SEARCH_H: f32 = 36.0;
+    /// Help's search field: its height.
+    pub const SEARCH_H: f32 = 48.0;
     /// The page header's icon tile.
     pub const TILE: f32 = 40.0;
     /// The window width from which a page's clip stands in a column beside the page, that
@@ -73,6 +71,8 @@ pub mod settings {
     pub const CLIP_PAD_X: f32 = 20.0;
     /// Gap between the page content and the wide-window preview column.
     pub const CLIP_GAP: f32 = 24.0;
+    /// Help: the task list beside the steps.
+    pub const HELP_LIST: f32 = 325.0;
     /// The Report a problem dialog's width, and its flag.
     pub const REPORT_W: f32 = 420.0;
     pub const FLAG: f32 = 18.0;
@@ -97,6 +97,8 @@ pub mod settings {
     pub const CHOICE_ICON: f32 = 18.0;
     pub const CHOICE_WIDE_H: f32 = 92.0;
     pub const CHOICE_TALL_H: f32 = 136.0;
+    /// A view switch's tab (owner, 2026-12-28).
+    pub const CHOICE_TAB_H: f32 = 64.0;
     /// Appearance mini-window heights (16:10 at 3-col mode and 5-col theme/look widths) and card padding.
     pub const MINI_MODE_H: f32 = 140.0;
     pub const MINI_THEME_H: f32 = 82.0;
@@ -132,17 +134,12 @@ pub mod settings {
     pub const CONCARD_TILE_RADIUS: f32 = 14.0;
     pub const CONCARD_GAP: f32 = 18.0;
     pub const CONCARD_PAD: [f32; 2] = [22.0, 24.0];
-    pub const CONCARD_OK_PAD: [f32; 2] = [18.0, 22.0];
     pub const CONCARD_WAIT_MAX: f32 = 420.0;
     pub const CONCARD_DESC_MAX: f32 = 520.0;
     pub const CONCARD_WAIT_PAD: [f32; 2] = [12.0, 14.0];
     pub const CONCARD_ICON: f32 = 20.0;
     pub const CONCARD_ACTION_TOP: f32 = 4.0;
     pub const CONCARD_SPINNER: f32 = 26.0;
-    pub const CONCARD_OK_TINT: f32 = 0.07;
-    pub const CONCARD_OK_BORDER_A: f32 = 0.32;
-    pub const CONCARD_OK_TILE_A: f32 = 0.16;
-    pub const CONCARD_OK_TILE_RIM_A: f32 = 0.30;
     pub const CONCARD_ERR_TINT: f32 = 0.05;
     pub const CONCARD_ERR_BORDER_A: f32 = 0.22;
     pub const CONCARD_ERR_TILE_A: f32 = 0.12;
@@ -157,10 +154,6 @@ pub mod button {
     pub const COMPACT_ACCENT_HOVER_MIX: f32 = 0.10;
     pub const COMPACT_ELEVATED_H: f32 = 38.0;
     pub const COMPACT_ELEVATED_PAD_X: f32 = 20.0;
-    pub const COMPACT_PILL_H: f32 = 28.0;
-    pub const COMPACT_PILL_PAD_X: f32 = 12.0;
-    pub const COMPACT_DANGER_BORDER_A: f32 = 0.34;
-    pub const COMPACT_DANGER_HOVER_A: f32 = 0.10;
 }
 
 /// Fixed control sizes.

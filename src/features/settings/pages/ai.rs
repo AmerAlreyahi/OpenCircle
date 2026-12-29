@@ -18,7 +18,7 @@ use super::super::state::{
 use crate::features::ask_ai::screens::model_list;
 use crate::shared::config::{Provider, StaysOpen};
 use crate::shared::kit::button::{Kind, button, compact_elevated, label};
-use crate::shared::kit::choice_card::{Choice as Card, Mark, choice_cards};
+use crate::shared::kit::choice_card::{Choice as Card, Mark, choice_tabs};
 use crate::shared::kit::dropdown::dropdown;
 use crate::shared::kit::field::input;
 use crate::shared::kit::section::section;
@@ -30,13 +30,59 @@ use crate::shared::kit::tooltip::tip;
 use crate::shared::secrets::Secret;
 
 pub fn view(state: &State) -> Element<'_, Message> {
-    column![
-        section(Some(t!(sec_answers)), None, || answer_rows(state)),
-        section(Some(t!(sec_chat)), None, || chat_rows(state)),
-    ]
-    .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
-    .into()
+    let ai = &state.draft.ai;
+    let now = path(ai);
+    let cards = [
+        Card {
+            mark: Mark::Glyph(Icon::Search.glyph()),
+            title: t!(ai_browser),
+            desc: t!(ai_t_browser_d),
+        },
+        Card {
+            mark: Mark::Glyph(Icon::OpenRouter.glyph()),
+            title: OPENROUTER,
+            desc: t!(ai_t_or_d),
+        },
+        Card {
+            mark: Mark::Glyph(Icon::Keyboard.glyph()),
+            title: t!(ai_t_own),
+            desc: t!(ai_t_own_d),
+        },
+    ];
+    let current = Message::Provider(ai.provider.clone());
+    let tabs = choice_tabs(
+        &cards,
+        now.unwrap_or(usize::MAX),
+        super::names_only(state, 3),
+        move |i| match (i, now) {
+            (0, _) => Message::Provider(Provider::Browser),
+            _ if now == Some(i) => current.clone(),
+            (1, _) => Message::Preset(PRESETS[0]),
+            _ => Message::Preset(OWN[0]),
+        },
+    );
+    // (the search finds the page by the question it answers)
+    setting_row::indexed(t!(ai_from), t!(ai_from_desc));
+    let mut all = column![setting_row::found(&[t!(ai_from)], tabs)]
+        .spacing(crate::shared::kit::tokens::settings::SECTION_GAP);
+    if let Some(e) = issue(&state.problems, "ai.provider") {
+        all = all.push(error(Role::ROW_DESC, e));
+    }
+    let label = match now {
+        Some(1) => OPENROUTER,
+        _ => t!(ai_t_own),
+    };
+    // (none for the browser: nothing to set)
+    let rows = answer_rows(state);
+    if !rows.is_empty() {
+        all = all.push(section(Some(label), None, || rows));
+    }
+    all.push(section(Some(t!(sec_chat)), None, || chat_rows(state)))
+        .into()
 }
+
+/// The service's own name.
+const OPENROUTER: &str = "OpenRouter";
 
 /// The AI chat's rows, for every provider (the chat's drawer has the first too).
 fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
@@ -71,17 +117,25 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
         t!(ai_web_desc),
         boolean(t!(ai_web), [t!(c_off), t!(c_on)], on, Message::WebSearch),
     );
-    // the chat's text zoom (also Ctrl+= / Ctrl+- / Ctrl+0 in the chat)
-    let zoom = setting_row::row(
-        title(t!(ai_zoom)),
-        t!(ai_zoom_desc),
-        dropdown(
-            &ChatZoom::ALL,
-            Some(ChatZoom(state.draft.ai.chat_zoom)),
-            "",
-            Message::ChatZoom,
+    // the chat's text zoom (also Ctrl+= / Ctrl+- / Ctrl+0 in the chat), on a line in that size
+    let steps = &ChatZoom::ALL;
+    let at = steps.iter().position(|z| z.0 == state.draft.ai.chat_zoom);
+    let at = at.unwrap_or(0);
+    let zoom = column![
+        setting_row::row(
+            title(t!(ai_zoom)),
+            t!(ai_zoom_desc),
+            crate::shared::kit::slider::said(
+                0..=(steps.len() - 1) as u8,
+                at as u8,
+                steps[at].to_string(),
+                48.0,
+                |i| Message::ChatZoom(ChatZoom::ALL[usize::from(i).min(ChatZoom::ALL.len() - 1)]),
+            ),
         ),
-    );
+        crate::shared::kit::chat_sample::line(t!(ai_zoom_sample), f32::from(steps[at].0) / 100.0),
+    ]
+    .into();
     vec![stays, zoom, web, keep]
 }
 
@@ -99,58 +153,21 @@ fn path(ai: &crate::shared::config::AiConfig) -> Option<usize> {
 static OWN: std::sync::LazyLock<Vec<Preset>> =
     std::sync::LazyLock::new(|| PRESETS.iter().filter(|p| !p.signs_in()).copied().collect());
 
-/// Who answers: the three setup cards (Browser / OpenRouter account / Your own provider and key), then
-/// the chosen path's rows.
+/// The chosen path's rows (none: the browser, or nothing chosen yet).
 fn answer_rows(state: &State) -> Vec<Element<'_, Message>> {
     let ai = &state.draft.ai;
-    let now = path(ai);
-    let cards = [
-        Card {
-            mark: Mark::Glyph(Icon::Search.glyph()),
-            title: t!(ai_browser),
-            desc: t!(ai_c_browser_d),
-        },
-        Card {
-            mark: Mark::Logo,
-            title: t!(ai_c_or),
-            desc: t!(ai_c_or_d),
-        },
-        Card {
-            mark: Mark::Glyph(Icon::Chat.glyph()),
-            title: t!(ai_c_own),
-            desc: t!(ai_c_own_d),
-        },
-    ];
-    let current = Message::Provider(ai.provider.clone());
-    let mut picker = column![choice_cards(&cards, now.unwrap_or(usize::MAX), move |i| {
-        match (i, now) {
-            (0, _) => Message::Provider(Provider::Browser),
-            _ if now == Some(i) => current.clone(),
-            (1, _) => Message::Preset(PRESETS[0]),
-            _ => Message::Preset(OWN[0]),
-        }
-    })]
-    .spacing(space::GAP);
-    if let Some(e) = issue(&state.problems, "ai.provider") {
-        picker = picker.push(error(Role::ROW_DESC, e));
-    }
-    let desc = match ai.provider {
-        Provider::Browser => t!(ai_from_browser),
-        _ => t!(ai_from_desc),
-    };
-    let mut rows = vec![setting_row::block(title(t!(ai_from)), desc, picker)];
     let Some(preset) = Preset::of(ai).filter(|_| keyed(state)) else {
-        return rows; // no model, server or key: the browser, or nothing chosen yet
+        return Vec::new();
     };
     let saved = state.key.status == KeyStatus::Saved;
-    match now {
-        Some(1) => {
-            rows.push(openrouter_card(state, saved));
-            // Model row appears only once connected (key is never shown for OpenRouter).
-            if saved && state.sign_in.is_none() {
-                rows.push(model_row(state, preset));
-            }
+    let mut rows = Vec::new();
+    match path(ai) {
+        // connected: plain rows (the key is never shown)
+        Some(1) if saved && state.sign_in.is_none() => {
+            rows.push(account_row(state));
+            rows.push(model_row(state, preset));
         }
+        Some(1) => rows.push(openrouter_card(state)),
         _ => {
             rows.push(own_preset_row(state));
             rows.extend(url_row(state));
@@ -171,6 +188,25 @@ fn answer_rows(state: &State) -> Vec<Element<'_, Message>> {
         }
     }
     rows
+}
+
+/// OpenRouter, signed in: Test and Sign out (a problem with the key under them).
+fn account_row(state: &State) -> Element<'_, Message> {
+    let buttons = crate::dir_row![
+        setting_row::action(t!(or_test), Kind::Elevated, Some(Message::LoadModels)),
+        setting_row::action(
+            t!(ai_sign_out),
+            Kind::Elevated,
+            Some(Message::ApiKey(KeyMessage::Remove))
+        ),
+    ]
+    .spacing(space::GAP);
+    let problem = state.key.problem().map(|e| error(Role::ROW_DESC, e));
+    setting_row::row(
+        title(t!(ai_account)),
+        t!(ai_account_d),
+        column![buttons].push(problem).spacing(space::GAP),
+    )
 }
 
 /// "Your own provider": the provider by name, without OpenRouter (its own card).
@@ -212,8 +248,8 @@ fn code_field(code: &Secret) -> Element<'_, Message> {
     .into()
 }
 
-/// Renders the 4-state OpenRouter connection card (not connected, waiting, connected, failed).
-fn openrouter_card(state: &State, saved: bool) -> Element<'_, Message> {
+/// OpenRouter's connection card until it is signed in: not connected, waiting, failed.
+fn openrouter_card(state: &State) -> Element<'_, Message> {
     use crate::shared::kit::card::ConnectionState;
     use crate::shared::kit::card::connection_card;
     use crate::shared::kit::motion;
@@ -241,17 +277,6 @@ fn openrouter_card(state: &State, saved: bool) -> Element<'_, Message> {
                 None => Err((t!(or_code_link), Message::SignInByCode)),
                 Some(code) => Ok(code_field(code)),
             },
-        }
-    } else if saved {
-        ConnectionState::Connected {
-            title: t!(or_ok_title),
-            saved: t!(or_ok_saved),
-            desc: t!(or_ok_desc),
-            error: state.key.problem(),
-            test: t!(or_test),
-            on_test: Message::LoadModels,
-            disconnect: t!(or_disconnect),
-            on_disconnect: Message::ApiKey(KeyMessage::Remove),
         }
     } else if let Some(detail) = state
         .sign_in_error

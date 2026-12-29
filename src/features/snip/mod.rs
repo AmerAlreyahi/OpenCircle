@@ -9,6 +9,8 @@ pub(crate) mod record;
 pub(crate) mod screens;
 pub(crate) mod snip_more;
 pub(crate) mod transition;
+/// What finds the windows and controls on the frozen screen (Circle to Search's smart box too).
+pub(crate) use screens::pick::{Pick, Snip as Finder};
 
 use iced::{Point, Rectangle};
 

@@ -98,7 +98,8 @@ fn write_into(folder: &Path, crop: &Crop, format: Format) -> Result<String, Stri
         .map_err(|e| {
             crate::log!("save failed: {e}");
             NOT_SAVED.to_string()
-        })?;
+        })
+        .map(crate::shared::notices::saved)?;
     Ok(fmt(S::pill_saved, &[&short_path(folder)]))
 }
 
@@ -113,7 +114,7 @@ pub fn suffix(n: u32) -> String {
 
 /// Writes `OpenCircle-<stamp>.<ext>`, or `-2`, `-3`, ... if that name is taken:
 /// a second save in the same second never overwrites the first.
-fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Result<()> {
+fn write_new(folder: &Path, stamp: &str, ext: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
     use std::io::Write;
     write_new_with(folder, stamp, ext, |file| file.write_all(bytes))
 }
@@ -126,7 +127,7 @@ fn write_new_with(
     stamp: &str,
     ext: &str,
     put: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<()> {
+) -> std::io::Result<PathBuf> {
     static PARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let part = PARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let tmp = folder.join(format!(
@@ -148,10 +149,14 @@ fn write_new_with(
         {
             // the name is ours now (empty for an instant); the finished picture takes its place
             Ok(_) => {
-                return std::fs::rename(&tmp, &path).inspect_err(|_| {
-                    let _ = std::fs::remove_file(&path);
-                    let _ = std::fs::remove_file(&tmp);
-                });
+                return match std::fs::rename(&tmp, &path) {
+                    Ok(()) => Ok(path),
+                    Err(e) => {
+                        let _ = std::fs::remove_file(&path);
+                        let _ = std::fs::remove_file(&tmp);
+                        Err(e)
+                    }
+                };
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => {

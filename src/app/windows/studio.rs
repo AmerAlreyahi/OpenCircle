@@ -677,6 +677,7 @@ fn save_to(
     if prefs.copy_path {
         let _ = copy::text(written.display().to_string());
     }
+    crate::shared::notices::saved(written.clone());
     let shown = written.parent().unwrap_or(&written);
     Some(Ok(fmt(S::pill_saved, &[&save::short_path(shown)])))
 }

@@ -1041,44 +1041,6 @@ pub fn compact_elevated<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// Compact outlined danger pill button (28 px high, 12 px side pad, red text and thin red border).
-pub fn danger_pill<'a, Message: Clone + 'a>(
-    txt: &'a str,
-    on_press: Option<Message>,
-) -> Element<'a, Message> {
-    use super::tokens::Role;
-    use super::tokens::button as tok;
-    use iced_button::Status;
-    super::focus::press(
-        super::tile::button(
-            container(
-                text(txt)
-                    .size(super::text::size(Role::CONTROL))
-                    .font(super::text::font(Role::CONTROL))
-                    .color(fixed::DANGER),
-            )
-            .center_y(Fill),
-        )
-        .height(tok::COMPACT_PILL_H)
-        .padding([0.0, tok::COMPACT_PILL_PAD_X])
-        .style(|_, status| {
-            let hot = matches!(status, Status::Hovered | Status::Pressed);
-            iced_button::Style {
-                background: hot.then(|| faded(fixed::DANGER, tok::COMPACT_DANGER_HOVER_A).into()),
-                text_color: fixed::DANGER,
-                border: Border::default()
-                    .rounded(radius::CONTROL)
-                    .width(1)
-                    .color(faded(fixed::DANGER, tok::COMPACT_DANGER_BORDER_A)),
-                ..iced_button::Style::default()
-            }
-        }),
-        radius::CONTROL,
-        on_press,
-    )
-    .into()
-}
-
 #[cfg(test)]
 mod f04_tests {
     use super::*;

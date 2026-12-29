@@ -23,8 +23,8 @@ pub enum Trigger {
     OpenSettings,
     /// Tray "Studio" or `opencircle studio [file]`: OpenCircle Studio (on that picture).
     OpenStudio(Option<std::path::PathBuf>),
-    /// Tray "What can I do?" (and F1 in our windows): the card of every feature with its key.
-    OpenWhatCard,
+    /// Tray "Help" (and F1 in our windows): the main window on its Help page.
+    OpenHelp,
     /// The Linux tray menu's Touch button check item: turn it the other way.
     TouchButton,
     /// Linux: no tray icon can show (no host, library or GTK): open a window instead (first run: the onboarding).

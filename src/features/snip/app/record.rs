@@ -914,6 +914,7 @@ impl App {
         match res {
             Ok(saved) => {
                 crate::log!("[opencircle] recording saved on Stop: {}", saved.display());
+                crate::shared::notices::saved(saved.clone());
                 let label = folder_short_label(saved.parent().unwrap_or(&saved));
                 if self.rec.file.as_deref() == Some(temp) {
                     self.rec.file = Some(saved);
@@ -1675,6 +1676,7 @@ impl App {
         match res {
             Ok(saved) => {
                 crate::log!("[opencircle] recording saved: {}", saved.display());
+                crate::shared::notices::saved(saved);
                 files::end_live(file); // no longer a leftover to offer (a kept, failed write)
                 files::unmark_offered(file); // its note goes with it (the file moved away)
                 self.rec.file = None;

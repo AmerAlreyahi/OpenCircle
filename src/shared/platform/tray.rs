@@ -35,8 +35,8 @@ pub enum Entry {
     Song,
     /// The touch button's switch (Windows and X11: where there can be a button).
     TouchButton,
-    /// "What can I do?": the card of every feature with its key (R-17).
-    WhatCanIDo,
+    /// Help: the main window on its Help page (F1).
+    Help,
     /// Only while a live pin lets clicks pass through (`tray_menu::Menu::with_click_pins`;
     /// not in `ALL`): they take clicks again. `app::windows` runs it itself.
     ClickPins,
@@ -56,7 +56,7 @@ impl Entry {
         Entry::Live,
         Entry::Song,
         Entry::TouchButton,
-        Entry::WhatCanIDo,
+        Entry::Help,
         Entry::Settings,
         Entry::Quit,
     ];
@@ -75,7 +75,7 @@ impl Entry {
             Entry::Live => t!(lb_live),
             Entry::Song => t!(lb_song),
             Entry::TouchButton => t!(l_touch),
-            Entry::WhatCanIDo => t!(wc_title),
+            Entry::Help => t!(nav_help),
             Entry::ClickPins => t!(tray_click_pins),
             Entry::Settings => t!(tray_settings),
             Entry::Quit => t!(tray_quit),
@@ -85,7 +85,7 @@ impl Entry {
     /// A separator goes above it (unless it is the first row: Circle to Search
     /// is separated from the update row above it).
     pub fn separated(self) -> bool {
-        matches!(self, Entry::Circle | Entry::TouchButton | Entry::WhatCanIDo)
+        matches!(self, Entry::Circle | Entry::TouchButton | Entry::Help)
     }
 
     /// The Labs switch that shows it (`None` = always shown).
@@ -113,7 +113,7 @@ impl Entry {
             Entry::Update
             | Entry::Studio
             | Entry::TouchButton
-            | Entry::WhatCanIDo
+            | Entry::Help
             | Entry::ClickPins
             | Entry::Settings
             | Entry::Quit => None,
@@ -128,7 +128,7 @@ impl Entry {
                 | Entry::RecordAudio
                 | Entry::Studio
                 | Entry::TouchButton
-                | Entry::WhatCanIDo
+                | Entry::Help
                 | Entry::ClickPins
                 | Entry::Settings
                 | Entry::Quit
@@ -154,7 +154,7 @@ impl Entry {
             Entry::RecordAudio => run("record-audio", None),
             Entry::Studio => Trigger::OpenStudio(None),
             Entry::TouchButton => Trigger::TouchButton,
-            Entry::WhatCanIDo => Trigger::OpenWhatCard,
+            Entry::Help => Trigger::OpenHelp,
             Entry::Live => Trigger::Quick(
                 at,
                 crate::shared::config::QuickAction {
@@ -1120,7 +1120,7 @@ mod tests {
                 RecordAudio,
                 Studio,
                 TouchButton,
-                WhatCanIDo,
+                Help,
                 Settings,
                 Quit
             ]
@@ -1138,7 +1138,7 @@ mod tests {
                 Studio,
                 Live,
                 TouchButton,
-                WhatCanIDo,
+                Help,
                 Settings,
                 Quit
             ]
@@ -1156,7 +1156,7 @@ mod tests {
                 Live,
                 Song,
                 TouchButton,
-                WhatCanIDo,
+                Help,
                 Settings,
                 Quit
             ]
@@ -1166,7 +1166,7 @@ mod tests {
                 .iter()
                 .filter(|e| e.separated())
                 .collect::<Vec<_>>(),
-            [&Circle, &TouchButton, &WhatCanIDo]
+            [&Circle, &TouchButton, &Help]
         );
     }
 
@@ -1186,7 +1186,7 @@ mod tests {
                 RecordAudio,
                 Studio,
                 TouchButton,
-                WhatCanIDo,
+                Help,
                 Settings,
                 Quit
             ]

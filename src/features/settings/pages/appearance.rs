@@ -2,20 +2,23 @@
 //! 12 theme cards (a card is a theme and its mode: owner, 2026-10-28, no OS
 //! mode or logo colour rows; a config that never picked one follows the OS)
 //! and the active look cards (the design's 10, or the user's own: its rows
-//! under the cards); between them the glass switch, how solid it is and its button groups.
+//! under the cards), and the floating widgets with the motion: one tab each (owner, 2026-12-28).
 use crate::shared::app_language::{S, fmt, tr};
 use crate::t;
 use iced::Element;
 use iced::widget::image::Handle;
 use iced::widget::{column, container};
 
-use super::super::state::{Message, State};
+use super::super::state::{LookTab, Message, State};
 use super::custom;
 use crate::shared::config::{ButtonGroups, GLASS_SOLID, Theme};
 use crate::shared::config::{LookTheme, PRESETS};
 use crate::shared::kit::card::{grid, grid_spaced, theme_card};
 use crate::shared::kit::chip::{Tone, status};
+use crate::shared::kit::choice_card::{Choice, Mark, choice_tabs};
 use crate::shared::kit::glass::{self, Pieces};
+use crate::shared::kit::icon::Icon;
+use crate::shared::kit::icon_button::{State as State_, icon_button};
 use crate::shared::kit::looks::{LOOKS, Look};
 use crate::shared::kit::section::section;
 use crate::shared::kit::segmented::{boolean, segmented};
@@ -24,8 +27,8 @@ use crate::shared::kit::slider::slider;
 use crate::shared::kit::surface::{Join, segment_row, tray};
 use crate::shared::kit::theme_preview::{look_mini_card, mode_card, theme_mini_card};
 use crate::shared::kit::themes::THEMES;
-use crate::shared::kit::tokens::{Role, radius, size, space};
-use crate::shared::kit::{motion, text, themes};
+use crate::shared::kit::tokens::{radius, space};
+use crate::shared::kit::{motion, themes};
 use crate::shared::theme;
 
 /// The theme cards' columns (`sm:grid-cols-3`), the look cards' (`grid-cols-2`).
@@ -39,41 +42,86 @@ const MOTION_DESC: S = if cfg!(windows) {
 };
 
 pub fn view(state: &State) -> Element<'_, Message> {
-    let d = &state.draft;
+    let marks = [
+        (Icon::Palette, t!(sec_theme), t!(ap_t_theme_d)),
+        (Icon::Monitor, t!(sec_border), t!(ap_t_border_d)),
+        (Icon::List, t!(ap_t_widgets), t!(ap_t_widgets_d)),
+    ];
+    let cards = marks.map(|(icon, title, desc)| Choice {
+        mark: Mark::Glyph(icon.glyph()),
+        title,
+        desc,
+    });
+    let at = LookTab::ALL.iter().position(|t| *t == state.look_tab);
+    let tabs = choice_tabs(&cards, at.unwrap_or(0), super::names_only(state, 3), |i| {
+        Message::LookTab(LookTab::ALL[i])
+    });
+    column![tabs, tab(state, state.look_tab)]
+        .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
+        .into()
+}
+
+/// One tab's rows (the search reads each, whichever shows).
+pub(in crate::features::settings) fn tab(state: &State, tab: LookTab) -> Element<'_, Message> {
+    match tab {
+        LookTab::Theme => section(Some(t!(sec_theme)), None, || {
+            vec![
+                mode_row(state),
+                setting_row::block(
+                    title(t!(ap_colour)),
+                    t!(ap_colour_d),
+                    column![
+                        themes_group(state, true, t!(ap_when_light)),
+                        themes_group(state, false, t!(ap_when_dark)),
+                    ]
+                    .spacing(space::PAGE[1]),
+                ),
+            ]
+        }),
+        LookTab::Border => section(Some(t!(sec_border)), None, || {
+            let mut rows = vec![setting_row::block(
+                title(t!(a_looks)),
+                t!(a_looks_desc),
+                grid_spaced(
+                    MINI_COLUMNS,
+                    crate::shared::kit::tokens::settings::CARD_GAP,
+                    look_cards(state),
+                ),
+            )];
+            if state.draft.look.theme == LookTheme::Custom {
+                rows.extend(custom::rows(state));
+            }
+            rows
+        }),
+        LookTab::Widgets => widgets(state),
+    }
+}
+
+/// Widgets and motion: the floating widgets on a sample, this window's sidebar, the motion.
+fn widgets(state: &State) -> Element<'_, Message> {
+    let picks = &state.draft.appearance;
+    let floating = section(Some(t!(sec_floating)), None, || {
+        let mut rows: Vec<Element<'_, Message>> = Vec::new();
+        rows.extend(sample(theme::pieces(picks), picks.glass_solid, state));
+        rows.push(super::general::widget_size_row(state));
+        rows.extend(glass_rows(state));
+        rows
+    });
+    let window = section(Some(t!(sec_window)), None, || {
+        vec![setting_row::row(
+            title(t!(ap_side)),
+            t!(ap_side_d),
+            segmented(
+                &[(false, t!(ap_open)), (true, t!(ap_names))],
+                picks.sidebar_names,
+                Message::SidebarNames,
+            ),
+        )]
+    });
     let reduced = match motion::reduced() {
         true => (t!(c_on), Tone::Ok),
         false => (t!(a_reduce_off), Tone::Busy),
     };
-    let theme = section(Some(t!(sec_theme)), None, || {
-        vec![
-            mode_row(state),
-            setting_row::block(
-                title(t!(ap_colour)),
-                t!(ap_colour_d),
-                column![
-                    themes_group(state, true, t!(ap_when_light)),
-                    themes_group(state, false, t!(ap_when_dark)),
-                ]
-                .spacing(crate::shared::kit::tokens::space::PAGE[1]),
-            ),
-        ]
-    });
-    let glass = section(Some(t!(gl_glass)), None, || glass_rows(state));
-    let border = section(Some(t!(sec_border)), None, || {
-        let mut rows = vec![setting_row::block(
-            title(t!(a_looks)),
-            t!(a_looks_desc),
-            grid_spaced(
-                MINI_COLUMNS,
-                crate::shared::kit::tokens::settings::CARD_GAP,
-                look_cards(state),
-            ),
-        )];
-        if d.look.theme == LookTheme::Custom {
-            rows.extend(custom::rows(state));
-        }
-        rows
-    });
     let motion = section(Some(t!(sec_motion)), None, || {
         vec![setting_row::row(
             title(t!(a_reduce)),
@@ -81,7 +129,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
             status(reduced.0, reduced.1),
         )]
     });
-    column![theme, glass, border, motion]
+    column![floating, window, motion]
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
         .into()
 }
@@ -101,59 +149,69 @@ fn glass_rows(state: &State) -> Vec<Element<'_, Message>> {
     rows
 }
 
-/// How solid the glass is, on a sample that follows the slider at once.
+/// How solid the glass is (the sample over the rows follows the slider at once).
 fn solid_row(state: &State) -> Element<'_, Message> {
-    let picks = &state.draft.appearance;
-    let slider = slider(GLASS_SOLID, picks.glass_solid, " %", Message::GlassSolid);
-    let sample = glass_sample(theme::pieces(picks), picks.glass_solid);
+    let solid = state.draft.appearance.glass_solid;
     setting_row::row(
         title(t!(gl_solid)),
         t!(gl_solid_d),
-        column![slider, sample].spacing(space::PAGE[1]),
+        slider(GLASS_SOLID, solid, " %", Message::GlassSolid),
     )
 }
 
-/// The sample's size, logical px.
-const SAMPLE: iced::Size = iced::Size::new(size::CONTROL_COLUMN, 84.0);
+/// The sample's height, logical px (as wide as the section), and the pictures' drawn width.
+const SAMPLE_H: f32 = 136.0;
+const SAMPLE_W: f32 = 768.0;
 
-/// A small bar on glass over a photo (a quiet part of a bundled preview's still, decoded once).
-fn glass_sample<'a>(pieces: Pieces, solid: u8) -> Option<Element<'a, Message>> {
-    thread_local! {
-        static PHOTO: Option<(iced::window::Id, Handle)> = photo();
-    }
-    fn photo() -> Option<(iced::window::Id, Handle)> {
-        let still = super::super::previews::player::still("circle-2")?;
-        let still = image::load_from_memory_with_format(still, image::ImageFormat::WebP).ok()?;
-        let at = |share: f32| (still.width() as f32 * share) as u32;
-        let wide = at(0.45);
-        let high = (wide as f32 * SAMPLE.height / SAMPLE.width) as u32;
-        let mut part = still.crop_imm(at(0.36), at(0.05), wide, high).into_rgba8();
-        // round corners, in the picture itself (the renderer rounds only spread-out ones)
-        let r = radius::CARD * wide as f32 / SAMPLE.width;
-        for (x, y, pixel) in part.enumerate_pixels_mut() {
-            let past = |v: u32, n: u32| {
-                let v = v as f32 + 0.5;
-                (r - v).max(v - (n as f32 - r)).max(0.0)
-            };
-            let out = past(x, wide).hypot(past(y, high)) - r;
-            pixel[3] = ((0.5 - out).clamp(0.0, 1.0) * 255.0) as u8;
-        }
-        let photo = Handle::from_rgba(part.width(), part.height(), part.into_raw());
-        Some((iced::window::Id::unique(), photo))
-    }
-    let (window, photo) = PHOTO.with(Clone::clone)?;
-    Some(glass::sample(window, photo, (pieces, solid), || {
-        let word = |word| {
-            let word = text::text(Role::CONTROL, word).color(themes::c().text);
-            container(word).padding(space::CARD).into()
-        };
-        let group = segment_row([word(t!(sn_mode_picture)), word(t!(sn_mode_video))]);
-        container(tray(false, radius::FULL, Join::None, group).padding(space::BAR_PAD))
-            .center(iced::Fill)
-            .width(SAMPLE.width)
-            .height(SAMPLE.height)
+/// The widgets as they are set, live: a bar in the chosen size, glass and style over a scene in the
+/// theme's own colours (owner, 2026-12-28: never loud ones).
+fn sample<'a>(pieces: Pieces, solid: u8, state: &State) -> Option<Element<'a, Message>> {
+    let glass = state.draft.glass_effect;
+    let percent = crate::shared::widget::scale::percent(state.draft.general.widget_size);
+    let (window, scene) = scene()?;
+    let bar = move || -> Element<'a, Message> {
+        let mark = |icon: Icon| icon_button(icon.glyph(), State_::default(), None::<Message>);
+        let one = segment_row([
+            mark(Icon::CircleArrowOut),
+            mark(Icon::Text),
+            mark(Icon::Translate),
+        ]);
+        let two = segment_row([mark(Icon::Chat), mark(Icon::Aperture)]);
+        let groups = iced::widget::row![one, two].spacing(space::GAP);
+        container(tray(false, radius::FULL, Join::None, groups).padding(space::BAR_PAD))
+            .center_x(iced::Fill)
+            .center_y(SAMPLE_H)
             .into()
-    }))
+    };
+    let drawn = crate::shared::kit::scale::scoped(percent, || match glass {
+        true => glass::sample(window, scene.clone(), (pieces, solid), bar),
+        false => iced::widget::stack![
+            iced::widget::image(scene.clone())
+                .width(iced::Fill)
+                .height(SAMPLE_H),
+            bar()
+        ]
+        .into(),
+    });
+    Some(container(drawn).height(SAMPLE_H).width(iced::Fill).into())
+}
+
+/// The scene: soft discs and lines in the theme's surface and accent colours, drawn once a theme.
+fn scene() -> Option<(iced::window::Id, Handle)> {
+    type Drawn = (&'static str, iced::window::Id, Handle);
+    thread_local!(static SCENE: std::cell::RefCell<Option<Drawn>> = const { std::cell::RefCell::new(None) });
+    let id = themes::current().id;
+    if let Some((_, window, h)) = SCENE.with_borrow(|s| s.clone().filter(|s| s.0 == id)) {
+        return Some((window, h));
+    }
+    let picture = crate::shared::kit::scene::picture(
+        SAMPLE_W as u32 * 2,
+        SAMPLE_H as u32 * 2,
+        radius::CARD * 2.0,
+    );
+    let window = iced::window::Id::unique();
+    SCENE.with_borrow_mut(|s| *s = Some((id, window, picture.clone())));
+    Some((window, picture))
 }
 
 fn button_groups_row(state: &State) -> Element<'_, Message> {

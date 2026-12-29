@@ -1,30 +1,28 @@
-//! The Settings window's shell (`settings-window.js`): our own header (logo,
-//! title, the pill when something needs the user, the caption buttons) across the window, the
-//! one hairline under it (the sidebar's edge, also `kit::divider`, starts
-//! there; owner, 2026-10-28), the sidebar of `PAGES`
-//! with its gliding highlight, and the page. The page switches at once: the
-//! design's rise (the whole page moving 14 px over 190 ms) redrew the whole
-//! window every frame on the CPU renderer (laggy on a 4K screen); it returns
-//! with the GPU renderer.
+//! The main window's shell (called OpenCircle; design approved by the owner, 2026-12-28): our own title
+//! bar (logo, name, version; at the right the pill when something needs the user, the bell, Report a
+//! problem and the caption buttons), the sidebar of `PAGES` with Help at its foot, and the page on the
+//! one card. No lines: a fill or a gap parts things.
 use crate::shared::kit::icon::Icon;
-use iced::widget::{Space, column, container, mouse_area, row};
+use iced::widget::tooltip::Position;
+use iced::widget::{Space, column, container, row};
 use iced::{Center, Element, Fill, Padding};
 
-use super::state::{Message, State};
-use super::{pages, previews};
-use crate::shared::app_language::{S, count, fmt, tr};
+use super::state::{Message, Section, State};
+use super::{notices, pages, previews};
+use crate::shared::app_language::{S, count, tr};
 use crate::shared::kit::button::{Kind, button, cancel, label};
 use crate::shared::kit::chip::{Tone, status, tag};
 use crate::shared::kit::floating_card::floating_card;
-use crate::shared::kit::header::regular_with_chip;
+use crate::shared::kit::header::{regular_with_chip, tools};
+use crate::shared::kit::icon_button::{State as Look, icon_button};
 use crate::shared::kit::modal;
 use crate::shared::kit::motion;
-use crate::shared::kit::nav_card::{Entry, Foot, nav_card};
+use crate::shared::kit::nav_card::{Between, Entry, Foot, nav_card};
+use crate::shared::kit::notice_panel::bell;
 use crate::shared::kit::page_head::page_head;
 use crate::shared::kit::scroll::{floating, quiet};
-use crate::shared::kit::search_card::{Hit, search_card};
 use crate::shared::kit::text::sub;
-use crate::shared::kit::tokens::settings::{self, CONTENT_MAX, CONTENT_PAD, GUTTER, SEARCH_W};
+use crate::shared::kit::tokens::settings::{self, CONTENT_MAX, CONTENT_PAD, GUTTER};
 use crate::shared::kit::tokens::{Role, space};
 use crate::shared::kit::tooltip::{Why, hint};
 use crate::t;
@@ -33,11 +31,6 @@ use crate::t;
 const RIM: f32 = 1.0;
 /// The longest the header pill's line gets (characters), before "…".
 const PILL_MAX: usize = 22;
-/// About how wide a header pill is per character, and its dot and padding (the search keeps clear of it).
-const PILL_CHAR: f32 = 7.0;
-const PILL_PAD: f32 = 28.0;
-/// The caption buttons and the gap before them.
-const BUTTONS: f32 = 3.0 * 46.0 + 8.0;
 
 /// The page's content box (the tests find its width by this id).
 pub(super) const PAGE_ID: &str = "settings-page";
@@ -55,21 +48,35 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     let logo = crate::shared::kit::logo::logo(16);
     let header = regular_with_chip(
         logo,
-        t!(win_title),
+        crate::shared::APP,
         tag(VERSION),
-        pill(state),
+        row![
+            pill(state),
+            tools(vec![
+                hint(
+                    bell(notices::unseen(state), state.notices_open, Message::Notices),
+                    t!(no_title),
+                    Why::Icon,
+                    Position::Bottom,
+                ),
+                hint(
+                    icon_button(
+                        Icon::Flag.glyph(),
+                        Look::default(),
+                        Some(Message::ReportOpen)
+                    ),
+                    t!(ab_report),
+                    Why::Icon,
+                    Position::Bottom,
+                ),
+            ]),
+        ]
+        .spacing(space::GAP)
+        .align_y(Center),
         Some(maximised),
         Message::Caption,
     );
-    // the search sits EXACTLY on the window's middle (W107): a layer over the whole header, kept clear
-    // of the title and of the buttons by the same margin on both sides, narrower when the window is
-    let header = crate::shared::kit::header::with_centre(
-        header,
-        search_field(state),
-        SEARCH_W,
-        search_margin(state),
-    );
-    // two floating cards on the calm pane: the sidebar and the page
+    // on the calm pane: the sidebar, and the page on its card
     let cards = crate::dir_row![nav(state), page(state)]
         .spacing(GUTTER)
         .height(Fill);
@@ -80,18 +87,14 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
         false => pad.right(0.0),
     };
     let body: Element<'_, Message> = container(cards).padding(pad).height(Fill).into();
-    // F13: the card hangs from the field, over the page
-    let body = match search_hits(state) {
-        // a click anywhere else (the page, the sidebar, empty space) closes the menu: a scrim
-        // between them (the field is in the header, the card takes its own presses)
-        Some(hits) if state.search.is_some() => {
-            let away =
-                mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::SearchClose);
-            iced::widget::stack![body, away, hits].into()
+    // the bell's panel hangs over the page; a press anywhere else closes it
+    let body = match state.notices_open {
+        true => {
+            let away = iced::widget::mouse_area(Space::new().width(Fill).height(Fill))
+                .on_press(Message::Notices);
+            iced::widget::stack![body, away, notices::view(state)].into()
         }
-        // (folding back: the page is live under it at once)
-        Some(hits) => iced::widget::stack![body, hits].into(),
-        None => body,
+        false => body,
     };
     let mut main = column![body];
     if state.asking_close {
@@ -114,104 +117,6 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
         ),
         false => window,
     }
-}
-
-/// The header's search (Ctrl+K, or Ctrl+F, focuses it), centred on the window: a click or typing opens
-/// it; no keys drawn in it (the tooltip names them).
-fn search_field(state: &State) -> Element<'_, Message> {
-    let query = state.search.as_ref().map_or("", |s| s.query.as_str());
-    let field = crate::shared::kit::field::big_search(t!(win_search_ph), query)
-        .id(super::search::FIELD)
-        .on_input(Message::SearchInput)
-        .on_submit(Message::SearchGo);
-    // Closed: a click anywhere on the field opens the results at once (the field itself would eat
-    // the press, so a layer over it takes it and `SearchOpen` focuses the field) and no tooltip
-    // stays; open: the bare field takes the caret and the selection.
-    if state.search.is_some() {
-        return field.into();
-    }
-    let layer = mouse_area(Space::new().width(Fill).height(Fill)).on_press(Message::SearchOpen);
-    hint(
-        iced::widget::stack![field, layer],
-        t!(win_search_ph),
-        Why::Keys("Ctrl+K"),
-        iced::widget::tooltip::Position::Bottom,
-    )
-}
-
-/// The card under the field: the typed query's hits, or (open, nothing typed) "Most used" with the
-/// current values; the chosen row marked, a hint line at its foot.
-fn search_hits(state: &State) -> Option<Element<'_, Message>> {
-    // (just closed: the card is still folding back, and takes no click)
-    let live = state.search.is_some();
-    let search = state.search.as_ref().or(state.folding.as_ref())?;
-    let open = state
-        .unfold
-        .map_or(1.0, |s| s.at(std::time::Instant::now()));
-    let typed = !search.query.trim().is_empty();
-    let glyph_of = |s| pages::of(s).glyph;
-    let (head, rows, total): (_, Vec<Hit<Message>>, usize) = match typed {
-        false => (
-            Some((t!(win_search_most), t!(win_search_type))),
-            super::search::most_used(state)
-                .into_iter()
-                .enumerate()
-                .map(|(i, q)| Hit {
-                    glyph: q.glyph,
-                    title: q.title,
-                    marks: Vec::new(),
-                    crumb: q.crumb,
-                    value: q.value,
-                    selected: i == search.at,
-                    on_press: Message::QuickPick(i),
-                })
-                .collect(),
-            0,
-        ),
-        true => {
-            let all = search.all_hits().len();
-            (
-                None,
-                search
-                    .hits()
-                    .iter()
-                    .enumerate()
-                    .map(|(i, e)| Hit {
-                        glyph: glyph_of(e.section),
-                        marks: search.marks(&e.title),
-                        title: e.title.clone(),
-                        crumb: match e.is_page {
-                            true => String::new(),
-                            false => e.page.to_string(),
-                        },
-                        value: None,
-                        selected: i == search.at,
-                        on_press: Message::SearchPick(i),
-                    })
-                    .collect(),
-                all,
-            )
-        }
-    };
-    let count_text = match typed {
-        true => fmt(S::win_search_count, &[&total]),
-        false => String::new(),
-    };
-    let card = search_card(
-        head,
-        rows,
-        t!(win_search_none),
-        (t!(win_search_keys), count_text),
-    );
-    let card = motion::unfold(card, open, live);
-    // under the field, as wide as it (it narrows with the window as the field does)
-    let layer = container(iced::widget::opaque(
-        container(card).max_width(SEARCH_W).width(Fill),
-    ))
-    .padding(Padding::from([0.0, search_margin(state)]).top(0.0))
-    .width(Fill)
-    .center_x(Fill);
-    Some(layer.into())
 }
 
 /// "Report a problem" (owner, 2026-11-18): copy the diagnostics (the accent: the report
@@ -265,16 +170,6 @@ fn pill(state: &State) -> Element<'_, Message> {
     }
 }
 
-/// What the search keeps clear on each side of the window's middle: the title (left) and the buttons
-/// with a shown pill (right), the same on both sides so it stays centred; the pill wins (the field
-/// narrows, down to its icon and keys).
-fn search_margin(state: &State) -> f32 {
-    let pill = pill_line(state).map_or(0.0, |(line, _)| {
-        line.chars().count() as f32 * PILL_CHAR + PILL_PAD
-    });
-    crate::shared::kit::header::CENTRE_MARGIN.max(BUTTONS + pill)
-}
-
 fn cut(line: &str) -> String {
     match line.chars().count() > PILL_MAX {
         true => line.chars().take(PILL_MAX - 1).chain(['…']).collect(),
@@ -294,31 +189,28 @@ fn nav(state: &State) -> Element<'_, Message> {
         .collect();
     // (a page with no row of its own highlights the row its content lives in)
     let home = |id| match id {
-        super::state::Section::TextReading => super::state::Section::Look,
-        super::state::Section::History => super::state::Section::Privacy,
+        Section::TextReading => Section::Look,
+        Section::History => Section::Privacy,
         id => id,
     };
-    let active = shown
-        .iter()
-        .position(|p| p.id == home(state.section))
-        .unwrap_or(0);
+    let active = shown.iter().position(|p| p.id == home(state.section));
     let ids: Vec<_> = shown.iter().map(|p| p.id).collect();
+    let names = [t!(gr_app), t!(gr_tools), t!(gr_you)];
+    let between = match state.draft.appearance.sidebar_names {
+        true => Between::Names(names),
+        false => Between::Gap,
+    };
     nav_card(
         &items,
         active,
-        state.nav_open(),
+        between,
         move |i| Message::Section(ids[i]),
         Foot {
-            label: t!(ab_report),
-            glyph: Icon::Flag.glyph(),
-            keys: &[],
-            on_press: Message::ReportOpen,
-        },
-        Foot {
-            label: t!(win_collapse),
-            glyph: Icon::PanelLeft.glyph(),
-            keys: &["Ctrl", "B"],
-            on_press: Message::ToggleNav,
+            label: t!(nav_help),
+            glyph: Icon::Help.glyph(),
+            keys: &["F1"],
+            active: state.section == Section::Help,
+            on_press: Message::Section(Section::Help),
         },
     )
 }
@@ -340,8 +232,7 @@ fn page(state: &State) -> Element<'_, Message> {
     );
     // (the wide window's preview column starts as far down as the first card: as tall as this)
     let head_twin = page_head(page.glyph, tr(page.title), tr(page.line), None);
-    let editing =
-        state.section == super::state::Section::Translate && state.glossaries.is_editing();
+    let editing = state.section == Section::Translate && state.glossaries.is_editing();
     // (the glossary editor is a sub-page: no preview over it)
     let clip = previews::view(state, wide).filter(|_| !editing);
     let (above, beside) = match wide {
@@ -349,7 +240,7 @@ fn page(state: &State) -> Element<'_, Message> {
         false => (clip, None),
     };
     let body = column![]
-        .push((!page.splash).then_some(head))
+        .push((!page.splash && !page.own_head).then_some(head))
         .push(column![
             // (with its gap, so what is under it moves in one go)
             above.map(|clip| {
@@ -365,7 +256,8 @@ fn page(state: &State) -> Element<'_, Message> {
             ))
             .id(CONTENT_CARD_ID),
         ])
-        .spacing(settings::SECTION_GAP);
+        .spacing(settings::SECTION_GAP)
+        .align_x(crate::shared::kit::dir::start());
     // Content and (on wide windows) the preview column form ONE horizontally centred group. Only
     // the content scrolls: the preview column stays put beside it (sticky, design A5).
     // (the scroll area is `CARD_INSET` clear of the card's edge: that much less padding in it)

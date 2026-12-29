@@ -300,6 +300,16 @@ pub fn file_size(bytes: u64) -> String {
     format!("{} {unit}", bytes.div_ceil(1024))
 }
 
+/// How long ago, `secs` seconds: "just now", "5 min ago".
+pub fn ago(secs: u64) -> String {
+    match secs {
+        0..=59 => tr(S::st_ago_now).to_string(),
+        60..=3599 => fmt(S::st_ago_min, &[&(secs / 60)]),
+        3600..=86399 => fmt(S::st_ago_h, &[&(secs / 3600)]),
+        _ => fmt(S::st_ago_d, &[&(secs / 86400)]),
+    }
+}
+
 /// `language_name` for the middle of a sentence: Spanish, French and Portuguese
 /// write language names in lower case there.
 pub fn name_in_sentence(code: &str) -> String {

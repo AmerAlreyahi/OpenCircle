@@ -94,6 +94,16 @@ pub fn c() -> &'static Colours {
     &current().c
 }
 
+/// A page's section box (owner, 2026-12-28: no outline, no lines): a little apart from the
+/// content card it lies on, lighter in a dark theme, darker in a light one.
+pub fn soft() -> Color {
+    let t = current();
+    match t.light {
+        true => mix(t.c.widget, t.c.sidebar, 0.55),
+        false => mix(t.c.widget, t.c.elevated, 0.55),
+    }
+}
+
 /// The Studio's canvas behind the picture: the design's `--cvbg` where it has one (Daylight #eceff5,
 /// Sapphire #08101f), else the theme's `track`.
 pub fn canvas() -> Color {
