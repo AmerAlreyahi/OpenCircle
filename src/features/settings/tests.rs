@@ -7043,6 +7043,13 @@ fn the_bell_lists_saved_files_and_counts_what_is_new() {
     assert_eq!(super::notices::unseen(&s), 1);
     update(&mut s, Message::Notices);
     assert_eq!(super::notices::unseen(&s), 0);
+    TIPS.with(|t| t.borrow_mut().clear());
+    let _ = view(&s);
+    let tip = |name: &str| TIPS.with(|t| t.borrow().iter().any(|t| t == name));
+    assert!(
+        !tip("Notifications") && tip("Report a problem"),
+        "no tooltip over the open panel"
+    );
     let words = shot::texts(view(&s));
     for want in ["Video saved", "Show in folder", "Clear all"] {
         assert!(words.iter().any(|t| t == want), "{want}: {words:?}");

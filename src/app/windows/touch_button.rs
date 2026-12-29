@@ -396,9 +396,14 @@ impl Windows {
         let wanted = on && !busy && !covered;
         // (a new size, chosen or its screen's: closed, and opened again at it)
         let resized = (t.shown).is_some_and(|s| s.d != sized_on(t.monitor, diameter));
-        // its menu goes with it, at once: a capture or a full-screen app is waiting
+        // its menu goes with it, at once: a capture or a full-screen app is waiting (opened by the
+        // shortcut with no button there: it goes for a capture only)
         let ours = self.tray_menu.as_ref().is_some_and(|(_, m)| m.is_touch());
-        let menu = match (!wanted || resized) && ours {
+        let goes = match t.shown {
+            Some(_) => !wanted || resized,
+            None => busy,
+        };
+        let menu = match goes && ours {
             true => (self.tray_menu.take()).map_or(Task::none(), |(id, _)| super::gone_now(id)),
             false => Task::none(),
         };

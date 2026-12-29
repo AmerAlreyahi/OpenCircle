@@ -343,8 +343,11 @@ fn s08_the_shortcut_opens_the_tools_at_the_pointer() {
     let at = (2400, 700);
     let go = |w: &mut Windows| {
         POINTER.set(Some(at));
+        let on = w.touch_window().is_some();
         let _ = w.quick_tools();
-        assert!(menu(w).is_some(), "open");
+        // (what the app does after every message)
+        let _ = w.sync_touch(on, true, false);
+        assert!(menu(w).is_some(), "open, and it stays");
         let place = PLACED.with(|p| p.borrow().last().map(|(_, p)| *p)).unwrap();
         assert!(place.origin.0 >= SECOND.origin.0, "{place:?}");
         let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Pick(0)));
@@ -365,6 +368,8 @@ fn s08_the_shortcut_opens_the_tools_at_the_pointer() {
         assert_eq!(menu(&mut w), None, "again: they close");
         let _ = w.quick_tools();
         assert!(menu(&mut w).is_some(), "and once more: open");
+        let _ = w.sync_touch(false, true, true);
+        assert_eq!(menu(&mut w), None, "a capture");
     });
     POINTER.set(None);
     screen::test_screens(Vec::new(), None);

@@ -46,6 +46,12 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     // the whole window in the app's language and direction (the title bar below is never mirrored)
     let _dir = crate::shared::kit::dir::scope(crate::shared::app_language::rtl());
     let logo = crate::shared::kit::logo::logo(16);
+    // (what they opened says its name: no tooltip over it)
+    let report = icon_button(
+        Icon::Flag.glyph(),
+        Look::default(),
+        Some(Message::ReportOpen),
+    );
     let header = regular_with_chip(
         logo,
         crate::shared::APP,
@@ -53,22 +59,19 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
         row![
             pill(state),
             tools(vec![
-                hint(
-                    bell(notices::unseen(state), state.notices_open, Message::Notices),
-                    t!(no_title),
-                    Why::Icon,
-                    Position::Bottom,
-                ),
-                hint(
-                    icon_button(
-                        Icon::Flag.glyph(),
-                        Look::default(),
-                        Some(Message::ReportOpen)
+                match state.notices_open {
+                    true => bell(0, true, Message::Notices),
+                    false => hint(
+                        bell(notices::unseen(state), false, Message::Notices),
+                        t!(no_title),
+                        Why::Icon,
+                        Position::Bottom,
                     ),
-                    t!(ab_report),
-                    Why::Icon,
-                    Position::Bottom,
-                ),
+                },
+                match state.reporting {
+                    true => report,
+                    false => hint(report, t!(ab_report), Why::Icon, Position::Bottom),
+                },
             ]),
         ]
         .spacing(space::GAP)
