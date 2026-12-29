@@ -12,7 +12,6 @@ use iced::{Element, Fill, Length, Size, widget::tooltip::Position};
 
 use crate::features::snip::screens::studio::keys;
 use crate::shared::app_language::{S, tr};
-use crate::shared::config::ZoomStep;
 use crate::shared::config::{
     self, Config, EditorConfig, Format, STUDIO_THEME_FOLLOW, StudioBackdrop, StudioOpenIn,
     StudioPrefs, StudioSide, StudioWheel, StudioZoom,
@@ -32,7 +31,7 @@ use crate::shared::kit::text::error;
 use crate::shared::kit::themes::{self, THEMES};
 use crate::shared::kit::tokens::{Role, radius, settings, space};
 use crate::shared::kit::tooltip::tip;
-use crate::shared::kit::{divider, modal, option_list};
+use crate::shared::kit::{divider, modal, option_list, slider};
 use crate::t;
 
 /// The dialog's size (logical px); it never exceeds the window less `MARGIN`.
@@ -575,9 +574,7 @@ impl Dialog {
                         row!(
                             t!(st_sc_ui),
                             t!(pf_ui_size_d),
-                            dropdown(&ZoomStep::ALL, Some(ZoomStep(self.ui_zoom)), "", |z| {
-                                Msg::UiZoom(z.0)
-                            }),
+                            slider::zoom_steps(&config::CHAT_ZOOM, self.ui_zoom, Msg::UiZoom),
                         ),
                         want(t!(ss_bg)).then(|| {
                             (
@@ -669,11 +666,9 @@ impl Dialog {
                             row!(
                                 t!(ss_quality),
                                 t!(ss_quality_d),
-                                segmented(
-                                    &[(70, "70 %"), (85, "85 %"), (95, "95 %")],
-                                    p.quality,
-                                    move |v| edit(&|s| s.quality = v),
-                                ),
+                                slider::slider(config::STUDIO_QUALITY, p.quality, " %", move |v| {
+                                    edit(&|s| s.quality = v)
+                                }),
                             ),
                             row!(
                                 t!(ss_size),

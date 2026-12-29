@@ -50,6 +50,20 @@ pub fn said<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// Text zooms (`steps`, percent) on a line, one stop each: the chat's, Studio's.
+pub fn zoom_steps<'a, Message: Clone + 'a>(
+    steps: &'static [u16],
+    now: u16,
+    on_change: impl Fn(u16) -> Message + 'a,
+) -> Element<'a, Message> {
+    let at = steps.iter().position(|z| *z == now).unwrap_or(2) as u8;
+    let last = steps.len() as u8 - 1;
+    let words = format!("{} %", steps[usize::from(at)]);
+    said(0..=last, at, words, 48.0, move |i| {
+        on_change(steps[usize::from(i.min(last))])
+    })
+}
+
 /// S to XL as a slider (`names`, smallest first; `at`: the one in use) with, where the size can follow
 /// the screen, its Auto button (label, on, what a press sends).
 pub fn sizes<'a, Message: Clone + 'a>(

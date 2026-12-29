@@ -802,7 +802,7 @@
         {
           "id": "S-15",
           "title": "Percentages and amounts are sliders, not lists (owner, 2026-12-28): chat text size (80 to 160 %), long capture limit, Studio picture quality, Studio interface size. S / M / L / XL too (Quick button size with an Auto button, Widget size: owner, 2026-12-28); frames a second stay buttons (lead)",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-16",

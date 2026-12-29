@@ -80,7 +80,7 @@ impl Pipeline {
 
     /// OpenCircle patch (#23): `draw` for an image that lands pixel for
     /// pixel (`transform` and `bounds` scale it by exactly 1, whole-pixel
-    /// offset, opacity 1), clipped to the whole pixels `clip` (x0, y0, x1, y1;
+    /// offset), clipped to the whole pixels `clip` (x0, y0, x1, y1;
     /// what the clip mask holds, `engine::pixel_rect`): rows copied where the
     /// image is opaque, else a plain premultiplied source-over. Upstream ran
     /// tiny-skia's per-pixel pipeline with the mask (an order of magnitude
@@ -115,7 +115,10 @@ impl Pipeline {
         if t.kx != 0.0 || t.ky != 0.0 {
             return false;
         }
-        if opacity < 1.0
+        // (S-18: a faded one too, over whatever is there: a page or a look
+        // coming through; the pipeline took ~75 ms a 3440x1440 frame)
+        let faded = opacity < 1.0;
+        if (faded && !(nearest && image.opaque && under.is_none()))
             || (t.sx * ws - 1.0).abs() > 1e-5
             || (t.sy * hs - 1.0).abs() > 1e-5
             || !whole(t.tx)
@@ -150,7 +153,12 @@ impl Pipeline {
         rows(dst, w as usize, n, y0 as usize..y1 as usize, |row, dst| {
             let s = (row as i64 - y) as usize * iw as usize + (x0 - x) as usize;
             let (src, dst) = (&image.pixels[s..s + n], &mut dst[x0 as usize..x0 as usize + n]);
-            if image.opaque {
+            if faded {
+                let part = (opacity.max(0.0) * 256.0).round() as u32;
+                for (d, &s) in dst.iter_mut().zip(src) {
+                    *d = between(*d, s, part);
+                }
+            } else if image.opaque {
                 dst.copy_from_slice(src);
             } else {
                 // (no branch: the compiler turns it into vector code; a clear
@@ -737,6 +745,16 @@ struct Entry {
     pixels: Vec<u32>,
     /// Every pixel is opaque (OpenCircle patch: `Pipeline::blit` copies it).
     opaque: bool,
+}
+
+/// `part` / 256 of the way from `d` to `s`: two channels at a time in one word.
+#[inline]
+fn between(d: u32, s: u32, part: u32) -> u32 {
+    const PAIR: u32 = 0x00ff_00ff;
+    let mixed = |d: u32, s: u32| {
+        ((d & PAIR) * (256 - part) + (s & PAIR) * part + 0x0080_0080) >> 8 & PAIR
+    };
+    mixed(d, s) | (mixed(d >> 8, s >> 8) << 8)
 }
 
 /// `s` over `d`, both premultiplied: two channels at a time in one word.

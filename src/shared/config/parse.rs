@@ -364,7 +364,7 @@ impl Config {
                 STUDIO_QUALITY
                     .contains(n)
                     .then_some(())
-                    .ok_or_else(|| "expected 70, 85 or 95".to_string())
+                    .ok_or_else(|| "expected 50 to 100".to_string())
             });
             s.ask_where = get(t, p, "ask_where", d.ask_where, &mut w);
             s.copy_path = get(t, p, "copy_path", d.copy_path, &mut w);

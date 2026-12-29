@@ -118,22 +118,20 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
         boolean(t!(ai_web), [t!(c_off), t!(c_on)], on, Message::WebSearch),
     );
     // the chat's text zoom (also Ctrl+= / Ctrl+- / Ctrl+0 in the chat), on a line in that size
-    let steps = &ChatZoom::ALL;
-    let at = steps.iter().position(|z| z.0 == state.draft.ai.chat_zoom);
-    let at = at.unwrap_or(0);
     let zoom = column![
         setting_row::row(
             title(t!(ai_zoom)),
             t!(ai_zoom_desc),
-            crate::shared::kit::slider::said(
-                0..=(steps.len() - 1) as u8,
-                at as u8,
-                steps[at].to_string(),
-                48.0,
-                |i| Message::ChatZoom(ChatZoom::ALL[usize::from(i).min(ChatZoom::ALL.len() - 1)]),
+            crate::shared::kit::slider::zoom_steps(
+                &crate::shared::config::CHAT_ZOOM,
+                state.draft.ai.chat_zoom,
+                |z| { Message::ChatZoom(ChatZoom(z)) }
             ),
         ),
-        crate::shared::kit::chat_sample::line(t!(ai_zoom_sample), f32::from(steps[at].0) / 100.0),
+        crate::shared::kit::chat_sample::line(
+            t!(ai_zoom_sample),
+            f32::from(state.draft.ai.chat_zoom) / 100.0
+        ),
     ]
     .into();
     vec![stays, zoom, web, keep]

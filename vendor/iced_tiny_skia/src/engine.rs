@@ -654,7 +654,6 @@ impl Engine {
                 // B-20, snip's picture with a drawing in it went through the
                 // pipeline whole for every rectangle redrawn)
                 if radians == 0.0
-                    && (image.opacity == 1.0 || under.is_some())
                     && self.raster_pipeline.blit(
                         &image.handle,
                         *bounds,

@@ -927,6 +927,7 @@ fn motion_frame_times() {
             report(&format!("hover settings #{run}"), size, k, &t);
             for (name, section) in [("page", Section::Appearance), ("page ai", Section::Ai)] {
                 let mut s = settings_at(Section::General);
+                let _ = settings::update(&mut s, M::Scale(k));
                 let t = drawn(
                     &mut s,
                     size,
@@ -1850,6 +1851,41 @@ fn b20_a_linear_picture_copied_is_drawn_as_tiny_skia_draws_it() {
     let at = tiny_skia::Transform::identity();
     reference.draw_pixmap(10, 7, source.as_ref(), &paint, at, None);
     assert!(drawn == reference.data(), "the same pixels");
+}
+
+/// S-18: a faded opaque picture laid pixel for pixel is what tiny-skia draws, to one step a channel.
+#[test]
+fn s18_a_faded_picture_is_drawn_as_tiny_skia_draws_it() {
+    use iced::widget::{container, image};
+    let (iw, ih) = (64u32, 40u32);
+    let rgba: Vec<u8> = (0..iw * ih)
+        .flat_map(|i| [(i * 7) as u8, (i * 13) as u8, (i * 3) as u8, 255])
+        .collect();
+    for part in [0.0, 0.1, 0.5, 0.93] {
+        let picture = image(image::Handle::from_rgba(iw, ih, rgba.clone()))
+            .width(iw as f32)
+            .height(ih as f32)
+            .opacity(part)
+            .filter_method(image::FilterMethod::Nearest);
+        let view: Element<'_, Message> = container(picture).padding([7, 10]).into();
+        let all = Rectangle::with_size(Size::new(100.0, 60.0));
+        let before = iced_tiny_skia::PIPELINE_PIXELS.get();
+        let (drawn, _) = crate::shared::kit::testing::shot::render_twice(view, 100, 60, all);
+        assert_eq!(iced_tiny_skia::PIPELINE_PIXELS.get(), before, "{part}");
+        let mut reference = tiny_skia::Pixmap::new(100, 60).unwrap();
+        let [r, g, b, a] = crate::shared::kit::themes::c().bg.into_rgba8();
+        reference.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
+        let mut source = tiny_skia::Pixmap::new(iw, ih).unwrap();
+        source.data_mut().copy_from_slice(&rgba);
+        let paint = tiny_skia::PixmapPaint {
+            opacity: part,
+            ..Default::default()
+        };
+        let at = tiny_skia::Transform::identity();
+        reference.draw_pixmap(10, 7, source.as_ref(), &paint, at, None);
+        let near = |(a, b): (&u8, &u8)| a.abs_diff(*b) <= 1;
+        assert!(drawn.iter().zip(reference.data()).all(near), "{part}");
+    }
 }
 
 /// B-20: the drags the owner's 5120x1440 screen showed slow (the ruler's; Snip's area: a new

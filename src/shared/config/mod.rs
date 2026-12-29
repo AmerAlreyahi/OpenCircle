@@ -483,18 +483,6 @@ pub const CHAT_ZOOM: [u16; 7] = [80, 90, 100, 110, 125, 140, 160];
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ZoomStep(pub u16);
 
-impl ZoomStep {
-    pub const ALL: [ZoomStep; 7] = [
-        ZoomStep(CHAT_ZOOM[0]),
-        ZoomStep(CHAT_ZOOM[1]),
-        ZoomStep(CHAT_ZOOM[2]),
-        ZoomStep(CHAT_ZOOM[3]),
-        ZoomStep(CHAT_ZOOM[4]),
-        ZoomStep(CHAT_ZOOM[5]),
-        ZoomStep(CHAT_ZOOM[6]),
-    ];
-}
-
 impl std::fmt::Display for ZoomStep {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{} %", self.0)
@@ -805,8 +793,8 @@ pub const WALK_MS: [u32; 3] = [300, 500, 1000];
 /// `studio.theme` when the Studio follows OpenCircle's own theme.
 pub const STUDIO_THEME_FOLLOW: &str = "follow";
 
-/// Quality steps of a saved JPEG (`studio.quality`, percent).
-pub const STUDIO_QUALITY: [u8; 3] = [70, 85, 95];
+/// Quality of a saved JPEG (`studio.quality`, percent).
+pub const STUDIO_QUALITY: std::ops::RangeInclusive<u8> = 50..=100;
 /// "Recent files shown" (`studio.recent_files`); 0 hides them.
 pub const STUDIO_RECENT: [u8; 3] = [0, 10, 20];
 /// The default file name; `{date}` and `{time}` are filled in when saving.
