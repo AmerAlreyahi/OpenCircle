@@ -50,6 +50,7 @@ pub mod notice_panel;
 pub mod option_bar;
 pub mod option_list;
 pub mod page_head;
+pub mod page_turn;
 pub mod panel_frame;
 pub mod popover;
 pub mod progress;

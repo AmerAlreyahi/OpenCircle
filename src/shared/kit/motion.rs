@@ -49,10 +49,6 @@ pub const DRAG_EDGE_BOTTOM: f32 = 54.0;
 /// `Curve::In`; reduced motion = no slide.
 pub const PANEL_OPEN: Duration = Duration::from_millis(220);
 pub const PANEL_CLOSE: Duration = Duration::from_millis(180);
-/// Settings (M-01): a new page's head rises `PAGE_RISE` px into its place (the page itself
-/// is there at once: moving it whole took 20 to 30 ms a frame on a 3440x1440 screen).
-pub const PAGE_TURN: Duration = Duration::from_millis(180);
-pub const PAGE_RISE: f32 = 14.0;
 /// A part of a page opening and closing (Settings' demo): what is under it slides down and up.
 pub const FOLD: Pace = Pace {
     open: (Duration::from_millis(220), Curve::Standard),
@@ -512,21 +508,6 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Breathing<'_, Mes
             viewport,
         );
     }
-}
-
-/// `content` drawn `by` px below its place, its layout unchanged: it rises into it, and
-/// nothing round it moves or repaints.
-pub fn rise<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-    by: f32,
-) -> Element<'a, Message> {
-    Element::new(Moved {
-        content: content.into(),
-        by,
-        open: 1.0,
-        live: true,
-        appear: None,
-    })
 }
 
 /// `content` rising `MENU_RISE` px into its place in `long` when it appears, and again when

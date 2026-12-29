@@ -3226,8 +3226,6 @@ fn hidden_features_have_no_bar_button_and_turning_them_on_brings_them_back() {
     for pill in ["Search in browser", "Copy text", "Translate"] {
         assert!(texts.iter().any(|t| t == pill), "{pill}: {texts:?}");
     }
-    // Pins are off.
-    assert!(!app.o.labs.has(labs::Feature::Pins));
     // Song search on: its button is back (one more).
     app.o.labs.set(labs::Feature::Song, true);
     assert!(bar_names(&app).iter().any(|n| n == "Song search"));
@@ -3313,7 +3311,6 @@ fn a_still_pin_needs_no_labs_switch() {
         false,
     );
     let _ = app.update(Message::Run(&crate::features::snip::action::ACTION));
-    app.o.labs.set(labs::Feature::Pins, false);
     let _ = app.update(Message::Annotate(annotate::Message::Pin));
     assert!(app.hiding != Hiding::No, "pinned: the overlay closes");
 }

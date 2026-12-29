@@ -509,7 +509,7 @@ impl Config {
             let (p, d) = ("labs.", d.labs);
             // `snip` / `editor` (Snip's switches until 0.1.2) are ignored since schema 9.
             c.labs.song = get(t, p, "song", d.song, &mut w);
-            c.labs.pins = get(t, p, "pins", d.pins, &mut w);
+            // `pins` (Live pin's switch) too, since schema 19: on for everyone (S-13).
             c.labs.live = get(t, p, "live", d.live, &mut w);
             // `online` (Online translation's switch until 0.3.0): the engine is a
             // normal choice now; the switch only decides schema 13's step below.
@@ -614,6 +614,10 @@ impl Config {
         // Schema 18: "Save full screen" (#171) joins the same way.
         if file_version < Some(18) {
             c.add_quick_actions(|a| *a == QuickId::Save);
+        }
+        // Schema 19: the Quick button's shortcut (S-08), the same way.
+        if file_version < Some(19) {
+            c.add_quick_actions(|a| *a == QuickId::QuickButton);
         }
         // Schema 4: translate is on-device unless the user chose AI for it.
         // Before, "ai" was the default and only ever ran with an API provider

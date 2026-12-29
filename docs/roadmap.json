@@ -757,7 +757,7 @@
         {
           "id": "S-08",
           "title": "A shortcut for the touch button (owner, 2026-12-28); its name is open",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-09",
@@ -792,7 +792,7 @@
         {
           "id": "S-13",
           "title": "Live pin leaves Labs (owner, 2026-12-28): on for everyone where it exists (Windows today), first brought to a finished state; song search stays hidden with Labs, and stays on for whoever turned it on (lead default)",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-14",
@@ -817,7 +817,7 @@
         {
           "id": "S-18",
           "title": "Changing page in the main window moves as in Nyra's Settings (owner, 2026-12-28; SUPERSEDES the rising page head, M-01): 40 px sideways with a fade, a 260 ms spring, from the side the new page lies on in the list; the old page is gone in the first half. Measure first: moving a whole page took 20 to 30 ms a frame at 3440x1440 on our CPU renderer (Nyra draws on the GPU); try moving two finished pictures of the pages. Off with reduced motion",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "S-19",

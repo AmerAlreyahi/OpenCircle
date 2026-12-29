@@ -591,20 +591,18 @@ mod tests {
     /// usual refusal: `main` prints it with the usage and exits with status 2.
     #[test]
     fn the_cli_refuses_a_hidden_features_target_with_a_clear_message() {
-        for (action, title) in [("song_search", "Song search"), ("live_pin", "Pins")] {
-            let msg = Command::from_args(&args(&["run", action])).unwrap_err();
-            assert_eq!(
-                msg,
-                format!("\"{action}\" is off: turn on {title} in Settings > Labs")
-            );
-            // Also with a target, and on the wire (the running app's own check).
-            assert!(Command::from_args(&args(&["run", action, "--target", "window"])).is_err());
-            assert!(parse_command(&format!("run {action}\n")).is_err());
-        }
+        let msg = Command::from_args(&args(&["run", "song_search"])).unwrap_err();
+        assert_eq!(
+            msg,
+            "\"song_search\" is off: turn on Song search in Settings > Labs"
+        );
+        // Also with a target, and on the wire (the running app's own check).
+        assert!(Command::from_args(&args(&["run", "song_search", "--target", "window"])).is_err());
+        assert!(parse_command("run song_search\n").is_err());
         // Everything else is as before; an unknown action keeps its own message.
         assert!(Command::from_args(&args(&["run", "translate"])).is_ok());
         // Snip is out of Labs (N-41)
-        for action in ["snip", "edit", "colour_picker", "ruler"] {
+        for action in ["snip", "edit", "colour_picker", "ruler", "live_pin"] {
             assert!(
                 Command::from_args(&args(&["run", action])).is_ok(),
                 "{action}"

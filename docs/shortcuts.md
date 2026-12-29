@@ -16,9 +16,10 @@ The Song search shortcut is hidden (not registered) until you turn Song search o
 | Save full screen | `Alt+Shift+S` | Save the whole screen straight to your save folder; nothing to pick |
 | Record video | `Alt+Shift+R` | Pick an area, window or screen, then record video; the same key stops and saves |
 | Record audio | `Alt+Shift+M` | Start an audio-only recording right away; the same key stops and saves |
+| Quick button | `Alt+Shift+Q` | Open the Quick button's tools at the pointer, with the button on or off; again closes them (Windows and Linux X11) |
 | Colour picker | unset | Pick a colour from anywhere on screen |
 | Screen ruler | unset | Measure distances on screen |
-| Live pin (Labs) | unset | Pin a window's area, updating live (Windows: clicks pass through; hold `Ctrl` to use it) |
+| Live pin (Windows) | unset | Pin a window's area, updating live (clicks pass through; hold `Ctrl` to use it) |
 
 ## Quick button and the "Circle to Search" entry
 

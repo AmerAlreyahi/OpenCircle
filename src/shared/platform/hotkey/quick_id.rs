@@ -26,6 +26,8 @@ pub enum QuickId {
     /// Recording (v0.6.0): `record-video` picks what to record, `record-audio` starts at once.
     RecordVideo,
     RecordAudio,
+    /// The Quick button's tools, at the pointer (S-08).
+    QuickButton,
     /// Any other well-formed id in the config: kept and written back as it was, but
     /// it runs nothing.
     Other(String),
@@ -33,7 +35,7 @@ pub enum QuickId {
 
 impl QuickId {
     /// Every id the app knows.
-    pub const KNOWN: [QuickId; 16] = [
+    pub const KNOWN: [QuickId; 17] = [
         QuickId::Lens,
         QuickId::Ai,
         QuickId::Text,
@@ -50,6 +52,7 @@ impl QuickId {
         QuickId::Ruler,
         QuickId::RecordVideo,
         QuickId::RecordAudio,
+        QuickId::QuickButton,
     ];
 
     pub fn as_str(&self) -> &str {
@@ -70,6 +73,7 @@ impl QuickId {
             QuickId::Ruler => "ruler",
             QuickId::RecordVideo => "record-video",
             QuickId::RecordAudio => "record-audio",
+            QuickId::QuickButton => "quick-button",
             QuickId::Other(name) => name,
         }
     }
@@ -147,6 +151,7 @@ mod tests {
             "ruler",
             "record-video",
             "record-audio",
+            "quick-button",
         ];
         for (id, name) in QuickId::KNOWN.iter().zip(names) {
             assert_eq!(id.as_str(), name);

@@ -336,6 +336,40 @@ fn a01_every_menu_row_acts_on_the_buttons_screen() {
     });
 }
 
+/// S-08: the shortcut opens the slices at the pointer, with the button on or off, and on the
+/// pointer's screen; pressed again they close; a pick acts on that screen.
+#[test]
+fn s08_the_shortcut_opens_the_tools_at_the_pointer() {
+    let at = (2400, 700);
+    let go = |w: &mut Windows| {
+        POINTER.set(Some(at));
+        let _ = w.quick_tools();
+        assert!(menu(w).is_some(), "open");
+        let place = PLACED.with(|p| p.borrow().last().map(|(_, p)| *p)).unwrap();
+        assert!(place.origin.0 >= SECOND.origin.0, "{place:?}");
+        let _ = w.update(Windows_::TrayMenu(tray_menu::Msg::Pick(0)));
+        assert_eq!(menu(w), None, "picked");
+        let near = |(x, y): (i32, i32)| (x - at.0).abs() <= 1 && (y - at.1).abs() <= 1;
+        let tap = w.take_tap();
+        assert!(tap.is_some_and(near), "on the pointer's screen: {tap:?}");
+    };
+    with(None, &[MAIN, SECOND], go);
+    screen::test_screens(vec![MAIN, SECOND], None);
+    config::with_test_config(Config::default(), || {
+        let mut w = Windows::default();
+        assert_eq!(w.touch_window(), None, "the button is off");
+        go(&mut w);
+        let mut w = Windows::default();
+        let _ = w.quick_tools();
+        let _ = w.quick_tools();
+        assert_eq!(menu(&mut w), None, "again: they close");
+        let _ = w.quick_tools();
+        assert!(menu(&mut w).is_some(), "and once more: open");
+    });
+    POINTER.set(None);
+    screen::test_screens(Vec::new(), None);
+}
+
 /// A-01: the mouse drags and taps too.
 #[test]
 fn a01_the_mouse_taps_and_drags() {

@@ -225,11 +225,7 @@ fn page(state: &State) -> Element<'_, Message> {
             let text = if open { t!(c_hide_demo) } else { t!(c_see_how) };
             crate::shared::kit::page_head::link_chevron(text, Message::Preview(key, !open))
         });
-    // (a new page: its head rises into place)
-    let head = motion::rise(
-        page_head(page.glyph, tr(page.title), tr(page.line), see),
-        state.page_rise(),
-    );
+    let head = page_head(page.glyph, tr(page.title), tr(page.line), see);
     // (the wide window's preview column starts as far down as the first card: as tall as this)
     let head_twin = page_head(page.glyph, tr(page.title), tr(page.line), None);
     let editing = state.section == Section::Translate && state.glossaries.is_editing();
@@ -326,6 +322,9 @@ fn page(state: &State) -> Element<'_, Message> {
         true => iced::widget::stack![super::pages::about::glow(), inside].into(),
         false => inside,
     };
+    // (another page: it comes in from its side)
+    let turn = crate::shared::kit::page_turn::through(inside, state.turn.clone(), state.scale);
+    let inside: Element<'_, Message> = turn;
     let content: Element<'_, Message> = match previews::maximised(state) {
         Some(ov) => iced::widget::stack![inside, ov]
             .width(Fill)

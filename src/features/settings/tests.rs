@@ -32,7 +32,7 @@ use crate::shared::secrets::MemoryStore;
 /// and its motion over (the shots show the window at rest).
 fn update(state: &mut State, message: Message) -> Outcome {
     let out = moving_update(state, message);
-    (state.moved, state.played) = (None, None);
+    (state.turn, state.played) = (None, None);
     state.settle_demo();
     out
 }
@@ -493,9 +493,9 @@ fn a_failed_labs_write_changes_nothing() {
     let _ = std::fs::remove_dir_all(&blocker);
     std::fs::write(&blocker, "a file where the folder should be").unwrap();
     let (mut s, _) = state(Some(blocker.join("c.toml")));
-    let out = update(&mut s, Message::Labs(Feature::Pins, true));
+    let out = update(&mut s, Message::Labs(Feature::Song, true));
     assert!(matches!(out, Outcome::None));
-    assert!(!s.draft.labs.pins);
+    assert!(!s.draft.labs.song);
     assert!(
         s.notice
             .as_deref()
@@ -2177,35 +2177,33 @@ fn labs_pages_are_hidden_while_their_switch_is_off() {
 fn a_page_change_runs_the_clock_once_then_it_stops() {
     let (mut s, _) = state(None);
     super::update(&mut s, Message::Section(Section::Labs));
-    assert!(s.moved.is_some());
+    assert!(s.turn.is_some());
     // done: the next tick ends it
-    s.moved = Some((Section::General, Instant::now() - motion::GLIDE));
+    s.age(1000);
     super::update(&mut s, Message::Tick);
-    assert!(s.moved.is_none());
+    assert!(s.turn.is_none());
 }
 
-/// M-01: a new page rises into place in `PAGE_TURN`, a new click starts again, the clock stops,
-/// and with reduced motion it is simply there.
+/// S-18: a new page comes in (`kit::page_turn`), a new click starts again, the clock stops, and
+/// with reduced motion it is simply there.
 #[test]
-fn m01_a_new_page_rises_into_place() {
+fn s18_a_new_page_comes_in_and_the_clock_stops() {
     motion::set_reduced(false);
     let (mut s, _) = state(None);
-    super::update(&mut s, Message::Section(Section::Labs));
-    let ago = |ms| Instant::now() - Duration::from_millis(ms);
-    assert!(s.page_rise() > motion::PAGE_RISE * 0.8, "starts low");
+    super::update(&mut s, Message::Section(Section::About));
     assert_eq!(s.clock(), super::state::Clock::Frames);
-    s.moved = Some((Section::General, ago(60)));
-    let mid = s.page_rise();
-    assert!(mid > 0.0 && mid < motion::PAGE_RISE * 0.8, "{mid}");
+    s.age(1000);
     super::update(&mut s, Message::Section(Section::General));
-    assert!(s.page_rise() > mid, "the newer click");
-    s.moved = Some((Section::Labs, ago(motion::PAGE_TURN.as_millis() as u64)));
-    assert_eq!(s.page_rise(), 0.0);
+    assert!(
+        s.turn.as_ref().is_some_and(|t| !t.done()),
+        "the newer click"
+    );
+    s.age(1000);
     super::update(&mut s, Message::Tick);
     assert_eq!(s.clock(), super::state::Clock::None);
     motion::set_reduced(true);
-    super::update(&mut s, Message::Section(Section::Labs));
-    assert_eq!(s.page_rise(), 0.0);
+    super::update(&mut s, Message::Section(Section::About));
+    assert!(s.turn.as_ref().is_none_or(|t| t.done()));
     motion::set_reduced(false);
 }
 
@@ -2673,7 +2671,7 @@ fn a_preview_without_a_clip_shows_only_its_heading() {
     let (mut s, _) = state(None);
     s.draft.labs.song = true;
     moving_update(&mut s, Message::Section(Section::Song));
-    s.moved = None;
+    s.turn = None;
     assert!(s.players.is_empty() && !s.animating(), "nothing plays");
     let texts = shot::texts(view(&s));
     assert!(texts.iter().any(|t| t == "Song search"), "{texts:?}");
@@ -2691,7 +2689,7 @@ fn a_preview_without_a_clip_shows_only_its_heading() {
     assert!(texts.iter().any(|t| t == "HOW IT WORKS"), "{texts:?}");
     // a page without a preview starts no clock
     moving_update(&mut s, Message::Section(Section::Privacy));
-    s.moved = None;
+    s.turn = None;
     assert!(!s.animating());
 }
 
@@ -2837,7 +2835,7 @@ fn with_reduced_motion_a_preview_shows_its_still() {
     let (mut s, _) = state(None);
     moving_update(&mut s, Message::Section(Section::Ai));
     with_clip(&mut s);
-    s.moved = None;
+    s.turn = None;
     assert!(s.played.is_none() && !s.animating());
     assert!(
         s.players
@@ -6526,7 +6524,7 @@ fn preview_pause_freezes_the_clock_and_resume_continues_from_the_same_frame() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     with_clip(&mut s);
-    s.moved = None;
+    s.turn = None;
     assert!(s.animating(), "a clip is playing: it ticks");
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     let before = s.played.unwrap().elapsed();
@@ -7802,7 +7800,7 @@ fn u07_a_paused_seek_shows_the_new_picture_and_stays_paused() {
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Look));
     s.play_clip(&[TINY_A], Duration::ZERO);
-    s.moved = None;
+    s.turn = None;
     moving_update(&mut s, Message::PreviewMax(Some("look")));
     moving_update(&mut s, Message::PreviewPause);
     assert!(!s.animating(), "paused: no ticks");

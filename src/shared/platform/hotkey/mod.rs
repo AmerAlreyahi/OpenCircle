@@ -114,6 +114,16 @@ impl Binding {
     }
 }
 
+/// `cfg` with only the keys that can do something on this desktop: Wayland has no Quick button (an
+/// app can't place its tools there).
+fn here(cfg: &Config) -> Config {
+    let mut cfg = cfg.clone();
+    if !crate::shared::platform::sys::session::can_hide_windows() {
+        (cfg.quick_actions).retain(|q| q.action != QuickId::QuickButton);
+    }
+    cfg
+}
+
 /// The config as a registration list, plus one warning per entry that was left out
 /// or replaced. An empty shortcut is "not bound" and gives no warning.
 fn plan(cfg: &Config) -> (Vec<Binding>, Vec<String>) {
@@ -610,7 +620,7 @@ thread_local! {
 /// Starts every shortcut of the config: the desktop portal on Wayland (no key grabs
 /// there), a key grab elsewhere. Call from the main thread.
 pub fn start(tx: Triggers, cfg: &Config) {
-    let (planned, warnings) = plan(cfg);
+    let (planned, warnings) = plan(&here(cfg));
     log_all(&warnings);
     *bindings() = planned;
 
@@ -652,7 +662,7 @@ pub fn start(tx: Triggers, cfg: &Config) {
 /// Call from the thread that called `start` (the main thread).
 // On Wayland the portal has no "unbind": the session is closed and a new one opened.
 pub fn reload(cfg: &Config) {
-    let (planned, warnings) = plan(cfg);
+    let (planned, warnings) = plan(&here(cfg));
     log_all(&warnings);
     *bindings() = planned;
 
@@ -927,6 +937,7 @@ mod tests {
                 "quick-record-video-circle",
                 "quick-record-audio-circle",
                 "quick-save-full_screen",
+                "quick-quick-button-full_screen",
             ]
         );
         assert_eq!(b[0].shortcut, "Ctrl+Shift+Space");

@@ -232,6 +232,8 @@ pub struct Button {
     menu_lost: Option<Instant>,
     /// The window that had the keyboard when the slices opened.
     back: Option<isize>,
+    /// What the slices are open around: the button, or the pointer (the shortcut).
+    around: Option<Place>,
 }
 
 /// The window in front (tests name their own).
@@ -627,9 +629,10 @@ impl Windows {
 
     /// The capture asked for next opens on the button's screen.
     pub(super) fn touch_aim(&mut self) {
-        if let Some(s) = self.touch.shown {
-            let half = (s.at.px.0 / 2) as i32;
-            self.touch.tapped = Some((s.at.origin.0 + half, s.at.origin.1 + half));
+        let at = self.touch.around.or(self.touch.shown.map(|s| s.at));
+        if let Some(at) = at {
+            let half = (at.px.0 / 2) as i32;
+            self.touch.tapped = Some((at.origin.0 + half, at.origin.1 + half));
         }
     }
 
@@ -656,6 +659,7 @@ impl Windows {
         };
         let act = match action {
             Action::Circle => {
+                self.touch.around = None;
                 self.touch_aim();
                 Task::done(Windows_::Run(crate::Trigger::Capture(Instant::now())))
             }
@@ -688,6 +692,39 @@ impl Windows {
         let Some(m) = self.touch.monitor else {
             return Task::none();
         };
+        self.open_slices(button, m)
+    }
+
+    /// The shortcut (S-08): the slices at the pointer, whether the button shows or not; pressed
+    /// again they close.
+    pub(crate) fn quick_tools(&mut self) -> Task<Windows_> {
+        // open: they close; on their way back: out again
+        if let Some((_, menu)) = self.tray_menu.as_mut().filter(|(_, m)| m.is_touch()) {
+            if menu.closing() {
+                menu.reopen();
+                return Task::none();
+            }
+            return self.leave_tray_menu(None);
+        }
+        let Some(at) = pointer() else {
+            return Task::none();
+        };
+        let Some(m) = screen::holding_px(&screen::all(), at, Size::new(1.0, 1.0), 1.0) else {
+            return Task::none();
+        };
+        // (as if the button stood under the pointer)
+        let d = (sized_on(Some(m), diameter) * m.scale).round();
+        let half = (d / 2.0) as i32;
+        let button = Place {
+            origin: (at.0 - half, at.1 - half),
+            px: (d as u32, d as u32),
+            scale: m.scale,
+        };
+        self.open_slices(button, m)
+    }
+
+    fn open_slices(&mut self, button: Place, m: Place) -> Task<Windows_> {
+        self.touch.around = Some(button);
         let work = screen::work_area(m);
         // at the button's size (its view too: `Menu::at`)
         let at = size_on(Some(m));

@@ -942,9 +942,9 @@ fn motion_frame_times() {
                     },
                     still,
                 );
-                // (frame 1 is the new page drawn whole, as before this motion)
+                // (frame 1 draws the new page into its picture)
                 report(&format!("{name} first #{run}"), size, k, &t[..1]);
-                report(&format!("{name} rise #{run}"), size, k, &t[1..]);
+                report(&format!("{name} comes in #{run}"), size, k, &t[1..]);
             }
             let mut s = settings_at(Section::General);
             let t = drawn(

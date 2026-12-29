@@ -43,7 +43,6 @@ pub fn view(state: &State) -> Element<'_, Message> {
 fn words(f: Feature) -> (S, S) {
     match f {
         Feature::Song => (S::lb_song, S::lb_song_d),
-        Feature::Pins => (S::lb_pins, S::lb_pins_d),
         Feature::Live => (S::lb_live, S::lb_live_d),
     }
 }

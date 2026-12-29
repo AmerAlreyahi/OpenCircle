@@ -1007,7 +1007,7 @@ mod tests {
                 return Err(self.why.into());
             }
             if self.calls % self.every == 1 % self.every {
-                self.n += 1;
+                self.n = self.n.wrapping_add(1);
                 return Ok(Some(vec![self.n; 16]));
             }
             Ok(None)

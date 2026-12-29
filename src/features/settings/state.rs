@@ -34,8 +34,9 @@ use crate::shared::config::{
 };
 use crate::shared::history::{Counts, Kind};
 use crate::shared::kit::header::Caption;
-use crate::shared::kit::motion::{self, Curve, Shown};
+use crate::shared::kit::motion::{self, Shown};
 use crate::shared::kit::nav_card;
+use crate::shared::kit::page_turn;
 use crate::shared::kit::themes::THEMES;
 use crate::shared::kit::tokens::settings;
 use crate::shared::platform::hotkey::{DesktopKey, managed};
@@ -409,6 +410,7 @@ pub(super) fn action_name(id: &str, live: bool) -> String {
         ("live_pin", _) => t!(k_live_pin).into(),
         ("record-video", _) => t!(k_record_video).into(),
         ("record-audio", _) => t!(k_record_audio).into(),
+        ("quick-button", _) => t!(l_touch).into(),
         (other, _) => {
             let spaced = other.replace('_', " ");
             let mut chars = spaced.chars();
@@ -436,6 +438,7 @@ pub(super) fn quick_hint(q: &crate::shared::config::QuickAction) -> &'static str
         ("live_pin", _) => t!(k_pin_desc),
         ("colour_picker", _) => t!(k_colour_desc),
         ("ruler", _) => t!(k_ruler_desc),
+        ("quick-button", _) => t!(k_quick_desc),
         (_, t) => target_name(t),
     }
 }
@@ -735,8 +738,8 @@ pub struct State {
     pub(super) queued_labs: Vec<(Feature, bool)>,
     /// Close was answered with Save: the shell closes once the write lands.
     pub(super) closing: bool,
-    /// The last page change (the page it left, and when): the page rises.
-    pub(super) moved: Option<(Section, Instant)>,
+    /// The page that opened is coming in (S-18).
+    pub(super) turn: Option<page_turn::Turn>,
     /// When the page's preview clips began playing (`previews`); `None` =
     /// at rest (each on its last frame, or its first with reduced motion).
     pub(super) played: Option<Instant>,
@@ -1443,7 +1446,7 @@ impl State {
             writing: false,
             queued_labs: Vec::new(),
             closing: false,
-            moved: None,
+            turn: None,
             played: None,
             players: Vec::new(),
             stage: Default::default(),
@@ -1749,7 +1752,12 @@ impl State {
     pub(super) fn slots(&self) -> std::vec::IntoIter<Slot> {
         let labs = &self.draft.labs;
         let quick = self.draft.quick_actions.iter().enumerate();
-        let shown = quick.filter(|(_, q)| crate::features::settings::labs::quick_on(labs, q));
+        // (Wayland: no Quick button)
+        let shown = quick
+            .filter(|(_, q)| crate::features::settings::labs::quick_on(labs, q))
+            .filter(|(_, q)| {
+                !(self.wayland && q.action == crate::shared::platform::hotkey::QuickId::QuickButton)
+            });
         let mut all = vec![Slot::Capture];
         all.extend(shown.map(|(i, _)| Slot::Quick(i)));
         all.into_iter()
@@ -2116,7 +2124,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             state.marked = None;
             (state.search, state.notices_open) = (None, false);
             if s != state.section {
-                state.moved = Some((state.section, Instant::now()));
+                // (from the side it lies on in the sidebar; Help is its last row)
+                let at = |s: Section| super::pages::PAGES.iter().position(|p| p.id == s);
+                state.turn = Some(page_turn::Turn::new(at(s) > at(state.section)));
             }
             state.section = s;
             if s == Section::General {
@@ -2630,11 +2640,8 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
             {
                 (state.marked, state.marked_at) = (None, None);
             }
-            if state
-                .moved
-                .is_some_and(|(_, t)| t.elapsed() >= motion::PAGE_TURN)
-            {
-                state.moved = None;
+            if state.turn.as_ref().is_some_and(|t| t.done()) {
+                state.turn = None;
             }
             let now = Instant::now();
             if state.demo.is_some_and(|(_, s)| !s.moving(now)) {
@@ -2976,7 +2983,7 @@ impl State {
 
     /// Something moves by the clock: a glide, a preview.
     pub fn animating(&self) -> bool {
-        self.moved.is_some()
+        self.turn.is_some()
             || self.demo.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
@@ -3025,20 +3032,12 @@ impl State {
         (self.demo).map_or(1.0, |(_, s)| s.at(Instant::now()))
     }
 
-    /// How far below its place the page's head is now (it rises after a change).
-    pub(super) fn page_rise(&self) -> f32 {
-        self.moved.map_or(0.0, |(_, t)| {
-            let k = motion::progress(t, Instant::now(), motion::PAGE_TURN, Curve::Standard);
-            motion::PAGE_RISE * (1.0 - k)
-        })
-    }
-
     /// Tests and timing: the motions under way began `ms` ago.
     #[cfg(test)]
     pub fn age(&mut self, ms: u64) {
         let then = Instant::now() - Duration::from_millis(ms);
-        if let Some((_, t)) = &mut self.moved {
-            *t = then;
+        if let Some(t) = &self.turn {
+            t.age(ms);
         }
         if let Some((key, _)) = self.demo {
             let shown = match self.opened.contains(&key) {

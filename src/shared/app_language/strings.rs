@@ -2315,6 +2315,12 @@ strings! {
         | "Prélever une couleur"
         | "Farbe aufnehmen"
         | "Escolher cor";
+    k_quick_desc: "Opens its tools at the pointer, with the button on or off"
+        | "يفتح أدواته عند المؤشر، سواء كان الزر ظاهرًا أم لا"
+        | "Abre sus herramientas junto al puntero, con el botón visible o no"
+        | "Ouvre ses outils au pointeur, bouton affiché ou non"
+        | "Öffnet die Werkzeuge am Mauszeiger, mit oder ohne Taste"
+        | "Abre as ferramentas no ponteiro, com o botão visível ou não";
     k_colour_desc: "Click copies HEX, Shift+click RGB"
         | "النقر ينسخ HEX، وShift+نقر ينسخ RGB"
         | "Clic copia HEX, Shift+clic copia RGB"
@@ -2471,18 +2477,6 @@ strings! {
         | "Identifie la musique jouée sur votre PC. Inachevé ; sujet à changement"
         | "Erkennt laufende Musik auf dem PC. Unfertig; kann sich ändern"
         | "Identifica a música tocando no PC. Inacabado; pode mudar";
-    lb_pins: "Pins"
-        | "التثبيت الحيّ"
-        | "Fijaciones"
-        | "Épingles"
-        | "Pins"
-        | "Itens fixados";
-    lb_pins_d: "Keep a part of a window live above your windows. Unfinished; may change"
-        | "أبقِ جزءًا من نافذة حيًّا فوق نوافذك. غير مكتملة؛ قد تتغير"
-        | "Mantiene parte de una ventana en vivo sobre las demás. Incompleto; puede cambiar"
-        | "Garde une zone de fenêtre en direct au premier plan. Inachevé ; sujet à changement"
-        | "Fensterausschnitt live über anderen Fenstern halten. Unfertig; kann sich ändern"
-        | "Mantém parte de uma janela ao vivo sobre as outras. Inacabado; pode mudar";
     lb_live: "Live translate"
         | "الترجمة الحيّة"
         | "Traducción en vivo"

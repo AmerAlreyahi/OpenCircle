@@ -753,18 +753,10 @@ mod tests {
         assert_eq!(more(&app).contains(&Some(E::Share)), share::SUPPORTED);
     }
 
-    /// Still pins left Labs (owner, 2026-10-31): with Labs Pins off the
-    /// toolbar has Pin (and Tab lands on it) but no Live pin.
+    /// The toolbar has one Pin button (Tab lands on it); neither it nor Live pin is a More row.
     #[test]
-    fn pin_shows_with_labs_pins_off_live_pin_does_not() {
-        assert!(
-            !crate::features::settings::labs::has(crate::features::settings::labs::Feature::Pins),
-            "the default"
-        );
+    fn pin_is_a_bar_button_and_no_more_row() {
         let mut app = snip_toolbar_open();
-        app.o
-            .labs
-            .set(crate::features::settings::labs::Feature::Pins, false);
         let names = bar_names(&app);
         assert!(names.iter().any(|n| n.starts_with("Copy")), "{names:?}");
         // More's rows
@@ -784,7 +776,6 @@ mod tests {
             "{names:?}"
         );
         assert!(!more(&app).contains(&Some(E::Pin)));
-        // a pin with every Labs switch off
         let _ = app.on_snip_toolbar(E::PinButton);
         assert!(app.hiding != Hiding::No, "pinned: the overlay closes");
     }

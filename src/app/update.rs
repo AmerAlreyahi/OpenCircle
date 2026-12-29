@@ -227,6 +227,13 @@ impl App {
             {
                 self.record_key(qa.action == QuickId::RecordAudio, at)
             }
+            // the Quick button's tools, at the pointer (again: they close); never over a capture
+            Message::Trigger(Trigger::Quick(_, qa)) if qa.action == QuickId::QuickButton => {
+                match self.o.is_none() && self.capturing.is_none() {
+                    true => self.windows.quick_tools().map(Message::Windows),
+                    false => Task::none(),
+                }
+            }
             // Esc in another window of ours leaves Ready / 3, 2, 1 alone
             Message::RecordEscape(id)
                 if self

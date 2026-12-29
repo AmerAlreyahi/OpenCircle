@@ -256,9 +256,9 @@ Both are in More, and can have their own shortcut (unset by default: see
 
 ## Pin
 
-**Pin** is one button on the toolbar (just before Long capture); `Ctrl+P` does the same. A click keeps the image on screen in a small always-on-top window. Hover the button and the row under the toolbar shows **Pin | Live pin** (your choice is remembered; Live pin only while Labs > Pins is on).
+**Pin** is one button on the toolbar (just before Long capture); `Ctrl+P` does the same. A click keeps the image on screen in a small always-on-top window. Hover the button and the row under the toolbar shows **Pin | Live pin** (your choice is remembered; Live pin on Windows).
 Drag it, scroll to zoom, hover for Copy, Save and Close; `Esc` or a double-click
-closes it. **Live pin** (a Labs feature, Settings > Labs > Pins; Windows, over a live screen) keeps a
+closes it. **Live pin** (Windows, over a live screen) keeps a
 window's picked area updating live in a pin. On Windows, clicks pass through a
 live pin by default so it stays out of your way; hold `Ctrl` over the pin to
 move, zoom or click its controls (or use the pin's button / tray row to keep it

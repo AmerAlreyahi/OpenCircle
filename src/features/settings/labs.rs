@@ -7,7 +7,7 @@
 //! Live translate is hidden everywhere until its new engine is built (owner, 2026-11-17: `live_translate::AVAILABLE`). Snip and its
 //! editor left Labs in 0.1.3 (N-41): on for everyone, with the colour picker,
 //! the ruler, long capture, share and still pins (owner, 2026-10-31); live pins
-//! stay here (`Pins`).
+//! followed in 1.2.0 (S-13).
 use serde::Serialize;
 
 use crate::shared::platform::hotkey::QuickId;
@@ -16,14 +16,12 @@ use crate::shared::platform::hotkey::QuickId;
 pub enum Feature {
     /// Song search: bar button, shortcut and Settings page.
     Song,
-    /// Live pins: a part of a window kept up to date on top (still pins left Labs).
-    Pins,
     /// Live translate: bar button, tray item, shortcut and its Settings rows.
     Live,
 }
 
 impl Feature {
-    pub const ALL: [Feature; 3] = [Feature::Song, Feature::Pins, Feature::Live];
+    pub const ALL: [Feature; 2] = [Feature::Song, Feature::Live];
 
     /// Is its Labs row shown? Live translate's is hidden (`live_translate::AVAILABLE`).
     pub fn shown(self) -> bool {
@@ -34,7 +32,6 @@ impl Feature {
     pub fn title(self) -> &'static str {
         match self {
             Feature::Song => "Song search",
-            Feature::Pins => "Pins",
             Feature::Live => "Live translate",
         }
     }
@@ -44,7 +41,6 @@ impl Feature {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Labs {
     pub song: bool,
-    pub pins: bool,
     pub live: bool,
 }
 
@@ -52,7 +48,6 @@ impl Labs {
     pub fn has(&self, f: Feature) -> bool {
         match f {
             Feature::Song => self.song,
-            Feature::Pins => self.pins,
             Feature::Live => self.live && crate::features::live_translate::available(),
         }
     }
@@ -60,7 +55,6 @@ impl Labs {
     pub fn set(&mut self, f: Feature, on: bool) {
         match f {
             Feature::Song => self.song = on,
-            Feature::Pins => self.pins = on,
             Feature::Live => self.live = on,
         }
     }
@@ -69,23 +63,15 @@ impl Labs {
     pub fn all_on() -> Labs {
         Labs {
             song: true,
-            pins: true,
             live: true,
         }
     }
-}
-
-/// Is `f` on in the running app's config? (tests; the app reads `config::current().labs`)
-#[cfg(test)]
-pub fn has(f: Feature) -> bool {
-    crate::shared::config::current().labs.has(f)
 }
 
 /// The Labs feature an action id (registry, quick action or `opencircle run`) belongs to.
 pub fn action_feature(id: &QuickId) -> Option<Feature> {
     match id {
         QuickId::SongSearch => Some(Feature::Song),
-        QuickId::LivePin => Some(Feature::Pins),
         _ => None,
     }
 }
@@ -204,12 +190,11 @@ mod tests {
     }
 
     #[test]
-    fn the_live_pin_quick_action_is_a_pins_feature_and_windows_only() {
+    fn s13_live_pin_needs_no_switch_only_windows() {
         let id = QuickId::LivePin;
-        assert_eq!(action_feature(&id), Some(Feature::Pins));
-        assert!(!action_on(&Labs::default(), &id));
-        assert_eq!(action_on(&Labs::all_on(), &id), cfg!(windows));
-        assert!(command_allowed(&Labs::default(), "live_pin").is_err());
+        assert_eq!(action_feature(&id), None);
+        assert_eq!(action_on(&Labs::default(), &id), cfg!(windows));
+        assert!(command_allowed(&Labs::default(), "live_pin").is_ok());
     }
 
     #[test]

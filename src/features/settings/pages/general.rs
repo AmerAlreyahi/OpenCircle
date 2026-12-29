@@ -60,7 +60,15 @@ pub fn view(state: &State) -> Element<'_, Message> {
     // A-01: Wayland has no button (an app can't place a window there)
     let quick = (!state.wayland).then(|| {
         section(Some(t!(l_touch)), None, || {
-            vec![touch_button_row(state), touch_size_row(state)]
+            let key = state.slots().find(|slot| match slot {
+                super::super::state::Slot::Quick(i) => {
+                    state.draft.quick_actions[*i].action == "quick-button"
+                }
+                super::super::state::Slot::Capture => false,
+            });
+            let mut rows = vec![touch_button_row(state), touch_size_row(state)];
+            rows.extend(key.map(|slot| super::shortcuts::row(state, slot)));
+            rows
         })
     });
     let updates = section(Some(t!(us_updates)), None, || {

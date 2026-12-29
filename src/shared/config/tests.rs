@@ -44,6 +44,7 @@ fn a_v0_1_0_file_loads_without_warnings_and_gets_labs_defaults() {
             ("record-video", "Alt+Shift+R"),
             ("record-audio", "Alt+Shift+M"),
             ("save", "Alt+Shift+S"),
+            ("quick-button", "Alt+Shift+Q"),
         ]
     );
 }
@@ -59,7 +60,7 @@ fn migrating_backs_the_old_file_up_once_then_rewrites_it_as_the_new_schema() {
     // The file is the new schema now, with every old value and the Labs switches.
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
-        text.contains("version = 18") && text.contains("[labs]"),
+        text.contains("version = 19") && text.contains("[labs]"),
         "{text}"
     );
     let (again, w) = Config::load_from(&path);
@@ -136,13 +137,13 @@ fn a_backup_is_never_overwritten() {
 
 #[test]
 fn a_current_file_is_left_alone_and_a_missing_one_is_not_created() {
-    let (dir, path) = config_with("current", "version = 18\n[labs]\nsong = true\n");
+    let (dir, path) = config_with("current", "version = 19\n[labs]\nsong = true\n");
     let (c, w) = Config::load_from(&path);
     assert!(w.is_empty() && c.labs.song, "{w:?}");
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no backup");
     assert_eq!(
         std::fs::read_to_string(&path).unwrap(),
-        "version = 18\n[labs]\nsong = true\n"
+        "version = 19\n[labs]\nsong = true\n"
     );
     let gone = dir.join("none.toml");
     Config::load_from(&gone);
@@ -210,14 +211,14 @@ fn chat_settings_round_trip_and_default_to_follow_up_with_history() {
 #[test]
 fn labs_switches_round_trip_and_keep_the_hidden_features_settings() {
     let (mut c, _) = Config::parse(V010_USED);
-    c.labs.pins = true;
+    c.labs.song = true;
     let dir = tmp_dir("labs-roundtrip");
     let path = dir.join("config.toml");
     c.save_to(&path).unwrap();
     let (back, w) = Config::load_from(&path);
     assert!(w.is_empty(), "{w:?}");
     assert_eq!(kept(&back), kept(&c));
-    assert!(back.labs.pins && !back.labs.song);
+    assert!(back.labs.song && !back.labs.live);
     let _ = std::fs::remove_dir_all(dir);
     let (c, w) = Config::parse("version = 2\n[labs]\nsong = \"yes\"\n");
     assert!(
@@ -234,7 +235,7 @@ fn a_v0_1_2_file_keeps_its_snip_settings_and_snip_is_on_whatever_labs_says() {
     for (snip, editor) in [(false, false), (true, true), (true, false)] {
         let text = format!(
             "version = 4\n[snip]\nafter = \"editor\"\nmax_edge = 1568\nformat = \"jpeg\"\n\
-                 history = true\ndelay = 3\n[labs]\nsnip = {snip}\neditor = {editor}\npins = true\n"
+                 history = true\ndelay = 3\n[labs]\nsnip = {snip}\neditor = {editor}\npins = true\nsong = true\n"
         );
         let (dir, path) = config_with(&format!("v012-{snip}-{editor}"), &text);
         let (c, w) = Config::load_from(&path);
@@ -246,7 +247,7 @@ fn a_v0_1_2_file_keeps_its_snip_settings_and_snip_is_on_whatever_labs_says() {
             (Format::Jpeg, true, 3)
         );
         assert_eq!(c.snip.long_max, DEFAULT_LONG_MAX);
-        assert!(c.labs.pins, "the Labs switches that remain are kept");
+        assert!(c.labs.song, "the Labs switches that remain are kept");
         for id in ["snip", "edit", "colour_picker", "ruler"] {
             let id = crate::shared::platform::hotkey::QuickId::from_name(id);
             assert!(
@@ -256,7 +257,9 @@ fn a_v0_1_2_file_keeps_its_snip_settings_and_snip_is_on_whatever_labs_says() {
         }
         c.save_to(&path).unwrap();
         let saved: Table = fs_text(&path).parse().unwrap();
-        assert!(saved["labs"].get("snip").is_none() && saved["labs"].get("editor").is_none());
+        for gone in ["snip", "editor", "pins"] {
+            assert!(saved["labs"].get(gone).is_none(), "{gone}");
+        }
         assert!(
             saved["snip"].get("long_max").is_none(),
             "default: not written"
@@ -383,7 +386,7 @@ fn defaults_match_design() {
         "the OS language (English in tests), never Arabic by default"
     );
     assert_eq!(c.ai.provider, Provider::Browser);
-    assert_eq!(c.quick_actions.len(), 10);
+    assert_eq!(c.quick_actions.len(), 11);
     // Song search: unbound, history off.
     let song = c
         .quick_actions
@@ -806,7 +809,7 @@ fn an_old_auto_search_migrates_to_wait_with_a_backup() {
         assert_eq!(std::fs::read_to_string(&backup).unwrap(), old, "{tag}");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
-            text.contains("version = 18") && !text.contains("search_with"),
+            text.contains("version = 19") && !text.contains("search_with"),
             "{text}"
         );
         assert!(!text.contains("[results]"), "{text}");
@@ -1082,7 +1085,7 @@ fn broken_toml_and_wrong_shapes_do_not_crash() {
     assert_eq!(c, Config::unreadable());
     assert_eq!(w.len(), 1);
     assert!(w[0].contains("AI is off"), "{w:?}");
-    let (c, w) = Config::parse("ai = 4\nquick_actions = \"x\"\nversion = 19\n");
+    let (c, w) = Config::parse("ai = 4\nquick_actions = \"x\"\nversion = 20\n");
     assert_eq!(c, Config::unreadable());
     assert_eq!(w.len(), 3, "{w:?}");
     assert!(
@@ -1124,8 +1127,8 @@ fn quick_actions_are_validated_per_entry() {
     );
     assert_eq!(
         c.quick_actions.len(),
-        6,
-        "3, the two recording keys schema 17 adds and schema 18's save"
+        7,
+        "3, the two recording keys of schema 17, schema 18's save and 19's Quick button"
     );
     assert_eq!(c.quick_actions[0].target, Target::LastRegion);
     assert_eq!(c.quick_actions[1].shortcut, "", "bad shortcut = unbound");
@@ -1205,7 +1208,7 @@ fn the_default_file_is_byte_for_byte_the_frozen_one() {
     let path = dir.join("config.toml");
     Config::default().save_to(&path).unwrap();
     let written = std::fs::read_to_string(&path).unwrap();
-    let frozen = fixture("default-v18.toml").replace("target = \"ar\"", "target = \"en\"");
+    let frozen = fixture("default-v19.toml").replace("target = \"ar\"", "target = \"en\"");
     assert_eq!(written, frozen);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1244,7 +1247,7 @@ fn older_files_load_quietly_and_schema_9_drops_the_retired_keys() {
         assert_eq!(kept(&again), kept(&c), "v{n}");
         assert_eq!(c, Config::parse(text).0, "v{n}");
         let saved: Table = fs_text(&path).parse().unwrap();
-        assert_eq!(saved["version"].as_integer(), Some(18));
+        assert_eq!(saved["version"].as_integer(), Some(19));
         let labs = saved["labs"].as_table().unwrap();
         assert!(
             !labs.contains_key("snip") && !labs.contains_key("editor"),
@@ -1328,7 +1331,7 @@ fn a_v4_file_still_has_every_v3_key() {
     want.look.theme = LookTheme::Spectrum;
     want.translate.target = "ar".into(); // stored: kept
     assert_eq!(c, want);
-    let frozen = fixture("default-v18.toml").replace("sapphire_glow", "spectrum");
+    let frozen = fixture("default-v19.toml").replace("sapphire_glow", "spectrum");
     assert_eq!(fs_text(&path), frozen);
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -1371,10 +1374,9 @@ fn schema_8_moves_snip_off_print_screen() {
         entry("Ctrl+PrintScreen", "full_screen")
     );
     let (c, w) = Config::parse(&text);
-    let only_recording = c
-        .quick_actions
-        .iter()
-        .all(|q| q.action.starts_with("record-") || q.action == "save");
+    let only_recording = c.quick_actions.iter().all(|q| {
+        q.action.starts_with("record-") || q.action == "save" || q.action == "quick-button"
+    });
     assert!(w.is_empty() && only_recording, "{w:?}");
 }
 
@@ -1457,7 +1459,7 @@ fn a_v3_file_migrates_once_with_a_bak_v3() {
     assert_eq!(look(&fs_text(&path)), look(old));
     let text = fs_text(&path);
     for want in [
-        "version = 18",
+        "version = 19",
         "glass_effect = false",
         "theme = \"aurora\"",
         "[appearance]",
@@ -1497,7 +1499,7 @@ fn a_stored_copy_moves_to_both_once_editor_and_both_stay() {
             assert_eq!(c.snip.after, want, "{name} (labs snip {snip})");
             assert_eq!(fs_text(&dir.join(format!("config.toml.bak-v{n}"))), text);
             let saved: Table = fs_text(&path).parse().unwrap();
-            assert_eq!(saved["version"].as_integer(), Some(18));
+            assert_eq!(saved["version"].as_integer(), Some(19));
             assert!(saved["labs"].get("snip").is_none(), "dropped (schema 9)");
             let (again, _) = Config::load_from(&path);
             assert_eq!(again.snip.after, want, "migrated once");
@@ -1521,7 +1523,7 @@ fn schema_10_moves_both_to_editor_once_with_a_backup() {
     assert!(w.is_empty(), "{w:?}");
     assert_eq!(c.snip.after, SnipAfter::Editor);
     assert_eq!(fs_text(&dir.join("config.toml.bak-v9")), v9);
-    assert_eq!(fs_text(&path), fixture("default-v18.toml"));
+    assert_eq!(fs_text(&path), fixture("default-v19.toml"));
     let _ = std::fs::remove_dir_all(dir);
     // a v10 file keeps a deliberate "both"
     let (c, w) = Config::parse("version = 10\n[snip]\nafter = \"both\"\n");
@@ -1554,7 +1556,7 @@ fn schema_12_moves_the_translate_keys_off_the_browsers_shortcuts() {
     assert_eq!(key(&c, false).as_deref(), Some("Alt+Shift+T"));
     assert_eq!(key(&c, true).as_deref(), Some("Alt+Shift+L"));
     assert_eq!(fs_text(&dir.join("config.toml.bak-v11")), v11);
-    assert_eq!(fs_text(&path), fixture("default-v18.toml"));
+    assert_eq!(fs_text(&path), fixture("default-v19.toml"));
     let _ = std::fs::remove_dir_all(dir);
     // a user's own key stays; a v12 file keeps even the old default
     let own = v11.replace("Ctrl+Shift+T", "Ctrl+Alt+9");
@@ -1591,7 +1593,7 @@ fn schema_11_stops_writing_the_ignored_keys_with_a_backup() {
     for gone in ["widget_theme", "search_with", "activation_glow", "animate"] {
         assert!(!text.contains(gone), "{gone}: {text}");
     }
-    assert!(text.contains("version = 18"), "{text}");
+    assert!(text.contains("version = 19"), "{text}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -1974,7 +1976,7 @@ fn f11_the_v14_default_file_migrates_to_the_v15_one_with_an_identical_backup() {
     );
     assert_eq!(
         fs_text(&path),
-        fixture("default-v18.toml"),
+        fixture("default-v19.toml"),
         "the new schema's default"
     );
     let _ = std::fs::remove_dir_all(dir);
@@ -2235,6 +2237,26 @@ fn r04_60_the_recording_keys_join_older_files_once() {
 
 /// C-02 (review 5): the two microphone keys of Settings > Capture: defaults (on, system default),
 /// parsed, written back and read again, and an older file without them still loads.
+/// S-08: a schema 18 file gains the Quick button's key once, with a backup; a key another action
+/// already holds stays that action's.
+#[test]
+fn schema_19_adds_the_quick_buttons_key() {
+    let (dir, path) = config_with("v19-quick", &fixture("default-v18.toml"));
+    let (c, w) = Config::load_from(&path);
+    assert!(w.is_empty(), "{w:?}");
+    let key = |c: &Config| {
+        (c.quick_actions.iter())
+            .find(|q| q.action == "quick-button")
+            .map(|q| q.shortcut.clone())
+    };
+    assert_eq!(key(&c).as_deref(), Some("Alt+Shift+Q"));
+    assert_eq!(fs_text(&path), fixture("default-v19.toml"));
+    assert!(dir.join("config.toml.bak-v18").exists());
+    let _ = std::fs::remove_dir_all(dir);
+    let held = fixture("default-v18.toml").replace("Alt+Shift+S", "Alt+Shift+Q");
+    assert_eq!(key(&Config::parse(&held).0).as_deref(), Some(""));
+}
+
 #[test]
 fn c02_the_microphone_keys_default_parse_round_trip_and_load_from_old_files() {
     let d = Config::default().snip.recording;
@@ -2419,7 +2441,7 @@ fn s01_2_the_save_full_screen_key_joins_older_files_once() {
     let capture = format!("shortcut = \"Alt+Shift+S\"\n{}", snip("Alt+A"));
     assert_eq!(saves(&Config::parse(&capture).0), full(""));
     // a removed row stays removed once the file says schema 18
-    assert!(saves(&Config::parse("version = 18\nquick_actions = []\n").0).is_empty());
+    assert!(saves(&Config::parse("version = 19\nquick_actions = []\n").0).is_empty());
     // once on disk: the old file is kept beside the new one
     let dir = tmp_dir("save-key");
     let path = dir.join("config.toml");

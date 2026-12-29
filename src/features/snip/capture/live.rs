@@ -18,18 +18,13 @@ use crate::shared::platform::capture::window_rect::WinRect;
 /// Live pins exist here.
 pub const SUPPORTED: bool = cfg!(windows);
 
-/// Live pin is offered: this desktop has it and Labs "Pins" is on (R-10: the Pin button's row
-/// and its routing).
+/// Live pin is offered: this desktop has it (R-10: the Pin button's row and its routing).
 pub fn offered() -> bool {
-    offered_with(crate::shared::config::current().labs.pins)
-}
-
-pub(crate) fn offered_with(labs_pins: bool) -> bool {
     #[cfg(test)]
     if FORCED.get() {
         return true;
     }
-    SUPPORTED && labs_pins
+    SUPPORTED
 }
 
 /// Tests: Live pin is offered while the guard lives.
