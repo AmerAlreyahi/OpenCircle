@@ -12,7 +12,10 @@ R=https://raw.githubusercontent.com/google/fonts/$REV/ofl
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 curl -sfL "$R/notosanskr/NotoSansKR%5Bwght%5D.ttf" -o "$tmp/kr.ttf"
-curl -sfL "$R/notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf" -o "$tmp/bn.ttf"
+# 2.002, not the newer 3.x: its joined letters (blwf as a context rule) come apart in harfrust, the
+# shaper we draw with: 107 of the app's 1,228 Bangla words (a test looks at one)
+curl -sfL "https://raw.githubusercontent.com/notofonts/noto-fonts/ffebf8c1ee449e544955a7e813c54f9b73848eac/unhinted/slim-variable-ttf/NotoSansBengali-VF.ttf" \
+  -o "$tmp/bn-w.ttf"
 python3 - ../../src/shared/app_language/strings.rs "$tmp/kr.txt" <<'PY'
 import sys
 table = open(sys.argv[1], encoding="utf-8").read()
@@ -23,7 +26,6 @@ open(sys.argv[2], "w", encoding="utf-8").write("".join(sorted(want)))
 PY
 ft() { uvx --from fonttools "$@"; }
 ft fonttools varLib.instancer "$tmp/kr.ttf" wght=400:700 -o "$tmp/kr-w.ttf" -q
-ft fonttools varLib.instancer "$tmp/bn.ttf" wdth=100 wght=400:700 -o "$tmp/bn-w.ttf" -q
 ft pyftsubset "$tmp/kr-w.ttf" --text-file="$tmp/kr.txt" --unicodes=U+0020,U+3131-318E \
   --output-file=NotoSansKR.ttf --no-hinting
 ft pyftsubset "$tmp/bn-w.ttf" --unicodes=U+0020,U+0964-0965,U+0980-09FF,U+200C-200D,U+25CC \

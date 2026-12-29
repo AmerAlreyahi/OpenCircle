@@ -675,4 +675,24 @@ mod tests {
         assert_eq!(based("Latin".into(), false), "Latin");
         assert!(off(text(Role::NOTE, sentence).into(), false).is_empty());
     }
+
+    /// L-14: joined Bangla letters stay joined: "pri" is narrower than the same with its hasant
+    /// shown (a no-joiner forces that). Noto Sans Bengali 3.x came apart in our shaper.
+    #[test]
+    fn l14_bangla_letters_join() {
+        super::load();
+        let w = |s: &str| super::width(s, 40.0, super::ui_font());
+        for (joined, apart) in [
+            (
+                "\u{9aa}\u{9cd}\u{9b0}\u{9bf}",
+                "\u{9aa}\u{9cd}\u{200c}\u{9b0}\u{9bf}",
+            ),
+            (
+                "\u{995}\u{9cd}\u{9b0}\u{9bf}",
+                "\u{995}\u{9cd}\u{200c}\u{9b0}\u{9bf}",
+            ),
+        ] {
+            assert!(w(joined) + 4.0 < w(apart), "{} {}", w(joined), w(apart));
+        }
+    }
 }
