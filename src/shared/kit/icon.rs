@@ -137,11 +137,17 @@ pub enum Icon {
     FileText,
     /// lucide "heart" (About: Credits).
     Heart,
+    /// lucide "clock", "table", "copy" (the AI chat: History, a table, Copy).
+    Clock,
+    Table,
+    Copy,
+    /// lucide "pencil" (the AI chat: edit a question).
+    Pencil,
 }
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Icon; 72] = [
+    pub const ALL: [Icon; 76] = [
         Icon::Close,
         Icon::Download,
         Icon::Check,
@@ -214,6 +220,10 @@ impl Icon {
         Icon::Code,
         Icon::FileText,
         Icon::Heart,
+        Icon::Clock,
+        Icon::Table,
+        Icon::Copy,
+        Icon::Pencil,
     ];
 
     /// A directional icon as the layout direction reads it: Back and Forward
@@ -300,6 +310,10 @@ impl Icon {
             Icon::Code => '\u{e097}',
             Icon::FileText => '\u{e0d0}',
             Icon::Heart => '\u{e0f5}',
+            Icon::Clock => '\u{e08b}',
+            Icon::Table => '\u{e180}',
+            Icon::Copy => '\u{e0a2}',
+            Icon::Pencil => '\u{e1f8}',
         }
     }
 }

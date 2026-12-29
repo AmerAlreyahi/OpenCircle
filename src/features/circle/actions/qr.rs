@@ -149,17 +149,7 @@ pub struct Shown {
 pub fn shown(text: &str, max: usize) -> Shown {
     let text = text.trim();
     let bidi = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200E}' | '\u{200F}' | '\u{061C}');
-    let hidden = |c: char| {
-        bidi(c)
-            || c.is_control()
-            || matches!(c, '\u{200B}'..='\u{200D}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{00AD}' | '\u{180E}')
-    };
-    // Whitespace first: '\n' is also a control, but it separates words.
-    let visible: String = text
-        .chars()
-        .filter(|&c| c.is_whitespace() || !hidden(c))
-        .collect();
-    let flat = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    let flat = crate::shared::platform::sys::open::visible(text);
     let mut out = super::entities::shorten(&flat, max);
     if out != text {
         let head = out.strip_suffix('…').unwrap_or(&out).trim_end();

@@ -47,8 +47,8 @@ impl Preset {
     }
 }
 
-/// The first one is what the Explain quick action asks.
-pub const PRESETS: [Preset; 6] = [
+/// The start state's suggestions; the first is what the Explain quick action asks.
+pub const PRESETS: [Preset; 4] = [
     Preset {
         label: S::pre_explain,
         prompt: "Explain what this is and what it means, in simple words.",
@@ -58,22 +58,14 @@ pub const PRESETS: [Preset; 6] = [
         prompt: "Summarize this in a few short points.",
     },
     Preset {
-        label: S::pre_scam,
-        prompt: "Could this be a scam or phishing? Point out any warning signs, \
-                 and tell me what to do.",
-    },
-    Preset {
-        label: S::pre_fact,
-        prompt: "Fact-check this. Which claims hold up, which do not, \
-                 and how can I verify them?",
-    },
-    Preset {
-        label: S::pre_solve,
-        prompt: "Solve this step by step, then give the final answer.",
-    },
-    Preset {
         label: S::act_translate,
         prompt: "Translate all the text here into the language with the code \"{lang}\".",
+    },
+    Preset {
+        label: S::pre_table,
+        prompt: "Read the table in this picture and give it as one Markdown table, keeping its \
+                 rows, columns and values exactly. Reply with the table only. If there is no \
+                 table, say so.",
     },
 ];
 
@@ -229,6 +221,33 @@ fn steps(cfg: &AiConfig) -> String {
     say(S::ai_steps, &[&path, &toml, &keyring])
 }
 
+/// A picture the user added to a question: as it is sent, and its thumbnail.
+/// Held in memory only (History is text only).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub bytes: std::sync::Arc<[u8]>,
+    pub thumb: iced::widget::image::Handle,
+}
+
+impl Picture {
+    /// `crop` fitted for a provider taking `edge` px, as the screen's own crop is.
+    pub fn new(crop: &Crop, edge: u32) -> Result<Picture, String> {
+        let bytes = ai_picture(crop, edge)?.into();
+        let thumb = thumbnail(crop).ok_or("the picture has the wrong size")?;
+        Ok(Picture { bytes, thumb })
+    }
+}
+
+/// `crop` as the chat's 64x46 thumbnail (at 2x, its corners round).
+pub fn thumbnail(crop: &Crop) -> Option<iced::widget::image::Handle> {
+    let small = crate::shared::picture::cover_thumbnail(crop, (128, 92), 18.0)?;
+    Some(iced::widget::image::Handle::from_rgba(
+        small.width,
+        small.height,
+        small.rgba,
+    ))
+}
+
 /// One question and its answer so far.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Turn {
@@ -239,11 +258,15 @@ pub struct Turn {
     /// The picture first sent with this question (a pinned chat asks about
     /// several captures, each going once, with the question it came with).
     pub image: Option<std::sync::Arc<[u8]>>,
+    /// The pictures the user added to this question.
+    pub pictures: Vec<Picture>,
     /// How long the model thought before answering, if it sent its reasoning.
     pub thought: Option<Duration>,
     /// The crop's size (physical px) when one went; `None` for a chat opened
     /// from History (its screenshots were not kept).
     pub shot: Option<(u32, u32)>,
+    /// That picture, small, as the chat shows it over the question.
+    pub thumb: Option<iced::widget::image::Handle>,
     /// The web pages the answer searched (web search on); not kept in History.
     pub sources: Vec<ask_ai::web::Hit>,
     /// Web search was on but no engine answered.
@@ -260,6 +283,16 @@ pub enum Status {
     Failed(ask_ai::AiError),
     /// Stopped by the user; the partial answer stays.
     Cancelled,
+}
+
+impl Turn {
+    /// The pictures that went with this question: the screen's first.
+    fn sent(&self) -> Vec<Vec<u8>> {
+        let screen = self.image.iter().map(|i| i.to_vec());
+        screen
+            .chain(self.pictures.iter().map(|p| p.bytes.to_vec()))
+            .collect()
+    }
 }
 
 /// How many earlier messages (questions and answers) go with a question in
@@ -313,6 +346,16 @@ impl Chat {
     /// with this question unless an earlier answered one already took it. `None` while
     /// an answer streams, or for a blank question.
     pub fn ask(&mut self, question: &str, png: &[u8]) -> Option<Vec<ask_ai::Message>> {
+        self.ask_with(question, png, &[])
+    }
+
+    /// `ask`, with the `pictures` the user added to this question.
+    pub fn ask_with(
+        &mut self,
+        question: &str,
+        png: &[u8],
+        pictures: &[Picture],
+    ) -> Option<Vec<ask_ai::Message>> {
         let question = question.trim();
         if question.is_empty() || self.status == Status::Streaming {
             return None;
@@ -327,21 +370,27 @@ impl Chat {
         }
         for turn in &answered[skip..] {
             let mut asked = ask_ai::Message::user(&turn.question);
-            asked.image_png = turn.image.as_deref().map(<[u8]>::to_vec);
+            asked.images = turn.sent();
             messages.push(asked);
             messages.push(ask_ai::Message::new(Role::Assistant, &turn.answer));
         }
         let new = self.takes(png);
         let mut asked = ask_ai::Message::user(question);
-        asked.image_png = new.then(|| png.to_vec()); // none: a plain question, or sent already
+        // (the screen: none for a plain question, or sent already)
+        asked.images = new.then(|| png.to_vec()).into_iter().collect();
+        asked
+            .images
+            .extend(pictures.iter().map(|p| p.bytes.to_vec()));
         messages.push(asked);
         self.turns.push(Turn {
             question: question.into(),
             answer: String::new(),
             screen: new, // only the message that carries the picture gets its chip
             image: new.then(|| png.into()),
+            pictures: pictures.to_vec(),
             thought: None,
             shot: None,
+            thumb: None,
             sources: Vec::new(),
             web_down: false,
         });
@@ -386,7 +435,7 @@ impl Chat {
                 .map(|t| chats::Turn {
                     question: t.question.clone(),
                     answer: t.answer.clone(),
-                    screen: t.screen,
+                    screen: t.screen || !t.pictures.is_empty(),
                 })
                 .collect(),
             summary: self.summary.clone(),
@@ -403,8 +452,10 @@ impl Chat {
                     answer: t.answer,
                     screen: t.screen,
                     image: None,
+                    pictures: Vec::new(),
                     thought: None,
                     shot: None,
+                    thumb: None,
                     sources: Vec::new(),
                     web_down: false,
                 })
@@ -646,21 +697,14 @@ pub(crate) mod tests {
     use std::net::TcpListener;
 
     #[test]
-    fn presets_are_the_six_suggestions_in_order() {
+    fn presets_are_the_suggestions_in_order() {
         let labels: Vec<_> = PRESETS
             .iter()
             .map(|p| crate::shared::app_language::tr(p.label))
             .collect();
         assert_eq!(
             labels,
-            [
-                "Explain",
-                "Summarize",
-                "Is this a scam?",
-                "Fact-check",
-                "Solve step by step",
-                "Translate"
-            ]
+            ["Explain", "Summarise", "Translate", "Table to Excel"]
         );
         for (i, p) in PRESETS.iter().enumerate() {
             assert!(
@@ -672,11 +716,11 @@ pub(crate) mod tests {
             assert!(PRESETS[i + 1..].iter().all(|q| q.label != p.label));
         }
         // Only Translate names a language, and it gets the configured one.
-        assert!(PRESETS[5].text("pt-BR").contains("\"pt-BR\""));
+        assert!(PRESETS[2].text("pt-BR").contains("\"pt-BR\""));
         assert_eq!(PRESETS[0].text("ar"), PRESETS[0].prompt);
         // The browser provider puts the same text in front of the selection's text.
-        let q = ask_ai::browser::question(&PRESETS[2].text("ar"), Some("You won! Pay now"));
-        assert!(q.starts_with("Could this be a scam") && q.ends_with("Pay now"));
+        let q = ask_ai::browser::question(&PRESETS[1].text("ar"), Some("You won! Pay now"));
+        assert!(q.starts_with("Summarize this") && q.ends_with("Pay now"));
     }
 
     #[test]
@@ -689,7 +733,7 @@ pub(crate) mod tests {
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[0].role, Role::System);
         assert_eq!(sent[1].text, "What is this?");
-        assert_eq!(sent[1].image_png.as_deref(), Some(&b"png"[..]));
+        assert_eq!(sent[1].images, [b"png".to_vec()]);
         assert!(chat.ask("again", b"png").is_none(), "one answer at a time");
         chat.delta("A tram");
         chat.delta(" in Lisbon.");
@@ -710,7 +754,7 @@ pub(crate) mod tests {
                 (Role::User, "Where does it go?"),
             ]
         );
-        assert!(sent[3].image_png.is_none());
+        assert!(sent[3].images.is_empty());
     }
 
     #[test]
@@ -724,7 +768,7 @@ pub(crate) mod tests {
         let sent = chat.ask("Summarize", b"png").unwrap();
         assert_eq!(sent.len(), 2);
         assert_eq!(sent[1].text, "Summarize");
-        assert!(sent[1].image_png.is_some());
+        assert!(!sent[1].images.is_empty());
         chat.delta("partial");
         chat.cancel();
         assert_eq!(chat.status, Status::Cancelled);
@@ -767,7 +811,7 @@ pub(crate) mod tests {
         let mut chat = Chat::default();
         // Include screen off: no image anywhere in the request.
         let sent = chat.ask("Hi", &[]).unwrap();
-        assert!(sent.iter().all(|m| m.image_png.is_none()));
+        assert!(sent.iter().all(|m| m.images.is_empty()));
         assert!(!chat.turns[0].screen);
         chat.delta(""); // thinking
         std::thread::sleep(Duration::from_millis(5));
@@ -778,14 +822,14 @@ pub(crate) mod tests {
         assert!(chat.turns[0].thought.unwrap() >= Duration::from_millis(5));
         // On again: the picture goes with this request.
         let sent = chat.ask("And now?", b"png").unwrap();
-        assert_eq!(sent.iter().filter(|m| m.image_png.is_some()).count(), 1);
+        assert_eq!(sent.iter().filter(|m| !m.images.is_empty()).count(), 1);
         assert!(chat.turns[1].screen && chat.turns[1].thought.is_none());
         chat.delta("A crop");
         chat.finish(Ok(()));
         // A follow-up on the same crop: the picture went already, so no chip
         // (and History saves no "had an image" for it).
         let sent = chat.ask("And then?", b"png").unwrap();
-        assert!(sent.last().unwrap().image_png.is_none());
+        assert!(sent.last().unwrap().images.is_empty());
         assert!(!chat.turns[2].screen);
     }
 
@@ -825,7 +869,7 @@ pub(crate) mod tests {
         assert!(summaries[0].text.contains("Q 0 to Q 4"));
         // the picture once: with a turn still in the window (it went again
         // when the first turn holding it left the window)
-        assert_eq!(talk.iter().filter(|m| m.image_png.is_some()).count(), 1);
+        assert_eq!(talk.iter().filter(|m| !m.images.is_empty()).count(), 1);
         // short chats: everything, no summary
         let mut short = long_chat(3);
         let sent = short.ask("Next?", b"png").unwrap();
@@ -848,7 +892,7 @@ pub(crate) mod tests {
         let (at, request) = chat.summary_request().unwrap();
         assert_eq!(at, 22);
         // text only: the older turns, never a picture
-        assert!(request.iter().all(|m| m.image_png.is_none()));
+        assert!(request.iter().all(|m| m.images.is_empty()));
         assert!(request[1].text.contains("User: Q 0") && !request[1].text.contains("Q 1\n"));
         chat.summary = Some(chats::Summary {
             text: "s".into(),

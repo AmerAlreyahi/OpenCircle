@@ -580,6 +580,13 @@ impl App {
             Message::ToastDone => Task::none(),
             Message::AiChat(id, msg) => self.on_ai_chat(id, msg),
             Message::ChatMoved(id, at) => self.chat_moved(id, at),
+            Message::ChatFile(window, msg) => {
+                let over = self.chat_win.as_ref().is_some_and(|w| w.id == window);
+                match self.chat_shown().map(|(id, _)| id).filter(|_| over) {
+                    Some(id) => self.on_ai_chat(id, msg),
+                    None => Task::none(),
+                }
+            }
             Message::ChatSettle(moves) => self.chat_settle(moves),
             Message::ChatHandedOver => self.close(),
             Message::ChatDocked(moves, k) => self.chat_docked(moves, k, &monitor::places()),
@@ -1161,6 +1168,7 @@ pub(crate) fn works_closed(message: &Message) -> bool {
             | Message::EscapeTaken
             | Message::AiChat(..)
             | Message::ChatMoved(..)
+            | Message::ChatFile(..)
             | Message::ChatSettle(_)
             | Message::ChatHandedOver
             | Message::ChatDocked(..)

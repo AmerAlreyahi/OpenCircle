@@ -103,6 +103,18 @@ fn write_into(folder: &Path, crop: &Crop, format: Format) -> Result<String, Stri
     Ok(fmt(S::pill_saved, &[&short_path(folder)]))
 }
 
+/// `bytes` as a new `OpenCircle-<date>_<time>.<ext>` in the save folder; where it went.
+pub fn file(ext: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let config = crate::shared::config::current();
+    let folder = start_folder(&config.general.save_folder).ok_or_else(|| NOT_SAVED.to_string())?;
+    let path = write_new(&folder, &timestamp(), ext, bytes).map_err(|e| {
+        crate::log!("save failed: {e}");
+        NOT_SAVED.to_string()
+    })?;
+    crate::shared::notices::saved(path.clone());
+    Ok(path)
+}
+
 /// Nothing for the first try, `-2`, `-3`, ... after: the one collision rule of every saved file
 /// (pictures and recordings).
 pub fn suffix(n: u32) -> String {
@@ -149,14 +161,12 @@ fn write_new_with(
         {
             // the name is ours now (empty for an instant); the finished picture takes its place
             Ok(_) => {
-                return match std::fs::rename(&tmp, &path) {
-                    Ok(()) => Ok(path),
-                    Err(e) => {
+                return std::fs::rename(&tmp, &path)
+                    .inspect_err(|_| {
                         let _ = std::fs::remove_file(&path);
                         let _ = std::fs::remove_file(&tmp);
-                        Err(e)
-                    }
-                };
+                    })
+                    .map(|()| path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => {

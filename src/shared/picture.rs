@@ -418,6 +418,66 @@ pub fn encode_png_with(
 }
 
 /// Timings on real-size input (release): `cargo test --release p4_perf -- --ignored --nocapture`.
+/// The middle of `crop` in `size`'s shape, scaled to it, its corners rounded off
+/// by `radius` px (for thumbnails: the renderer draws a picture square).
+pub fn cover_thumbnail(crop: &Crop, size: (u32, u32), radius: f32) -> Option<Crop> {
+    let (w, h) = (u64::from(crop.width), u64::from(crop.height));
+    let across = (h * u64::from(size.0) / u64::from(size.1)).clamp(1, w.max(1));
+    let down = (w * u64::from(size.1) / u64::from(size.0)).clamp(1, h.max(1));
+    let (left, top) = ((w - across.min(w)) / 2, (h - down.min(h)) / 2);
+    let mut middle = Vec::with_capacity((across * down * 4) as usize);
+    for y in top..top + down {
+        let at = ((y * w + left) * 4) as usize;
+        middle.extend_from_slice(crop.rgba.get(at..at + (across * 4) as usize)?);
+    }
+    let picture = image::RgbaImage::from_raw(across as u32, down as u32, middle)?;
+    let mut rgba = image::imageops::thumbnail(&picture, size.0, size.1).into_raw();
+    for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % size.0, i as u32 / size.0);
+        let dx = (radius - (x.min(size.0 - 1 - x) as f32 + 0.5)).max(0.0);
+        let dy = (radius - (y.min(size.1 - 1 - y) as f32 + 0.5)).max(0.0);
+        let inside = (radius + 0.5 - dx.hypot(dy)).clamp(0.0, 1.0);
+        px[3] = (f32::from(px[3]) * inside) as u8;
+    }
+    Some(Crop {
+        width: size.0,
+        height: size.1,
+        rgba,
+    })
+}
+
+/// The image crate's own default `max_alloc` (512 MiB): a picture whose RGBA is bigger than this
+/// fails to decode anyway, so it is refused up front from its header, cheaply.
+const MAX_PICTURE_BYTES: u64 = 512 << 20;
+
+/// Blocking: a picture file, any format the image crate reads here.
+pub fn read_file(path: &std::path::Path) -> Result<Crop, String> {
+    let open = || {
+        image::ImageReader::open(path)
+            .and_then(|r| r.with_guessed_format())
+            .map_err(|e| e.to_string())
+    };
+    // A header can claim any size: a 600-byte JPEG saying 12000 x 12000 decodes to ~1 GB.
+    // ponytail: no cap on how many pictures open at once; add one if several big files hurt.
+    if let Ok((w, h)) = open()?.into_dimensions()
+        && u64::from(w) * u64::from(h) * 4 > MAX_PICTURE_BYTES
+    {
+        // the decoder's own refusal, shown like any other unreadable picture
+        return Err(
+            image::ImageError::Limits(image::error::LimitError::from_kind(
+                image::error::LimitErrorKind::DimensionError,
+            ))
+            .to_string(),
+        );
+    }
+    let picture = open()?.decode().map_err(|e| e.to_string())?.into_rgba8();
+    Ok(Crop {
+        width: picture.width(),
+        height: picture.height(),
+        rgba: picture.into_raw(),
+    })
+}
+
 #[cfg(test)]
 mod p4_perf {
     use super::*;

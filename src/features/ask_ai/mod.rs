@@ -18,6 +18,7 @@ pub mod models;
 pub mod openai;
 pub mod providers;
 pub(crate) mod screens;
+pub(crate) mod sheet;
 pub mod sign_in;
 mod sign_in_page;
 pub(crate) mod web;
@@ -56,8 +57,8 @@ pub enum Role {
 pub struct Message {
     pub role: Role,
     pub text: String,
-    /// A PNG, sent inline (base64). Only the caller decides to attach one.
-    pub image_png: Option<Vec<u8>>,
+    /// Pictures (PNG or JPEG), sent inline (base64). Only the caller decides to attach them.
+    pub images: Vec<Vec<u8>>,
     /// An assistant turn that called tools, exactly as the provider sent it
     /// (`Reply::native`): sent back unchanged (Anthropic's thinking blocks must be).
     pub native: Option<Value>,
@@ -70,7 +71,7 @@ impl Message {
         Message {
             role,
             text: text.into(),
-            image_png: None,
+            images: Vec::new(),
             native: None,
             results: Vec::new(),
         }
@@ -82,21 +83,20 @@ impl Message {
 
     #[cfg(test)]
     pub fn with_image(mut self, png: Vec<u8>) -> Self {
-        self.image_png = Some(png);
+        self.images.push(png);
         self
     }
 }
 
 impl fmt::Debug for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let image = self
-            .image_png
-            .as_ref()
-            .map(|i| format!("<{} bytes>", i.len()));
+        let images: Vec<String> = (self.images.iter())
+            .map(|i| format!("<{} bytes>", i.len()))
+            .collect();
         f.debug_struct("Message")
             .field("role", &self.role)
             .field("text", &self.text)
-            .field("image_png", &image)
+            .field("images", &images)
             .field("native", &self.native.is_some())
             .field("results", &self.results.len())
             .finish()
@@ -853,7 +853,7 @@ pub(crate) fn join_url(base: &str, path: &str) -> String {
     format!("{}{path}", base.trim_end_matches('/'))
 }
 
-/// The media type of the picture a message carries (`image_png` holds a PNG or a JPEG: the
+/// The media type of the picture a message carries (`images` hold PNGs or JPEGs: the
 /// chat's picture is scaled and sent as a JPEG, `ask::ai_picture`).
 pub(crate) fn image_mime(bytes: &[u8]) -> &'static str {
     match bytes.starts_with(&[0xFF, 0xD8]) {

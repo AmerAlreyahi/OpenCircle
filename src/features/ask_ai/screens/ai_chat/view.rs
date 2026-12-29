@@ -8,10 +8,10 @@ use crate::shared::app_language::{S, fmt, tr};
 use crate::t;
 
 use iced::widget::tooltip::Position;
-use iced::widget::{column, container, markdown as md, stack};
+use iced::widget::{column, container, markdown as md, mouse_area, stack};
 use iced::{Center, Element, Fill, Rectangle, Size};
 
-use super::{AiChat, LOG, Msg, PICKS, State, Tab, classifier, picked};
+use super::{AiChat, LOG, Msg, PICKS, State, classifier, picked};
 use crate::app::keys;
 use crate::features::ask_ai::ask::{Chat, PRESETS, Setup, Status, Turn};
 use crate::features::ask_ai::providers::{self, Preset};
@@ -19,19 +19,20 @@ use crate::features::ask_ai::screens::model_list;
 use crate::features::ask_ai::{AiError, Fix};
 use crate::shared::config::{self, StaysOpen};
 use crate::shared::kit::bubble::bubble;
-use crate::shared::kit::button::{self, Kind, button, cta_label, label};
+use crate::shared::kit::button::{Kind, button, cta_label, label};
+use crate::shared::kit::chat as kit_chat;
 use crate::shared::kit::chip::Tone;
 use crate::shared::kit::dir;
 use crate::shared::kit::dropdown::dropdown;
 use crate::shared::kit::error_card::{ErrorCard, Words, error_card};
 use crate::shared::kit::icon::Icon;
-use crate::shared::kit::icon_button::{self, pill_icon, quiet_close};
+use crate::shared::kit::icon_button::{State as IconState, pill_icon};
 use crate::shared::kit::markdown;
 use crate::shared::kit::markdown::Act;
 use crate::shared::kit::motion;
 use crate::shared::kit::panel_frame::{self as frame, Event, Header};
 use crate::shared::kit::scroll::scroll;
-use crate::shared::kit::segmented::{self, segmented};
+use crate::shared::kit::segmented::segmented;
 use crate::shared::kit::spinner;
 use crate::shared::kit::text::{self, error, sub};
 use crate::shared::kit::text_area::text_area;
@@ -54,8 +55,11 @@ const STACK: f32 = 10.0;
 const ACTIONS_GAP: f32 = 16.0;
 /// Between chips (`gap-2`).
 const CHIPS_GAP: f32 = 8.0;
-/// Between the header's New, pin and x (design `.chh` gap 10).
-const HEAD_GAP: f32 = 10.0;
+/// Between the header's buttons.
+const HEAD_GAP: f32 = 8.0;
+/// The start state's picture at its tallest, and the card's height without it.
+const START_PICTURE: f32 = 280.0;
+const START_REST: f32 = 450.0;
 
 /// The result card for `header` at `at` on a `screen`: the kit's frame, with
 /// no close button (Esc, or a click outside it). `hover`: the pointer is on
@@ -73,16 +77,11 @@ pub fn card<'a, M: Clone + 'a>(
     frame::chat_frame(header, None, body, footer, at, screen, hover, on)
 }
 
-/// A small quiet text button (a message's Copy, Edit, Regenerate).
-fn quiet<'a>(name: &'a str, msg: Msg) -> Element<'a, Msg> {
-    button(label(name), Kind::Quiet, Some(msg))
-}
-
-/// The pages an answer used, as one quiet line ("Sources: a.org · b.com
-/// +2"): each domain opens its page; "+N" shows the rest (W59).
+/// The pages an answer used, as numbered chips: each opens its page; "+N"
+/// shows the rest (W59).
 fn sources<'a>(
     turn: usize,
-    hits: &[crate::features::ask_ai::web::Hit],
+    hits: &'a [crate::features::ask_ai::web::Hit],
     all: bool,
 ) -> Element<'a, Msg> {
     use crate::features::ask_ai::web::SHOWN;
@@ -91,15 +90,17 @@ fn sources<'a>(
     } else {
         hits.len().min(SHOWN)
     };
-    let mut line: Vec<Element<'a, Msg>> = vec![note(t!(chat_sources)).into()];
+    let mut line: Vec<Element<'a, Msg>> = Vec::new();
     for (n, h) in hits[..shown].iter().enumerate() {
-        if n > 0 {
-            line.push(note("\u{b7}").into());
-        }
         let host = crate::shared::platform::sys::open::web_host(&h.url).unwrap_or_default();
-        let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+        let title = crate::shared::platform::sys::open::visible(&h.title);
+        let title = match title.is_empty() {
+            true => host.strip_prefix("www.").unwrap_or(&host),
+            false => &title,
+        }
+        .to_string();
         let open = Msg::Answer(Act::Link(h.url.clone()));
-        line.push(button(label(host), Kind::Quiet, Some(open)));
+        line.push(kit_chat::source(n + 1, &title, host, open));
     }
     if shown < hits.len() {
         let more = format!("+{}", hits.len() - shown);
@@ -109,8 +110,8 @@ fn sources<'a>(
             Some(Msg::AllSources(turn)),
         ));
     }
-    (iced::widget::row(dir::order(line)))
-        .spacing(len(CHIPS_GAP))
+    iced::widget::row(dir::order(line))
+        .spacing(len(6.0))
         .align_y(Center)
         .wrap()
         .into()
@@ -151,92 +152,82 @@ impl AiChat {
     }
 
     fn card(&self, at: Rectangle, screen: Size, hover: bool) -> Element<'_, Msg> {
-        let (glyph, title, (body, footer)) = match &self.state {
-            State::Ask {
-                setup,
-                chat,
-                answers,
-                include,
-                ..
-            } => (
-                crate::features::ask_ai::ask::ACTION.icon,
-                CHAT_TITLE,
-                self.ask_view(setup.as_ref(), chat, answers, *include, at.width),
-            ),
+        let State::Ask {
+            setup,
+            chat,
+            answers,
+            include,
+            ..
+        } = &self.state;
+        let (body, footer) = match self.history {
+            true => self.history_view(),
+            false => self.ask_view(setup.as_ref(), chat, answers, *include, at),
         };
-        let chip = match &self.state {
-            State::Ask {
-                setup: Some(Ok(setup)),
-                ..
-            } if setup.browser() => Some("Google AI Mode"),
-            State::Ask {
-                setup: Some(Ok(setup)),
-                ..
-            } => Some(setup.cfg.model.as_str()),
-            _ => None,
+        // files held over the chat: the drop zone takes the log's place
+        let body = match self.held_files.is_empty() {
+            true => body,
+            false => self.drop_view(),
         };
-        let chatting = matches!(self.state, State::Ask { .. });
         let header = Header {
-            glyph,
-            title,
-            chip,
-            logo: chatting.then(|| crate::shared::kit::logo::logo(16)),
-            menu: chatting,
+            glyph: crate::features::ask_ai::ask::ACTION.icon,
+            title: CHAT_TITLE,
+            chip: None,
+            logo: Some(crate::shared::kit::logo::logo(16)),
+            menu: true,
             held: self.held,
             edge: self.edge,
         };
-        if chatting {
-            // the header's end: a new chat, the pin (pins / unpins) and the x (C2)
-            let new = button::pill(label(t!(chat_new)), Some(Msg::NewChat));
-            let new = hint(new, t!(chat_new_tip), Why::Icon, Position::Bottom);
-            let state = icon_button::State {
-                active: self.pinned,
+        // the header's end: a new chat, History, the pin (pins / unpins) and the x
+        let end = |glyph: Icon, active, msg, tip| {
+            let state = IconState {
+                active,
                 ..Default::default()
             };
-            // pinned: "pin-off" on the filled (active) button, so it reads at a glance
-            let (glyph, tip) = match self.pinned {
-                true => (Icon::Unpin, t!(chat_unpin)),
-                false => (Icon::Pin, t!(chat_pin)),
-            };
-            let pin = pill_icon(glyph.glyph(), state, Some(Msg::Pin));
-            let pin = hint(pin, tip, Why::Icon, Position::Bottom);
-            let x = quiet_close(false, Some(Msg::Close));
-            let x = hint(x, t!(chat_close), Why::Icon, Position::Bottom);
-            let ends = dir::row([new, pin, x])
-                .spacing(len(HEAD_GAP))
-                .align_y(Center);
-            let card = frame::chat_frame(
-                header,
-                Some(ends.into()),
-                body,
-                footer,
-                at,
-                screen,
-                hover,
-                Msg::Card,
-            );
-            return match self.drawer {
-                Some(tab) => {
-                    let inside = self.drawer_view(tab, frame::drawer_room(at));
-                    stack![card, frame::drawer(inside, at)]
-                        .width(Fill)
-                        .height(Fill)
-                        .into()
-                }
-                None => card,
-            };
+            let button = pill_icon(glyph.glyph(), state, Some(msg));
+            hint(button, tip, Why::Icon, Position::Bottom)
+        };
+        // pinned: "pin-off" on the filled (active) button, so it reads at a glance
+        let (pin, pin_tip) = match self.pinned {
+            true => (Icon::Unpin, t!(chat_unpin)),
+            false => (Icon::Pin, t!(chat_pin)),
+        };
+        let ends = dir::row([
+            end(Icon::Plus, false, Msg::NewChat, t!(chat_new_tip)),
+            end(Icon::Clock, self.history, Msg::History, t!(nav_history)),
+            end(pin, self.pinned, Msg::Pin, pin_tip),
+            end(Icon::Close, false, Msg::Close, t!(chat_close)),
+        ])
+        .spacing(len(HEAD_GAP))
+        .align_y(Center);
+        let card = frame::chat_frame(
+            header,
+            Some(ends.into()),
+            body,
+            footer,
+            at,
+            screen,
+            hover,
+            Msg::Card,
+        );
+        match self.drawer {
+            true => {
+                let inside = self.drawer_view();
+                stack![card, frame::drawer(inside, at)]
+                    .width(Fill)
+                    .height(Fill)
+                    .into()
+            }
+            false => card,
         }
-        card(header, body, footer, at, screen, hover, Msg::Card)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn ask_view<'a>(
         &'a self,
         setup: Option<&'a Result<Arc<Setup>, String>>,
         chat: &'a Chat,
         answers: &'a [(String, md::Content)],
         include: bool,
-        width: f32,
+        at: Rectangle,
     ) -> Part<'a> {
         let Some(Ok(ready)) = setup else {
             let line: Element<'a, Msg> = match setup {
@@ -246,7 +237,7 @@ impl AiChat {
             return (line, None);
         };
 
-        let browser = matches!(setup, Some(Ok(s)) if s.browser());
+        let browser = ready.browser();
         let streaming = chat.status == Status::Streaming;
         let mut log = column![].spacing(len(TURN_GAP)).width(Fill);
         for (i, turn) in chat.turns.iter().enumerate() {
@@ -262,8 +253,14 @@ impl AiChat {
             }
             let busy = last && streaming;
             if let (false, Some((_, parsed))) = (turn.answer.is_empty(), answers.get(i)) {
-                answer =
-                    answer.push(markdown::markdown(parsed.items(), t!(c_copy)).map(Msg::Answer));
+                let tables = markdown::Tables {
+                    items: parsed.items(),
+                    cells: self.tables.get(i).map_or(&[][..], Vec::as_slice),
+                    open: t!(chat_open_excel),
+                    copy: t!(chat_copy_table),
+                    ready: !busy,
+                };
+                answer = answer.push(markdown::answer(t!(c_copy), tables).map(Msg::Answer));
             } else if busy {
                 answer = answer.push(match browser {
                     true => note(t!(chat_opening)).into(),
@@ -307,12 +304,7 @@ impl AiChat {
                 answer = answer.push(card.spacing(len(STACK)));
             }
             if !turn.answer.is_empty() && !busy && !browser {
-                let mut tools =
-                    dir::row([quiet(t!(c_copy), Msg::CopyTurn(i, true))]).spacing(len(ACTIONS_GAP));
-                if last {
-                    tools = tools.push(quiet(t!(chat_regenerate), Msg::Regenerate));
-                }
-                answer = answer.push(tools);
+                answer = answer.push(tools(i, last));
             }
             // nothing answered (a failed turn): no empty block, so no second gap
             if turn.thought.is_some() || !turn.answer.is_empty() || busy {
@@ -326,7 +318,7 @@ impl AiChat {
         }
         match &chat.status {
             Status::Failed(e) => {
-                let width = width - 2.0 * frame::PADDING;
+                let width = at.width - 2.0 * frame::CHAT_SIDE;
                 let provider = provider_name(&ready.cfg);
                 log = log.push(ai_error(
                     e,
@@ -340,46 +332,21 @@ impl AiChat {
             Status::Cancelled => log = log.push(note(t!(chat_stopped))),
             _ => {}
         }
-        if chat.turns.is_empty() {
-            let prompts = PRESETS
-                .iter()
-                .enumerate()
-                .map(|(i, p)| chip::action(tr(p.label).to_string(), Msg::Preset(i)));
-            log = log.push(
-                column![
-                    note(t!(chat_intro)),
-                    iced::widget::row(prompts).spacing(len(CHIPS_GAP)).wrap()
-                ]
-                .spacing(len(STACK)),
-            );
-        }
-        // Web search: asked on a new chat until answered (off until then).
-        if !browser && chat.turns.is_empty() && config::current().ai.web_search.is_none() {
-            let choices = [
-                chip::action(t!(chat_web_on).to_string(), Msg::WebSearch(true)),
-                chip::action(t!(chat_web_no).to_string(), Msg::WebSearch(false)),
-            ];
-            log = log.push(
-                column![
-                    note(t!(chat_web_ask)),
-                    iced::widget::row(choices).spacing(len(CHIPS_GAP))
-                ]
-                .spacing(len(STACK)),
-            );
-        }
         log = match &self.note {
             Some(Ok(done)) => log.push(note(tr(done.0))),
             Some(Err(e)) => log.push(error(Role::NOTE, tr(e.0))),
             None => log,
         };
-        let placeholder = placeholder(chat);
-        let input: Element<'a, Msg> = match browser {
-            true => self.follow_up(placeholder, streaming, None, None),
-            false => {
-                let attached = include && chat.takes(&ready.png);
-                self.composer(placeholder, include, attached, streaming)
-            }
-        };
+        let input = self.composer(chat, include, ready, at);
+        // a new chat: the crop and what to do with it, down by the composer
+        if chat.turns.is_empty() {
+            let start = column![self.start(include, at), log].spacing(len(TURN_GAP));
+            let body = crate::shared::kit::scroll::quiet(start)
+                .id(LOG)
+                .anchor_bottom();
+            let body = container(body).height(Fill).align_bottom(Fill);
+            return (body.into(), Some(input));
+        }
         // one selection over every answer (W52)
         let log = crate::shared::kit::scroll::quiet(markdown::selection(log))
             .id(LOG)
@@ -399,61 +366,138 @@ impl AiChat {
         (body.width(Fill).height(Fill).into(), Some(input))
     }
 
-    /// The user's turn `i`: the selection's chip when it went along, the
-    /// bubble, and Copy / Edit (`editable`: not while an answer streams).
-    fn question<'a>(&'a self, i: usize, turn: &'a Turn, editable: bool) -> Element<'a, Msg> {
-        let mut side = column![]
-            .spacing(len(STACK))
-            .align_x(dir::end())
-            .width(Fill);
-        if turn.screen {
-            side = side.push(chip::status(
-                match turn.shot {
-                    Some((w, h)) => fmt(S::chat_region, &[&format!("{w}×{h} px")]),
-                    None => t!(chat_no_shot).to_string(),
-                },
-                Tone::Busy,
-            ));
-        }
-        side = side.push(bubble(&turn.question));
-        let mut tools =
-            dir::row([quiet(t!(c_copy), Msg::CopyTurn(i, false))]).spacing(len(ACTIONS_GAP));
-        if editable {
-            tools = tools.push(quiet(t!(c_edit), Msg::EditTurn(i)));
-        }
-        side.push(tools).into()
+    /// "Drop to add N pictures", over two of them.
+    fn drop_view(&self) -> Element<'_, Msg> {
+        let thumbs = self.held_files.iter().filter_map(|(_, t)| t.clone());
+        let thumbs = dir::row(thumbs.map(|t| kit_chat::picture(t, None))).spacing(len(6.0));
+        let title = match self.held_files.len() {
+            1 => t!(chat_drop_one).to_string(),
+            n => fmt(S::chat_drop_many, &[&n]),
+        };
+        let line = |s| sub(Role::NOTE, s).center().width(Fill);
+        let words = column![
+            thumbs,
+            text::text(Role::PAGE_HEAD, title).center().width(Fill),
+            column![line(t!(chat_drop_paste)), line(t!(chat_drop_send))],
+        ]
+        .spacing(len(14.0))
+        .align_x(Center);
+        kit_chat::drop_zone(words)
     }
 
-    /// The chat's composer (the design's, solid): the attached screen's chip
-    /// while a picture goes with the next message (`attached`), the field
-    /// (more lines with Shift / Ctrl+Enter), then Include screen and Send
-    /// (Stop while answering). Web search's Auto / On / Off joins it with AI online.
+    /// A new chat: the crop (while it goes along), what about it, and the suggestions.
+    fn start(&self, include: bool, at: Rectangle) -> Element<'_, Msg> {
+        let mut top = column![].spacing(len(12.0)).width(Fill);
+        // the picture takes what the rest leaves (the composer, the words, the cards)
+        let room = (at.height - START_REST).min(START_PICTURE);
+        if let Some((big, _)) = self.shot.as_ref().filter(|_| include && room >= 60.0) {
+            // no taller than the crop at the card's width: no empty bands round it
+            let wide = (at.width - 2.0 * frame::CHAT_SIDE).max(0.0);
+            let tall = wide * self.crop.height as f32 / self.crop.width.max(1) as f32;
+            let picture = iced::widget::image(big.clone())
+                .width(Fill)
+                .height(room.min(tall))
+                .content_fit(iced::ContentFit::Contain)
+                .border_radius(14);
+            top = top.push(picture);
+        }
+        let words = column![
+            text::text(Role::PAGE_HEAD, t!(chat_start_title)),
+            sub(Role::NOTE, t!(chat_start_sub)),
+        ]
+        .width(Fill)
+        .align_x(dir::start());
+        let target = config::current().translate.target.clone();
+        let target = crate::shared::app_language::name_in_sentence(&target);
+        let lines = [
+            (Icon::Info, t!(chat_ex_desc).to_string()),
+            (Icon::List, t!(chat_sum_desc).to_string()),
+            (Icon::Translate, fmt(S::chat_tr_desc, &[&target])),
+            (Icon::Table, t!(chat_table_desc).to_string()),
+        ];
+        // (the browser hand-off can't bring a table back: no card for it)
+        let browser = matches!(&self.state, State::Ask { setup: Some(Ok(s)), .. } if s.browser());
+        let cards = PRESETS
+            .iter()
+            .zip(lines)
+            .enumerate()
+            .filter(|(_, (p, _))| !(browser && p.label == S::pre_table));
+        let cards: Vec<Element<'_, Msg>> = cards
+            .map(|(i, (p, (glyph, line)))| {
+                kit_chat::suggestion(glyph, tr(p.label), line, Msg::Preset(i))
+            })
+            .collect();
+        column![top.push(words), two_by_two(cards)]
+            .spacing(len(TURN_GAP))
+            .width(Fill)
+            .into()
+    }
+
+    /// The user's turn `i`: the pictures that went with it, the bubble, and
+    /// Copy / Edit beside it while the cursor is on it (`editable`: not while
+    /// an answer streams).
+    fn question<'a>(&'a self, i: usize, turn: &'a Turn, editable: bool) -> Element<'a, Msg> {
+        let mut side = column![].spacing(len(6.0)).align_x(dir::end()).width(Fill);
+        let added = turn.pictures.iter().map(|p| p.thumb.clone());
+        let thumbs: Vec<_> = turn.thumb.iter().cloned().chain(added).collect();
+        if !thumbs.is_empty() {
+            let thumbs = thumbs.into_iter().map(|t| kit_chat::picture(t, None));
+            let thumbs = iced::widget::row(dir::order(thumbs.collect()));
+            side = side.push(thumbs.spacing(len(6.0)).wrap());
+        } else if turn.screen && turn.image.is_none() {
+            // (opened from History: the pictures were not kept)
+            let gone = t!(chat_no_shot).to_string();
+            side = side.push(chip::status(gone, Tone::Busy));
+        }
+        let mut line = dir::row([]).align_y(Center).spacing(len(2.0));
+        if self.hover_turn == Some(i) {
+            line = line.push(icon_action(Icon::Copy, t!(c_copy), Msg::CopyTurn(i, false)));
+            if editable {
+                line = line.push(icon_action(Icon::Pencil, t!(c_edit), Msg::EditTurn(i)));
+            }
+        }
+        side = side.push(
+            line.push(bubble(&turn.question))
+                .width(Fill)
+                .align_y(Center),
+        );
+        mouse_area(side)
+            .on_enter(Msg::HoverTurn(Some(i)))
+            .on_exit(Msg::HoverTurn(None))
+            .into()
+    }
+
+    /// The composer (the design's): the pictures going with the next message,
+    /// the field (more lines with Shift / Ctrl+Enter), then Screen and Web,
+    /// the model (its drawer) and Send (Stop while answering).
     fn composer<'a>(
         &'a self,
-        placeholder: &'a str,
+        chat: &'a Chat,
         include: bool,
-        attached: bool,
-        streaming: bool,
-    ) -> Element<'a, Msg> {
-        let size = format!("{}×{} px", self.crop.width, self.crop.height);
-        let top = attached.then(|| chip::attached("UI", t!(chat_attached), size));
-        let switch =
-            crate::shared::kit::button::switch(t!(chat_include), include, Msg::IncludeScreen);
-        self.follow_up(placeholder, streaming, top, Some(switch))
-    }
-
-    /// The composer box: `top` over the field, `extra` at the start of its
-    /// controls row (the Include screen switch) and its send (or, while
-    /// streaming, stop) button at the end.
-    fn follow_up<'a>(
-        &'a self,
-        placeholder: &'a str,
-        streaming: bool,
-        top: Option<Element<'a, Msg>>,
-        extra: Option<Element<'a, Msg>>,
+        ready: &'a Setup,
+        at: Rectangle,
     ) -> Element<'a, Msg> {
         use crate::shared::kit::button::compact_round;
         use crate::shared::kit::tokens::widget_e;
+        let browser = ready.browser();
+        let streaming = chat.status == Status::Streaming;
+        // a new capture asked into an old chat: what goes with the next message
+        let screen = include && !browser && !chat.turns.is_empty() && chat.takes(&ready.png);
+        let thumbs = self.shot.as_ref().filter(|_| screen);
+        let thumb = |handle: &iced::widget::image::Handle, msg| {
+            let remove = (msg, t!(chat_remove_pic));
+            kit_chat::picture(handle.clone(), Some(remove))
+        };
+        let screen = thumbs.map(|(_, small)| thumb(small, Msg::IncludeScreen));
+        let added = self.pictures.iter().enumerate();
+        let added = added.map(|(i, p)| thumb(&p.thumb, Msg::RemovePicture(i)));
+        let shown: Vec<_> = screen.into_iter().chain(added).collect();
+        let top = (!shown.is_empty()).then(|| {
+            let shown = iced::widget::row(dir::order(shown));
+            shown.spacing(len(7.0)).wrap().into()
+        });
+        let add =
+            (!browser).then(|| icon_action(Icon::Plus, t!(chat_add_pictures), Msg::AddPictures));
         let round = |icon: Icon, msg| compact_round(icon.glyph(), len(widget_e::SEND), msg);
         let send = match streaming {
             true => hint(
@@ -472,15 +516,46 @@ impl AiChat {
                 Position::Top,
             ),
         };
+        let screen_pill =
+            kit_chat::mode(Icon::Monitor, t!(chat_screen), include, Msg::IncludeScreen);
+        let cfg = config::current();
+        let web = (!browser).then(|| {
+            let on = cfg.ai.web_search == Some(true);
+            let pill = kit_chat::mode(Icon::Globe, t!(chat_web), on, Msg::WebToggle);
+            hint(pill, t!(chat_web_tip), Why::Icon, Position::Top)
+        });
+        let model = match browser {
+            true => "Google AI Mode".to_string(),
+            // (a server's vendor prefix says nothing here)
+            false => ready
+                .cfg
+                .model
+                .rsplit('/')
+                .next()
+                .unwrap_or_default()
+                .into(),
+        };
+        // what the other controls leave (they are about 310 px)
+        let room = (at.width - 330.0).max(40.0);
+        let size = text::size(Role::CONTROL);
+        let short = text::cut(&model, size, text::font(Role::CONTROL), room);
+        let pick = kit_chat::model(short, Msg::Drawer(!self.drawer));
+        let pick = hint(pick, t!(ai_model), Why::Icon, Position::Top);
         let controls = dir::row([])
-            .push(extra)
+            .push(add)
+            .push(screen_pill)
+            .push(web)
             .push(iced::widget::space::horizontal())
+            .push(pick)
             .push(send)
-            .spacing(len(space::GAP))
+            .spacing(len(6.0))
             .align_y(Center);
         let composer = text_area(
             super::INPUT,
-            placeholder,
+            match self.pictures.len() + self.held_files.len() {
+                0 | 1 => placeholder(chat),
+                _ => t!(chat_ph_pictures),
+            },
             &self.input,
             Msg::Edit,
             Msg::Submit,
@@ -491,96 +566,109 @@ impl AiChat {
         keys::guard(composer, Msg::Key)
     }
 
-    /// The drawer (the design's "Workspace"), `width` inside: back, its title
-    /// and the tabs, then the tab.
-    fn drawer_view(&self, tab: Tab, width: f32) -> Element<'_, Msg> {
+    /// The drawer: back, its title, "AI chat stays open" and the quick picker.
+    fn drawer_view(&self) -> Element<'_, Msg> {
         let back = pill_icon(
             Icon::Back.glyph(),
-            icon_button::State::default(),
-            Some(Msg::Drawer(None)),
+            IconState::default(),
+            Some(Msg::Drawer(false)),
         );
         let back = hint(back, t!(chat_back), Why::Icon, Position::Bottom);
-        let tabs = segmented::inline(
-            &[
-                (Tab::History, t!(nav_history)),
-                (Tab::Settings, t!(chat_tab_settings)),
-            ],
-            tab,
-            |t| Msg::Drawer(Some(t)),
-        );
         let top = crate::dir_row![
             back,
-            container(crate::shared::kit::text::text(
-                Role::CARD_HEADING,
-                t!(chat_workspace)
-            ))
-            .width(Fill)
-            .align_x(dir::start()),
-            tabs
+            container(text::text(Role::CARD_HEADING, t!(chat_workspace)))
+                .width(Fill)
+                .align_x(dir::start()),
         ]
         .spacing(len(space::GAP))
         .align_y(Center);
-        let parts = match tab {
-            Tab::History => self.history_view(width),
-            Tab::Settings => vec![scroll(self.settings_view()).height(Fill).into()],
-        };
-        column![top].extend(parts).spacing(len(STACK)).into()
+        column![top, scroll(self.settings_view()).height(Fill)]
+            .spacing(len(STACK))
+            .into()
     }
 
-    /// This PC's saved chats, favourites then newest first: the search field
-    /// and a new chat, a card per chat (star, open, delete), and the footer.
-    fn history_view(&self, width: f32) -> Vec<Element<'_, Msg>> {
+    /// History, in the card's place: the search box, the saved chats by day
+    /// (favourites first), and what is kept with Clear all.
+    fn history_view(&self) -> Part<'_> {
         let search = field::input(t!(chat_search), &self.find, false, false)
             .align_x(dir::start())
-            .on_input(Msg::Find)
-            .width(Fill);
-        let new = button::pill(label(t!(chat_new)), Some(Msg::NewChat));
-        let top = crate::dir_row![search, new]
-            .spacing(len(space::GAP))
-            .align_y(Center);
+            .on_input(Msg::Find);
+        let search = kit_chat::search_box(search);
         if !config::current().chat.keep_history {
-            let off = note(t!(chat_hist_off));
-            return vec![top.into(), off.into()];
+            let off = column![search, note(t!(chat_hist_off))].spacing(len(STACK));
+            return (container(off).height(Fill).into(), None);
         }
-        let open = match &self.state {
-            State::Ask { chat, .. } => chat.id.clone(),
-        };
+        let State::Ask { chat, .. } = &self.state;
         let now = crate::features::ask_ai::chats::now();
-        let mut cards = column![].spacing(len(space::GAP)).width(Fill);
+        let offset = utc_offset(&crate::features::circle::date_time().1, now);
+        let mut rows = column![].spacing(len(2.0)).width(Fill);
+        let mut said = None;
         for entry in &self.listed {
-            cards = cards.push(crate::shared::kit::card::chat(
-                crate::shared::kit::card::Chat {
-                    title: &entry.title,
-                    when: ago(entry.updated, now),
-                    crop: entry.crop.map(|(w, h)| format!("{w}×{h} px")),
-                    starred: entry.star,
-                    selected: open.as_deref() == Some(entry.id.as_str()),
-                    width,
-                    open: Msg::OpenSaved(entry.id.clone()),
-                    star: Msg::Star(entry.id.clone(), !entry.star),
-                    delete: Msg::DeleteSaved(entry.id.clone()),
-                    delete_label: t!(chat_del),
-                },
-            ));
+            let (group, time) = when(entry.updated, now, offset);
+            // favourites are listed first, whenever they were: no day over them
+            let group = (!entry.star).then_some(group);
+            if group.is_some() && group != said {
+                said = group;
+                let name = group.map_or("", Group::name);
+                let heading = container(sub(Role::CARD_TITLE, name))
+                    .width(Fill)
+                    .align_x(dir::start())
+                    .padding(iced::Padding {
+                        top: 10.0,
+                        left: 12.0,
+                        right: 12.0,
+                        bottom: 2.0,
+                    });
+                rows = rows.push(heading);
+            }
+            let meta = match entry.questions {
+                1 => fmt(S::chat_q_one, &[&time]),
+                n => fmt(S::chat_q_many, &[&time, &n]),
+            };
+            let open = chat.id.as_deref() == Some(entry.id.as_str());
+            let lit = open || self.hover_row.as_deref() == Some(entry.id.as_str());
+            let mut ends = Vec::new();
+            if lit || entry.star {
+                let star = IconState {
+                    active: entry.star,
+                    ..Default::default()
+                };
+                let msg = Msg::Star(entry.id.clone(), !entry.star);
+                ends.push(pill_icon(Icon::Star.glyph(), star, Some(msg)));
+            }
+            if lit {
+                ends.push(icon_action(
+                    Icon::Trash,
+                    t!(chat_del),
+                    Msg::DeleteSaved(entry.id.clone()),
+                ));
+            }
+            rows = rows.push(kit_chat::history_row(kit_chat::Row {
+                title: &entry.title,
+                meta,
+                lit,
+                ends,
+                open: Msg::OpenSaved(entry.id.clone()),
+                enter: Msg::HoverRow(Some(entry.id.clone())),
+                exit: Msg::HoverRow(None),
+            }));
         }
         let list: Element<'_, Msg> = match self.listed.is_empty() {
             true if self.find.trim().is_empty() => note(t!(chat_none)).into(),
             true => container(note(t!(chat_no_match))).center_x(Fill).into(),
-            false => scroll(cards).height(Fill).into(),
+            false => scroll(rows).height(Fill).into(),
         };
-        let clear = button(label(t!(chat_clear)), Kind::Remove, Some(Msg::ClearHistory));
+        let body = column![search, container(list).height(Fill)].spacing(len(STACK));
+        let clear = kit_chat::plain_pill(t!(chat_clear), Msg::ClearHistory);
         let footer = crate::dir_row![
-            container(crate::shared::kit::text::muted(
-                Role::CARD_DESC,
-                t!(chat_local)
-            ))
-            .width(Fill)
-            .align_x(dir::start()),
+            container(sub(Role::NOTE, t!(chat_local)))
+                .width(Fill)
+                .align_x(dir::start()),
             clear
         ]
-        .align_y(Center);
-        let list = container(list).height(Fill);
-        vec![top.into(), list.into(), footer.into()]
+        .align_y(Center)
+        .padding([0.0, 4.0]);
+        (body.into(), Some(footer.into()))
     }
 
     /// "AI chat stays open", the quick provider / model picker, and the way to
@@ -629,6 +717,111 @@ impl AiChat {
             Some(Msg::OpenAiSettings),
         ))
         .into()
+    }
+}
+
+/// A round icon button with its name in a tooltip.
+fn icon_action<'a>(glyph: Icon, tip: &'a str, msg: Msg) -> Element<'a, Msg> {
+    let button = pill_icon(glyph.glyph(), IconState::default(), Some(msg));
+    hint(button, tip, Why::Icon, Position::Top)
+}
+
+/// Under an answer: copy it, and for the last one try again, or with the web.
+fn tools<'a>(turn: usize, last: bool) -> Element<'a, Msg> {
+    let mut tools = vec![icon_action(
+        Icon::Copy,
+        t!(chat_copy_answer),
+        Msg::CopyTurn(turn, true),
+    )];
+    if last {
+        tools.push(icon_action(
+            Icon::Refresh,
+            t!(chat_regenerate),
+            Msg::Regenerate,
+        ));
+        tools.push(icon_action(Icon::Globe, t!(chat_web_this), Msg::WebOnce));
+    }
+    dir::row(tools).spacing(len(2.0)).into()
+}
+
+/// The suggestions, two to a row (mirrored right to left).
+fn two_by_two<'a>(cards: Vec<Element<'a, Msg>>) -> Element<'a, Msg> {
+    let mut grid = column![].spacing(len(CHIPS_GAP)).width(Fill);
+    let mut cards = cards.into_iter();
+    while let Some(first) = cards.next() {
+        let second = cards
+            .next()
+            .unwrap_or_else(|| iced::widget::space().width(Fill).into());
+        grid = grid.push(dir::row([first, second]).spacing(len(CHIPS_GAP)));
+    }
+    grid.into()
+}
+
+/// History's day groups.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Group {
+    Today,
+    Yesterday,
+    Week,
+    Older,
+}
+
+impl Group {
+    fn name(self) -> &'static str {
+        match self {
+            Group::Today => t!(chat_hist_today),
+            Group::Yesterday => t!(chat_yesterday),
+            Group::Week => t!(chat_hist_week),
+            Group::Older => t!(chat_hist_older),
+        }
+    }
+}
+
+/// How far local time is from UTC, from the local clock's "HH-MM-SS" at `now`.
+// ponytail: today's offset for every saved time (a chat from before a clock
+// change shows an hour off), and a zone below -10 h reads as a day ahead.
+pub(super) fn utc_offset(local: &str, now: u64) -> i64 {
+    let local = local
+        .split('-')
+        .fold(0, |sum, part| sum * 60 + part.parse::<i64>().unwrap_or(0));
+    let mut offset = local - (now % DAY) as i64;
+    if offset > 14 * 3600 {
+        offset -= DAY as i64;
+    } else if offset < -10 * 3600 {
+        offset += DAY as i64;
+    }
+    (offset as f64 / 60.0).round() as i64 * 60
+}
+
+const DAY: u64 = 86400;
+
+/// When a saved chat last changed, as History says it (`now`: unix seconds):
+/// its day group, and its time today or yesterday, its weekday in the last
+/// week, its date before that.
+pub(super) fn when(then: u64, now: u64, offset: i64) -> (Group, String) {
+    let local = |t: u64| t.saturating_add_signed(offset);
+    let (day, today) = (local(then) / DAY, local(now) / DAY);
+    let time = || {
+        let s = local(then) % DAY;
+        format!("{:02}:{:02}", s / 3600, s / 60 % 60)
+    };
+    match today.saturating_sub(day) {
+        0 => (Group::Today, time()),
+        1 => (Group::Yesterday, time()),
+        2..=7 => {
+            // 1970-01-01 was a Thursday
+            let names = [
+                t!(chat_wd_sun),
+                t!(chat_wd_mon),
+                t!(chat_wd_tue),
+                t!(chat_wd_wed),
+                t!(chat_wd_thu),
+                t!(chat_wd_fri),
+                t!(chat_wd_sat),
+            ];
+            (Group::Week, names[((day + 4) % 7) as usize].into())
+        }
+        _ => (Group::Older, crate::shared::log::date(local(then))),
     }
 }
 
@@ -688,22 +881,8 @@ pub(super) fn placeholder(chat: &Chat) -> &'static str {
     }
 }
 
-/// When a saved chat last changed, as History says it (`now`: unix seconds):
-/// "Just now", "18m ago", "3h ago", "Yesterday", then its date.
-pub(super) fn ago(then: u64, now: u64) -> String {
-    const MIN: u64 = 60;
-    const HOUR: u64 = 60 * MIN;
-    const DAY: u64 = 24 * HOUR;
-    match now.saturating_sub(then) {
-        s if s < MIN => t!(chat_just).into(),
-        s if s < HOUR => fmt(S::chat_min_ago, &[&(s / MIN)]),
-        s if s < DAY => fmt(S::chat_hour_ago, &[&(s / HOUR)]),
-        s if s < 2 * DAY => t!(chat_yesterday).into(),
-        _ => crate::shared::log::date(then),
-    }
-}
-
-/// Ctrl+= (or +) / Ctrl+- / Ctrl+0 that no widget took: `Msg::Zoom`.
+/// Ctrl+= (or +) / Ctrl+- / Ctrl+0 that no widget took: `Msg::Zoom`; Ctrl+V:
+/// the clipboard's pictures.
 struct ZoomKeys;
 
 impl Hook<Msg> for ZoomKeys {
@@ -729,11 +908,17 @@ impl Hook<Msg> for ZoomKeys {
             ..
         }) = event
             && modifiers.command()
-            && !shell.is_event_captured()
-            && let Some(zoom) = zoom_key(key.to_latin(*physical_key))
         {
-            shell.publish(Msg::Zoom(zoom));
-            shell.capture_event();
+            let key = key.to_latin(*physical_key);
+            // the field pasted its text already; a picture is added beside it
+            if key == Some('v') {
+                shell.publish(Msg::PastePictures);
+            } else if !shell.is_event_captured()
+                && let Some(zoom) = zoom_key(key)
+            {
+                shell.publish(Msg::Zoom(zoom));
+                shell.capture_event();
+            }
         }
     }
 }

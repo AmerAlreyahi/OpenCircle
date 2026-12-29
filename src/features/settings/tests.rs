@@ -7017,7 +7017,7 @@ fn ctrl_k_opens_help_at_its_search_and_an_answer_or_a_setting_is_found() {
     assert!(words.iter().any(|t| t == "Capture a whole page"));
     assert!(!words.iter().any(|t| t == "Record the screen"), "{words:?}");
     // a task shows its steps and one open answer; Try it now starts it
-    update(&mut s, Message::HelpTask(3));
+    update(&mut s, Message::HelpTask(4));
     update(&mut s, Message::HelpOpen(0));
     let words = shot::texts(view(&s));
     assert!(

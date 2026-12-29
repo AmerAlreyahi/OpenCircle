@@ -73,6 +73,8 @@ pub(crate) enum Message {
     /// The pinned chat's own window moved (dragged) to here; it stopped
     /// moving after this many moves (it docks); a frame of its spinner.
     ChatMoved(iced::window::Id, iced::Point),
+    /// A file held over a window, let go of it, or gone: the chat's takes it.
+    ChatFile(iced::window::Id, ai_chat::Msg),
     ChatSettle(u32),
     /// The pinned chat's own window is up over the overlay: the overlay can go.
     ChatHandedOver,

@@ -689,6 +689,8 @@ impl Session {
                         },
                     )
                     .discard(),
+                    // (the word card draws no boxed tables)
+                    Act::Table { .. } => Task::none(),
                 };
             }
             Msg::Details => {

@@ -7,21 +7,24 @@
 //! The AI chat pins itself after a follow-up (or at once: `chat.stays_open`),
 //! or by its pin button: the App then keeps it across overlays (`App::chat`).
 //! Each answered chat is saved, text only (`store::chats`), while Keep chat
-//! history is on; its drawer (`Tab`) holds History and the chat's settings.
+//! history is on. History takes the card's place; the drawer (the composer's model
+//! button, or the logo) holds the chat's settings.
 // `State` has one variant since Search in browser lost its card; flatten it later.
 #![allow(irrefutable_let_patterns)]
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use iced::widget::{markdown, operation, text_editor};
+use iced::widget::{image, markdown, operation, text_editor};
 use iced::{Task, task};
 
 use crate::app::background::background;
 use crate::app::keys;
 use crate::features::ask_ai;
-use crate::features::ask_ai::ask::{self, Chat, PRESETS, Setup, Status};
+use crate::features::ask_ai::ask::{self, Chat, PRESETS, Picture, Setup, Status};
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list::{self, ModelList};
+use crate::features::ask_ai::sheet;
 
 use crate::shared::app_language::{S, Said};
 use crate::shared::config::{self, Provider, StaysOpen};
@@ -41,11 +44,37 @@ pub(crate) const INPUT: &str = "panel-input";
 /// The Ask AI conversation (scrolled to the end as the answer grows).
 const LOG: &str = "panel-log";
 
-/// The chat drawer's tabs (the design's "Workspace").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tab {
-    History,
-    Settings,
+/// The start state's picture of the crop (its long edge, px: twice what it is drawn at).
+const SHOT: u32 = 856;
+
+/// The most pictures one question takes.
+// ponytail: a fixed cap (providers take 20 to 100 of them, each held in memory).
+const MAX_PICTURES: usize = 8;
+/// What a drop takes, by its name (the decoder checks what is in it).
+const PICTURE_FILES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
+
+/// Held while a picture file is open at full size: one in memory at a time.
+static DECODING: Mutex<()> = Mutex::new(());
+
+/// The picture file at `path` as `fit` leaves it (the full-size one is gone on return).
+fn one_at_a_time<T>(path: &Path, fit: impl FnOnce(Crop) -> Result<T, String>) -> Result<T, String> {
+    let _one = DECODING.lock().unwrap_or_else(PoisonError::into_inner);
+    crate::shared::picture::read_file(path).and_then(fit)
+}
+
+/// The first `places` of `files`, each fitted to `edge` before the next is opened.
+fn fit_files(files: &[PathBuf], places: usize, edge: u32) -> Result<Vec<Picture>, String> {
+    (files.iter().take(places))
+        .map(|f| one_at_a_time(f, |c| Picture::new(&c, edge)))
+        .collect()
+}
+
+fn is_picture(path: &Path) -> bool {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
+    PICTURE_FILES.iter().any(|p| ext.eq_ignore_ascii_case(p))
 }
 
 /// A provider the drawer's quick picker offers: Settings' own list
@@ -152,6 +181,35 @@ pub enum Msg {
     Key(keys::Keyed),
     /// Ask AI: send the selection with the next question, or not.
     IncludeScreen,
+    /// The composer's "+": pick picture files (the App, over this window).
+    AddPictures,
+    /// Ctrl+V: the clipboard's pictures, if it holds no text.
+    PastePictures,
+    /// Picture files, picked or dropped.
+    Files(Vec<PathBuf>),
+    /// Pictures read and fitted (`Err`: one could not be), and the places
+    /// held for them while they were read.
+    Pictures(usize, Result<Vec<Picture>, ()>),
+    /// The x on the composer's picture `i`.
+    RemovePicture(usize),
+    /// A file is held over the chat's window, was let go of it, or left.
+    FileHovered(PathBuf),
+    FileDropped(PathBuf),
+    FilesLeft,
+    /// A held picture's thumbnail for the drop zone.
+    Preview(PathBuf, image::Handle),
+    /// The crop's picture and thumbnail (`shots`).
+    Shot(image::Handle, image::Handle),
+    /// A table was written to the save folder and handed to its app (`false`: not).
+    SheetSaved(bool),
+    /// The composer's "Web": web search on or off (saved).
+    WebToggle,
+    /// An answer's "Search the web for this": that question again, with the web, once.
+    WebOnce,
+    /// The cursor came on turn `i`'s question, or left it (its Copy / Edit show).
+    HoverTurn(Option<usize>),
+    /// The cursor came on a History row, or left it (its star / delete show).
+    HoverRow(Option<String>),
     /// Ask AI: an empty chat (the running answer stops).
     NewChat,
     /// A click in an answer: a link, or a code block's Copy.
@@ -167,8 +225,10 @@ pub enum Msg {
     Pin,
     /// The header's x: closes the chat (the App).
     Close,
-    /// The drawer opens on a tab, or closes (`None`).
-    Drawer(Option<Tab>),
+    /// The settings drawer opens, or closes.
+    Drawer(bool),
+    /// The header's History: the saved chats in the card's place, or back.
+    History,
     /// The drawer's "AI chat stays open".
     StaysOpen(StaysOpen),
     /// The drawer's quick provider picker.
@@ -187,7 +247,7 @@ pub enum Msg {
     OpenModels,
     /// "Open AI settings →" (the App opens Settings > Ask AI).
     OpenAiSettings,
-    /// The History tab's list of saved chats (newest first).
+    /// History's list of saved chats (newest first).
     Listed(Vec<chats::Entry>),
     /// History's search field: chats whose title or text hold it.
     Find(String),
@@ -240,10 +300,26 @@ pub struct AiChat {
     /// In its own window: the side its inner edge (the width) is on (the App
     /// sets it where the window docks; `None` drawn by the overlay).
     pub edge: Option<panel_frame::Side>,
-    /// The drawer's open tab, its History list (and what it was searched
-    /// for) and its Model list.
-    drawer: Option<Tab>,
+    /// The drawer is open (its Model list in `models`).
+    drawer: bool,
+    /// History shows: its list and what it was searched for.
+    history: bool,
     listed: Vec<chats::Entry>,
+    /// What the cursor is on: a question, a History row.
+    hover_turn: Option<usize>,
+    hover_row: Option<String>,
+    /// The pictures the user added to the next question.
+    pictures: Vec<Picture>,
+    /// "Table to Excel" was pressed: the answer's table opens as a sheet.
+    sheet_next: bool,
+    /// Each answer's tables, as cells (`sheet::tables`).
+    tables: Vec<Vec<sheet::Rows>>,
+    /// Places held by pictures still being read.
+    reading: usize,
+    /// The picture files held over the chat, with their thumbnails once read.
+    held_files: Vec<(PathBuf, Option<image::Handle>)>,
+    /// The crop as the start state shows it, and as a thumbnail.
+    shot: Option<(image::Handle, image::Handle)>,
     find: String,
     models: ModelList,
     /// The older messages' summary being written; dropping it stops that.
@@ -320,11 +396,14 @@ impl AiChat {
         let crop = self.crop.clone();
         if config::current().ai.provider == Provider::Browser {
             let ready = ask::setup(&crop).map(Arc::new);
-            return self.update(Msg::Ready(ready));
+            let shot = background(move |tx| {
+                if let Some((big, small)) = shots(&crop) {
+                    let _ = tx.unbounded_send(Msg::Shot(big, small));
+                }
+            });
+            return Task::batch([self.update(Msg::Ready(ready)), shot]);
         }
-        background(move |tx| {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
-        })
+        background(move |tx| prepare(&crop, tx))
     }
 
     /// A new capture while this chat stays open: its crop is what the next
@@ -339,12 +418,10 @@ impl AiChat {
             self.input = text_editor::Content::with_text(&question);
             self.queued = true;
         }
-        self.drawer = None;
+        (self.drawer, self.history) = (false, false);
         // always on a thread: the chat keeps its setup until the new one is ready
         let crop = self.crop.clone();
-        background(move |tx| {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
-        })
+        background(move |tx| prepare(&crop, tx))
     }
 
     /// The chat (tests).
@@ -395,8 +472,17 @@ impl AiChat {
             pinned: false,
             held: false,
             edge: None,
-            drawer: None,
+            drawer: false,
+            history: false,
             listed: Vec::new(),
+            hover_turn: None,
+            hover_row: None,
+            pictures: Vec::new(),
+            reading: 0,
+            sheet_next: false,
+            tables: Vec::new(),
+            held_files: Vec::new(),
+            shot: None,
             find: String::new(),
             models: ModelList::default(),
             summarizing: None,
@@ -483,11 +569,14 @@ impl AiChat {
             return;
         };
         answers.truncate(chat.turns.len());
+        self.tables.truncate(chat.turns.len());
         seen.truncate(chat.turns.len());
         for (i, turn) in chat.turns.iter().enumerate() {
             if answers.len() == i {
                 answers.push((String::new(), markdown::Content::new()));
                 seen.push(0);
+                self.tables.truncate(i);
+                self.tables.push(Vec::new());
             }
             let now = {
                 use std::hash::{Hash, Hasher};
@@ -508,28 +597,94 @@ impl AiChat {
             let new = &text[parsed.len()..];
             md.push_str(new);
             parsed.push_str(new);
+            self.tables[i] = sheet::tables(parsed);
         }
     }
 
     fn on(&mut self, msg: Msg) -> Task<Msg> {
+        let takes = self.takes_pictures();
         match (&mut self.state, msg) {
             (_, Msg::Edit(action)) => self.input.perform(action),
             (_, Msg::FocusInput) => return operation::focus(INPUT),
             (_, Msg::Pin) => self.pinned = !self.pinned,
             (_, Msg::Close) => {} // the App closes it
             (State::Ask { .. }, Msg::Card(Event::Menu)) => {
-                let tab = match self.drawer {
-                    Some(_) => None,
-                    None => Some(Tab::History),
-                };
-                return self.on(Msg::Drawer(tab));
+                return self.on(Msg::Drawer(!self.drawer));
             }
-            (State::Ask { .. }, Msg::Drawer(tab)) => {
-                self.drawer = tab;
+            (State::Ask { .. }, Msg::Drawer(open)) => {
+                self.drawer = open;
                 self.models = ModelList::of(&config::current().ai);
-                if tab == Some(Tab::History) {
+            }
+            (_, Msg::History) => {
+                (self.history, self.drawer) = (!self.history, false);
+                self.hover_row = None;
+                if self.history {
                     return list_saved(&self.find);
                 }
+            }
+            (_, Msg::PastePictures) if takes && !self.history && !self.drawer => {
+                return self.read_pictures(MAX_PICTURES, |places, edge| {
+                    let (picture, files) = crate::features::circle::clipboard::read_pictures();
+                    match picture {
+                        Some(c) if places > 0 => Picture::new(&c, edge).map(|p| vec![p]),
+                        _ => fit_files(&files, places, edge),
+                    }
+                });
+            }
+            (_, Msg::Files(files)) if takes => {
+                return self.read_pictures(files.len(), move |places, edge| {
+                    fit_files(&files, places, edge)
+                });
+            }
+            (_, Msg::Pictures(places, result)) => {
+                self.reading = self.reading.saturating_sub(places);
+                match result {
+                    Ok(mut new) if takes => {
+                        new.truncate(MAX_PICTURES.saturating_sub(self.pictures.len()));
+                        self.pictures.append(&mut new);
+                    }
+                    Ok(_) => {}
+                    Err(()) => self.note = Some(Err(Said(S::chat_picture_failed))),
+                }
+            }
+            (_, Msg::RemovePicture(i)) if i < self.pictures.len() => {
+                self.pictures.remove(i);
+            }
+            (_, Msg::FileHovered(path)) if takes && is_picture(&path) => {
+                (self.history, self.drawer) = (false, false);
+                self.held_files.push((path.clone(), None));
+                // (two thumbnails are drawn)
+                if self.held_files.len() <= 2 {
+                    return background(move |tx| {
+                        let small = one_at_a_time(&path, |c| Ok(shots(&c)));
+                        if let Ok(Some((_, small))) = small {
+                            let _ = tx.unbounded_send(Msg::Preview(path, small));
+                        }
+                    });
+                }
+            }
+            (_, Msg::Preview(path, thumb)) => {
+                if let Some(file) = self.held_files.iter_mut().find(|(p, _)| *p == path) {
+                    file.1 = Some(thumb);
+                }
+            }
+            (_, Msg::FilesLeft) => self.held_files.clear(),
+            (_, Msg::FileDropped(path)) => {
+                self.held_files.clear();
+                if is_picture(&path) {
+                    return self.on(Msg::Files(vec![path]));
+                }
+            }
+            (_, Msg::Shot(big, small)) => self.shot = Some((big, small)),
+            (_, Msg::HoverTurn(turn)) => self.hover_turn = turn,
+            (_, Msg::HoverRow(row)) => self.hover_row = row,
+            (_, Msg::WebToggle) => {
+                let on = config::current().ai.web_search != Some(true);
+                return save_config(move |c| c.ai.web_search = Some(on), None);
+            }
+            (State::Ask { .. }, Msg::WebOnce) => {
+                self.web_now = true;
+                return self.again();
             }
             (_, Msg::Listed(all)) => self.listed = all,
             (_, Msg::Find(find)) => {
@@ -562,7 +717,9 @@ impl AiChat {
             }
             (State::Ask { chat, editing, .. }, Msg::Loaded(Ok(saved))) => {
                 (*chat, *editing) = (Chat::from_saved(saved), None);
-                (self.work, self.summarizing, self.drawer) = (None, None, None);
+                (self.work, self.summarizing) = (None, None);
+                (self.drawer, self.history) = (false, false);
+                self.pictures.clear();
             }
             (_, Msg::Loaded(Err(e))) => {
                 crate::log!("[opencircle] a saved chat did not open: {e}");
@@ -636,7 +793,7 @@ impl AiChat {
             }
             (_, Msg::ModelsLoaded(ai, n)) => self.models.loaded(&config::current().ai, &ai, n),
             (State::Ask { .. }, Msg::ChooseModel) => {
-                let _ = self.on(Msg::Drawer(Some(Tab::Settings)));
+                let _ = self.on(Msg::Drawer(true));
                 // the drawer is drawn first; then its list opens
                 return Task::done(Msg::OpenModels);
             }
@@ -676,8 +833,10 @@ impl AiChat {
             (State::Ask { include, .. }, Msg::IncludeScreen) => *include = !*include,
             (State::Ask { chat, editing, .. }, Msg::NewChat) => {
                 (*chat, *editing) = (Chat::default(), None);
-                (self.work, self.summarizing, self.drawer) = (None, None, None);
+                (self.work, self.summarizing) = (None, None);
+                (self.drawer, self.history) = (false, false);
                 self.input = text_editor::Content::new();
+                self.pictures.clear();
                 self.note = None;
             }
             (State::Ask { .. }, Msg::Answer(act)) => {
@@ -693,6 +852,8 @@ impl AiChat {
                         let _ = tx.unbounded_send(Msg::Acted(done));
                     }),
                     Act::Copy(code) => copy(code),
+                    Act::Table { rows, open: true } => open_sheet(rows),
+                    Act::Table { rows, open: false } => copy_table(rows),
                 };
             }
             (State::Ask { chat, .. }, Msg::CopyTurn(i, answer)) => {
@@ -708,24 +869,20 @@ impl AiChat {
             {
                 if let Some(turn) = chat.turns.get(i) {
                     self.input = text_editor::Content::with_text(&turn.question);
+                    self.pictures = turn.pictures.clone();
                     *editing = Some(i);
                     return operation::focus(INPUT);
                 }
             }
-            (State::Ask { chat, .. }, Msg::Regenerate) => {
-                if let Some(question) = chat
-                    .turns
-                    .len()
-                    .checked_sub(1)
-                    .and_then(|i| chat.take_back(i))
-                {
-                    return self.send(&question);
-                }
-            }
-            (State::Ask { .. }, Msg::Preset(i)) => {
+            (State::Ask { .. }, Msg::Regenerate) => return self.again(),
+            (State::Ask { include, .. }, Msg::Preset(i)) => {
                 if let Some(preset) = PRESETS.get(i) {
-                    return self
-                        .send(&preset.text(&crate::shared::config::current().translate.target));
+                    // the table is read from the picture: it goes along, by this press
+                    let sheet = preset.label == S::pre_table;
+                    *include |= sheet;
+                    let task = self.send(&preset.text(&config::current().translate.target));
+                    self.sheet_next = sheet;
+                    return task;
                 }
             }
             (State::Ask { chat, .. }, Msg::Stop) => {
@@ -762,18 +919,10 @@ impl AiChat {
                 return operation::snap_to_end(LOG);
             }
             (State::Ask { chat, .. }, Msg::Web(web)) => chat.web(web),
-            (State::Ask { chat, .. }, Msg::WebAgain) => {
+            (State::Ask { .. }, Msg::WebAgain) => {
                 self.web_now = true;
                 let save = save_config(|c| c.ai.web_search = Some(true), None);
-                let again = chat
-                    .turns
-                    .len()
-                    .checked_sub(1)
-                    .and_then(|i| chat.take_back(i));
-                return match again {
-                    Some(question) => Task::batch([save, self.send(&question)]),
-                    None => save,
-                };
+                return Task::batch([save, self.again()]);
             }
             (_, Msg::WebSearch(on)) => {
                 if let State::Ask { chat, .. } = &self.state {
@@ -785,11 +934,27 @@ impl AiChat {
             (_, Msg::AllSources(i)) => self.all_sources = Some(i),
             (State::Ask { chat, .. }, Msg::Answered(result)) => {
                 self.details = false;
+                let whole = result.is_ok();
                 chat.finish(result);
                 self.work = None;
-                return self.answered();
+                let table = std::mem::take(&mut self.sheet_next)
+                    .then(|| chat.turns.last().map(|t| sheet::tables(&t.answer)))
+                    .flatten()
+                    .and_then(|tables| tables.into_iter().next())
+                    .filter(|_| whole);
+                let save = self.answered();
+                return match table {
+                    Some(rows) => Task::batch([save, open_sheet(rows)]),
+                    None => save,
+                };
             }
             (_, Msg::Acted(note)) => self.note = Some(note),
+            (_, Msg::SheetSaved(saved)) => {
+                self.note = Some(match saved {
+                    true => Ok(Said(S::chat_sheet_saved)),
+                    false => Err(Said(S::pill_not_saved)),
+                });
+            }
             _ => {}
         }
         Task::none()
@@ -832,9 +997,57 @@ impl AiChat {
         save_config(move |c| c.ai.model = model, Some(self.crop.clone()))
     }
 
+    /// Pictures can go with a question: the API providers take them; the
+    /// browser hand-off carries the screen alone.
+    fn takes_pictures(&self) -> bool {
+        matches!(&self.state, State::Ask { setup: Some(Ok(s)), .. } if !s.browser())
+    }
+
+    /// Reads up to `want` pictures on a thread (`read` gets the places free for
+    /// them and the size to fit), holding those places until they arrive.
+    fn read_pictures(
+        &mut self,
+        want: usize,
+        read: impl FnOnce(usize, u32) -> Result<Vec<Picture>, String> + Send + 'static,
+    ) -> Task<Msg> {
+        let free = MAX_PICTURES.saturating_sub(self.pictures.len() + self.reading);
+        let places = want.min(free);
+        if places == 0 {
+            return Task::none();
+        }
+        self.reading += places;
+        background(move |tx| {
+            let edge = ask::ai_edge(&config::current().ai.provider);
+            let fitted = read(places, edge).map_err(|e| {
+                crate::log!("[opencircle] a picture was not read: {e}");
+            });
+            let _ = tx.unbounded_send(Msg::Pictures(places, fitted));
+        })
+    }
+
+    /// The last question asked again, with its own pictures (the composer's
+    /// draft ones stay).
+    fn again(&mut self) -> Task<Msg> {
+        let State::Ask { chat, .. } = &mut self.state else {
+            return Task::none();
+        };
+        let Some(i) = chat.turns.len().checked_sub(1) else {
+            return Task::none();
+        };
+        let pictures = chat.turns[i].pictures.clone();
+        let Some(question) = chat.take_back(i) else {
+            return Task::none();
+        };
+        let draft = std::mem::replace(&mut self.pictures, pictures);
+        let task = self.send(&question);
+        self.pictures = draft;
+        task
+    }
+
     /// Asks `question`; the answer streams in on a thread. Nothing is sent before this.
     fn send(&mut self, question: &str) -> Task<Msg> {
         self.following = true; // a new question always follows
+        self.sheet_next = false;
         // a second question in the same chat pins it
         if let State::Ask { chat, .. } = &self.state
             && !chat.turns.is_empty()
@@ -862,11 +1075,13 @@ impl AiChat {
         }
         // Include screen off: the question goes without the picture.
         let png: &[u8] = if *include { &setup.png } else { &[] };
-        let Some(messages) = chat.ask(question, png) else {
+        let Some(messages) = chat.ask_with(question, png, &self.pictures) else {
             return Task::none();
         };
+        self.pictures.clear();
         if let Some(turn) = chat.turns.last_mut().filter(|t| t.screen) {
             turn.shot = Some(size);
+            turn.thumb = self.shot.as_ref().map(|(_, small)| small.clone());
         }
         let setup = setup.clone();
         // only once the user said yes (the chat asks once: `Msg::WebSearch`)
@@ -904,7 +1119,7 @@ impl AiChat {
         else {
             return Task::none();
         };
-        chat.ask(&prompt, &[]); // the turn (and "busy"); nothing is sent by this
+        chat.ask_with(&prompt, &[], &[]); // the turn (and "busy"); nothing is sent by this
         let crop = self.crop.clone();
         let (task, handle) = background(move |tx| {
             // The user pressed Send: the browser opens, with their own question.
@@ -980,8 +1195,52 @@ fn save_config(
         }
         let _ = tx.unbounded_send(Msg::Saved);
         if let Some(crop) = crop {
-            let _ = tx.unbounded_send(Msg::Ready(ask::setup(&crop).map(Arc::new)));
+            prepare(&crop, tx);
         }
+    })
+}
+
+/// What a chat needs of `crop`, on this thread: its pictures first (a queued
+/// question is sent as soon as the setup arrives, with the thumbnail).
+fn prepare(crop: &Crop, tx: &iced::futures::channel::mpsc::UnboundedSender<Msg>) {
+    if let Some((big, small)) = shots(crop) {
+        let _ = tx.unbounded_send(Msg::Shot(big, small));
+    }
+    let _ = tx.unbounded_send(Msg::Ready(ask::setup(crop).map(Arc::new)));
+}
+
+/// `crop` as the start state shows it, and as a turn's thumbnail.
+fn shots(crop: &Crop) -> Option<(image::Handle, image::Handle)> {
+    let big = crate::shared::picture::thumbnail_long_edge(crop, SHOT)?;
+    let small = ask::thumbnail(&big)?;
+    Some((
+        image::Handle::from_rgba(big.width, big.height, big.rgba),
+        small,
+    ))
+}
+
+/// Writes `rows` as an `.xlsx` in the save folder and opens it in the system's app.
+fn open_sheet(rows: sheet::Rows) -> Task<Msg> {
+    background(move |tx| {
+        let saved = crate::features::circle::save_file("xlsx", &sheet::xlsx(&rows));
+        let opened = saved.is_ok_and(|path| {
+            // (saved either way: an app that won't start is only logged)
+            if let Err(e) = crate::shared::platform::sys::open::open_file(&path) {
+                crate::log!("[opencircle] the sheet did not open: {e}");
+            }
+            true
+        });
+        let _ = tx.unbounded_send(Msg::SheetSaved(opened));
+    })
+}
+
+/// Puts `rows` on the clipboard as a table (on a thread); its note says so.
+fn copy_table(rows: sheet::Rows) -> Task<Msg> {
+    background(move |tx| {
+        let done = crate::features::circle::clipboard::table(sheet::html(&rows), sheet::tsv(&rows))
+            .map(|()| Said(S::chat_copied_dot))
+            .map_err(|_| Said(S::pill_copy_failed));
+        let _ = tx.unbounded_send(Msg::Acted(done));
     })
 }
 

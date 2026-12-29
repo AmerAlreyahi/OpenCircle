@@ -927,10 +927,6 @@ fn read_and_add(
     )
 }
 
-/// The image crate's own default `max_alloc` (512 MiB): a picture whose RGBA is bigger than this
-/// fails to decode anyway, so it is refused up front from its header, cheaply.
-const MAX_PICTURE_BYTES: u64 = 512 << 20;
-
 /// Blocking: a picture file, any format the image crate reads here.
 fn read_picture(path: &std::path::Path) -> Result<Crop, String> {
     #[cfg(test)]
@@ -938,30 +934,7 @@ fn read_picture(path: &std::path::Path) -> Result<Crop, String> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(path.into());
-    let open = || {
-        image::ImageReader::open(path)
-            .and_then(|r| r.with_guessed_format())
-            .map_err(|e| e.to_string())
-    };
-    // A header can claim any size: a 600-byte JPEG saying 12000 x 12000 decodes to ~1 GB.
-    // ponytail: no cap on how many pictures open at once; add one if several big files hurt.
-    if let Ok((w, h)) = open()?.into_dimensions()
-        && u64::from(w) * u64::from(h) * 4 > MAX_PICTURE_BYTES
-    {
-        // the decoder's own refusal, shown like any other unreadable picture
-        return Err(
-            image::ImageError::Limits(image::error::LimitError::from_kind(
-                image::error::LimitErrorKind::DimensionError,
-            ))
-            .to_string(),
-        );
-    }
-    let picture = open()?.decode().map_err(|e| e.to_string())?.into_rgba8();
-    Ok(Crop {
-        width: picture.width(),
-        height: picture.height(),
-        rgba: picture.into_raw(),
-    })
+    crate::shared::picture::read_file(path)
 }
 
 /// One key the editor left alone: Esc answers the unsaved question with Cancel (a no-op

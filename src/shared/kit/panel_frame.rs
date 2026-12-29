@@ -25,6 +25,14 @@ const ABOVE_ACTIONS: f32 = 18.0;
 /// The AI chat's log to its composer: close, the composer is its own box
 /// (owner, 2026-10-29).
 const ABOVE_COMPOSER: f32 = 8.0;
+/// The AI chat's own room (owner 2026-12-28): 12 px round the card, its header
+/// and log 4 px further in at the start (10 px at the end), 10 px under the header.
+const CHAT_PAD: f32 = 12.0;
+const CHAT_IN: f32 = 4.0;
+const CHAT_HEAD_END: f32 = 10.0;
+const CHAT_UNDER_HEADING: f32 = 10.0;
+/// From the chat card's edge to its log's words.
+pub const CHAT_SIDE: f32 = CHAT_PAD + CHAT_IN;
 const ICON: f32 = 20.0;
 /// The heading row (the 20 px icon, the 16 px title).
 const HEADING: f32 = 24.0;
@@ -336,10 +344,32 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
         None => crate::dir_row![heading],
     }
     .align_y(Center);
-    let mut parts = column![top, container(body).height(Fill)].spacing(UNDER_HEADING);
+    // (the chat is the card with the drawer menu)
+    let chat = header.menu;
+    // `start` more room at the side the text starts, `end` at the other
+    let sides = |start: f32, end: f32| {
+        let (left, right) = match super::dir::rtl() {
+            true => (end, start),
+            false => (start, end),
+        };
+        iced::Padding {
+            left,
+            right,
+            ..iced::Padding::ZERO
+        }
+    };
+    let body = container(body).height(Fill);
+    let (top, body, under) = match chat {
+        true => (
+            container(top).padding(sides(CHAT_IN, CHAT_HEAD_END - CHAT_PAD)),
+            body.padding(sides(CHAT_IN, CHAT_IN)),
+            CHAT_UNDER_HEADING,
+        ),
+        false => (container(top), body, UNDER_HEADING),
+    };
+    let mut parts = column![top, body].spacing(under);
     if let Some(footer) = footer {
-        // (the chat is the card with the drawer menu)
-        let above = match header.menu {
+        let above = match chat {
             true => ABOVE_COMPOSER,
             false => ABOVE_ACTIONS,
         };
@@ -351,7 +381,7 @@ pub fn chat_frame<'a, Message: Clone + 'a>(
     };
     let card = hanging(material, CARD_RADIUS, parts)
         .reading()
-        .padding(PAD)
+        .padding(if chat { CHAT_PAD } else { PAD })
         .width(at.width)
         .height(at.height);
     // the inner edge: a thin strip, its grip only while hovered (a card
