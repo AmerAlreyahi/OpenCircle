@@ -95,6 +95,7 @@ impl Pipeline {
         clip: [u32; 4],
         opacity: f32,
         under: Option<u32>,
+        nearest: bool,
     ) -> bool {
         let mut cache = self.cache.borrow_mut();
         if cache.allocate(handle).is_err() {
@@ -103,6 +104,10 @@ impl Pipeline {
         let Some(Some(image)) = cache.entries.get(&handle.id()) else {
             return false;
         };
+        // (Linear: only where the result is the image's own bytes)
+        if !nearest && !image.opaque {
+            return false;
+        }
         let (iw, ih) = (image.width, image.height);
         let (ws, hs) = (bounds.width / iw as f32, bounds.height / ih as f32);
         let whole = |v: f32| (v - v.round()).abs() < 1e-3;
@@ -116,7 +121,8 @@ impl Pipeline {
             || !whole(t.tx)
             || !whole(t.ty)
         {
-            return image.opaque
+            return nearest
+                && image.opaque
                 && scaled(image, bounds, t, pixels, clip, opacity, under);
         }
         // where `draw` puts it: its position truncated to whole pixels (as
