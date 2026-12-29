@@ -650,9 +650,18 @@ pub fn tool<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
-    let content = text(glyph)
-        .font(super::icon::FONT)
-        .size(super::scale::len(size::ICON));
+    tool_sized(glyph, size::ICON, kind, focused, on_press)
+}
+
+/// `tool` with its glyph at `px` (the Snip bar's Copy).
+pub fn tool_sized<'a, Message: Clone + 'a>(
+    glyph: char,
+    px: f32,
+    kind: Kind,
+    focused: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let content = super::icon::glyph(glyph, px);
     let side = super::scale::len(size::ICON_BUTTON);
     tooled_box(
         content,

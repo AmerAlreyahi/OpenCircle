@@ -80,6 +80,15 @@ pub fn quiet_close<'a, Message: Clone + 'a>(
     focused: bool,
     on_press: Option<Message>,
 ) -> Element<'a, Message> {
+    quiet_close_sized(size::ICON, focused, on_press)
+}
+
+/// `quiet_close` with its x at `px` (the Snip bar's bigger icons).
+pub fn quiet_close_sized<'a, Message: Clone + 'a>(
+    px: f32,
+    focused: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
     let look = Look {
         side: widget_e::QUIET_X,
         quiet: true,
@@ -90,7 +99,7 @@ pub fn quiet_close<'a, Message: Clone + 'a>(
         focused,
     };
     made(
-        glyph_text(super::icon::Icon::Close.glyph()),
+        super::icon::icon(super::icon::Icon::Close, px),
         look,
         state,
         on_press,
@@ -186,6 +195,25 @@ fn made<'a, Message: Clone + 'a>(
     .into()
 }
 
+/// The content of a button that carries [`group_mark`]: a px up and toward the start, clear of
+/// the mark.
+pub fn beside_mark<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let end = len(2.0);
+    let (left, right) = match super::dir::rtl() {
+        true => (end, 0.0),
+        false => (0.0, end),
+    };
+    let padding = iced::Padding {
+        top: 0.0,
+        right,
+        bottom: end,
+        left,
+    };
+    container(content).padding(padding).into()
+}
+
 /// The "more inside" mark of a group button (Shapes, Hide, Pin): a tiny triangle in the
 /// bottom end corner (the left one in right-to-left), over `button`. It takes no clicks.
 pub fn group_mark<'a, Message: Clone + 'a>(button: Element<'a, Message>) -> Element<'a, Message> {
@@ -220,7 +248,7 @@ pub fn group_mark<'a, Message: Clone + 'a>(button: Element<'a, Message>) -> Elem
     let mark = container(canvas(Mark).width(MARK).height(MARK))
         .width(Fill)
         .height(Fill)
-        .padding(len(7.0))
+        .padding(len(3.0))
         .align_x(if super::dir::rtl() {
             iced::alignment::Horizontal::Left
         } else {

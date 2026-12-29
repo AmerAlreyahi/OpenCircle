@@ -5476,12 +5476,6 @@ strings! {
         | "Dessiner"
         | "Zeichnen"
         | "Desenhar";
-    grp_hide: "Hide"
-        | "الإخفاء"
-        | "Ocultar"
-        | "Masquer"
-        | "Verbergen"
-        | "Ocultar";
     sn_move: "Move toolbar"
         | "تحريك شريط الأدوات"
         | "Mover barra"

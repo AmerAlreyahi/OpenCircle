@@ -187,6 +187,8 @@ pub mod size {
     pub const KEYCAP_H: f32 = 24.0;
     pub const CTA_H: f32 = 44.0;
     pub const ICON: f32 = 16.0;
+    /// The Snip bar's icons: read without zooming (the button stays `ICON_BUTTON`).
+    pub const ICON_BAR: f32 = 22.0;
     /// A side panel's closed handle (`edge_slide::handle`): its width and height, and its arrow.
     pub const HANDLE: (f32, f32) = (22.0, 64.0);
     pub const HANDLE_ARROW: f32 = 14.0;

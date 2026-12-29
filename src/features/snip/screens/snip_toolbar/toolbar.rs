@@ -2,7 +2,7 @@
 //! SNIP_TOOLBAR_SPEC), composed from kit parts only. One bar, always the same:
 //! grip (moves the toolbar) · size chip (drags the picture out) · Select ·
 //! Shapes · Draw · Text · Hide · Colour · Undo · More · Copy · Save. A group
-//! button shows its last tool; the active tool's choices (its group's tools)
+//! button keeps one icon and takes its last tool; the active tool's choices (its group's tools)
 //! and options are in the row under the bar (`options_row`), no panel, no second click.
 //! The quiet x at the end, and Esc, close.
 use crate::shared::kit::scale::len;
@@ -22,7 +22,7 @@ use crate::features::snip::snip_more::{self, Read, Row};
 use crate::shared::app_language::{S, fmt, tr};
 use crate::shared::kit::dir;
 use crate::shared::kit::glass::gap;
-use crate::shared::kit::icon::Icon;
+use crate::shared::kit::icon::{self, Art, Icon};
 use crate::shared::kit::icon_button::{self, State};
 use crate::shared::kit::surface::{self, Join, segment_row, tray};
 use crate::shared::kit::text::{muted, sub, text as caption};
@@ -569,6 +569,23 @@ fn icon<'a>(glyph: char, on: bool, message: Option<Message>, tip: &'a str) -> El
     )
 }
 
+/// A bar button's glyph, at the bar's size.
+fn face<'a>(glyph: char) -> iced::widget::Text<'a> {
+    icon::glyph(glyph, size::ICON_BAR)
+}
+
+/// A group's one icon, whichever of its tools was used last (Select has its tool's own).
+fn group_face<'a>(g: Group) -> Element<'a, Message> {
+    let art = match g {
+        Group::Select => return face(info(Tool::Select).icon).into(),
+        Group::Shapes => Art::Square,
+        Group::Draw => Art::Pencil,
+        Group::Text => Art::Text,
+        Group::Hide => Art::Mosaic,
+    };
+    icon_button::beside_mark(icon::art(art, size::ICON_BAR))
+}
+
 /// `button` of group `g`, with the corner mark when the group holds more than one tool (drawn
 /// from the group's own tool list, so a new group or tool gets it by itself).
 fn group_marked(g: Group, button: Element<'_, Message>) -> Element<'_, Message> {
@@ -629,7 +646,7 @@ fn build(
             true => (tip(shown), Why::Icon),
             false => (tr(g.name()), Why::Keys(tip(shown))),
         };
-        let button = icon_button::icon_button(shown.icon, s, live(m));
+        let button = icon_button::round_option(group_face(g), s, live(m));
         // a group of more than one tool: the corner mark says so (the Pin button's is below)
         tools.push(hinted(group_marked(g, button), label, why));
     }
@@ -643,7 +660,7 @@ fn build(
     let s = state(e.undid || e.menu == Some(Menu::Undo), &undo);
     let undo_at = (1usize, tools.len());
     tools.push(hinted(
-        icon_button::icon_button(UNDO, s, live(undo)),
+        icon_button::round_option(face(UNDO), s, live(undo)),
         t!(sn_undo),
         Why::Keys("Ctrl+Z"),
     ));
@@ -655,12 +672,17 @@ fn build(
 
     // Segment 2: Pin (one button: click = pin; where Live pin is offered a click opens the Pin
     // drop-down and its choice pins, nothing before it), Long capture, More
-    let pin_face = icon_button::icon_button(
-        PIN,
+    let marked = crate::features::snip::capture::live::offered();
+    let pin_icon = match marked {
+        true => icon_button::beside_mark(face(PIN)),
+        false => face(PIN).into(),
+    };
+    let pin_face = icon_button::round_option(
+        pin_icon,
         state(e.menu == Some(Menu::Pin), &Act::Pin.message()),
         Some(Act::Pin.message()),
     );
-    let pin_face = match crate::features::snip::capture::live::offered() {
+    let pin_face = match marked {
         true => icon_button::group_mark(pin_face),
         false => pin_face,
     };
@@ -668,8 +690,8 @@ fn build(
     let long = long_capture_on(e);
     let long_why = long_capture_why(e).map_or(Why::Icon, |why| Why::Cut(tr(why)));
     let long_btn = hinted(
-        icon_button::icon_button(
-            SCROLL,
+        icon_button::round_option(
+            face(SCROLL),
             state(false, &Message::Scroll),
             long.then_some(Message::Scroll),
         ),
@@ -683,7 +705,7 @@ fn build(
         pin_btn,
         long_btn,
         hinted(
-            icon_button::icon_button(Icon::More.glyph(), s, Some(more)),
+            icon_button::round_option(face(Icon::More.glyph()), s, Some(more)),
             t!(sn_more),
             Why::Icon,
         ),
@@ -694,12 +716,13 @@ fn build(
         active: false,
         focused: focused(&Act::Studio.message()),
     };
-    let studio_logo = iced::widget::image(crate::shared::kit::logo::logo(len(size::ICON) as u32))
-        .width(len(size::ICON))
-        .height(len(size::ICON))
+    let logo_side = len(size::ICON_BAR);
+    let studio_logo = iced::widget::image(crate::shared::kit::logo::logo(logo_side as u32))
+        .width(logo_side)
+        .height(logo_side)
         .opacity(if idle { 1.0 } else { 0.45_f32 });
-    let save = icon_button::icon_button(
-        SAVE,
+    let save = icon_button::round_option(
+        face(SAVE),
         State {
             active: false,
             focused: focused(&Act::Save.message()),
@@ -720,7 +743,7 @@ fn build(
         primary(e, focused(&Message::AddStep) || focused(&Message::Copy)),
         hinted(save, tr(Act::Save.name()), Why::Keys(Act::Save.key())),
         hinted(
-            icon_button::quiet_close(focused(&close), live(close)),
+            icon_button::quiet_close_sized(size::ICON_BAR, focused(&close), live(close)),
             t!(sn_close),
             Why::Icon,
         ),
@@ -1007,7 +1030,8 @@ fn undo_panel(e: &Annotator) -> Element<'_, Message> {
 fn primary<'a>(e: &Annotator, focused: bool) -> Element<'a, Message> {
     let accent = button::Kind::Accent;
     if !steps_on(e) {
-        let copy = button::tool(COPY, accent, focused, Some(Act::Copy.message()));
+        let message = Some(Act::Copy.message());
+        let copy = button::tool_sized(COPY, size::ICON_BAR, accent, focused, message);
         return hinted(copy, tr(Act::Copy.name()), Why::Keys(Act::Copy.key()));
     }
     let n = e.steps.unwrap_or(0);
@@ -2217,7 +2241,35 @@ mod tests {
         assert_eq!(multi.len(), 4, "Shapes, Draw, Text, Hide");
     }
 
-    /// C01-16: a group button shows its last-used tool's icon and a tiny triangle in the bottom
+    /// S-21: a group's button keeps ONE icon whichever of its tools was used last (the bar looks
+    /// the same), a press still takes that tool, and Hide's tooltip says Blur.
+    #[test]
+    fn s21_a_group_button_keeps_one_icon() {
+        use crate::features::snip::annotate::Group;
+        use crate::shared::kit::testing::shot;
+        for g in Group::ALL {
+            let mut first: Option<Vec<u8>> = None;
+            for t in g.tools() {
+                let mut e = editor();
+                e.update(Message::Tool(t.tool));
+                assert!(
+                    bar_stops(&e).contains(&Message::Slot(t.tool)),
+                    "{:?}: a press takes the last tool",
+                    t.tool
+                );
+                let s = size();
+                let px = shot::render(view(&e), s.width.ceil() as u32, s.height.ceil() as u32);
+                assert!(
+                    *first.get_or_insert_with(|| px.clone()) == px,
+                    "{:?}",
+                    t.tool
+                );
+            }
+        }
+        assert_eq!(tr(Group::Hide.name()), "Blur");
+    }
+
+    /// C01-16: a group button carries a tiny triangle in the bottom
     /// end corner (the start corner stays bare; mirrored in Arabic).
     #[test]
     fn c01_16_group_buttons_carry_the_more_inside_mark() {
