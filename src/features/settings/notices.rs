@@ -35,15 +35,17 @@ fn list(state: &State) -> Vec<Notice<'_, Message>> {
             How::GetIt => t!(g_get_it),
         };
         let (title, line) = super::pages::updates_words(state);
+        let mut actions = vec![(go, Message::RestartToUpdate)];
+        // (the Store gives no notes)
+        if !crate::shared::platform::package::packaged() {
+            actions.push((t!(g_whats_new), Message::WhatsNew));
+        }
         all.push(Notice {
             glyph: Icon::Send,
             title,
             line,
             share: None,
-            actions: vec![
-                (go, Message::RestartToUpdate),
-                (t!(g_whats_new), Message::WhatsNew),
-            ],
+            actions,
             main: true,
         });
     }

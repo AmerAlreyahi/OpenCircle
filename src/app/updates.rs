@@ -207,7 +207,10 @@ impl App {
         };
         w.pill.dismiss();
         let Some(staged) = w.staged.clone() else {
-            crate::app::windows::open_url(&w.url);
+            match w.url == crate::shared::update::STORE_PAGE {
+                true => crate::shared::platform::package::open_store(&w.url),
+                false => crate::app::windows::open_url(&w.url),
+            }
             return self.windows.update_pill(None).map(Message::Windows);
         };
         // unsaved Studio drawings ask first (Save / Don't save / Cancel); the answer sends

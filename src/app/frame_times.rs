@@ -1786,3 +1786,193 @@ fn touch_slices_frame_times() {
         }
     }
 }
+
+/// B-20: with a drawing in it, Snip's picture is no longer the frozen screen's own image but one
+/// drawn Linear: pixel for pixel it is still copied, not run through tiny-skia's pipeline (which
+/// filled the whole area once per redrawn rectangle: 25 to 30 ms a frame on 5120x1440).
+#[test]
+fn b20_a_drag_over_a_drawing_never_uses_the_pipeline() {
+    use crate::features::snip::annotate::{Message as E, Tool};
+    let area = Rectangle::new(Point::new(200.0, 150.0), Size::new(600.0, 400.0));
+    let mut app = crate::app::tests::snipping_on(1280, 720, area);
+    app.select(area);
+    let crop = app.crop().unwrap();
+    let _ = app.snip_routed(crop, true, false);
+    let _ = app.on_snip_toolbar(E::Tool(Tool::Rect));
+    app.o.edit.as_mut().unwrap().annotator.studio_hint = false;
+    settle_bar(&mut app);
+    let at = |x: f32, y: f32| area.position() + Vector::new(x, y);
+    for m in [
+        E::Press(at(40.0, 40.0)),
+        E::Move(at(200.0, 160.0)),
+        E::Release,
+    ] {
+        let _ = app.on_snip_toolbar(m);
+    }
+    // (frame 0 is drawn whole; only the drag's frames are counted)
+    let mut before = 0;
+    let _ = frames(&mut app, 8, false, |app, i, _| {
+        if i == 1 {
+            before = iced_tiny_skia::PIPELINE_PIXELS.get();
+            let _ = app.on_snip_toolbar(E::Press(at(250.0, 200.0)));
+        }
+        let by = Vector::new(20.0, 12.0) * i as f32;
+        let _ = app.on_snip_toolbar(E::Move(at(250.0, 200.0) + by));
+    });
+    assert_eq!(iced_tiny_skia::PIPELINE_PIXELS.get() - before, 0);
+}
+
+/// ...and that copy is byte for byte what tiny-skia draws (an opaque picture, Linear).
+#[test]
+fn b20_a_linear_picture_copied_is_drawn_as_tiny_skia_draws_it() {
+    use iced::widget::{container, image};
+    let (iw, ih) = (64u32, 40u32);
+    let rgba: Vec<u8> = (0..iw * ih)
+        .flat_map(|i| [(i * 7) as u8, (i * 13) as u8, (i * 3) as u8, 255])
+        .collect();
+    let picture = image(image::Handle::from_rgba(iw, ih, rgba.clone()))
+        .width(iw as f32)
+        .height(ih as f32)
+        .filter_method(image::FilterMethod::Linear);
+    let view: Element<'_, Message> = container(picture).padding([7, 10]).into();
+    let damage = Rectangle::new(Point::new(20.3, 9.6), Size::new(30.45, 20.5));
+    let (drawn, again) = crate::shared::kit::testing::shot::render_twice(view, 100, 60, damage);
+    assert_eq!(drawn, again, "a part redrawn is the same");
+    let mut reference = tiny_skia::Pixmap::new(100, 60).unwrap();
+    let [r, g, b, a] = crate::shared::kit::themes::c().bg.into_rgba8();
+    reference.fill(tiny_skia::Color::from_rgba8(r, g, b, a));
+    let mut source = tiny_skia::Pixmap::new(iw, ih).unwrap();
+    source.data_mut().copy_from_slice(&rgba);
+    let paint = tiny_skia::PixmapPaint {
+        quality: tiny_skia::FilterQuality::Bilinear,
+        ..Default::default()
+    };
+    let at = tiny_skia::Transform::identity();
+    reference.draw_pixmap(10, 7, source.as_ref(), &paint, at, None);
+    assert!(drawn == reference.data(), "the same pixels");
+}
+
+/// B-20: the drags the owner's 5120x1440 screen showed slow (the ruler's; Snip's area: a new
+/// one dragged, a picked one resized and moved), solid and glass, a long diagonal of 40 frames
+/// (run in release: `cargo test --release b20_drag_frame_times -- --ignored --nocapture`);
+/// target p95 under 16 ms.
+#[test]
+#[ignore = "timing: run by hand, in release"]
+fn b20_drag_frame_times() {
+    use crate::features::circle::screens::overlay::Event;
+    use crate::features::snip::annotate::{Message as E, Tool};
+    use crate::features::snip::screens::tools::{Msg, Which, ruler::Mode};
+    use crate::shared::kit::glass::{self, Pieces};
+
+    let (w, h) = (5120, 1440);
+    let area = Rectangle::new(Point::new(1200.0, 300.0), Size::new(1400.0, 700.0));
+    let from = Point::new(500.0, 200.0);
+    let at = move |i: u32| from + Vector::new(60.0, 24.0) * i as f32;
+    let ruler = |mode: Mode| {
+        let mut app = crate::app::tests::snipping_on(w, h, area);
+        let _ = app.start_tool(Which::Ruler);
+        let _ = app.on_tool(Msg::Mode(mode));
+        app
+    };
+    let picked = |tool: Tool| {
+        let mut app = crate::app::tests::snipping_on(w, h, area);
+        app.select(area);
+        let crop = app.crop().unwrap();
+        let _ = app.snip_routed(crop, true, false);
+        let _ = app.on_snip_toolbar(E::Tool(tool));
+        app.o.edit.as_mut().unwrap().annotator.studio_hint = false;
+        settle_bar(&mut app);
+        app
+    };
+    for pieces in [None, Some(Pieces::Groups)] {
+        glass::set(pieces);
+        println!("glass: {}", pieces.is_some());
+        for (name, mode) in [
+            ("ruler line", Mode::Line),
+            ("ruler box", Mode::Box),
+            ("ruler across", Mode::Across),
+        ] {
+            let mut app = ruler(mode);
+            let t = frames(&mut app, 40, false, |app, i, _| {
+                let e = match (mode, i) {
+                    (Mode::Across, _) => Event::Hover(at(i)),
+                    (_, 0) => Event::Press {
+                        at: at(0),
+                        shift: false,
+                    },
+                    _ => Event::Move(at(i)),
+                };
+                let _ = app.on_overlay(e);
+            });
+            report(name, app.o.screen, app.o.scale, &t);
+        }
+        let mut app = crate::app::tests::snipping_on(w, h, area);
+        let t = frames(&mut app, 40, false, |app, i, now| {
+            let e = match i {
+                0 => Event::Press {
+                    at: at(0),
+                    shift: false,
+                },
+                _ => Event::Move(at(i)),
+            };
+            let _ = app.on_overlay(e);
+            let _ = app.update(Message::Frame(now));
+        });
+        assert!(app.snip_drag().is_some(), "an area is dragged");
+        report("area new", app.o.screen, app.o.scale, &t);
+        for (name, tool, grab) in [
+            (
+                "area resize",
+                Tool::Arrow,
+                area.position() + Vector::new(area.width, area.height),
+            ),
+            ("area move", Tool::Select, area.center()),
+        ] {
+            let mut app = picked(tool);
+            let t = frames(&mut app, 40, false, |app, i, now| {
+                let p = grab + Vector::new(24.0, 6.0) * i as f32;
+                let _ = app.on_snip_toolbar(if i == 0 { E::Press(p) } else { E::Move(p) });
+                let _ = app.update(Message::Frame(now));
+            });
+            let now = app.o.selection.map(|s| s.area);
+            assert_ne!(now, Some(area), "{name}: the area follows");
+            report(name, app.o.screen, app.o.scale, &t);
+        }
+        // what else the log calls "snip area drag": a tool drawn across the area, and the area
+        // resized with a drawing of that tool in it
+        for tool in [
+            Tool::Pen,
+            Tool::Arrow,
+            Tool::Rect,
+            Tool::Blur,
+            Tool::Spotlight,
+            Tool::Magnifier,
+        ] {
+            let inside = move |i: u32| {
+                area.position() + Vector::new(60.0, 60.0) + Vector::new(30.0, 14.0) * i as f32
+            };
+            let mut app = picked(tool);
+            let t = frames(&mut app, 40, false, |app, i, now| {
+                let p = inside(i);
+                let _ = app.on_snip_toolbar(if i == 0 { E::Press(p) } else { E::Move(p) });
+                let _ = app.update(Message::Frame(now));
+            });
+            report(&format!("draw {tool:?}"), app.o.screen, app.o.scale, &t);
+            let _ = app.on_snip_toolbar(E::Release);
+            settle_bar(&mut app);
+            let corner = area.position() + Vector::new(area.width, area.height);
+            let t = frames(&mut app, 40, false, |app, i, now| {
+                let p = corner + Vector::new(24.0, 6.0) * i as f32;
+                let _ = app.on_snip_toolbar(if i == 0 { E::Press(p) } else { E::Move(p) });
+                let _ = app.update(Message::Frame(now));
+            });
+            report(
+                &format!("resize with {tool:?}"),
+                app.o.screen,
+                app.o.scale,
+                &t,
+            );
+        }
+    }
+    glass::set(None);
+}

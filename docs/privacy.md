@@ -24,6 +24,7 @@ Every network action is something you start.
 | Click **Play preview** on a Settings page | Nothing of yours. It downloads that page's preview clips (about 0.2-1 MB each), once | GitHub (`github.com/AmerAlreyahi/OpenCircle-models` releases), checked against pinned checksums |
 | Press the **music button** (song search, only after you add your own key) | A ~10-second clip of the audio you choose (what this PC plays, or the microphone), plus your key. Then the song's cover image is downloaded | AudD (`api.audd.io`); the cover from Apple's image server (`mzstatic.com`) |
 | Update check (asked on first run, where the switch starts on; you can turn it off there or later in Settings) | Only the request for the latest release: no account, no ID, no screen data | GitHub (the release files and `SHA256SUMS.txt` with its signature) |
+| Update check of the Microsoft Store copy | Nothing from OpenCircle. It asks Windows whether the Store has a newer version of this app; Windows asks the Store itself | Microsoft Store, through Windows |
 | Press **Share** in Snip | The picture, to the app you pick in Windows' own share sheet | The app you choose; OpenCircle sends nothing itself |
 | Anything else (circle, copy, save, snip, annotate, long capture, steps, pin, colour picker, ruler, read text, a game's glossary and its suggested names, which stay in a file on this PC) | Nothing | Nobody |
 

@@ -168,8 +168,8 @@ pub struct ToolInfo {
 }
 
 /// The grouped toolbar's tool buttons (owner approved, 2026-11-02): each
-/// shows its last-used tool; a click on the active one opens its panel (the
-/// group's tools, then the tool's options).
+/// takes its last-used tool; the row under the bar has the group's tools and
+/// the tool's options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Select,
@@ -198,7 +198,7 @@ impl Group {
             S::grp_shapes,
             S::grp_draw,
             S::tl_text,
-            S::grp_hide,
+            S::tl_blur, // Hide: its button and tooltip say Blur
         ][self as usize]
     }
 
@@ -641,7 +641,7 @@ pub struct Annotator {
     pub(crate) width: Width,
     /// The line width of shapes, arrows, pen (display px; `width` sets it).
     pub(crate) stroke: f32,
-    /// Each group's last tool (`Group::ALL` order): its button shows it.
+    /// Each group's last tool (`Group::ALL` order): a press on its button takes it.
     pub(crate) last: [Tool; 5],
     /// The last change was an undo: Undo's next click opens its panel.
     pub(crate) undid: bool,

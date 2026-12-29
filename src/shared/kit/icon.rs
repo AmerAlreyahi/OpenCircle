@@ -1,6 +1,11 @@
-//! The icon font (a Lucide subset, `assets/lucide/`) and its glyphs by name.
-use iced::Font;
+//! The icon font (a Lucide subset, `assets/lucide/`) and its glyphs by name, and the few
+//! solid marks a line font can't draw ([`Art`]).
+use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::widget::Tree;
+use iced::advanced::{Layout, Renderer as _, Widget, layout, mouse, renderer};
+use iced::widget::canvas::{self, Path, path::Builder};
 use iced::widget::{Text, text};
+use iced::{Element, Font, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
 /// The icon font; registered with the others (`text::FONTS`).
 pub const FONT_BYTES: &[u8] = include_bytes!("../../../assets/lucide/lucide-subset.ttf");
@@ -312,6 +317,137 @@ pub fn icon<'a>(icon: Icon, px: f32) -> Text<'a> {
 /// A raw glyph of the icon font at `px` (a tool's icon).
 pub fn glyph<'a>(glyph: char, px: f32) -> Text<'a> {
     text(glyph).font(FONT).size(super::scale::len(px))
+}
+
+/// A Snip bar group's own mark, drawn in the button's ink like a glyph (on a 24 grid).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Art {
+    /// Shapes: one square, 2 px lines.
+    Square,
+    /// Draw: a solid pencil.
+    Pencil,
+    /// Text: a heavy T.
+    Text,
+    /// Hide: a mosaic.
+    Mosaic,
+}
+
+/// `art` at `px`.
+pub fn art<'a, Message: 'a>(art: Art, px: f32) -> Element<'a, Message> {
+    Element::new(Drawn(art, super::scale::len(px)))
+}
+
+struct Drawn(Art, f32);
+
+impl<Message> Widget<Message, Theme, Renderer> for Drawn {
+    fn size(&self) -> Size<Length> {
+        Size::new(self.1.into(), self.1.into())
+    }
+
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, self.1, self.1)
+    }
+
+    fn draw(
+        &self,
+        _: &Tree,
+        renderer: &mut Renderer,
+        _: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        draw_art(&mut frame, self.0, self.1 / 24.0, style.text_color);
+        renderer.with_translation(Vector::new(bounds.x, bounds.y), |renderer| {
+            renderer.draw_geometry(frame.into_geometry());
+        });
+    }
+}
+
+fn draw_art(frame: &mut canvas::Frame, art: Art, k: f32, ink: iced::Color) {
+    let p = |x: f32, y: f32| Point::new(x * k, y * k);
+    let line = |b: &mut Builder, x, y| b.line_to(p(x, y));
+    let turn = |b: &mut Builder, c: (f32, f32), to: (f32, f32)| {
+        b.quadratic_curve_to(p(c.0, c.1), p(to.0, to.1));
+    };
+    let curve = |b: &mut Builder, c: (f32, f32), d: (f32, f32), to: (f32, f32)| {
+        b.bezier_curve_to(p(c.0, c.1), p(d.0, d.1), p(to.0, to.1));
+    };
+    match art {
+        Art::Square => {
+            let side = Size::new(17.0 * k, 17.0 * k);
+            let square = Path::new(|b| b.rounded_rectangle(p(3.5, 3.5), side, (3.0 * k).into()));
+            let stroke = canvas::Stroke::default()
+                .with_width(2.0 * k)
+                .with_color(ink);
+            frame.stroke(&square, stroke);
+        }
+        Art::Pencil => {
+            let pencil = Path::new(|b| {
+                // the cap
+                b.move_to(p(20.7, 3.3));
+                curve(b, (19.45, 2.05), (17.45, 2.05), (16.2, 3.3));
+                line(b, 14.7, 4.8);
+                line(b, 19.2, 9.3);
+                line(b, 20.7, 7.8);
+                curve(b, (21.95, 6.55), (21.95, 4.55), (20.7, 3.3));
+                b.close();
+                // the body and its point
+                b.move_to(p(13.3, 6.2));
+                line(b, 3.6, 15.9);
+                turn(b, (3.25, 16.25), (3.1, 16.75));
+                line(b, 1.8, 21.2);
+                turn(b, (1.6, 22.4), (2.8, 22.2));
+                line(b, 7.25, 20.9);
+                turn(b, (7.75, 20.75), (8.1, 20.4));
+                line(b, 17.8, 10.7);
+                b.close();
+            });
+            frame.fill(&pencil, ink);
+        }
+        Art::Text => {
+            let t = Path::new(|b| {
+                b.move_to(p(4.0, 3.5));
+                line(b, 20.0, 3.5);
+                turn(b, (21.0, 3.5), (21.0, 4.5));
+                line(b, 21.0, 8.0);
+                curve(b, (21.0, 9.33), (19.0, 9.33), (19.0, 8.0));
+                line(b, 19.0, 7.0);
+                line(b, 14.0, 7.0);
+                line(b, 14.0, 19.0);
+                line(b, 15.5, 19.0);
+                curve(b, (16.83, 19.0), (16.83, 21.0), (15.5, 21.0));
+                line(b, 8.5, 21.0);
+                curve(b, (7.17, 21.0), (7.17, 19.0), (8.5, 19.0));
+                line(b, 10.0, 19.0);
+                line(b, 10.0, 7.0);
+                line(b, 5.0, 7.0);
+                line(b, 5.0, 8.0);
+                curve(b, (5.0, 9.33), (3.0, 9.33), (3.0, 8.0));
+                line(b, 3.0, 4.5);
+                turn(b, (3.0, 3.5), (4.0, 3.5));
+                b.close();
+            });
+            frame.fill(&t, ink);
+        }
+        Art::Mosaic => {
+            const SHADES: [f32; 9] = [1.0, 0.45, 0.8, 0.35, 0.9, 0.5, 0.75, 0.4, 1.0];
+            const AT: [f32; 3] = [2.5, 9.3, 16.1];
+            let cell = Size::new(5.4 * k, 5.4 * k);
+            for (i, shade) in SHADES.into_iter().enumerate() {
+                let at = p(AT[i % 3], AT[i / 3]);
+                let square = Path::new(|b| b.rounded_rectangle(at, cell, k.into()));
+                let ink = iced::Color {
+                    a: ink.a * shade,
+                    ..ink
+                };
+                frame.fill(&square, ink);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

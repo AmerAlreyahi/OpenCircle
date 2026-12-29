@@ -727,7 +727,7 @@
         {
           "id": "B-20",
           "title": "Slow drags on a 5120x1440 screen (seen in the owner's 1.1.0 log, 2026-12-25): the ruler (p95 29 to 238 ms a frame) and Snip's area (often 56 to 105 ms). Measure first, with glass on and off; pauses of the hand may be in the numbers",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "B-21",
@@ -742,7 +742,7 @@
         {
           "id": "S-07",
           "title": "The Store copy tells the user that a new version is out, with a button that opens its Store page (owner, 2026-12-28; it never checks today: update/mod.rs run_store). Only once the Store itself serves that version",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "L-02",
@@ -837,7 +837,7 @@
         {
           "id": "S-21",
           "title": "Snip bar: a group's button keeps ONE icon (Shapes, Draw, Text, Hide) instead of turning into the last tool used; the row under it shows the tools with the open one marked; a press still takes the group's last tool at once (owner's yes, 2026-12-28). Icons must read without zooming (his word): the bar's layout does not change (his word: no names under the icons, no bigger buttons; the hover tooltip names the tool): same order, groups and 34 px buttons, with the icons drawn at 22 px, 2 px lines: one square for Shapes (his pick), a solid pencil, a heavy T, a mosaic for Hide, whose tooltip should say Blur; APPROVED (owner, 2026-12-28; Shapes is the one square, number 3); the corner mark that says more is inside STAYS on Shapes, Draw, Text and Hide (his word). SUPERSEDES \"a group shows its last-used tool\", 2026-11-02",
-          "status": "todo"
+          "status": "done"
         },
         {
           "id": "U-01",

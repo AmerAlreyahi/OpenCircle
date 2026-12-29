@@ -37,6 +37,33 @@ pub fn bundled(name: &str) -> Option<PathBuf> {
     file.is_file().then_some(file)
 }
 
+/// The version of this app the Microsoft Store has for this copy, when it is newer (S-07). Windows
+/// asks the Store itself; `None`: nothing newer, not from the Store, or the Store can't be asked.
+/// Slow (the network): never on the UI's thread.
+pub fn store_update() -> Option<String> {
+    packaged().then(os::store_update).flatten()
+}
+
+/// Opens the app's page in the Store app.
+pub fn open_store(page: &str) {
+    #[cfg(windows)]
+    if let Err(e) = super::sys::open::open_system_settings(page) {
+        crate::log!("cannot open {page}: {e}");
+    }
+    #[cfg(not(windows))]
+    let _ = page;
+}
+
+/// `version` for the user. Microsoft does not say whether the Store names the new version or the
+/// one installed: the installed one is never told as new.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn said(version: &str) -> String {
+    match version == env!("CARGO_PKG_VERSION") {
+        true => crate::t!(up_a_newer).to_string(),
+        false => version.to_string(),
+    }
+}
+
 /// What the tray GUID is made from. A package's folder holds the version
 /// (`WindowsApps\<name>_<ver>_x64__<hash>`), so hashing it would give every Store update a new
 /// icon identity (the user's "always show" choice would reset): packaged, the family name
@@ -271,6 +298,27 @@ mod os {
         }
     }
 
+    pub fn store_update() -> Option<String> {
+        use windows::Services::Store::StoreContext;
+        let found = || {
+            let updates = StoreContext::GetDefault()?
+                .GetAppAndOptionalStorePackageUpdatesAsync()?
+                .join()?;
+            if updates.Size()? == 0 {
+                return Ok(None);
+            }
+            let v = updates.GetAt(0)?.Package()?.Id()?.Version()?;
+            windows::core::Result::Ok(Some((v.Major, v.Minor, v.Build)))
+        };
+        match found() {
+            Ok(v) => v.map(|(a, b, c)| super::said(&format!("{a}.{b}.{c}"))),
+            Err(e) => {
+                crate::log!("[opencircle] update: the Store can't be asked: {e}");
+                None
+            }
+        }
+    }
+
     pub fn startup_activation() -> bool {
         use windows::ApplicationModel::Activation::ActivationKind;
         windows::ApplicationModel::AppInstance::GetActivatedEventArgs()
@@ -298,6 +346,10 @@ mod os {
     pub fn detect() -> bool {
         false
     }
+    pub fn store_update() -> Option<String> {
+        None
+    }
+
     pub fn family() -> Option<String> {
         None
     }

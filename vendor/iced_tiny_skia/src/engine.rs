@@ -650,9 +650,11 @@ impl Engine {
                     None => [0, 0, w, h],
                 };
                 let under = _under;
+                // (Linear too, when it is opaque and lands pixel for pixel:
+                // B-20, snip's picture with a drawing in it went through the
+                // pipeline whole for every rectangle redrawn)
                 if radians == 0.0
                     && (image.opacity == 1.0 || under.is_some())
-                    && image.filter_method == crate::core::image::FilterMethod::Nearest
                     && self.raster_pipeline.blit(
                         &image.handle,
                         *bounds,
@@ -661,6 +663,7 @@ impl Engine {
                         clip,
                         image.opacity,
                         under,
+                        image.filter_method == crate::core::image::FilterMethod::Nearest,
                     )
                 {
                     return;
