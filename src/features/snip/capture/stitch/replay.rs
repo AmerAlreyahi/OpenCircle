@@ -371,6 +371,26 @@ fn a_perfect_match_of_few_rows_does_not_beat_the_true_place() {
     assert_eq!(places(&tape!("upward")), [0, -145, -341]);
 }
 
+/// The fifth frame was caught half drawn (Edge, Windows VM, 2026-12-29): left of x = 512 the page
+/// had not moved yet, right of it it had. It got into the page (half a page standing still looks
+/// like a side panel) and no frame after it was found again.
+#[test]
+fn a_half_drawn_frame_does_not_lose_the_page() {
+    let tape = tape!("torn");
+    let at = places(&tape);
+    assert_eq!(at, [0, 58, 92, 122, 152, 175, 454, 509]);
+    let mut st = BothWays::new(tape.w as u32, tape.h as u32);
+    for f in &tape.frames {
+        st.push(f);
+    }
+    // nothing of it stays: the picture is every other frame's
+    let (page, ..) = st.finish();
+    for (i, f) in tape.frames.iter().enumerate().filter(|(i, _)| *i != 4) {
+        let from = at[i] as usize * tape.w * 4;
+        assert!(page[from..from + f.len()] == f[..], "frame {i}");
+    }
+}
+
 /// Real frames (`OPENCIRCLE_REPLAY_IN`), some dropped at random as on a busy PC: every frame
 /// must land where the page's ruler (24-bit row number at `x`) says it is.
 /// `OPENCIRCLE_WANDER="<first> <end>"` = the seeds.

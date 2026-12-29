@@ -49,6 +49,11 @@ const EXACT: f64 = 0.5;
 /// The same for a place found once the page was lost, or far off: a guess at a page that repeats
 /// itself, so it must be plain.
 const EXACT_LOST: f64 = 0.75;
+/// The share of whole rows, what stood still too, under which a frame that adds rows is doubted:
+/// what it painted over is kept (`Stitcher::before`). A side panel stands still, but so did half
+/// of a browser's picture caught before it had moved (its other tiles had): that got into the
+/// page, and no frame after it fitted (Windows VM, 2026-12-29).
+const CLEAN: f64 = 0.9;
 /// Rows looked at to see whether a place may be `EXACT` (`Stitcher::plausible`).
 const SAMPLE: usize = 64;
 /// How far above the best mean cost a place with more rows is still looked at (share of the cap).
@@ -751,6 +756,19 @@ impl std::fmt::Display for Step {
     }
 }
 
+/// `Stitcher::since`.
+struct Before {
+    from: usize,
+    page: Vec<u8>,
+    sigs: Rows,
+    foot: Vec<u8>,
+    fixed: Option<(usize, usize)>,
+    recent: Vec<(usize, usize)>,
+    at: isize,
+    prev: Option<Rows>,
+    tail: (isize, usize),
+}
+
 /// Incremental stitcher: `push` frames, then `finish`. Keeps the page so
 /// far (`page`, down to the body's bottom in the frame that reached
 /// furthest, with each row's signature: `sigs`), the last footer (`foot`)
@@ -773,6 +791,8 @@ pub struct Stitcher {
     /// The bands of the last `RECENT` moving pairs (their median is used).
     recent: Vec<(usize, usize)>,
     page: Page,
+    /// The page before the last frame that added rows, when that one was not `CLEAN`.
+    before: Option<Before>,
     foot: Vec<u8>,
     /// The height cap (`MAX_HEIGHT` unless `limit` lowers it).
     max: u32,
@@ -801,6 +821,7 @@ impl Stitcher {
             fixed: None,
             recent: Vec::new(),
             page: Page::new(width as usize * 4),
+            before: None,
             foot: Vec::new(),
             max: MAX_HEIGHT,
             preview: None,
@@ -852,7 +873,17 @@ impl Stitcher {
     /// likelier than the rest of the page, and only a sure, nearly exact place counts.
     fn look(&mut self, rgba: &[u8], afar: bool) -> Push {
         self.step = Step::default();
-        let push = self.place(rgba, afar);
+        let mut push = self.place(rgba, afar);
+        if push == Push::Rejected
+            && let Some(before) = self.before.take()
+        {
+            // the doubted frame may be why: without it, or else as it was
+            let doubted = self.swap(before);
+            push = self.place(rgba, afar);
+            if push == Push::Rejected {
+                self.swap(doubted);
+            }
+        }
         self.lost = push == Push::Rejected;
         self.step.at = self.at;
         self.step.page = self.page.rows();
@@ -930,7 +961,11 @@ impl Stitcher {
             true => EXACT_LOST,
             false => EXACT,
         };
-        if d != 0 && self.exact(prev, &rows, (t, body, b), d, &floats) < least {
+        let (share, whole) = match d {
+            0 => (1.0, 1.0),
+            _ => self.exact(prev, &rows, (t, body, b), d, &floats),
+        };
+        if share < least {
             return Push::Rejected;
         }
         (self.step.d, self.step.anywhere) = (Some(d), anywhere);
@@ -975,7 +1010,7 @@ impl Stitcher {
         let body_end = self.h - self.fixed.map_or(bot, |f| f.1);
         if start >= body_end as isize {
             // inside what is captured: only the position moves
-            (self.at, self.prev) = (to, Some(rows));
+            (self.at, self.prev, self.before) = (to, Some(rows), None);
             return Push::Moved;
         }
         // (the rows from `start` on are new: none may be under the pop-up)
@@ -984,13 +1019,7 @@ impl Stitcher {
             // (found anywhere, far past the end on a few rows: a lookalike)
             return Push::Rejected;
         }
-        self.recent = recent;
         let before = self.height();
-        if self.fixed.is_none() {
-            // the first rows added: the first frame's footer goes
-            self.page.truncate(ends);
-            self.sigs.truncate(ends);
-        }
         // ponytail: a footer shrinking by more than the step reaches into the
         // header (`top`); clamped there, a few rows may go missing once.
         let start = (start.max(0) as usize).max(top);
@@ -1005,6 +1034,13 @@ impl Stitcher {
             .max(top)
             .max(self.cover.1.min(end));
         let keep = (to + from as isize) as usize;
+        self.before = (whole < CLEAN).then(|| self.since(keep.min(page_rows)));
+        self.recent = recent;
+        if self.fixed.is_none() {
+            // the first rows added: the first frame's footer goes
+            self.page.truncate(ends);
+            self.sigs.truncate(ends);
+        }
         self.page.truncate(keep);
         self.sigs.truncate(keep);
         let room = (self.max as usize).saturating_sub(keep + bot);
@@ -1018,7 +1054,45 @@ impl Stitcher {
         Push::Added(self.height().saturating_sub(before))
     }
 
-    /// The share of `b`'s evidence rows on the page at `d` that are the page's to the pixel.
+    /// All that a frame which adds rows changes, the page from its row `from` on.
+    fn since(&self, from: usize) -> Before {
+        let mut page = Vec::with_capacity((self.page.rows() - from) * self.w * 4);
+        self.page.each(from, self.page.rows(), |r| {
+            page.extend_from_slice(r);
+        });
+        let mut sigs = Rows {
+            n: self.sigs.n,
+            cap: self.sigs.cap,
+            ..Rows::default()
+        };
+        sigs.extend(&self.sigs, from..self.sigs.info.len());
+        Before {
+            from,
+            page,
+            sigs,
+            foot: self.foot.clone(),
+            fixed: self.fixed,
+            recent: self.recent.clone(),
+            at: self.at,
+            prev: self.prev.clone(),
+            tail: self.tail,
+        }
+    }
+
+    /// Puts the page back to `b`; gives what it was, for the way back.
+    fn swap(&mut self, b: Before) -> Before {
+        let now = self.since(b.from);
+        self.page.truncate(b.from);
+        self.page.extend(&b.page);
+        self.sigs.truncate(b.from);
+        self.sigs.extend(&b.sigs, 0..b.sigs.info.len());
+        (self.foot, self.fixed, self.recent) = (b.foot, b.fixed, b.recent);
+        (self.at, self.prev, self.tail) = (b.at, b.prev, b.tail);
+        now
+    }
+
+    /// The share of `b`'s evidence rows on the page at `d` that are the page's to the pixel: in
+    /// what changed since `prev`, and as whole rows.
     fn exact(
         &self,
         prev: &Rows,
@@ -1026,19 +1100,21 @@ impl Stitcher {
         (t, h, foot): (usize, usize, usize),
         d: isize,
         floats: &Floats,
-    ) -> f64 {
+    ) -> (f64, f64) {
         let at = self.at + t as isize;
         let solid = self.solid(foot) as isize;
-        let (mut same, mut n) = (0usize, 0usize);
+        let (mut same, mut whole, mut n) = (0usize, 0usize, 0usize);
         for y in Evidence::of(prev, b, t, h).rows {
             let p = at + y as isize + d;
             if p >= t as isize && p < solid && !floats.holds(p) {
                 n += 1;
                 let (page, now, was) = (self.sigs.row(p as usize), b.row(t + y), prev.row(t + y));
                 same += usize::from(unlike(page, now, was) <= 1);
+                whole += usize::from(mismatched(page, now, page, FINE, 2) <= 1);
             }
         }
-        same as f64 / n.max(1) as f64
+        let share = |k| k as f64 / n.max(1) as f64;
+        (share(same), share(whole))
     }
 
     /// Whether `exact` may reach `EXACT` at `d`: a sample of the evidence rows (`ys`), half of
