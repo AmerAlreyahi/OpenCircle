@@ -25,6 +25,23 @@ pub fn open_google(url: &str) -> io::Result<()> {
 /// The host of `url` (lower case, for the chip to show) if `url` is one plain
 /// http(s) link, else `None`. The one URL check every opener and chip uses.
 ///
+/// `text` from outside as it may be shown: without control, text-direction and
+/// zero-width characters (they can make it read as something else), on one line.
+pub fn visible(text: &str) -> String {
+    // Whitespace first: '\n' is also a control, but it separates words.
+    let hidden = |c: char| {
+        !c.is_whitespace()
+            && (c.is_control()
+                || matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}' | '\u{200B}'..='\u{200F}')
+                || matches!(
+                    c,
+                    '\u{2060}'..='\u{2064}' | '\u{061C}' | '\u{FEFF}' | '\u{00AD}' | '\u{180E}'
+                ))
+    };
+    let kept: String = text.chars().filter(|&c| !hidden(c)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Strict on purpose, so a browser can't read another host than the one we show:
 /// scheme http or https (any case), then only `host[:port]`: no userinfo ('@'),
 /// '%', '\\' or quotes; the host is LDH labels, IPv4 or a bracketed IPv6 literal.

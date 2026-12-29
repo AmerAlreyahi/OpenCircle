@@ -93,12 +93,14 @@ fn sources<'a>(
     let mut line: Vec<Element<'a, Msg>> = Vec::new();
     for (n, h) in hits[..shown].iter().enumerate() {
         let host = crate::shared::platform::sys::open::web_host(&h.url).unwrap_or_default();
-        let title = match h.title.trim() {
-            "" => host.strip_prefix("www.").unwrap_or(&host),
-            title => title,
-        };
+        let title = crate::shared::platform::sys::open::visible(&h.title);
+        let title = match title.is_empty() {
+            true => host.strip_prefix("www.").unwrap_or(&host),
+            false => &title,
+        }
+        .to_string();
         let open = Msg::Answer(Act::Link(h.url.clone()));
-        line.push(kit_chat::source(n + 1, title, open));
+        line.push(kit_chat::source(n + 1, &title, host, open));
     }
     if shown < hits.len() {
         let more = format!("+{}", hits.len() - shown);

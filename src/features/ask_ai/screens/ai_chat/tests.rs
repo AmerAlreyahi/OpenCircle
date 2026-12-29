@@ -970,6 +970,28 @@ fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
     assert!(panel.pictures.is_empty() && panel.held_files.is_empty());
 }
 
+/// A page can title itself after another site: the chip's tooltip still names
+/// the host the link goes to, and hidden direction characters are dropped.
+#[test]
+fn a_source_titled_like_another_site_still_shows_its_host() {
+    use crate::shared::kit::tooltip::TIPS;
+    let mut panel = api_chat();
+    ask(&mut panel, "Is my bank open?");
+    let hit = crate::features::ask_ai::web::Hit {
+        title: "yourbank.com\u{202E}\u{0007}".into(),
+        url: "https://evil.example/login".into(),
+        snippet: String::new(),
+    };
+    let _ = panel.update(Msg::Web(crate::features::ask_ai::web::Web::Sources(vec![
+        hit,
+    ])));
+    answer(&mut panel, "Yes.");
+    TIPS.with(|t| t.borrow_mut().clear());
+    let texts = crate::shared::kit::testing::shot::texts(panel.view(at(SCREEN), SCREEN, false));
+    assert!(texts.iter().any(|t| t == "yourbank.com"), "{texts:?}");
+    TIPS.with(|t| assert!(t.borrow().iter().any(|t| t == "evil.example")));
+}
+
 /// The logo (and the model button) open the settings drawer, and close it.
 #[test]
 fn the_drawer_shows_the_chat_settings() {

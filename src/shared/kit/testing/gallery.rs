@@ -415,7 +415,8 @@ fn chat_sheet() {
             chat::suggestion(Icon::Info, s(ar, "Explain", "اشرح"), line.into(), ())
         }),
         row("source", Act::Rest, |ar| {
-            chat::source(1, s(ar, "Lamp price guide", "دليل أسعار المصابيح"), ())
+            let title = s(ar, "Lamp price guide", "دليل أسعار المصابيح");
+            chat::source(1, title, "example.org".into(), ())
         }),
         row("picture", Act::Rest, move |_| {
             chat::picture(picture(), None)

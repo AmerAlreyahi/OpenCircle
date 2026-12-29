@@ -132,8 +132,10 @@ pub fn suggestion<'a, M: Clone + 'a>(
     .into()
 }
 
-/// A page an answer used: its number in the accent and its title, cut to 28 characters.
-pub fn source<'a, M: Clone + 'a>(n: usize, title: &str, press: M) -> Element<'a, M> {
+/// A page an answer used: its number in the accent and its title, cut to 28
+/// characters. The title is the page's own word; `host`, where the link really
+/// goes, shows whole in the tooltip.
+pub fn source<'a, M: Clone + 'a>(n: usize, title: &str, host: String, press: M) -> Element<'a, M> {
     let title = match title.chars().count() > 28 {
         true => format!("{}…", title.chars().take(27).collect::<String>()),
         false => title.to_string(),
@@ -146,7 +148,9 @@ pub fn source<'a, M: Clone + 'a>(n: usize, title: &str, press: M) -> Element<'a,
     ]
     .spacing(6)
     .align_y(Center);
-    pill(line, false, SOURCE, press)
+    #[cfg(test)]
+    super::tooltip::TIPS.with(|t| t.borrow_mut().push(host.clone()));
+    super::tooltip::cut(pill(line, false, SOURCE, press), host)
 }
 
 /// A picture's thumbnail (64x46, cut to it beforehand), `remove` a round x over its
