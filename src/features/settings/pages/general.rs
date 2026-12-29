@@ -269,9 +269,13 @@ fn updates_row(state: &State) -> Element<'_, Message> {
                 false,
                 Some(Message::RestartToUpdate),
             );
-            let notes = button(label(t!(g_whats_new)), Kind::Quiet, Some(Message::WhatsNew));
+            // (the Store gives no notes)
+            let notes = (!crate::shared::platform::package::packaged())
+                .then(|| button(label(t!(g_whats_new)), Kind::Quiet, Some(Message::WhatsNew)));
             container(
-                crate::dir_row![notes, main]
+                crate::dir_row![]
+                    .push(notes)
+                    .push(main)
                     .spacing(space::GAP * 2.0)
                     .align_y(Center),
             )

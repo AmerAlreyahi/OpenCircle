@@ -3494,6 +3494,12 @@ strings! {
         | "Mises à jour gérées par Scoop : exécutez scoop update opencircle"
         | "Updates über Scoop verwaltet: scoop update opencircle ausführen"
         | "Atualizações gerenciadas pelo Scoop: execute scoop update opencircle";
+    up_a_newer: "(new version)"
+        | "(إصدار جديد)"
+        | "(versión nueva)"
+        | "(nouvelle version)"
+        | "(neue Version)"
+        | "(nova versão)";
     up_managed_store: "Updates come from the Microsoft Store"
         | "تأتي التحديثات من Microsoft Store"
         | "Las actualizaciones llegan desde Microsoft Store"

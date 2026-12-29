@@ -71,7 +71,7 @@ pub enum Answer {
     Ready(String),
     UpToDate(String),
     DevBuild,
-    /// The Microsoft Store copy: the Store updates it, nothing is checked.
+    /// The Microsoft Store copy: the Store updates it, nothing of ours is checked.
     Store,
     NoFolder,
     Unverified(String),
@@ -170,7 +170,9 @@ pub fn check_now() {
 
 fn run(now: &mpsc::Receiver<()>, tx: &Triggers) {
     if crate::shared::platform::package::packaged() {
-        return run_store(now, tx);
+        return run_store(now, tx, (FIRST_DELAY, EVERY), &|| {
+            crate::shared::platform::package::store_update()
+        });
     }
     remove_stale_downloads();
     let mut memo = Memo::default();
@@ -200,11 +202,46 @@ fn run(now: &mpsc::Receiver<()>, tx: &Triggers) {
     }
 }
 
-/// The Microsoft Store copy: no check, no request, no download, ever (the Store updates it).
-/// Settings > Check now only gets the answer that says so.
-fn run_store(now: &mpsc::Receiver<()>, tx: &Triggers) {
-    while now.recv().is_ok() {
-        let _ = tx.unbounded_send(Trigger::Update(Event::Status(Answer::Store)));
+/// The app's page in the Store app.
+pub const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9P2SD5QMXQ35";
+/// Every release's notes (the Store copy knows no release of its own).
+const RELEASES: &str = "https://github.com/AmerAlreyahi/OpenCircle/releases";
+
+/// The Microsoft Store copy: no request of ours and no download, ever. `newer` asks Windows whether
+/// the Store itself has a newer version for this copy (S-07), so it is told only once the Store
+/// serves it, and "Get it" opens the Store page. Check now only gets the answer that says so.
+fn run_store(
+    now: &mpsc::Receiver<()>,
+    tx: &Triggers,
+    (first, every): (Duration, Duration),
+    newer: &dyn Fn() -> Option<String>,
+) {
+    let mut wait = first;
+    let mut told = false;
+    loop {
+        match now.recv_timeout(wait) {
+            Ok(()) => {
+                let _ = tx.unbounded_send(Trigger::Update(Event::Status(Answer::Store)));
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => wait = every,
+        }
+        if let Some(version) = (!told).then(newer).flatten() {
+            told = true;
+            crate::log!("[opencircle] update: the Store has {version}");
+            *OFFER.lock().unwrap() = Some(Offer {
+                version: version.clone(),
+                notes: String::new(),
+                url: RELEASES.into(),
+                how: How::GetIt,
+            });
+            let _ = tx.unbounded_send(Trigger::Update(Event::Manual {
+                version,
+                notes: String::new(),
+                url: STORE_PAGE.into(),
+            }));
+        }
     }
 }
 
@@ -702,6 +739,35 @@ mod tests {
         }
     }
 
+    /// S-07: the Store copy tells once that the Store has a newer version, with its Store page.
+    #[test]
+    fn s07_the_store_copy_tells_once_what_the_store_serves() {
+        let _stage = STAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let (tx, mut rx) = fmpsc::unbounded();
+        let (now_tx, now_rx) = mpsc::channel();
+        let now_tx = std::cell::RefCell::new(Some(now_tx));
+        let asked = std::cell::Cell::new(0);
+        let newer = || {
+            asked.set(asked.get() + 1);
+            // (nothing yet, then a newer one; the app ends a moment later)
+            (asked.get() == 2).then(|| {
+                now_tx.borrow_mut().take();
+                "9.9.9".to_string()
+            })
+        };
+        let soon = Duration::from_millis(1);
+        run_store(&now_rx, &tx, (soon, soon), &newer);
+        drop(tx);
+        let got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        assert!(matches!(
+            got.as_slice(),
+            [Trigger::Update(Event::Manual { version, url, .. })]
+                if version == "9.9.9" && url == STORE_PAGE
+        ));
+        assert_eq!(offer().map(|o| o.how), Some(How::GetIt));
+        *OFFER.lock().unwrap() = None;
+    }
+
     /// The Store copy asks nothing and downloads nothing: Check now answers `Store` and only that.
     #[test]
     fn the_store_copy_never_checks_github() {
@@ -709,7 +775,8 @@ mod tests {
         let (now_tx, now_rx) = mpsc::channel();
         now_tx.send(()).unwrap();
         drop(now_tx);
-        run_store(&now_rx, &tx);
+        let hour = Duration::from_secs(3600);
+        run_store(&now_rx, &tx, (hour, hour), &|| None);
         drop(tx);
         let got: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         assert!(matches!(
