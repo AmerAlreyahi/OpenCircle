@@ -53,9 +53,11 @@ fn number(cell: &str) -> bool {
         && whole.len() + part.map_or(0, str::len) <= 15
 }
 
-/// A cell on one line.
+/// A cell on one line, without control characters (`guarded` must see what is written).
 fn flat(cell: &str) -> String {
-    cell.replace(['\t', '\r', '\n'], " ").trim().to_string()
+    let line = cell.replace(['\t', '\r', '\n'], " ");
+    let line: String = line.chars().filter(|c| !c.is_control()).collect();
+    line.trim().to_string()
 }
 
 /// A pasted cell starting with `= + - @` is a formula to Excel and Sheets: a
@@ -243,6 +245,10 @@ mod tests {
         );
         let html = html(&table);
         assert!(html.contains("'=HYPERLINK(&quot;x&quot;)</td>"), "{html}");
+        // (a control character in front hides no formula)
+        let hidden = rows(&[&["\u{1}=A1", " \u{1} =A1"]]);
+        assert_eq!(tsv(&hidden), "'=A1\t'=A1");
+        assert_eq!(super::html(&hidden).matches("'=A1").count(), 2);
         assert!(!html.contains(">=") && !html.contains(">@"), "{html}");
         let xml = sheet(&table);
         assert!(!xml.contains("<f>"), "{xml}");
