@@ -891,12 +891,12 @@
         },
         {
           "id": "S-27",
-          "title": "What's new after an update (owner's pick, 2026-12-30: design 7): an 'Updated' pill, a dot in the sidebar where something changed, a card on that page; the version's own list in every language (shared/whats_new.rs)",
+          "title": "What's new after an update (owner, 2026-12-30: design 7, a widget of its own): an 'Updated' pill opens it; the changed tools with dots on the left, their changes on the right; it fades in and out; the version's own list in every language (shared/whats_new.rs)",
           "status": "done"
         },
         {
           "id": "L-15",
-          "title": "The AI chat takes files (owner, 2026-12-30): text files, Word .docx and PDF, dropped, pasted or picked like pictures; their text goes with the question, not into History",
+          "title": "The AI chat takes files (owner, 2026-12-30): text files, Word .docx and PDF, dropped, pasted or picked like pictures; their text goes with the question, not into History; music, GIF (a few moments) and saved web pages too; an AI that can't read one is said calmly, with 'Go on without'",
           "status": "done"
         },
         {
@@ -934,6 +934,11 @@
         {
           "id": "R-14",
           "title": "Right-click menus v2b (moved from 0.6.0)",
+          "status": "todo"
+        },
+        {
+          "id": "B-28",
+          "title": "A capture dragged out of Snip can be dropped on the pinned AI chat (owner, 2026-12-30): today the chat disappears while the drag runs",
           "status": "todo"
         },
         {

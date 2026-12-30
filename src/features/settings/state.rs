@@ -644,8 +644,6 @@ fn quick_text(config: &Config) -> Vec<SlotText> {
 
 pub struct State {
     pub(super) section: Section,
-    /// What this version changed here: its card shows (`news`).
-    pub(super) news: Option<crate::shared::whats_new::Page>,
     /// The Capture page's tab, and the folder the picker answers for (`None`: Pictures).
     pub(super) capture_tab: CaptureTab,
     pub(super) browsing: Option<RecFolder>,
@@ -843,8 +841,6 @@ pub enum Message {
     /// The bell: its panel opens or closes; Clear all; a saved file's Show in folder.
     Notices,
     NoticesClear,
-    /// "Got it" on what this version changed here.
-    NewsSeen,
     ShowSaved(PathBuf),
     /// Appearance > Widgets and motion > Sidebar: a name over each group.
     SidebarNames(bool),
@@ -1406,7 +1402,6 @@ impl State {
         let mut s = State {
             studio: crate::features::snip::screens::studio::preferences::Dialog::from(&config),
             section: Section::General,
-            news: None,
             capture_tab: CaptureTab::default(),
             browsing: None,
             mics: vec![system_mic()],
@@ -2152,7 +2147,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 super::notices::seen(state);
             }
         }
-        Message::NewsSeen => state.news = None,
         Message::NoticesClear => crate::shared::notices::clear(),
         Message::ShowSaved(path) => return Outcome::ShowSaved(path),
         Message::SidebarNames(on) => state.draft.appearance.sidebar_names = on,
@@ -2170,7 +2164,6 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 state.turn_to(at(s) > at(state.section), false);
             }
             state.section = s;
-            super::news::look(state);
             if s == Section::General {
                 crate::shared::platform::package::refresh_startup();
             }

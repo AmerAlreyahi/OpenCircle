@@ -2410,49 +2410,6 @@ fn general_shows_the_waiting_update_with_restart_now() {
     assert_eq!(update(&mut s, Message::WhatsNew), Outcome::WhatsNew);
 }
 
-/// The owner's design 7: a dot where something is new; the page's card while it is open, its dot gone
-/// once looked at; "Got it" closes the card.
-#[test]
-fn a_page_with_something_new_has_a_dot_and_says_what() {
-    use crate::shared::kit::testing::{golden, shot};
-    use crate::shared::whats_new::{self, Page};
-    let mut s = state(None).0;
-    whats_new::all_wait(true);
-    update(&mut s, Message::Section(Section::Capture));
-    assert_eq!(s.news, Some(Page::Capture));
-    assert!(!whats_new::waits(Page::Capture) && whats_new::waits(Page::Ai));
-    let texts = shot::texts(view(&s));
-    for want in [
-        "New here in 1.2.0",
-        "A soft glow marks what you record",
-        "Got it",
-    ] {
-        assert!(texts.iter().any(|t| t == want), "{want}: {texts:?}");
-    }
-    for ar in [false, true] {
-        let _ar = ar.then(crate::shared::kit::testing::arabic);
-        golden::each_theme(|theme, failed| {
-            let name = if ar { "-ar" } else { "" };
-            failed.extend(golden::check(
-                "screens",
-                &format!("settings-news{name}-{}", theme.id),
-                (1040.0, 700.0).into(),
-                &[1.0],
-                || view(&s),
-            ));
-        });
-    }
-    update(&mut s, Message::NewsSeen);
-    assert!(!shot::texts(view(&s)).iter().any(|t| t == "Got it"));
-    // back on it: looked at already; a page with no news has no card
-    update(&mut s, Message::Section(Section::About));
-    assert_eq!(s.news, None);
-    update(&mut s, Message::Section(Section::Capture));
-    assert_eq!(s.news, None);
-    assert_eq!(crate::features::settings::news::first(), Some(Section::Ai));
-    whats_new::all_wait(false);
-}
-
 /// The Store copy's update waits under the bell too: it names the Store and its button opens it (no
 /// "What's new": the Store gives no notes).
 #[test]

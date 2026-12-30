@@ -7,3 +7,4 @@ pub mod toast;
 pub mod tray_menu;
 pub mod update_card;
 pub mod update_pill;
+pub mod whats_new;

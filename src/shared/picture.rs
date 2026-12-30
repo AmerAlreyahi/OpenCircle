@@ -450,6 +450,52 @@ pub fn cover_thumbnail(crop: &Crop, size: (u32, u32), radius: f32) -> Option<Cro
 /// fails to decode anyway, so it is refused up front from its header, cheaply.
 const MAX_PICTURE_BYTES: u64 = 512 << 20;
 
+/// Four moments of the animated GIF at `path`, evenly apart, two by two in one picture (its middle
+/// part at most `SIDE` px each); `None`: it does not move.
+pub fn gif_moments(path: &std::path::Path) -> Result<Option<Crop>, String> {
+    use image::AnimationDecoder;
+    const SIDE: u32 = 768;
+    /// Frames looked at (a long one by its beginning).
+    const MOST: usize = 600;
+    let frames = || {
+        let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+        let gif = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file))
+            .map_err(|e| e.to_string())?;
+        let (w, h) = image::ImageDecoder::dimensions(&gif);
+        if u64::from(w) * u64::from(h) * 4 > MAX_PICTURE_BYTES / 8 {
+            return Err("the GIF is too big".to_string());
+        }
+        Ok(gif.into_frames().take(MOST).map_while(Result::ok))
+    };
+    let count = frames()?.count();
+    if count < 2 {
+        return Ok(None);
+    }
+    let wanted: Vec<usize> = (0..4).map(|i| i * (count - 1) / 3).collect();
+    let mut shots = Vec::with_capacity(4);
+    for (n, frame) in frames()?.enumerate() {
+        for _ in wanted.iter().filter(|w| **w == n) {
+            let shot = image::DynamicImage::ImageRgba8(frame.buffer().clone());
+            // (`thumbnail` would make a small one bigger)
+            shots.push(match shot.width().max(shot.height()) > SIDE {
+                true => shot.thumbnail(SIDE, SIDE).into_rgba8(),
+                false => shot.into_rgba8(),
+            });
+        }
+    }
+    let (w, h) = shots.first().ok_or("the GIF has no frame")?.dimensions();
+    let mut sheet = image::RgbaImage::from_pixel(2 * w, 2 * h, image::Rgba([255; 4]));
+    for (i, shot) in shots.iter().enumerate() {
+        let i = i as u32;
+        image::imageops::overlay(&mut sheet, shot, (i % 2 * w).into(), (i / 2 * h).into());
+    }
+    Ok(Some(Crop {
+        rgba: sheet.into_raw(),
+        width: 2 * w,
+        height: 2 * h,
+    }))
+}
+
 /// Blocking: a picture file, any format the image crate reads here.
 pub fn read_file(path: &std::path::Path) -> Result<Crop, String> {
     let open = || {

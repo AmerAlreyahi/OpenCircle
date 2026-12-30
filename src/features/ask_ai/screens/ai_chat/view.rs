@@ -13,8 +13,7 @@ use iced::{Center, Element, Fill, Rectangle, Size};
 
 use super::{AiChat, Copied, LOG, Msg, PICKS, State, classifier, picked};
 use crate::app::keys;
-use crate::features::ask_ai::ask::{Added, Chat, PRESETS, Setup, Status, Turn};
-use crate::features::ask_ai::document;
+use crate::features::ask_ai::ask::{Added, Chat, PRESETS, Setup, Status, Turn, Unread};
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list;
 use crate::features::ask_ai::{AiError, Fix};
@@ -329,6 +328,8 @@ impl AiChat {
             log = log.push(lens);
         }
         match &chat.status {
+            // (no error: the AI in use can't read what was added)
+            Status::Failed(_) if self.unread().is_some() => log = log.push(self.go_on()),
             Status::Failed(e) => {
                 let width = at.width - 2.0 * frame::CHAT_SIDE;
                 let provider = provider_name(&ready.cfg);
@@ -385,11 +386,15 @@ impl AiChat {
             // (a picture's thumbnail is on its way; a file has its name)
             picture.or_else(|| {
                 let name = path.file_name()?.to_string_lossy();
-                document::takes(path).then(|| kit_chat::file(&name, None))
+                let glyph = match super::sound(path) {
+                    Some(_) => Icon::Music,
+                    None => Icon::FileText,
+                };
+                (!super::is_picture(path)).then(|| kit_chat::file(glyph, &name, None))
             })
         });
         let thumbs = dir::row(held.take(2)).spacing(len(6.0));
-        let files = self.held_files.iter().any(|(p, _)| document::takes(p));
+        let files = self.held_files.iter().any(|(p, _)| !super::is_picture(p));
         let title = match self.held_files.len() {
             1 if files => t!(chat_drop_file).to_string(),
             n if files => fmt(S::chat_drop_files, &[&n]),
@@ -576,7 +581,7 @@ impl AiChat {
         let composer = text_area(
             super::INPUT,
             match self.added.len() + self.held_files.len() {
-                _ if self.added.iter().any(|a| a.file().is_some()) => t!(chat_ph_files),
+                _ if self.added.iter().any(|a| a.picture().is_none()) => t!(chat_ph_files),
                 0 | 1 => placeholder(chat),
                 _ => t!(chat_ph_pictures),
             },
@@ -757,11 +762,34 @@ fn added<'a>(what: &Added, remove: Option<Msg>) -> Element<'a, Msg> {
             p.thumb.clone(),
             remove.map(|msg| (msg, t!(chat_remove_pic))),
         ),
-        Added::File(f) => kit_chat::file(&f.name, remove.map(|msg| (msg, t!(chat_remove_file)))),
+        Added::File(f) => {
+            let remove = remove.map(|msg| (msg, t!(chat_remove_file)));
+            kit_chat::file(Icon::FileText, &f.name, remove)
+        }
+        Added::Sound(s) => {
+            let remove = remove.map(|msg| (msg, t!(chat_remove_file)));
+            kit_chat::file(Icon::Music, &s.name, remove)
+        }
     }
 }
 
 impl AiChat {
+    /// The AI in use can't read what was added: said calmly, with the way on.
+    fn go_on(&self) -> Element<'_, Msg> {
+        let line = match self.unread() {
+            Some(Unread::Sound(name)) => fmt(S::chat_cant_read, &[&name]),
+            _ => t!(chat_cant_see).to_string(),
+        };
+        let ways = iced::widget::row(dir::order(vec![
+            chip::action(t!(chat_go_on).to_string(), Msg::WithoutFiles),
+            chip::action(t!(chat_other_model).to_string(), Msg::Drawer(true)),
+        ]));
+        column![note(line), ways.spacing(len(6.0)).wrap()]
+            .spacing(len(8.0))
+            .width(Fill)
+            .into()
+    }
+
     /// Copy a turn's question, or its answer: a tick once it is.
     fn copy_turn(&self, i: usize, answer: bool) -> Element<'_, Msg> {
         let msg = Msg::CopyTurn(i, answer);

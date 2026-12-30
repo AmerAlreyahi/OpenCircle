@@ -21,7 +21,9 @@ use iced::{Task, task};
 use crate::app::background::background;
 use crate::app::keys;
 use crate::features::ask_ai;
-use crate::features::ask_ai::ask::{self, Added, Chat, PRESETS, Picture, Setup, Status};
+use crate::features::ask_ai::ask::{
+    self, Added, Chat, PRESETS, Picture, Setup, Sound, Status, Unread,
+};
 use crate::features::ask_ai::document;
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list::{self, ModelList};
@@ -52,7 +54,19 @@ const SHOT: u32 = 856;
 // ponytail: a fixed cap (providers take 20 to 100 of them, each held in memory).
 const MAX_ADDED: usize = 8;
 /// What a drop takes, by its name (the decoder checks what is in it).
-const PICTURE_FILES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
+const PICTURE_FILES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "bmp", "gif"];
+/// Sound files, and the format each is sent as.
+const SOUND_FILES: [(&str, &str); 9] = [
+    ("mp3", "mp3"),
+    ("wav", "wav"),
+    ("m4a", "m4a"),
+    ("aac", "aac"),
+    ("flac", "flac"),
+    ("ogg", "ogg"),
+    ("oga", "ogg"),
+    ("opus", "ogg"),
+    ("aiff", "aiff"),
+];
 
 /// Held while a picture file is open at full size: one in memory at a time.
 static DECODING: Mutex<()> = Mutex::new(());
@@ -66,32 +80,60 @@ fn one_at_a_time<T>(path: &Path, fit: impl FnOnce(Crop) -> Result<T, String>) ->
 /// The first `places` of `files`, each fitted to `edge` before the next is opened.
 fn fit_files(files: &[PathBuf], places: usize, edge: u32) -> Result<Vec<Added>, String> {
     (files.iter().filter(|f| takes(f)).take(places))
-        .map(|f| match is_picture(f) {
-            true => one_at_a_time(f, |c| Picture::new(&c, edge)).map(Added::Picture),
-            false => document::read(f).map(Added::File),
+        .map(|f| {
+            if let Some(format) = sound(f) {
+                return Sound::read(f, format).map(Added::Sound);
+            }
+            match is_picture(f) {
+                true => read_picture(f, edge).map(Added::Picture),
+                false => document::read(f).map(Added::File),
+            }
         })
         .collect()
 }
 
+/// A picture file; an animated GIF as a few of its moments side by side.
+fn read_picture(path: &Path, edge: u32) -> Result<Picture, String> {
+    let moments = match has_ending(path, "gif") {
+        true => crate::shared::picture::gif_moments(path)?,
+        false => None,
+    };
+    match moments {
+        Some(sheet) => {
+            let picture = Picture::new(&sheet, edge)?;
+            Ok(Picture {
+                moments: true,
+                ..picture
+            })
+        }
+        None => one_at_a_time(path, |c| Picture::new(&c, edge)),
+    }
+}
+
+/// The format a sound file is sent as (`None`: it is none).
+pub(super) fn sound(path: &Path) -> Option<&'static str> {
+    (SOUND_FILES.iter()).find_map(|(e, format)| has_ending(path, e).then_some(*format))
+}
+
+fn has_ending(path: &Path, ending: &str) -> bool {
+    (path.extension().and_then(|e| e.to_str())).is_some_and(|e| e.eq_ignore_ascii_case(ending))
+}
+
 /// The endings of the files that can go with a question (the dialog's filter).
 pub fn endings() -> Vec<&'static str> {
-    PICTURE_FILES
-        .into_iter()
+    (PICTURE_FILES.into_iter())
+        .chain(SOUND_FILES.map(|(e, _)| e))
         .chain(document::endings())
         .collect()
 }
 
 /// Whether a file of this name can go with a question.
 fn takes(path: &Path) -> bool {
-    is_picture(path) || document::takes(path)
+    is_picture(path) || sound(path).is_some() || document::takes(path)
 }
 
 fn is_picture(path: &Path) -> bool {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or_default();
-    PICTURE_FILES.iter().any(|p| ext.eq_ignore_ascii_case(p))
+    PICTURE_FILES.iter().any(|p| has_ending(path, p))
 }
 
 /// A provider the drawer's quick picker offers: Settings' own list
@@ -200,6 +242,8 @@ pub enum Msg {
     Search,
     /// What a link's click did (its note).
     Acted(Result<Said, Said>),
+    /// The last question again, without the files the AI can't read.
+    WithoutFiles,
     /// Copied: its button says so for a moment (`false`: that moment is over).
     Copied(Copied, bool),
     /// A focused field gave a key back (`keys`); the App handles it.
@@ -912,6 +956,7 @@ impl AiChat {
                 }
             }
             (State::Ask { .. }, Msg::Regenerate) => return self.again(),
+            (State::Ask { .. }, Msg::WithoutFiles) => return self.without_files(),
             (State::Ask { include, .. }, Msg::Preset(i)) => {
                 if let Some(preset) = PRESETS.get(i) {
                     // the table is read from the picture: it goes along, by this press
@@ -1086,6 +1131,31 @@ impl AiChat {
         task
     }
 
+    /// What of the last question the AI can't read.
+    pub(super) fn unread(&self) -> Option<Unread> {
+        let State::Ask { chat, .. } = &self.state;
+        match &chat.status {
+            Status::Failed(e) => chat.turns.last()?.unread(e),
+            _ => None,
+        }
+    }
+
+    fn without_files(&mut self) -> Task<Msg> {
+        let Some(unread) = self.unread() else {
+            return Task::none();
+        };
+        let State::Ask { chat, include, .. } = &mut self.state;
+        if let Some(turn) = chat.turns.last_mut() {
+            turn.added.retain(|a| match unread {
+                Unread::Sound(_) => !matches!(a, Added::Sound(_)),
+                Unread::Pictures => a.picture().is_none(),
+            });
+        }
+        // (the screen is a picture too)
+        *include &= unread != Unread::Pictures;
+        self.again()
+    }
+
     /// Asks `question`; the answer streams in on a thread. Nothing is sent before this.
     fn send(&mut self, question: &str) -> Task<Msg> {
         self.following = true; // a new question always follows
@@ -1120,7 +1190,13 @@ impl AiChat {
         let Some(messages) = chat.ask_with(question, png, &self.added) else {
             return Task::none();
         };
+        let sound = self.added.iter().any(|a| matches!(a, Added::Sound(_)));
         self.added.clear();
+        if sound && setup.cfg.provider == Provider::Anthropic {
+            // (its messages have no place for a sound: said at once, nothing is sent)
+            chat.finish(Err(ask::no_sounds()));
+            return Task::none();
+        }
         if let Some(turn) = chat.turns.last_mut().filter(|t| t.screen) {
             turn.shot = Some(size);
             turn.thumb = self.shot.as_ref().map(|(_, small)| small.clone());

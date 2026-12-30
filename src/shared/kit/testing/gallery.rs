@@ -821,21 +821,19 @@ fn bubble_sheet() {
 #[test]
 fn news_card_sheet() {
     let rows = [row("card", Act::Rest, |ar| {
-        let (title, ok, lines) = match ar {
+        let (title, lines) = match ar {
             true => (
                 "الجديد هنا في 1.2.0",
-                "حسنًا",
                 ["توهّج ناعم يحدّد المنطقة", "سحب أسرع"],
             ),
             false => (
                 "New here in 1.2.0",
-                "Got it",
                 ["A soft glow marks it", "Faster drags"],
             ),
         };
         let line = |text: &'static str, new| super::super::news_card::Line { text, new };
         let lines = [line(lines[0], true), line(lines[1], false)];
-        super::super::news_card::news_card(title.into(), &lines, (ok, ()))
+        super::super::news_card::news_card(title.into(), &lines)
     })];
     sheet("news_card", Size::new(340.0, 130.0), &rows);
 }

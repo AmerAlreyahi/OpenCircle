@@ -98,12 +98,15 @@ pub(crate) fn build_request(
                 Role::Assistant => "assistant",
             };
             // Text-only stays a plain string: the widest compatibility (Ollama, LM Studio).
-            let content = match m.images.is_empty() {
+            let content = match m.images.is_empty() && m.sounds.is_empty() {
                 true => json!(m.text),
                 false => {
                     let mut parts: Vec<Value> = (m.images.iter())
                         .map(|png| json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image_mime(png), png_b64(png))}}))
                         .collect();
+                    parts.extend((m.sounds.iter()).map(|(format, bytes)| {
+                        json!({"type": "input_audio", "input_audio": {"data": png_b64(bytes), "format": format}})
+                    }));
                     if !m.text.is_empty() {
                         parts.push(json!({"type": "text", "text": m.text}));
                     }
@@ -391,6 +394,21 @@ data: {"id":"never read","choices":[{"delta":{"content":"X"}}]}
         assert_eq!(
             kinds,
             [json!("image_url"), json!("image_url"), json!("text")]
+        );
+    }
+
+    /// A sound goes as its own part, with its format.
+    #[test]
+    fn a_sound_is_an_input_audio_part() {
+        let mut m = Message::user("Who sings?");
+        m.sounds.push(("mp3", b"ID3".to_vec()));
+        let req = build_request(&cfg(), None, &[m], None).unwrap();
+        assert_eq!(
+            req.body["messages"][0]["content"],
+            json!([
+                {"type": "input_audio", "input_audio": {"data": "SUQz", "format": "mp3"}},
+                {"type": "text", "text": "Who sings?"}
+            ])
         );
     }
 

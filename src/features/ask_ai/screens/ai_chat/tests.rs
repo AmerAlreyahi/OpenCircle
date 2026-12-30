@@ -684,6 +684,17 @@ fn the_chat_matches_its_golden_images() {
             }),
         ),
         (
+            "unread",
+            Box::new(|| {
+                let mut p = api_chat();
+                let _ = p.update(Msg::Added(0, Ok(vec![song()])));
+                ask(&mut p, "Who sings?");
+                let e = ask_ai::AiError::Rejected(415, "no audio".into());
+                let _ = p.update(Msg::Answered(Err(e)));
+                p
+            }),
+        ),
+        (
             "maths",
             Box::new(move || answered("Show me maths", MATHS, Some(Ok(())))),
         ),
@@ -1043,6 +1054,99 @@ fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
     added(&mut panel, [0, 0, 0, 255]);
     let _ = panel.update(Msg::FileHovered("a.png".into()));
     assert!(panel.added.is_empty() && panel.held_files.is_empty());
+}
+
+fn song() -> Added {
+    Added::Sound(crate::features::ask_ai::ask::Sound {
+        name: "Song.mp3".into(),
+        format: "mp3",
+        bytes: b"ID3".to_vec().into(),
+    })
+}
+
+/// An AI that can't read what was added (owner, 2026-12-30): said calmly, no error card; one press
+/// asks again without it. Any other refusal keeps its card.
+#[test]
+fn an_ai_that_cannot_listen_is_told_calmly_and_the_way_on_works() {
+    let texts =
+        |p: &AiChat| crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+    let has = |t: &[String], want: &str| t.iter().any(|t| t.contains(want));
+    let mut p = api_chat();
+    let _ = p.update(Msg::Added(0, Ok(vec![song()])));
+    ask(&mut p, "Who sings?");
+    let why = "No endpoints found that support input audio";
+    let _ = p.update(Msg::Answered(Err(ask_ai::AiError::Rejected(
+        404,
+        why.into(),
+    ))));
+    let t = texts(&p);
+    assert!(
+        has(&t, "can’t listen to Song.mp3") && has(&t, "Go on without"),
+        "{t:?}"
+    );
+    assert!(!has(&t, "endpoints") && !has(&t, "Retry"), "{t:?}");
+    let _ = p.update(Msg::WithoutFiles);
+    let turn = chat(&p).turns.last().unwrap();
+    assert!(turn.added.is_empty() && turn.question == "Who sings?");
+    assert_eq!(chat(&p).status, Status::Streaming);
+    // the pictures, the screen's too
+    let why = "this model does not support image input";
+    let _ = p.update(Msg::Answered(Err(ask_ai::AiError::Rejected(
+        400,
+        why.into(),
+    ))));
+    assert!(has(&texts(&p), "can’t see pictures"));
+    let _ = p.update(Msg::WithoutFiles);
+    assert_eq!(p.include(), Some(false));
+    assert!(chat(&p).turns.last().unwrap().image.is_none());
+    // something else went wrong: the error card, whatever was added
+    let gone = "This model is no longer available";
+    let _ = p.update(Msg::Answered(Err(ask_ai::AiError::Rejected(
+        404,
+        gone.into(),
+    ))));
+    assert_eq!(p.unread(), None);
+}
+
+/// A GIF goes as a few of its moments in one picture, one that stands still as it is.
+#[test]
+fn a_gif_goes_as_its_moments() {
+    use ::image::codecs::gif::GifEncoder;
+    let dir = crate::shared::paths::test_dir("chat-gif");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |name: &str, greys: &[u8]| {
+        let path = dir.join(name);
+        let mut gif = GifEncoder::new(std::fs::File::create(&path).unwrap());
+        for grey in greys {
+            let frame =
+                ::image::RgbaImage::from_pixel(8, 6, ::image::Rgba([*grey, *grey, *grey, 255]));
+            gif.encode_frame(::image::Frame::new(frame)).unwrap();
+        }
+        drop(gif);
+        path
+    };
+    let moving = write("a.gif", &[0, 60, 120, 180, 240]);
+    let sheet = crate::shared::picture::gif_moments(&moving)
+        .unwrap()
+        .unwrap();
+    assert_eq!((sheet.width, sheet.height), (16, 12));
+    let grey = |x: usize, y: usize| sheet.rgba[(y * 16 + x) * 4];
+    let moments = [grey(2, 2), grey(12, 2), grey(2, 9), grey(12, 9)];
+    assert!(moments.windows(2).all(|m| m[0] < m[1]), "{moments:?}");
+    let still = write("b.gif", &[90]);
+    assert!(
+        crate::shared::picture::gif_moments(&still)
+            .unwrap()
+            .is_none()
+    );
+    let added = fit_files(&[moving, still], 8, 2048).unwrap();
+    let moments: Vec<bool> = added.iter().map(|a| a.picture().unwrap().moments).collect();
+    assert_eq!(moments, [true, false]);
+    let sent = Chat::default()
+        .ask_with("What is it?", &[], &added)
+        .unwrap();
+    assert!(sent.last().unwrap().text.contains("GIF"));
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A file goes with its question, its text to the model only; asked again it goes again, and

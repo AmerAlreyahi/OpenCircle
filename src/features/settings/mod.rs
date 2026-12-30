@@ -3,7 +3,6 @@
 //! (`previews`, one list).
 pub(crate) mod labs;
 mod model_list;
-pub mod news;
 mod notices;
 mod pages;
 pub(crate) mod previews;
@@ -16,6 +15,12 @@ mod window;
 #[cfg(test)]
 pub use pages::START_LABEL;
 pub use pages::rows;
+
+/// The name and glyph of `section` in the sidebar.
+pub fn named(section: Section) -> (&'static str, char) {
+    let page = pages::of(section);
+    (crate::shared::app_language::tr(page.title), page.glyph)
+}
 /// rav1d behind its safe API, for the Studio walkthrough tests (they decode what they encode).
 #[cfg(test)]
 pub(crate) use previews::av1::Decoder as Av1Decoder;

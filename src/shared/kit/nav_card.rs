@@ -182,14 +182,12 @@ pub fn entry_list<'a, Message: Clone + 'a>(
     list
 }
 
-/// The sidebar, as tall as its room: `entries` (they scroll where the window is too low), the open
-/// one `active`, `foot` at the bottom.
-pub fn nav_card<'a, Message: Clone + 'a>(
+/// `entry_list`, its chosen row gliding to the next one.
+pub fn tools<'a, Message: Clone + 'a>(
     entries: &[Entry<'a>],
     active: Option<usize>,
     between: Between<'a>,
     on: impl Fn(usize) -> Message,
-    foot: Foot<'a, Message>,
 ) -> Element<'a, Message> {
     let pill = tile::Pill {
         fill: tile::tint,
@@ -202,7 +200,19 @@ pub fn nav_card<'a, Message: Clone + 'a>(
             rtl: super::dir::rtl(),
         }),
     };
-    let list = tile::glide(entry_list(entries, active, between, on), active, pill);
+    tile::glide(entry_list(entries, active, between, on), active, pill)
+}
+
+/// The sidebar, as tall as its room: `entries` (they scroll where the window is too low), the open
+/// one `active`, `foot` at the bottom.
+pub fn nav_card<'a, Message: Clone + 'a>(
+    entries: &[Entry<'a>],
+    active: Option<usize>,
+    between: Between<'a>,
+    on: impl Fn(usize) -> Message,
+    foot: Foot<'a, Message>,
+) -> Element<'a, Message> {
+    let list = tools(entries, active, between, on);
     let foot = item(
         foot.glyph,
         foot.label,

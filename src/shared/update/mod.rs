@@ -205,7 +205,7 @@ fn run(now: &mpsc::Receiver<()>, tx: &Triggers) {
 /// The app's page in the Store app.
 pub const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9P2SD5QMXQ35";
 /// Every release's notes (the Store copy knows no release of its own).
-const RELEASES: &str = "https://github.com/AmerAlreyahi/OpenCircle/releases";
+pub const RELEASES: &str = "https://github.com/AmerAlreyahi/OpenCircle/releases";
 
 /// The Microsoft Store copy: no request of ours and no download, ever. `newer` asks Windows whether
 /// the Store itself has a newer version for this copy (S-07), so it is told only once the Store

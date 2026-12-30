@@ -34,7 +34,7 @@ use crate::shared::widget::spot::{Corner, Spot};
 use crate::shared::widget::{Dismiss, Esc, click_through, spawn};
 use crate::shared::widget::{drag, esc, focus, memory, screen, stacking};
 use crate::{
-    app::screens::{update_card, update_pill},
+    app::screens::{update_card, update_pill, whats_new},
     features::settings,
     shared::platform::shape,
 };
@@ -112,6 +112,7 @@ pub enum Msg {
     TestShot(usize, &'static str, window::Screenshot),
     /// From the update card.
     UpdateCard(update_card::Msg),
+    WhatsNew(whats_new::Msg),
     /// From the "What can I do?" card.
     /// Esc in a window (`widget::esc`): the host does what that window's widget asked.
     Esc(window::Id),
@@ -256,6 +257,8 @@ pub struct Windows {
     exported: Option<(window::Id, std::path::PathBuf)>,
     /// The update card (release notes), at most one.
     update_card: Option<(window::Id, update_card::Card)>,
+    /// What this version changed, in its own window.
+    news: Option<(window::Id, whats_new::News)>,
     /// The update pill above the tray, at most one, and when it opened (the
     /// Updating logo's turn).
     update_pill: Option<(window::Id, update_pill::Pill, Instant)>,
@@ -822,6 +825,11 @@ fn trim_events() -> Subscription<Msg> {
         }
         _ => None,
     })
+}
+
+/// A card's window fades out, then closes (its x; owner, 2026-12-30: "not suddenly").
+fn leave(id: window::Id) -> Task<Msg> {
+    fade(id, false, POPUP, true).chain(close(id))
 }
 
 impl Windows {
@@ -1762,7 +1770,7 @@ impl Windows {
     }
 
     /// The main window on `section`.
-    pub fn open_page(&mut self, section: settings::Section) -> Task<Msg> {
+    fn open_page(&mut self, section: settings::Section) -> Task<Msg> {
         let was = self.id(Kind::Settings).is_some();
         let open = self.open(Kind::Settings);
         let page = settings::Message::Section(section);
@@ -1810,6 +1818,32 @@ impl Windows {
             Some(old) => Task::batch([open, close(old)]),
             None => open,
         }
+    }
+
+    /// What's new (`whats_new`): one at a time, on the active screen's middle.
+    pub fn open_news(&mut self) -> Task<Msg> {
+        if let Some((id, _)) = &self.news {
+            return foreground(*id);
+        }
+        let Some(news) = whats_new::News::new() else {
+            return Task::none();
+        };
+        let size = spoken_as(WidgetKind::UpdateCard, || news.size());
+        let place = Spot::Centre.place_active(None, size, false);
+        let (id, open) = host::open(
+            WidgetKind::UpdateCard,
+            window::Settings {
+                size,
+                position: spawn::position(place, Position::Centered),
+                visible: place.is_none(),
+                resizable: false,
+                ..window::Settings::default()
+            },
+            host::sized(WidgetKind::UpdateCard, || half(whats_new::RADIUS)),
+            POPUP,
+        );
+        self.news = Some((id, news));
+        spawn::placed(id, open, place, POPUP)
     }
 
     /// The update pill (`pill`; `None` = it goes): docked above the tray, bottom
@@ -2056,7 +2090,10 @@ impl Windows {
             AreaBorder => (self.area_border.iter())
                 .flat_map(|(ids, _)| ids.clone())
                 .collect(),
-            UpdateCard => one(self.update_card.as_ref().map(|(id, _)| *id)),
+            UpdateCard => {
+                let card = self.update_card.iter().map(|(id, _)| *id);
+                card.chain(self.news.iter().map(|(id, _)| *id)).collect()
+            }
             UpdatePill => one(self.update_pill.as_ref().map(|(id, ..)| *id)),
             // closed for good (a pill, a menu) or not ours (the chat, `App::leave_frame`;
             // the live controller, its step's mask)
@@ -2393,6 +2430,23 @@ impl Windows {
                 }
                 self.refresh_update();
             }
+            Msg::WhatsNew(msg) => {
+                let Some((id, news)) = &mut self.news else {
+                    return Task::none();
+                };
+                match msg {
+                    whats_new::Msg::Drag => return drag::start(*id),
+                    whats_new::Msg::Open(page) => news.open(page),
+                    whats_new::Msg::Notes => {
+                        let version = crate::shared::whats_new::VERSION;
+                        open_url(&format!(
+                            "{}/tag/v{version}",
+                            crate::shared::update::RELEASES
+                        ));
+                    }
+                    whats_new::Msg::Close => return leave(*id),
+                }
+            }
             Msg::UpdateCard(msg) => {
                 let Some((id, card)) = &self.update_card else {
                     return Task::none();
@@ -2400,7 +2454,7 @@ impl Windows {
                 let id = *id;
                 match msg {
                     update_card::Msg::Drag => return drag::start(id),
-                    update_card::Msg::Close => return close(id),
+                    update_card::Msg::Close => return leave(id),
                     update_card::Msg::Link(url) => open_url(&url),
                     update_card::Msg::Page => open_url(&card.url),
                     update_card::Msg::Fold(i) => {
@@ -2582,6 +2636,7 @@ impl Windows {
                 if self.failure.as_ref().is_some_and(|(f, ..)| *f == id) {
                     self.failure = None;
                 }
+                self.news.take_if(|(n, _)| *n == id);
                 if self.update_card.as_ref().is_some_and(|(c, _)| *c == id) {
                     self.update_card = None;
                 }
@@ -2872,6 +2927,15 @@ impl Windows {
             });
             return Some(view.map(Msg::UpdateCard));
         }
+        if let Some((_, news)) = self.news.as_ref().filter(|(n, _)| *n == window) {
+            let radius = host::sized(WidgetKind::UpdateCard, || {
+                shape::radius(half(whats_new::RADIUS))
+            });
+            let view = host::sized_view(WidgetKind::UpdateCard, || {
+                spoken(|| whats_new::view(news, radius))
+            });
+            return Some(view.map(Msg::WhatsNew));
+        }
         if let Some((_, pill, _)) = self.update_pill.as_ref().filter(|(p, ..)| *p == window) {
             let radius = host::sized(WidgetKind::UpdatePill, || {
                 shape::radius(half(update_pill::RADIUS))
@@ -3030,7 +3094,9 @@ impl Windows {
         {
             return crate::t!(win_t_record);
         }
-        if self.update_card.as_ref().is_some_and(|(c, _)| *c == window) {
+        if self.update_card.as_ref().is_some_and(|(c, _)| *c == window)
+            || self.news.as_ref().is_some_and(|(n, _)| *n == window)
+        {
             return crate::t!(win_t_update);
         }
         if self
@@ -3158,13 +3224,11 @@ impl Windows {
                 None,
                 TOAST_MS,
             ),
-            "update" | "whatsnew" => {
+            "whatsnew" => self.open_news(),
+            "update" => {
                 const NOTES: &str = "## Fixes\n- [A crash](https://example.com) when the screen sleeps\n- Text selection on a second screen";
                 let url = "https://example.com";
-                self.update_card(match what {
-                    "update" => update_card::Card::preview("9.9.9", NOTES, url),
-                    _ => update_card::Card::installed("9.9.9", NOTES, url),
-                })
+                self.update_card(update_card::Card::preview("9.9.9", NOTES, url))
             }
             "close-card" => self
                 .update_card

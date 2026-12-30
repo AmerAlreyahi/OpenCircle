@@ -198,11 +198,10 @@ impl App {
                     return Task::none();
                 };
                 pill.dismiss();
-                // (a version with no list of its own shows its release notes)
-                let own = i.version == crate::shared::whats_new::VERSION;
-                let open = match crate::features::settings::news::first().filter(|_| own) {
-                    Some(section) => self.windows.open_page(section),
-                    None => {
+                let open = match i.version == crate::shared::whats_new::VERSION {
+                    true => self.windows.open_news(),
+                    // (a version with no list of its own shows its release notes)
+                    false => {
                         let card = update_card::Card::installed(&i.version, &i.notes, &i.url);
                         self.windows.update_card(card)
                     }
@@ -266,10 +265,10 @@ impl App {
         if quiet {
             return self.start_ticks();
         }
+        // after Restart now: "Updating..." a moment longer, then what's new by itself
         let pill = self.windows.update_pill(Some(Pill::new(Kind::Updating)));
-        // (the "Updated" pill takes its place)
-        let ticks = after(UPDATING_FOR, Message::UpdateTick);
-        Task::batch([pill.map(Message::Windows), ticks])
+        let news = Message::Windows(windows::Msg::UpdatePill(update_pill::Msg::WhatsNew));
+        Task::batch([pill.map(Message::Windows), after(UPDATING_FOR, news)])
     }
 
     /// This version runs for the first time, however it came (`whats_new::start`).

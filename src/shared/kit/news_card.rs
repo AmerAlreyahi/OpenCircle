@@ -1,7 +1,5 @@
-//! What a version changed on this page (owner, 2026-12-30: design 7): an accent-toned box over the
-//! page's settings, a line a change, new ones with an accent dot, and "Got it". And that dot, for the
-//! sidebar.
-use super::button::{Kind, button, label};
+//! What a version changed for one tool (owner, 2026-12-30: design 7): an accent-toned box, a line a
+//! change, new ones with an accent dot. And that dot, for the list of tools.
 use super::text::text;
 use super::themes::c;
 use super::tokens::{Role, radius};
@@ -30,19 +28,10 @@ pub fn dot<'a, Message: 'a>(colour: Color) -> Element<'a, Message> {
         .into()
 }
 
-pub fn news_card<'a, Message: Clone + 'a>(
-    title: String,
-    lines: &[Line],
-    (ok, on_ok): (&'a str, Message),
-) -> Element<'a, Message> {
-    let head = dir::row([
-        container(text(Role::ROW_TITLE, title))
-            .width(Fill)
-            .align_x(dir::start())
-            .into(),
-        button(label(ok), Kind::Quiet, Some(on_ok)),
-    ])
-    .align_y(Center);
+pub fn news_card<'a, Message: 'a>(title: String, lines: &[Line]) -> Element<'a, Message> {
+    let head = container(text(Role::ROW_TITLE, title))
+        .width(Fill)
+        .align_x(dir::start());
     let mut body = column![head].spacing(8.0);
     for line in lines {
         let colour = match line.new {
@@ -60,7 +49,7 @@ pub fn news_card<'a, Message: Clone + 'a>(
     }
     container(body)
         .width(Fill)
-        .padding([12.0, 16.0])
+        .padding([14.0, 16.0])
         .style(|_| container::Style {
             background: Some(tile::tint().into()),
             border: Border::default().rounded(radius::CARD),

@@ -229,6 +229,38 @@ fn steps(cfg: &AiConfig) -> String {
 pub struct Picture {
     pub bytes: std::sync::Arc<[u8]>,
     pub thumb: iced::widget::image::Handle,
+    /// It is a few moments of an animation, side by side.
+    pub moments: bool,
+}
+
+/// A sound file: sent as it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    pub name: String,
+    pub format: &'static str,
+    pub bytes: std::sync::Arc<[u8]>,
+}
+
+impl Sound {
+    /// The file at `path`, sent as `format`.
+    pub fn read(path: &std::path::Path, format: &'static str) -> Result<Sound, String> {
+        /// The biggest taken (providers take about this much in one message).
+        const MOST: u64 = 15 << 20;
+        if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > MOST {
+            return Err("the sound file is too big".into());
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        Ok(Sound {
+            name: crate::shared::platform::sys::open::visible(&name),
+            format,
+            bytes: std::fs::read(path).map_err(|e| e.to_string())?.into(),
+        })
+    }
+}
+
+/// What an API with no place for sounds is taken to have said (`Turn::unread`).
+pub fn no_sounds() -> ask_ai::AiError {
+    ask_ai::AiError::Rejected(415, "no audio".into())
 }
 
 impl Picture {
@@ -236,7 +268,11 @@ impl Picture {
     pub fn new(crop: &Crop, edge: u32) -> Result<Picture, String> {
         let bytes = ai_picture(crop, edge)?.into();
         let thumb = thumbnail(crop).ok_or("the picture has the wrong size")?;
-        Ok(Picture { bytes, thumb })
+        Ok(Picture {
+            bytes,
+            thumb,
+            moments: false,
+        })
     }
 }
 
@@ -246,20 +282,21 @@ pub enum Added {
     Picture(Picture),
     /// A file: its text goes under the question.
     File(Document),
+    Sound(Sound),
 }
 
 impl Added {
     pub fn picture(&self) -> Option<&Picture> {
         match self {
             Added::Picture(p) => Some(p),
-            Added::File(_) => None,
+            _ => None,
         }
     }
 
     pub fn file(&self) -> Option<&Document> {
         match self {
             Added::File(f) => Some(f),
-            Added::Picture(_) => None,
+            _ => None,
         }
     }
 }
@@ -275,6 +312,14 @@ pub fn thumbnail(crop: &Crop) -> Option<iced::widget::image::Handle> {
         small.height,
         small.rgba,
     ))
+}
+
+/// What the AI in use can't read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unread {
+    /// This sound file.
+    Sound(String),
+    Pictures,
 }
 
 /// One question and its answer so far.
@@ -321,14 +366,43 @@ impl Turn {
         screen.chain(pictures(&self.added)).collect()
     }
 
-    /// The question with its files' texts.
-    fn asked(&self) -> String {
-        document::with_files(&self.question, self.added.iter().filter_map(Added::file))
+    /// The files the model said it can't take (`AiError::Rejected`): sounds, or pictures.
+    pub fn unread(&self, e: &ask_ai::AiError) -> Option<Unread> {
+        let ask_ai::AiError::Rejected(_, why) = e else {
+            return None;
+        };
+        let why = why.to_lowercase();
+        let says = |words: &[&str]| words.iter().any(|w| why.contains(w));
+        let sound = self.added.iter().find_map(|a| match a {
+            Added::Sound(s) => Some(s.name.clone()),
+            _ => None,
+        });
+        match sound {
+            Some(name) if says(&["audio", "mime", "media", "modalit"]) => Some(Unread::Sound(name)),
+            _ if self.sent().is_empty() => None,
+            _ => says(&["image", "vision", "media", "modalit"]).then_some(Unread::Pictures),
+        }
     }
 }
 
 fn pictures(added: &[Added]) -> impl Iterator<Item = Vec<u8>> {
     (added.iter().filter_map(Added::picture)).map(|p| p.bytes.to_vec())
+}
+
+fn sounds(added: &[Added]) -> impl Iterator<Item = (&'static str, Vec<u8>)> {
+    added.iter().filter_map(|a| match a {
+        Added::Sound(s) => Some((s.format, s.bytes.to_vec())),
+        _ => None,
+    })
+}
+
+/// `question` with its files' texts, and what the model can't see by itself of the pictures.
+fn asked(question: &str, added: &[Added]) -> String {
+    let mut text = document::with_files(question, added.iter().filter_map(Added::file));
+    if added.iter().any(|a| a.picture().is_some_and(|p| p.moments)) {
+        text += "\n\n(One picture shows moments of a GIF animation, in reading order.)";
+    }
+    text
 }
 
 /// How many earlier messages (questions and answers) go with a question in
@@ -405,17 +479,18 @@ impl Chat {
             messages.push(ask_ai::Message::new(Role::System, text));
         }
         for turn in &answered[skip..] {
-            let mut asked = ask_ai::Message::user(turn.asked());
-            asked.images = turn.sent();
-            messages.push(asked);
+            let mut said = ask_ai::Message::user(asked(&turn.question, &turn.added));
+            said.images = turn.sent();
+            said.sounds = sounds(&turn.added).collect();
+            messages.push(said);
             messages.push(ask_ai::Message::new(Role::Assistant, &turn.answer));
         }
         let new = self.takes(png);
-        let files = added.iter().filter_map(Added::file);
-        let mut asked = ask_ai::Message::user(document::with_files(question, files));
+        let mut asked = ask_ai::Message::user(asked(question, added));
         // (the screen: none for a plain question, or sent already)
         asked.images = new.then(|| png.to_vec()).into_iter().collect();
         asked.images.extend(pictures(added));
+        asked.sounds = sounds(added).collect();
         messages.push(asked);
         self.turns.push(Turn {
             question: question.into(),

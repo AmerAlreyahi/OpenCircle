@@ -46,7 +46,7 @@ ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dy
 # Clipper; this is Clipper2's Rust port (BSL-1.0, num-traits only).
 clipper2-rust = "1.2"
 # jpeg: Save as JPEG (already built for arboard / iced: no new crate).
-image = { version = "0.25", default-features = false, features = ["jpeg", "webp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "webp", "gif"] }
 # Studio walkthrough export (v0.4.3): the animated GIF (MIT OR Apache-2.0; NeuQuant colours)
 gif = "0.14"
 # ...and the one colour table a saved GIF clip uses (R-18; the quantizer gif already builds)

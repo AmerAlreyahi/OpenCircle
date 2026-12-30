@@ -60,6 +60,8 @@ pub struct Message {
     pub text: String,
     /// Pictures (PNG or JPEG), sent inline (base64). Only the caller decides to attach them.
     pub images: Vec<Vec<u8>>,
+    /// Sound files: their format ("mp3") and bytes. Only the OpenAI shape carries them.
+    pub sounds: Vec<(&'static str, Vec<u8>)>,
     /// An assistant turn that called tools, exactly as the provider sent it
     /// (`Reply::native`): sent back unchanged (Anthropic's thinking blocks must be).
     pub native: Option<Value>,
@@ -73,6 +75,7 @@ impl Message {
             role,
             text: text.into(),
             images: Vec::new(),
+            sounds: Vec::new(),
             native: None,
             results: Vec::new(),
         }
@@ -98,6 +101,7 @@ impl fmt::Debug for Message {
             .field("role", &self.role)
             .field("text", &self.text)
             .field("images", &images)
+            .field("sounds", &self.sounds.len())
             .field("native", &self.native.is_some())
             .field("results", &self.results.len())
             .finish()

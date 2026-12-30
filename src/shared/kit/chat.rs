@@ -201,8 +201,12 @@ pub fn picture<'a, M: Clone + 'a>(
     removable(picture.into(), THUMB.width, remove)
 }
 
-/// A file's thumbnail, as high as a picture's: its sheet, its name (cut) and its kind.
-pub fn file<'a, M: Clone + 'a>(name: &str, remove: Option<(M, &'a str)>) -> Element<'a, M> {
+/// A file's thumbnail, as high as a picture's: its `glyph`, its name (cut) and its kind.
+pub fn file<'a, M: Clone + 'a>(
+    glyph: Icon,
+    name: &str,
+    remove: Option<(M, &'a str)>,
+) -> Element<'a, M> {
     use super::text::{self, cut};
     let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
     let room = FILE_WIDTH - 2.0 * FILE_PAD - FILE_ICON - FILE_GAP;
@@ -212,7 +216,7 @@ pub fn file<'a, M: Clone + 'a>(name: &str, remove: Option<(M, &'a str)>) -> Elem
         text::sub(Role::NOTE, kind.to_uppercase()),
     ]
     .align_x(dir::start());
-    let sheet = container(icon(Icon::FileText, FILE_ICON)).style(|_| container::Style {
+    let sheet = container(icon(glyph, FILE_ICON)).style(|_| container::Style {
         text_color: Some(super::glass::link()),
         ..container::Style::default()
     });

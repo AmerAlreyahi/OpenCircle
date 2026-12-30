@@ -109,7 +109,7 @@ pub fn update_marker() -> Option<PathBuf> {
     lower().map(|d| d.join("update.json"))
 }
 
-/// `<data>/opencircle/whats-new`: the version last told about, the pages looked at since.
+/// `<data>/opencircle/whats-new`: the version whose changes were told last.
 pub fn whats_new() -> Option<PathBuf> {
     lower().map(|d| d.join("whats-new"))
 }

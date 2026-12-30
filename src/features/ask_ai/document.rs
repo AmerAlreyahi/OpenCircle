@@ -55,6 +55,7 @@ pub fn read(path: &Path) -> Result<Document, String> {
     let text = match ending(path).as_str() {
         "docx" => word(&bytes)?,
         "pdf" => pdf(bytes)?,
+        "html" | "htm" | "mhtml" => page(&plain(&bytes)?),
         _ => plain(&bytes)?,
     };
     let text = text.trim();
@@ -137,6 +138,55 @@ fn word(bytes: &[u8]) -> Result<String, String> {
         }
     }
     Ok(out)
+}
+
+/// A saved web page's words: no scripts, no styles, a line a block.
+fn page(html: &str) -> String {
+    let mut out = String::new();
+    let mut hidden: Option<String> = None;
+    let mut first = true;
+    for piece in html.split('<') {
+        let (tag, text) = match first {
+            true => ("", piece),
+            false => piece.split_once('>').unwrap_or((piece, "")),
+        };
+        first = false;
+        let end = tag.starts_with('/');
+        let name: String = (tag.trim_start_matches('/').chars())
+            .take_while(char::is_ascii_alphanumeric)
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if let Some(what) = &hidden {
+            if !(end && name == *what) {
+                continue;
+            }
+            hidden = None;
+        } else if !end && matches!(name.as_str(), "script" | "style" | "svg" | "noscript") {
+            hidden = Some(name);
+            continue;
+        }
+        let block = [
+            "p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "title", "section",
+        ];
+        if block.contains(&name.as_str()) && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        if matches!(name.as_str(), "td" | "th") && !end {
+            out.push('\t');
+        }
+        let words = entities(text);
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !words.is_empty() {
+            if text.starts_with(char::is_whitespace) && !out.ends_with(['\n', ' ', '\t']) {
+                out.push(' ');
+            }
+            out.push_str(&words);
+            if text.ends_with(char::is_whitespace) {
+                out.push(' ');
+            }
+        }
+    }
+    out
 }
 
 /// XML's own signs in `text`.
@@ -286,6 +336,13 @@ mod tests {
         for cut in 0..zip.len() {
             let _ = word(&zip[..cut]); // (never a panic)
         }
+    }
+
+    #[test]
+    fn a_web_pages_words() {
+        let html = "<html><head><title>Lamps</title><style>p{color:red}</style><script>if (a<b) x()</script></head><body><h1>Desk <b>lamps</b></h1><p>Two &amp; a half</p><table><tr><td>A</td><td>1</td></tr></table></body>";
+        assert_eq!(page(html).trim(), "Lamps\nDesk lamps\nTwo & a half\n\tA\t1");
+        assert_eq!(page("no tags"), "no tags");
     }
 
     #[test]

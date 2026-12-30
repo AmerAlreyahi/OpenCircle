@@ -79,7 +79,7 @@ impl Pill {
                 how: How::Store, ..
             } => t!(up_line_store),
             Kind::Updating => t!(up_line_back),
-            Kind::Updated { .. } => t!(up_line_dots),
+            Kind::Updated { .. } => t!(up_line_news),
         }
     }
 
