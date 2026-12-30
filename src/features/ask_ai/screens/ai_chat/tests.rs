@@ -1133,6 +1133,15 @@ fn a_gif_goes_as_its_moments() {
     let grey = |x: usize, y: usize| sheet.rgba[(y * 16 + x) * 4];
     let moments = [grey(2, 2), grey(12, 2), grey(2, 9), grey(12, 9)];
     assert!(moments.windows(2).all(|m| m[0] < m[1]), "{moments:?}");
+    // (one whose frames are bigger than it says it is: they are not unpacked)
+    let mut bytes = std::fs::read(&moving).unwrap();
+    bytes[6..10].copy_from_slice(&[1, 0, 1, 0]);
+    let bomb = dir.join("c.gif");
+    std::fs::write(&bomb, bytes).unwrap();
+    assert!(!matches!(
+        crate::shared::picture::gif_moments(&bomb),
+        Ok(Some(_))
+    ));
     let still = write("b.gif", &[90]);
     assert!(
         crate::shared::picture::gif_moments(&still)
