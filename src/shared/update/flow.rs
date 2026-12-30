@@ -156,6 +156,8 @@ pub enum How {
     Setup,
     /// "Get it": the release page (deb, rpm, a copy that can't replace itself).
     GetIt,
+    /// The Store copy: its page in the Store app.
+    Store,
 }
 
 impl How {
@@ -200,7 +202,7 @@ pub fn status(
     let when = checked.map_or(When::Never, |at| checked_ago(at, now));
     let have = || Say::Have(current.to_string(), when);
     match waiting {
-        Some((v, How::GetIt)) => (Head::Out(v.into()), Say::GetIt),
+        Some((v, How::GetIt | How::Store)) => (Head::Out(v.into()), Say::GetIt),
         Some((v, _)) => (Head::Ready(v.into()), have()),
         None => (
             Head::Updates,

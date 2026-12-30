@@ -34,8 +34,11 @@ impl App {
             }
             Event::Manual { version, url, .. } => Waiting {
                 version,
+                how: match url == crate::shared::update::STORE_PAGE {
+                    true => How::Store,
+                    false => How::GetIt,
+                },
                 url,
-                how: How::GetIt,
                 staged: None,
                 pill: Default::default(),
                 lock: Default::default(),
@@ -207,7 +210,7 @@ impl App {
         };
         w.pill.dismiss();
         let Some(staged) = w.staged.clone() else {
-            match w.url == crate::shared::update::STORE_PAGE {
+            match w.how == How::Store {
                 true => crate::shared::platform::package::open_store(&w.url),
                 false => crate::app::windows::open_url(&w.url),
             }

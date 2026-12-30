@@ -5204,6 +5204,22 @@ strings! {
         | "Atualize pelo gerenciador de pacotes ou página de versões"
         | "패키지 관리자나 릴리스 페이지에서 업데이트하세요"
         | "প্যাকেজ ম্যানেজার বা রিলিজ পেজ থেকে আপডেট করুন";
+    up_line_store: "Update it in the Microsoft Store"
+        | "حدّثه من Microsoft Store"
+        | "Actualízalo en Microsoft Store"
+        | "Mettez à jour dans le Microsoft Store"
+        | "Im Microsoft Store aktualisieren"
+        | "Atualize na Microsoft Store"
+        | "Microsoft Store에서 업데이트하세요"
+        | "Microsoft Store থেকে আপডেট করুন";
+    up_open_store: "Open Store"
+        | "افتح Store"
+        | "Abrir Store"
+        | "Ouvrir le Store"
+        | "Store öffnen"
+        | "Abrir a Store"
+        | "Store 열기"
+        | "Store খুলুন";
     // added for stores: a package manager owns this copy (opencircle.managed)
     up_managed_winget: "Updates are managed by winget: run winget upgrade OpenCircle"
         | "تُدار التحديثات بواسطة winget: شغّل winget upgrade OpenCircle"

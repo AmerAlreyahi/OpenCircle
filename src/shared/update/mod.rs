@@ -234,7 +234,7 @@ fn run_store(
                 version: version.clone(),
                 notes: String::new(),
                 url: RELEASES.into(),
-                how: How::GetIt,
+                how: How::Store,
             });
             let _ = tx.unbounded_send(Trigger::Update(Event::Manual {
                 version,
@@ -309,7 +309,7 @@ fn check(
     if let Some(version) = handled.as_deref() {
         // kept (never downloaded again): the UI holds it
         return match How::of(install) {
-            How::GetIt => Answer::Out(version.into()),
+            How::GetIt | How::Store => Answer::Out(version.into()),
             _ => Answer::Ready(version.into()),
         };
     }
@@ -764,7 +764,7 @@ mod tests {
             [Trigger::Update(Event::Manual { version, url, .. })]
                 if version == "9.9.9" && url == STORE_PAGE
         ));
-        assert_eq!(offer().map(|o| o.how), Some(How::GetIt));
+        assert_eq!(offer().map(|o| o.how), Some(How::Store));
         *OFFER.lock().unwrap() = None;
     }
 

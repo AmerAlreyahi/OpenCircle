@@ -198,7 +198,9 @@ pub fn entries(labs: &Labs, update: bool, button: bool) -> Vec<Entry> {
 pub fn update_label() -> Option<String> {
     let offer = crate::shared::update::offer()?;
     Some(match offer.how {
-        crate::shared::update::How::GetIt => fmt(S::tray_get_v, &[&offer.version]),
+        crate::shared::update::How::GetIt | crate::shared::update::How::Store => {
+            fmt(S::tray_get_v, &[&offer.version])
+        }
         _ => fmt(S::tray_update_v, &[&offer.version]),
     })
 }

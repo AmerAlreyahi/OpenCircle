@@ -33,11 +33,12 @@ fn list(state: &State) -> Vec<Notice<'_, Message>> {
         let go = match how {
             How::Restart | How::Setup => t!(g_restart_now),
             How::GetIt => t!(g_get_it),
+            How::Store => t!(up_open_store),
         };
         let (title, line) = super::pages::updates_words(state);
         let mut actions = vec![(go, Message::RestartToUpdate)];
         // (the Store gives no notes)
-        if !crate::shared::platform::package::packaged() {
+        if *how != How::Store {
             actions.push((t!(g_whats_new), Message::WhatsNew));
         }
         all.push(Notice {

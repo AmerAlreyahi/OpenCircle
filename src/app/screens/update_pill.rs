@@ -53,7 +53,10 @@ pub struct Pill {
 impl Pill {
     pub fn new(kind: Kind) -> Pill {
         let title = match &kind {
-            Kind::Ready { version, how } if *how == How::GetIt => fmt(S::up_out, &[version]),
+            Kind::Ready {
+                version,
+                how: How::GetIt | How::Store,
+            } => fmt(S::up_out, &[version]),
             Kind::Ready { version, .. } => fmt(S::up_ready, &[version]),
             Kind::Updating => t!(up_updating).into(),
             Kind::Updated { version } => fmt(S::up_updated, &[version]),
@@ -72,6 +75,9 @@ impl Pill {
             Kind::Ready {
                 how: How::GetIt, ..
             } => t!(up_line_getit),
+            Kind::Ready {
+                how: How::Store, ..
+            } => t!(up_line_store),
             Kind::Updating => t!(up_line_back),
             Kind::Updated { .. } => "",
         }
@@ -83,6 +89,7 @@ impl Pill {
             How::Restart => (Icon::Restart, t!(g_restart_now)),
             How::Setup => (Icon::Shield, t!(g_restart_now)),
             How::GetIt => (Icon::External, t!(g_get_it)),
+            How::Store => (Icon::External, t!(up_open_store)),
         }
     }
 
@@ -253,6 +260,7 @@ mod tests {
                 ("ready", ready(How::Restart)),
                 ("setup", ready(How::Setup)),
                 ("get-it", ready(How::GetIt)),
+                ("store", ready(How::Store)),
                 ("updating", Pill::new(Kind::Updating)),
                 (
                     "updated",
@@ -277,7 +285,7 @@ mod tests {
     #[test]
     fn l01_every_pill_is_readable_in_every_language() {
         let bad = crate::shared::kit::testing::every_language(|| {
-            let kinds = [How::Restart, How::Setup, How::GetIt].map(|how| Kind::Ready {
+            let kinds = [How::Restart, How::Setup, How::GetIt, How::Store].map(|how| Kind::Ready {
                 version: "0.1.5".into(),
                 how,
             });

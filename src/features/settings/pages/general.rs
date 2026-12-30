@@ -239,6 +239,13 @@ pub(in crate::features::settings) fn updates_words(state: &State) -> (String, St
     };
     let line = match (&state.update_status, line) {
         (Some(UpdateLine::Checking), _) => t!(key_checking).to_string(),
+        _ if matches!(
+            &state.update_waiting,
+            Some((_, crate::shared::update::How::Store))
+        ) =>
+        {
+            t!(up_line_store).to_string()
+        }
         // a package manager owns this copy: say who updates it (added for stores)
         (_, Say::GetIt | Say::Have(..)) if crate::shared::update::managed_by().is_some() => {
             managed_words(crate::shared::update::managed_by()).to_string()
@@ -267,6 +274,7 @@ fn updates_row(state: &State) -> Element<'_, Message> {
                 How::Restart => (Icon::Restart, t!(g_restart_now)),
                 How::Setup => (Icon::Shield, t!(g_restart_now)),
                 How::GetIt => (Icon::External, t!(g_get_it)),
+                How::Store => (Icon::External, t!(up_open_store)),
             };
             let main = labelled(
                 glyph.glyph(),
@@ -277,7 +285,7 @@ fn updates_row(state: &State) -> Element<'_, Message> {
                 Some(Message::RestartToUpdate),
             );
             // (the Store gives no notes)
-            let notes = (!crate::shared::platform::package::packaged())
+            let notes = (how != How::Store)
                 .then(|| button(label(t!(g_whats_new)), Kind::Quiet, Some(Message::WhatsNew)));
             container(
                 crate::dir_row![]

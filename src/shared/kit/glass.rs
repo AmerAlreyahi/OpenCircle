@@ -205,6 +205,8 @@ thread_local! {
     static SYSTEM: Cell<fn() -> bool> = const { Cell::new(|| false) };
     /// The trays drawn over the system's blur since `first` (its bounds; each: radius).
     static TRAYS: RefCell<Trays> = const { RefCell::new((Size::ZERO, Vec::new())) };
+    /// The trays drawn so far in this frame of the window: one in the middle of another is a layer.
+    static DRAWN: RefCell<Vec<Rectangle>> = const { RefCell::new(Vec::new()) };
     static SYSTEM_INKS: Inks = const { Inks(Cell::new(None)) };
     static UNDER: RefCell<Option<Under>> = const { RefCell::new(None) };
     static MOVED: Cell<Shift> = const { Cell::new(Shift::NONE) };
@@ -540,6 +542,7 @@ impl<M> wrap::Hook<M> for Behind {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        DRAWN.take();
         if let Under::System = &self.0 {
             TRAYS.set((viewport.size(), Vec::new()));
         }
@@ -609,8 +612,28 @@ impl<M> wrap::Hook<M> for Tray {
         {
             return draw(renderer);
         }
+        let at = layout.bounds() * MOVED.get().k + MOVED.get().by;
+        let layer = DRAWN.with_borrow_mut(|d| {
+            let layer = d.iter().any(|below| below.contains(at.center()));
+            d.push(at);
+            layer
+        });
         let content = |renderer: &mut iced::Renderer| {
             themes::scoped(palette(own, pieces), || draw(renderer));
+            // a tray on another one has a fine edge: glass on the same glass has no end to see
+            if layer {
+                let border = iced::Border {
+                    color: own.c.rim,
+                    width: super::scale::len(1.0),
+                    radius: self.corners,
+                };
+                let quad = renderer::Quad {
+                    bounds: layout.bounds(),
+                    border,
+                    ..renderer::Quad::default()
+                };
+                renderer.fill_quad(quad, Color::TRANSPARENT);
+            }
         };
         match under {
             // (over the patch: a layer's pictures are drawn above its shapes)
@@ -730,8 +753,11 @@ pub(super) fn tray_look(fill: Color, edge: Color) -> (Color, Color) {
         return (fill, edge);
     }
     let system = UNDER.with(|u| matches!(&*u.borrow(), Some(Under::System)));
+    let coat = |c: Color| Color { a: -c.a, ..c };
     match system {
-        true => (coat(current()), Color::TRANSPARENT),
+        // (alpha below 0: our renderer puts it in the place of what is there. Laid over it, a drawer
+        // or a list on another tray would show that tray's text through; owner, 2026-12-30)
+        true => (coat(self::coat(current())), Color::TRANSPARENT),
         false => (Color::TRANSPARENT, Color::TRANSPARENT),
     }
 }
@@ -1534,6 +1560,45 @@ mod tests {
         set(None);
         set_solid(SOLID_OWN);
         themes::set(&SAPPHIRE);
+    }
+
+    /// Over other apps too, a layer on another shows nothing of it, whichever kind it is: the same
+    /// pixels as with nothing below, still see-through (owner, 2026-12-30: the chat's drawer).
+    #[test]
+    fn a_layer_over_other_apps_hides_the_one_below() {
+        use super::super::surface::{Material, hanging, surface};
+        use iced::widget::{Space, container, pin, stack};
+        set_system(|| true);
+        set(Some(Pieces::Groups));
+        for theme in THEMES {
+            themes::set(theme);
+            for kind in 0..6 {
+                let shown = |below: Color| {
+                    let widget: Element<'_, ()> = over_system(|| {
+                        let full = || Space::new().width(200).height(120);
+                        let filled = move |_: &iced::Theme| container::background(below);
+                        let content = container(full()).style(filled);
+                        let small = || Space::new().width(100).height(60);
+                        let layer: Element<'_, ()> = match kind {
+                            0 => surface::tray(false, 12.0, Join::None, small()).into(),
+                            1 => hanging(Material::Tray, 12.0, small()).reading().into(),
+                            2 => hanging(Material::Menu, 12.0, small()).into(),
+                            3 => hanging(Material::Widget, 12.0, small()).into(),
+                            4 => surface(Material::Menu, 12.0, small()).into(),
+                            _ => surface(Material::Widget, 12.0, small()).into(),
+                        };
+                        let layers = stack![content, pin(layer).x(20).y(20)];
+                        // on its tray, as a drawer in a panel
+                        surface::tray(false, 12.0, Join::None, layers).into()
+                    });
+                    let px = shot::render(widget, W, H);
+                    let at = ((50 * W + 70) * 4) as usize;
+                    <[u8; 4]>::try_from(&px[at..at + 4]).unwrap()
+                };
+                let (white, red) = (shown(Color::WHITE), shown(Color::from_rgb8(255, 0, 0)));
+                assert_eq!(white, red, "{} {kind}", theme.id);
+            }
+        }
     }
 
     /// Over other apps: whatever is behind, the texts and the words in the accent read at 4.5:1 in

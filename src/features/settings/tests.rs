@@ -2410,6 +2410,31 @@ fn general_shows_the_waiting_update_with_restart_now() {
     assert_eq!(update(&mut s, Message::WhatsNew), Outcome::WhatsNew);
 }
 
+/// The Store copy's update waits under the bell too: it names the Store and its button opens it (no
+/// "What's new": the Store gives no notes).
+#[test]
+fn the_store_update_is_a_notice_that_opens_the_store() {
+    use crate::shared::kit::testing::{golden, shot};
+    use crate::shared::update::How;
+    golden::each_theme(|theme, failed| {
+        let (mut s, _) = state(None);
+        s.set_update(Some(("1.3.0".into(), How::Store)), None);
+        update(&mut s, Message::Notices);
+        s.settle_panel();
+        let texts = shot::texts(view(&s));
+        let has = |want: &str| texts.iter().any(|t| t == want);
+        assert!(has("OpenCircle 1.3.0 is out") && has("Update it in the Microsoft Store"));
+        assert!(has("Open Store") && !has("What's new"), "{texts:?}");
+        failed.extend(golden::check(
+            "screens",
+            &format!("settings-notices-store-{}", theme.id),
+            (1040.0, 660.0).into(),
+            &[1.0],
+            || view(&s),
+        ));
+    });
+}
+
 /// The pages of the UI plan's step 33 as drawn, in Sapphire and Daylight:
 /// AI (a server of your own; a saved key), Text reading, Translate (Live on),
 /// Shortcuts at rest, recording and with a conflict, Snip, Song search,

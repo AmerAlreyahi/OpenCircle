@@ -144,6 +144,22 @@ impl Engine {
             }
         }
 
+        // OpenCircle patch: a colour of negative alpha takes the place of what
+        // was drawn before (with that alpha) instead of lying over it: a
+        // see-through panel over another one shows none of it
+        // (`kit::glass::tray_look`).
+        let blend_mode = match background {
+            Background::Color(color) if color.a < 0.0 => tiny_skia::BlendMode::Source,
+            _ => tiny_skia::BlendMode::SourceOver,
+        };
+        let background = &match background {
+            Background::Color(color) => Background::Color(crate::core::Color {
+                a: color.a.abs(),
+                ..*color
+            }),
+            gradient => *gradient,
+        };
+
         // OpenCircle patch: a solid quad reaching past its clip with none of
         // its round corners in it (a window's or a page's background under a
         // small redraw) is, inside the clip, exactly the rectangle they share:
@@ -188,6 +204,7 @@ impl Engine {
                 &tiny_skia::Paint {
                     shader: tiny_skia::Shader::SolidColor(into_color(color)),
                     anti_alias: true,
+                    blend_mode,
                     ..tiny_skia::Paint::default()
                 },
                 tiny_skia::Transform::identity(),
@@ -238,6 +255,7 @@ impl Engine {
                     }
                 },
                 anti_alias: true,
+                blend_mode,
                 ..tiny_skia::Paint::default()
             },
             tiny_skia::FillRule::EvenOdd,

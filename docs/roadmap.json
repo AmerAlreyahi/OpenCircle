@@ -885,6 +885,11 @@
           "status": "done"
         },
         {
+          "id": "B-26",
+          "title": "A drawer, list or menu over another tray let its text show through over other apps (owner, 2026-12-30: the pinned chat's drawer): a glass tray now takes the place of what is under it, and has a fine edge there. The Store copy's update message names the Store, not a package manager",
+          "status": "done"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"
@@ -909,6 +914,11 @@
         {
           "id": "R-14",
           "title": "Right-click menus v2b (moved from 0.6.0)",
+          "status": "todo"
+        },
+        {
+          "id": "A-03",
+          "title": "With the AI chat open on the overlay, a new or moved area keeps the chat (owner's idea, 2026-12-30): the new picture replaces the one waiting in the question box and goes with the next question; nothing is sent by moving",
           "status": "todo"
         },
         {
