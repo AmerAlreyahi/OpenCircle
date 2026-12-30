@@ -570,45 +570,63 @@ impl Windows {
         Task::batch(tasks)
     }
 
-    /// Shows `ring` (R-19) around the area being recorded, or removes it (`None`): one
-    /// click-through window cut to the ring, replaced only when what it shows changed.
+    /// Shows `ring` (R-19) around what is recorded, or removes it (`None`): a click-through window
+    /// a side; the same sides (paused, going on) are only painted again.
     pub fn show_area_border(&mut self, ring: Option<Ring>) -> Task<Msg> {
         if self.area_border.as_ref().map(|(_, r)| r) == ring.as_ref() {
             return Task::none();
         }
-        let gone = match self.area_border.take() {
-            Some((id, _)) => close(id),
-            None => Task::none(),
+        let look = crate::shared::config::look();
+        let glow = crate::shared::theme::edge_glow(&look).map(|c| [c.r, c.g, c.b, c.a]);
+        let paint = |id, ring: &Ring, side: &platform::monitor::Place| {
+            // (Windows shows the picture with its alpha; X11 a window cut to the line)
+            platform::windows::picture::<Msg>(id, side.px, ring.picture(side, glow))
         };
-        let Some(ring) = ring else { return gone };
-        let area = ring.at;
-        let (id, open) = host::open(
-            WidgetKind::AreaBorder,
-            window::Settings {
-                size: area.size(),
-                position: spawn::position(Some(area), Position::Default),
-                visible: false,
-                resizable: false,
-                ..window::Settings::default()
-            },
-            0.0,
-            POPUP,
-        );
-        let pieces = [&ring.pieces[..], &ring.edge].concat();
-        self.area_border = Some((id, ring));
-        // placed, then cut to the ring, then shown: never a filled box for a frame
-        let shown = open
-            .discard()
-            .chain(platform::monitor::place_window(id, area))
-            .chain(platform::windows::pieces(id, pieces))
-            .chain(platform::windows::appear(id, POPUP));
-        Task::batch([
-            gone,
-            shown.chain(click_through::on_open(
+        if let (Some((ids, old)), Some(ring)) = (&mut self.area_border, &ring)
+            && old.sides == ring.sides
+        {
+            let again = ids
+                .iter()
+                .zip(&ring.sides)
+                .map(|(id, s)| paint(*id, ring, s));
+            let again = Task::batch(again.collect::<Vec<_>>());
+            *old = ring.clone();
+            return again;
+        }
+        let gone = self.area_border.take().map_or(Vec::new(), |(ids, _)| ids);
+        let mut tasks: Vec<Task<Msg>> = gone.into_iter().map(close).collect();
+        let Some(ring) = ring else {
+            return Task::batch(tasks);
+        };
+        let mut ids = Vec::new();
+        for side in &ring.sides {
+            let (id, open) = host::open(
+                WidgetKind::AreaBorder,
+                window::Settings {
+                    size: side.size(),
+                    position: spawn::position(Some(*side), Position::Default),
+                    visible: false,
+                    resizable: false,
+                    ..window::Settings::default()
+                },
+                0.0,
+                POPUP,
+            );
+            ids.push(id);
+            // placed, then cut to the line, then painted, then shown: never a filled box
+            let shown = open
+                .discard()
+                .chain(platform::monitor::place_window(id, *side))
+                .chain(platform::windows::pieces(id, ring.line(side)))
+                .chain(paint(id, &ring, side))
+                .chain(platform::windows::appear(id, POPUP));
+            tasks.push(shown.chain(click_through::on_open(
                 host::behaviours(WidgetKind::AreaBorder),
                 id,
-            )),
-        ])
+            )));
+        }
+        self.area_border = Some((ids, ring));
+        Task::batch(tasks)
     }
 
     #[cfg(test)]
@@ -674,11 +692,15 @@ impl Windows {
     }
 
     pub(super) fn record_bar_view(&self, window: window::Id) -> Option<iced::Element<'_, Msg>> {
-        if let Some((_, ring)) = self.area_border.as_ref().filter(|(w, _)| *w == window) {
+        if let Some((_, ring)) = self
+            .area_border
+            .as_ref()
+            .filter(|(w, _)| w.contains(&window))
+        {
+            let line = crate::shared::theme::accent_of(&crate::shared::config::look()).0;
             return Some(crate::shared::kit::recording::area_border(
+                line,
                 ring.paused,
-                (&ring.pieces, &ring.edge),
-                ring.at.scale,
             ));
         }
         if self.zone_outlines.iter().any(|(w, _)| *w == window) {

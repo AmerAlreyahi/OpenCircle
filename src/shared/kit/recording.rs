@@ -14,7 +14,7 @@ use super::focus;
 use super::icon::{FONT, Icon, icon};
 use super::surface::{Join, centred_pad_y, segment, segment_card, tray};
 use super::text;
-use super::themes::{c, current};
+use super::themes::{c, current, on};
 use super::tile;
 use super::tokens::{Role, fixed, radius, size, space, widget_e};
 
@@ -160,45 +160,16 @@ pub fn zone_outline<'a, M: 'a>(corners: f32) -> Element<'a, M> {
         .into()
 }
 
-/// A piece of the ring, window px: x, y, width, height.
-type Piece = (i32, i32, u32, u32);
-
-/// R-19: the recorded area's ring: only its `pieces` (window px at `scale`) are painted, the
-/// rest of the window stays clear (per-pixel alpha), so the ring shows whether or not the window
-/// is also cut to it. The theme's accent, a thin line of its background round it (`edge`); while paused the accent mixed 40 % into
-/// the surface tone (dimmed, not darker; its pieces are dashes as well).
-pub fn area_border<'a, M: 'a>(
-    paused: bool,
-    (pieces, edge): (&[Piece], &[Piece]),
-    scale: f32,
-) -> Element<'a, M> {
-    let accent = current().c.accent;
-    let colour = if paused {
-        super::colour::mix(c().bg, accent, 0.4)
-    } else {
-        accent
+/// R-19: a side of the ring round what is recorded, where the window is cut to its line (X11): the
+/// look's `line` colour, mixed 40 % into the surface tone while paused.
+pub fn area_border<'a, M: 'a>(line: Color, paused: bool) -> Element<'a, M> {
+    let colour = match paused {
+        true => super::colour::mix(c().bg, line, 0.4),
+        false => line,
     };
-    let s = scale.max(0.01);
-    let all = (pieces.iter().map(|p| (p, colour))).chain(edge.iter().map(|p| (p, c().bg)));
-    let layers = all.map(|(&(x, y, w, h), colour)| {
-        let piece = container(Space::new())
-            .width(w as f32 / s)
-            .height(h as f32 / s)
-            .style(move |_| container::Style {
-                background: Some(colour.into()),
-                ..container::Style::default()
-            });
-        container(piece)
-            .padding(iced::Padding {
-                top: y as f32 / s,
-                left: x as f32 / s,
-                ..iced::Padding::ZERO
-            })
-            .width(Fill)
-            .height(Fill)
-            .into()
-    });
-    stack(layers).width(Fill).height(Fill).into()
+    container(Space::new().width(Fill).height(Fill))
+        .style(move |_| container::background(colour))
+        .into()
 }
 
 /// A group heading of the device list.
@@ -894,7 +865,8 @@ pub fn video_result<'a, M: 'a>(
             .height(VIDEO_ACTIONS_H)
             .center_y(VIDEO_ACTIONS_H),
         container(status).center_x(Fill).height(Fill).center_y(Fill),
-        container(timer_line(left)).padding([0.0, len(8.0)]),
+        // (clear of the round corners)
+        container(timer_line(left)).padding([0.0, corners]),
     ];
     result_tray(corners, body.into())
 }
@@ -1203,7 +1175,7 @@ pub enum TrimTarget {
     Playhead,
 }
 
-/// Outer dark panel for the simple trim player (matches Settings preview popup look).
+/// The trim player's panel: the shared tray, glass over other apps (owner, 2026-12-30).
 pub fn trim_panel<'a, M: 'a>(
     corners: f32,
     header: Element<'a, M>,
@@ -1213,10 +1185,7 @@ pub fn trim_panel<'a, M: 'a>(
     actions: Element<'a, M>,
 ) -> Element<'a, M> {
     let body = column![header, media, controls, info, actions].spacing(len(16.0));
-    let grad = iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
-        .add_stop(0.0, fixed::TRIM_PANEL_TOP)
-        .add_stop(1.0, fixed::TRIM_PANEL_BOT);
-    container(body)
+    super::surface::hanging(super::surface::Material::Tray, corners, body)
         .width(Fill)
         .height(Fill)
         .padding(iced::Padding {
@@ -1224,16 +1193,6 @@ pub fn trim_panel<'a, M: 'a>(
             right: 24.0,
             bottom: 22.0,
             left: 24.0,
-        })
-        .style(move |_| container::Style {
-            background: Some(iced::Background::Gradient(iced::Gradient::Linear(grad))),
-            text_color: Some(fixed::TRIM_TEXT),
-            border: Border {
-                color: fixed::TRIM_BORDER,
-                width: 1.0,
-                radius: corners.into(),
-            },
-            ..container::Style::default()
         })
         .into()
 }
@@ -1256,46 +1215,44 @@ pub fn trim_header<'a, M: Clone + 'a>(
         iced::widget::text(eye_text)
             .size(if rtl { 11.5 } else { 10.5 })
             .font(text::font(Role::SECTION))
-            .color(fixed::PREVIEW_EYEBROW),
+            .color(super::glass::word()),
         iced::widget::text(title)
             .size(half(20.0))
             .font(text::font(Role::PREVIEW_MAX_TITLE))
-            .color(fixed::TRIM_TEXT),
+            .color(c().text),
         iced::widget::text(subtitle)
             .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
-            .color(fixed::TRIM_SUB),
+            .color(c().text_sub),
     ]
     .spacing(len(3.0))
     .width(Fill)
     .align_x(dir::start());
 
     let close_btn = focus::press(
-        super::tile::button(
-            container(icon(Icon::Close, 16.0).color(fixed::TRIM_TEXT)).center(Fill),
-        )
-        .width(len(34.0))
-        .height(len(34.0))
-        .padding(0)
-        .style(|_, status| {
-            let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: Some(
-                    if hot {
-                        fixed::TRIM_LINE
-                    } else {
-                        Color::TRANSPARENT
-                    }
-                    .into(),
-                ),
-                text_color: fixed::TRIM_TEXT,
-                border: Border::default()
-                    .rounded(half(17.0))
-                    .width(len(1.0))
-                    .color(fixed::TRIM_RING),
-                ..button::Style::default()
-            }
-        }),
+        super::tile::button(container(icon(Icon::Close, 16.0).color(c().text)).center(Fill))
+            .width(len(34.0))
+            .height(len(34.0))
+            .padding(0)
+            .style(|_, status| {
+                let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                button::Style {
+                    background: Some(
+                        if hot {
+                            tile::veil()
+                        } else {
+                            Color::TRANSPARENT
+                        }
+                        .into(),
+                    ),
+                    text_color: c().text,
+                    border: Border::default()
+                        .rounded(half(17.0))
+                        .width(len(1.0))
+                        .color(c().rim),
+                    ..button::Style::default()
+                }
+            }),
         17.0,
         Some(on_close),
     );
@@ -1323,7 +1280,8 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
             image(handle.clone())
                 .width(Fill)
                 .height(Fill)
-                .content_fit(ContentFit::Contain),
+                .content_fit(ContentFit::Contain)
+                .border_radius(half(14.0)),
         )
         .width(Fill)
         .height(Fill)
@@ -1394,7 +1352,7 @@ pub fn trim_video_stage<'a, M: Clone + 'a>(
         .into()
 }
 
-/// 44x44 round white Play/Pause button (dimmed while saving).
+/// 44x44 round Play/Pause button (dimmed while saving).
 pub fn trim_play_button<'a, M: Clone + 'a>(
     playing: bool,
     locked: bool,
@@ -1403,7 +1361,7 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
     let alpha = if locked { 0.4 } else { 1.0 };
     let glyph = if playing { Icon::Pause } else { Icon::Play };
     focus::press(
-        super::tile::button(container(icon(glyph, 20.0).color(fixed::TRIM_PLAY_INK)).center(Fill))
+        super::tile::button(container(icon(glyph, 20.0).color(on(c().accent))).center(Fill))
             .width(len(44.0))
             .height(len(44.0))
             .padding(0)
@@ -1412,7 +1370,7 @@ pub fn trim_play_button<'a, M: Clone + 'a>(
                     !locked && matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
                     background: Some(
-                        Color::WHITE
+                        c().accent
                             .scale_alpha(if hot { 0.92 } else { alpha })
                             .into(),
                     ),
@@ -1435,11 +1393,11 @@ pub fn trim_time_readout<'a, M: 'a>(current: String, total: String) -> Element<'
                 weight: Weight::Semibold,
                 ..text::MONO
             })
-            .color(fixed::TRIM_TEXT),
+            .color(c().text),
         iced::widget::text(format!(" / {total}"))
             .size(half(12.5))
             .font(text::MONO)
-            .color(fixed::TRIM_SUB),
+            .color(c().text_sub),
     ]
     .align_y(Center)
     .into()
@@ -1621,7 +1579,7 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
         if let Some(wave) = &self.wave {
             // Audio waveform-as-timeline (150 px)
             let bg = Path::rounded_rectangle(iced::Point::ORIGIN, bounds.size(), 14.0.into());
-            frame.fill(&bg, fixed::TRIM_WAVE_BG);
+            frame.fill(&bg, tile::veil());
 
             let n = wave.len().max(1);
             let gap = 2.0;
@@ -1645,25 +1603,11 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
                 frame.fill(
                     &rect,
                     if inside {
-                        fixed::TRIM_ACCENT
+                        c().accent
                     } else {
-                        fixed::PREVIEW_WHITE_20
+                        faded(c().text, 0.2)
                     },
                 );
-            }
-
-            // Cut-off part dim overlays
-            if lo_x > 0.0 {
-                let left_shade =
-                    Path::rectangle(iced::Point::ORIGIN, iced::Size::new(lo_x, bounds.height));
-                frame.fill(&left_shade, fixed::TRIM_SHADE);
-            }
-            if hi_x < bounds.width {
-                let right_shade = Path::rectangle(
-                    iced::Point::new(hi_x, 0.0),
-                    iced::Size::new(bounds.width - hi_x, bounds.height),
-                );
-                frame.fill(&right_shade, fixed::TRIM_SHADE);
             }
         } else {
             // Video slim timeline (34 px)
@@ -1672,14 +1616,14 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
                 iced::Size::new(span, 10.0),
                 5.0.into(),
             );
-            frame.fill(&track, fixed::TRIM_LINE);
+            frame.fill(&track, tile::veil());
 
             let rng = Path::rounded_rectangle(
                 iced::Point::new(lo_x, 12.0),
                 iced::Size::new((hi_x - lo_x).max(2.0), 10.0),
                 2.0.into(),
             );
-            frame.fill(&rng, fixed::TRIM_ACCENT);
+            frame.fill(&rng, c().accent);
         }
 
         // Playhead
@@ -1693,9 +1637,9 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
             iced::Size::new(2.0, ph_h),
             1.0.into(),
         );
-        frame.fill(&ph_line, Color::WHITE);
+        frame.fill(&ph_line, c().text);
         let ph_dot = Path::circle(iced::Point::new(px, ph_top), 4.0);
-        frame.fill(&ph_dot, Color::WHITE);
+        frame.fill(&ph_dot, c().text);
 
         // Handles (Start and End)
         let (hd_top, hd_h) = if self.wave.is_some() {
@@ -1717,20 +1661,20 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
                     iced::Size::new(20.0, hd_h + 6.0),
                     8.0.into(),
                 );
-                frame.fill(&glow, fixed::TRIM_ACCENT_GLOW);
+                frame.fill(&glow, faded(c().accent, 0.55));
             }
             let body = Path::rounded_rectangle(
                 iced::Point::new(hx - 7.0, hd_top),
                 iced::Size::new(14.0, hd_h),
                 6.0.into(),
             );
-            frame.fill(&body, Color::WHITE.scale_alpha(alpha));
+            frame.fill(&body, c().text.scale_alpha(alpha));
             let grip = Path::rounded_rectangle(
                 iced::Point::new(hx - 1.0, hd_top + (hd_h - 12.0) * 0.5),
                 iced::Size::new(2.0, 12.0),
                 1.0.into(),
             );
-            frame.fill(&grip, fixed::TRIM_GRIP.scale_alpha(alpha));
+            frame.fill(&grip, on(c().text).scale_alpha(0.5 * alpha));
         }
 
         // Time bubble while dragging a handle
@@ -1749,11 +1693,11 @@ impl<M: Clone> iced::widget::canvas::Program<M> for TrimTimelineCanvas<M> {
                 iced::Size::new(bw, bh),
                 8.0.into(),
             );
-            frame.fill(&pill, Color::WHITE);
+            frame.fill(&pill, c().text);
             frame.fill_text(iced::widget::canvas::Text {
                 content: label.clone(),
                 position: iced::Point::new(bx + bw * 0.5, by + bh * 0.5),
-                color: fixed::TRIM_PLAY_INK,
+                color: on(c().text),
                 size: 11.5.into(),
                 font: iced::Font {
                     weight: Weight::Semibold,
@@ -1789,7 +1733,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
             iced::widget::text(label)
                 .size(half(12.0))
                 .font(text::font(Role::ROW_DESC))
-                .color(fixed::TRIM_SUB)
+                .color(c().text_sub)
                 .into(),
             iced::widget::text(val)
                 .size(half(12.5))
@@ -1797,7 +1741,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                     weight: Weight::Semibold,
                     ..text::MONO
                 })
-                .color(fixed::TRIM_TEXT)
+                .color(c().text)
                 .into(),
         ])
         .spacing(len(8.0))
@@ -1811,15 +1755,8 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                     let hot = !locked
                         && matches!(status, button::Status::Hovered | button::Status::Pressed);
                     button::Style {
-                        background: Some(
-                            if hot {
-                                fixed::TRIM_LINE
-                            } else {
-                                fixed::TRIM_BORDER
-                            }
-                            .into(),
-                        ),
-                        text_color: fixed::TRIM_TEXT,
+                        background: Some(if hot { tile::veil() } else { c().divider }.into()),
+                        text_color: c().text,
                         border: Border::default().rounded(half(10.0)),
                         ..button::Style::default()
                     }
@@ -1834,7 +1771,7 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
         iced::widget::text(keeping_prefix)
             .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
-            .color(fixed::TRIM_SUB)
+            .color(c().text_sub)
             .into(),
         iced::widget::text(keeping_val)
             .size(half(12.5))
@@ -1842,17 +1779,17 @@ pub fn trim_info_row<'a, M: Clone + 'a>(
                 weight: Weight::Semibold,
                 ..text::MONO
             })
-            .color(fixed::TRIM_TEXT)
+            .color(c().text)
             .into(),
         iced::widget::text(keeping_of)
             .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
-            .color(fixed::TRIM_SUB)
+            .color(c().text_sub)
             .into(),
         iced::widget::text(total_val)
             .size(half(12.5))
             .font(text::MONO)
-            .color(fixed::TRIM_SUB)
+            .color(c().text_sub)
             .into(),
     ])
     .spacing(len(5.0))
@@ -1889,7 +1826,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                 iced::widget::text(cancel_label)
                     .size(half(13.0))
                     .font(text::font(Role::ROW_TITLE))
-                    .color(fixed::TRIM_SUB),
+                    .color(c().text_sub),
             )
             .center_y(Fill),
         )
@@ -1898,15 +1835,8 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         .style(|_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: Some(
-                    if hot {
-                        fixed::TRIM_BORDER
-                    } else {
-                        Color::TRANSPARENT
-                    }
-                    .into(),
-                ),
-                text_color: fixed::TRIM_SUB,
+                background: Some(if hot { c().divider } else { Color::TRANSPARENT }.into()),
+                text_color: c().text_sub,
                 border: Border::default().rounded(half(12.0)),
                 ..button::Style::default()
             }
@@ -1923,12 +1853,12 @@ pub fn trim_actions<'a, M: Clone + 'a>(
                         iced::widget::text('\u{e0a2}')
                             .font(FONT)
                             .size(half(16.0))
-                            .color(fixed::TRIM_TEXT)
+                            .color(c().text)
                             .into(),
                         iced::widget::text(copy_label)
                             .size(half(13.0))
                             .font(text::font(Role::CHOICE_TITLE))
-                            .color(fixed::TRIM_TEXT)
+                            .color(c().text)
                             .into(),
                     ])
                     .spacing(len(8.0))
@@ -1941,15 +1871,8 @@ pub fn trim_actions<'a, M: Clone + 'a>(
             .style(|_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
-                    background: Some(
-                        if hot {
-                            fixed::TRIM_RING
-                        } else {
-                            fixed::TRIM_LINE
-                        }
-                        .into(),
-                    ),
-                    text_color: fixed::TRIM_TEXT,
+                    background: Some(if hot { c().rim } else { tile::veil() }.into()),
+                    text_color: c().text,
                     border: Border::default().rounded(half(12.0)),
                     ..button::Style::default()
                 }
@@ -1959,7 +1882,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         )
     });
 
-    let ink = fixed::TRIM_ACCENT_TEXT.scale_alpha(if enabled { 1.0 } else { 0.4 });
+    let ink = on(c().accent).scale_alpha(if enabled { 1.0 } else { 0.4 });
     let save = focus::press(
         super::tile::button(
             container(
@@ -1985,7 +1908,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
             let fade = if enabled { 1.0 } else { 0.4 };
             button::Style {
                 background: Some(
-                    fixed::TRIM_ACCENT
+                    c().accent
                         .scale_alpha(if hot { 0.9 } else { 1.0 } * fade)
                         .into(),
                 ),
@@ -2002,7 +1925,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
         iced::widget::text(q)
             .size(half(13.0))
             .font(text::font(Role::CHOICE_TITLE))
-            .color(fixed::TRIM_TEXT)
+            .color(c().text)
             .into()
     });
     let mut items: Vec<Element<'a, M>> = ask.into_iter().collect();
@@ -2012,7 +1935,7 @@ pub fn trim_actions<'a, M: Clone + 'a>(
     items.extend(more.map(|on_more| {
         let chevron: Element<'a, M> = focus::press(
             super::tile::button(
-                container(icon(Icon::ChevronDown, 16.0).color(fixed::TRIM_TEXT))
+                container(icon(Icon::ChevronDown, 16.0).color(c().text))
                     .center_x(Fill)
                     .center_y(Fill),
             )
@@ -2022,15 +1945,8 @@ pub fn trim_actions<'a, M: Clone + 'a>(
             .style(|_, status| {
                 let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
                 button::Style {
-                    background: Some(
-                        if hot {
-                            fixed::TRIM_RING
-                        } else {
-                            fixed::TRIM_LINE
-                        }
-                        .into(),
-                    ),
-                    text_color: fixed::TRIM_TEXT,
+                    background: Some(if hot { c().rim } else { tile::veil() }.into()),
+                    text_color: c().text,
                     border: Border::default().rounded(half(12.0)),
                     ..button::Style::default()
                 }
@@ -2061,7 +1977,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
         iced::widget::text(label)
             .size(half(12.5))
             .font(text::font(Role::ROW_DESC))
-            .color(fixed::TRIM_TEXT)
+            .color(c().text)
             .into(),
         Space::new().width(Fill).into(),
         iced::widget::text(format!("{pct}%"))
@@ -2070,7 +1986,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
                 weight: Weight::Semibold,
                 ..text::MONO
             })
-            .color(fixed::TRIM_SUB)
+            .color(c().text_sub)
             .into(),
     ])
     .spacing(len(9.0))
@@ -2092,7 +2008,7 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
                 iced::widget::text(stop_label)
                     .size(half(13.0))
                     .font(text::font(Role::ROW_TITLE))
-                    .color(fixed::TRIM_SUB),
+                    .color(c().text_sub),
             )
             .center_y(Fill),
         )
@@ -2101,15 +2017,8 @@ pub fn trim_saving_row<'a, M: Clone + 'a>(
         .style(|_, status| {
             let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
             button::Style {
-                background: Some(
-                    if hot {
-                        fixed::TRIM_BORDER
-                    } else {
-                        Color::TRANSPARENT
-                    }
-                    .into(),
-                ),
-                text_color: fixed::TRIM_SUB,
+                background: Some(if hot { c().divider } else { Color::TRANSPARENT }.into()),
+                text_color: c().text_sub,
                 border: Border::default().rounded(half(12.0)),
                 ..button::Style::default()
             }
@@ -2144,7 +2053,7 @@ impl<M> iced::widget::canvas::Program<M> for TrimSpinner {
             &Path::circle(center, r),
             Stroke::default()
                 .with_width(2.0)
-                .with_color(fixed::TRIM_SPINNER_TRACK),
+                .with_color(faded(c().accent, 0.3)),
         );
         let arc = Path::new(|b| {
             b.arc(Arc {
@@ -2156,9 +2065,7 @@ impl<M> iced::widget::canvas::Program<M> for TrimSpinner {
         });
         frame.stroke(
             &arc,
-            Stroke::default()
-                .with_width(2.0)
-                .with_color(fixed::TRIM_ACCENT),
+            Stroke::default().with_width(2.0).with_color(c().accent),
         );
         vec![frame.into_geometry()]
     }
@@ -2182,7 +2089,7 @@ impl<M> iced::widget::canvas::Program<M> for TrimProgressBar {
         use iced::widget::canvas::{Frame, Path};
         let mut frame = Frame::new(renderer, bounds.size());
         let track = Path::rounded_rectangle(iced::Point::ORIGIN, bounds.size(), 3.0.into());
-        frame.fill(&track, fixed::TRIM_LINE);
+        frame.fill(&track, tile::veil());
         let fw = (bounds.width * self.progress).max(0.0);
         if fw > 0.5 {
             let x = if self.rtl { bounds.width - fw } else { 0.0 };
@@ -2191,7 +2098,7 @@ impl<M> iced::widget::canvas::Program<M> for TrimProgressBar {
                 iced::Size::new(fw, bounds.height),
                 3.0.into(),
             );
-            frame.fill(&fill, fixed::TRIM_ACCENT);
+            frame.fill(&fill, c().accent);
         }
         vec![frame.into_geometry()]
     }
@@ -2228,29 +2135,6 @@ mod audio_card_tests {
         let (lo, hi) = (*rows.first().unwrap(), *rows.last().unwrap());
         let mid = (lo + hi) as f32 / 2.0;
         assert!((mid - h as f32 / 2.0).abs() <= 1.5);
-    }
-}
-
-#[cfg(test)]
-mod ring_tests {
-    use super::*;
-    use crate::shared::kit::testing::shot;
-
-    /// W-F: the ring view paints only its pieces (a 2 px band round a 40 x 30 window); inside it
-    /// the window stays clear, so a DirectComposition window needs no cut to show a ring.
-    #[test]
-    fn w_f_the_ring_paints_its_pieces_and_nothing_inside() {
-        let pieces = [(0, 0, 40, 2), (0, 2, 2, 26), (38, 2, 2, 26), (0, 28, 40, 2)];
-        let px = shot::render(area_border::<()>(false, (&pieces, &[]), 1.0), 40, 30);
-        let at = |x: usize, y: usize| px[(y * 40 + x) * 4..][..4].to_vec();
-        let accent = current().c.accent;
-        let want = [accent.r, accent.g, accent.b].map(|v| (v * 255.0).round() as u8);
-        for (x, y) in [(10, 0), (0, 15), (39, 15), (20, 29)] {
-            assert_eq!(at(x, y)[..3], want);
-        }
-        let inside = at(20, 15);
-        assert_ne!(inside[..3], want);
-        assert_eq!(inside, at(10, 10));
     }
 }
 

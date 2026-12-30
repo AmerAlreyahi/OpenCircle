@@ -155,8 +155,10 @@ impl App {
             let Some((id, panel)) = self.chat_shown() else {
                 return space().into(); // (closing)
             };
-            let card = (panel.view(Rectangle::with_size(at.size()), at.size(), hover))
-                .map(move |msg| Message::AiChat(id, msg));
+            let card = glass::over_system(|| {
+                (panel.view(Rectangle::with_size(at.size()), at.size(), hover))
+                    .map(move |msg| Message::AiChat(id, msg))
+            });
             if at.size() == size {
                 return card;
             }

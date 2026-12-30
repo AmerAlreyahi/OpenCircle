@@ -880,6 +880,11 @@
           "status": "done"
         },
         {
+          "id": "S-26",
+          "title": "Every floating widget with a tray is on the shared glass (trim player, tray menu, error card, update card, AI chat, live translate bar) and pictures have round corners (owner, 2026-12-30). What is recorded is marked by the chosen look's own glow, soft, round, dimmed while paused. SUPERSEDES R-24's hard line and G-04's five glass widgets",
+          "status": "done"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"

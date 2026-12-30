@@ -13,7 +13,7 @@ use iced::widget::{Space, column, container, mouse_area, opaque, pin, stack};
 use iced::{Border, Center, Element, Fill, Length, Point, Rectangle, Size, Vector, mouse};
 
 use super::icon::{Icon, icon};
-use super::surface::{Material, hanging, surface};
+use super::surface::{Material, hanging};
 use super::text::text;
 use super::themes::c;
 use super::tokens::Role;
@@ -85,7 +85,8 @@ pub fn frame<'a, Message: Clone + 'a>(
         top: ABOVE_ACTIONS,
         ..iced::Padding::ZERO
     });
-    surface(Material::Tray, radius, column![heading, body, actions])
+    hanging(Material::Tray, radius, column![heading, body, actions])
+        .reading()
         .padding(PAD)
         .width(Fill)
         .height(Fill)

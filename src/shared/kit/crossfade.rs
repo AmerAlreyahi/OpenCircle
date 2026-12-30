@@ -238,6 +238,30 @@ pub fn pixels(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A panel on its way in is so far clear and so far above its place; at the end it is itself.
+    #[test]
+    fn a_dropping_panel_is_clear_and_above_its_place() {
+        let row = |open: f32| {
+            let panel = container(Space::new())
+                .width(40)
+                .height(40)
+                .style(|_| container::background(Color::WHITE));
+            let row: Element<'_, ()> = container(panel).padding(20).into();
+            let view = container(dropping(row, open, 1.0))
+                .width(iced::Fill)
+                .height(iced::Fill)
+                .style(|_| container::background(Color::BLACK));
+            let px = crate::shared::kit::testing::shot::render(view.into(), 80, 80);
+            (0..80).map(|y| px[(y * 80 + 40) * 4]).collect::<Vec<u8>>()
+        };
+        let first = |c: &[u8]| c.iter().position(|v| *v > 20).unwrap();
+        let (half, there) = (row(0.5), row(1.0));
+        assert_eq!((first(&there), there[40]), (20, 255));
+        assert_eq!(first(&half), 20 - (motion::DROP_BY / 2.0) as usize);
+        assert!((110..145).contains(&half[30]), "{}", half[30]);
+        assert!(row(0.0).iter().all(|v| *v == 0));
+    }
     use crate::shared::kit::testing::shot::Window;
     use iced::widget::{Space, container};
 

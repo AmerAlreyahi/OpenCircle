@@ -73,6 +73,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             esc: Esc::Ask,
             capture: Capture::In,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -142,6 +143,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             // a transient message nobody snips: never in Snip's frozen picture either (U-D)
             capture: Capture::OutUnpicked,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -151,6 +153,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             open_at: OpenAt::Centre,
             capture: Capture::In,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -170,6 +173,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
         B {
             esc: Esc::Close,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -183,6 +187,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             over_snip: true,
             after_hand_off: true,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -193,6 +198,7 @@ pub const WIDGETS: &[(WidgetKind, B)] = &[
             drag: true,
             keys: Keys::Never,
             sized: true,
+            glass: true,
             ..B::BASE
         },
     ),
@@ -487,7 +493,8 @@ mod tests {
         sized(kind, || crate::shared::kit::scale::len(34.0))
     }
 
-    /// G-04: glass over other apps is these five; every other one stays solid.
+    /// Owner, 2026-12-30: every widget with a tray is glass over other apps (G-04 had five). Not: a
+    /// pin (a picture), the outlines and the ring, the Quick button and its bin.
     #[test]
     fn the_glass_widgets() {
         use WidgetKind::*;
@@ -497,7 +504,19 @@ mod tests {
             .collect();
         assert_eq!(
             glass,
-            [RecordBar, ResultWidget, StepsStrip, Toast, UpdatePill]
+            [
+                RecordBar,
+                ResultWidget,
+                TrimPlayer,
+                StepsStrip,
+                Toast,
+                Failure,
+                UpdateCard,
+                UpdatePill,
+                TrayMenu,
+                AiChat,
+                LiveController
+            ]
         );
     }
 

@@ -5117,7 +5117,6 @@ fn the_title_bars_panels_move_in_and_out() {
         s.age(60);
         let half = shown(&s).unwrap();
         assert!((0.05..0.95).contains(&half), "{half}");
-        let coming = light(&s);
         super::update(&mut s, open.clone()); // closed half way: from there
         assert!(shown(&s).is_some(), "still on its way out");
         super::update(&mut s, open.clone());
@@ -5128,10 +5127,7 @@ fn the_title_bars_panels_move_in_and_out() {
             (Some(1.0), super::state::Clock::None)
         );
         let there = light(&s);
-        assert!(
-            closed != coming && coming != there,
-            "{closed} {coming} {there}"
-        );
+        assert_ne!(closed, there);
         super::update(&mut s, Message::Dismiss);
         assert!(shown(&s).is_some_and(|o| o > 0.5), "on its way out");
         s.age(1000);

@@ -623,10 +623,37 @@ impl Engine {
     ) {
         match image {
             #[cfg(feature = "image")]
-            Image::Raster { image, bounds, .. } => {
+            Image::Raster { image, bounds, clip_bounds } => {
                 let physical_bounds = *bounds * _transformation;
 
                 if !_clip_bounds.intersects(&physical_bounds) {
+                    return;
+                }
+
+                // OpenCircle patch: a picture's round corners (upstream drew
+                // them square): it is drawn as ever, then what was under the
+                // corners comes back (not a tray's spread ground, `draw_spread`)
+                let radius = <[f32; 4]>::from(image.border_radius);
+                let spread = !image.snap
+                    && image.filter_method == crate::core::image::FilterMethod::Linear;
+                if radius.iter().any(|r| *r > 0.0)
+                    && f32::from(image.rotation) == 0.0
+                    && !spread
+                    && _under.is_none()
+                    && let Some(shown) = bounds.intersection(clip_bounds)
+                {
+                    let k = _transformation.scale_factor();
+                    let kept = Corners::keep(_pixels, shown * _transformation, radius.map(|r| r * k));
+                    let square = Image::Raster {
+                        image: crate::core::Image {
+                            border_radius: 0.0.into(),
+                            ..image.clone()
+                        },
+                        bounds: *bounds,
+                        clip_bounds: *clip_bounds,
+                    };
+                    self.draw_image(&square, _transformation, _pixels, _clip_mask, _clip_bounds, None);
+                    kept.put_back(_pixels);
                     return;
                 }
 
@@ -1158,6 +1185,79 @@ pub(crate) fn solid_rect(path: &tiny_skia::Path, paint: &tiny_skia::Paint<'_>) -
     }
     let c = color.premultiply().to_color_u8();
     Some(u32::from_ne_bytes([c.red(), c.green(), c.blue(), c.alpha()]))
+}
+
+/// OpenCircle patch: what was under a picture's round corners before it was drawn.
+struct Corners(Vec<Corner>);
+
+struct Corner {
+    /// The square's first pixel, and its side.
+    at: (usize, usize),
+    side: usize,
+    /// The circle's middle (px) and radius.
+    middle: (f32, f32),
+    radius: f32,
+    under: Vec<u8>,
+}
+
+impl Corners {
+    /// `radius`: top left, top right, bottom right, bottom left, in device px, as `shown`.
+    fn keep(pixels: &mut tiny_skia::PixmapMut<'_>, shown: Rectangle, radius: [f32; 4]) -> Corners {
+        let (w, h) = (pixels.width() as usize, pixels.height() as usize);
+        let (x0, y0) = (shown.x.floor(), shown.y.floor());
+        let (x1, y1) = (x0 + shown.width.round(), y0 + shown.height.round());
+        let most = (x1 - x0).min(y1 - y0) / 2.0;
+        let data = pixels.data_mut();
+        let corners = radius.into_iter().enumerate().filter(|(_, r)| *r > 0.0);
+        Corners(
+            corners
+                .filter_map(|(i, r)| {
+                    let r = r.min(most);
+                    let (right, bottom) = (i == 1 || i == 2, i >= 2);
+                    let middle = (
+                        if right { x1 - r } else { x0 + r },
+                        if bottom { y1 - r } else { y0 + r },
+                    );
+                    let side = r.ceil() as usize;
+                    let x = if right { x1 - side as f32 } else { x0 };
+                    let y = if bottom { y1 - side as f32 } else { y0 };
+                    // (a corner past the window's edge is not seen)
+                    if x < 0.0 || y < 0.0 || x as usize + side > w || y as usize + side > h {
+                        return None;
+                    }
+                    let at = (x as usize, y as usize);
+                    let mut under = Vec::with_capacity(side * side * 4);
+                    for row in at.1..at.1 + side {
+                        let from = (row * w + at.0) * 4;
+                        under.extend_from_slice(&data[from..from + side * 4]);
+                    }
+                    Some(Corner { at, side, middle, radius: r, under })
+                })
+                .collect(),
+        )
+    }
+
+    fn put_back(self, pixels: &mut tiny_skia::PixmapMut<'_>) {
+        let w = pixels.width() as usize;
+        let data = pixels.data_mut();
+        for c in self.0 {
+            for y in 0..c.side {
+                for x in 0..c.side {
+                    let (px, py) = ((c.at.0 + x) as f32 + 0.5, (c.at.1 + y) as f32 + 0.5);
+                    let far = (px - c.middle.0).hypot(py - c.middle.1);
+                    let inside = (c.radius + 0.5 - far).clamp(0.0, 1.0);
+                    if inside >= 1.0 {
+                        continue;
+                    }
+                    let (now, was) = (((c.at.1 + y) * w + c.at.0 + x) * 4, (y * c.side + x) * 4);
+                    for i in 0..4 {
+                        let (new, old) = (f32::from(data[now + i]), f32::from(c.under[was + i]));
+                        data[now + i] = (old + (new - old) * inside).round() as u8;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// `within` draws `clip`'s part of something `drawn` over this much apart.

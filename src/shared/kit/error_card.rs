@@ -93,6 +93,20 @@ fn detail_text<'a, M: 'a>(detail: String) -> Element<'a, M> {
 }
 
 pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
+    bare(card)
+        .style(|_| container::Style {
+            background: Some(super::glass::well(c().card_idle).into()),
+            border: Border::default()
+                .rounded(half(radius::CARD))
+                .width(len(1.0))
+                .color(super::glass::edge(c().divider)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// `error_card` with no fill of its own, on a tray that is the card (a window of its own).
+pub fn bare<'a, M: Clone + 'a>(card: ErrorCard<M>) -> iced::widget::Container<'a, M> {
     let headline = text::text(Role::ROW_TITLE, card.headline);
     let mut body = column![headline]
         .spacing(len(STACK))
@@ -158,15 +172,6 @@ pub fn error_card<'a, M: Clone + 'a>(card: ErrorCard<M>) -> Element<'a, M> {
     container(crate::dir_row![mark, body].spacing(len(ICON_GAP)))
         .padding(len(PAD))
         .width(Fill)
-        .style(|_| container::Style {
-            background: Some(super::glass::well(c().card_idle).into()),
-            border: Border::default()
-                .rounded(half(radius::CARD))
-                .width(len(1.0))
-                .color(super::glass::edge(c().divider)),
-            ..container::Style::default()
-        })
-        .into()
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use crate::shared::kit::dir;
 use crate::shared::kit::grip::{self, grip};
 use crate::shared::kit::progress;
 use crate::shared::kit::scale::len;
-use crate::shared::kit::surface::{Material, segment, segment_row, surface};
+use crate::shared::kit::surface::{Material, hanging, segment, segment_row};
 use crate::shared::kit::text::error;
 use crate::shared::kit::tokens::{Role, radius, space};
 use crate::shared::widget::scale;
@@ -217,7 +217,7 @@ impl Controller {
     }
 
     pub fn view<'a>(&'a self) -> Element<'a, Msg> {
-        scale::drawn(scale::sized(|| self.view_sized()))
+        crate::shared::kit::glass::over_system(|| scale::drawn(scale::sized(|| self.view_sized())))
     }
 
     fn view_sized<'a>(&'a self) -> Element<'a, Msg> {
@@ -267,7 +267,7 @@ impl Controller {
         }
         let body = body.push(controls);
         let size = self.size();
-        surface(Material::Tray, RADIUS, body)
+        hanging(Material::Tray, RADIUS, body)
             .padding(len(PAD))
             .width(size.width)
             .height(size.height)

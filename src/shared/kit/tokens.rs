@@ -310,32 +310,17 @@ pub mod fixed {
     pub const LOOK_MINI_BAR: Color = Color::from_rgb8(0x9a, 0xa7, 0xbd);
     /// Preview demo block (dark theme) and Variant A maximised panel surfaces (`hero`).
     pub const PREVIEW_DIM_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.34);
-    pub const PREVIEW_EYEBROW: Color = Color::from_rgb8(0x7d, 0xd3, 0xfc);
     pub const PREVIEW_BTN_BG: Color = Color::from_rgba8(8, 14, 30, 0.46);
     pub const PREVIEW_BTN_HOT: Color = Color::from_rgba8(8, 14, 30, 0.72);
     pub const PREVIEW_RM_BG: Color = Color::from_rgba8(8, 14, 30, 0.78);
     pub const PREVIEW_WHITE_20: Color = Color::from_rgba8(255, 255, 255, 0.20);
     pub const PREVIEW_WHITE_22: Color = Color::from_rgba8(255, 255, 255, 0.22);
     pub const PREVIEW_WHITE_38: Color = Color::from_rgba8(255, 255, 255, 0.38);
-    /// Simple trim player (D-07 B: same dark panel family as Settings preview popup).
-    pub const TRIM_PANEL_TOP: Color = Color::from_rgb8(0x12, 0x1b, 0x33);
-    pub const TRIM_PANEL_BOT: Color = Color::from_rgb8(0x0c, 0x13, 0x26);
-    pub const TRIM_TEXT: Color = Color::from_rgb8(0xf1, 0xf5, 0xf9);
-    pub const TRIM_SUB: Color = Color::from_rgba8(226, 232, 240, 0.72);
-    pub const TRIM_ACCENT: Color = Color::from_rgb8(0x60, 0xa5, 0xfa);
-    pub const TRIM_ACCENT_TEXT: Color = Color::from_rgb8(0x06, 0x10, 0x1f);
-    pub const TRIM_ACCENT_GLOW: Color = Color::from_rgba8(96, 165, 250, 0.55);
-    pub const TRIM_LINE: Color = Color::from_rgba8(255, 255, 255, 0.10);
-    pub const TRIM_RING: Color = Color::from_rgba8(255, 255, 255, 0.16);
-    pub const TRIM_BORDER: Color = Color::from_rgba8(255, 255, 255, 0.08);
-    pub const TRIM_WAVE_BG: Color = Color::from_rgba8(255, 255, 255, 0.04);
-    pub const TRIM_SHADE: Color = Color::from_rgba8(8, 12, 24, 0.42);
+    /// On the trim player's picture and wave (the rest of it is the theme's).
     pub const TRIM_PLAY_OVERLAY: Color = Color::from_rgba8(8, 12, 24, 0.55);
     pub const TRIM_PLAY_INK: Color = Color::from_rgb8(0x0b, 0x12, 0x20);
-    pub const TRIM_GRIP: Color = Color::from_rgb8(0x64, 0x74, 0x8b);
     pub const TRIM_MEDIA_TOP: Color = Color::from_rgb8(0x1e, 0x3a, 0x8a);
     pub const TRIM_MEDIA_BOT: Color = Color::from_rgb8(0x0f, 0x17, 0x2a);
-    pub const TRIM_SPINNER_TRACK: Color = Color::from_rgba8(96, 165, 250, 0.30);
     /// `.oc-code-surface`: (background, text) on dark and on light themes.
     pub const CODE_DARK: (Color, Color) = (
         Color::from_rgba8(12, 16, 26, 0.72),
@@ -459,18 +444,3 @@ pub mod widget_e {
     pub const PIN_CORNER: f32 = super::radius::DROPDOWN;
 }
 // === end widgets style E ===
-
-#[cfg(test)]
-mod tests {
-    use super::fixed::*;
-
-    /// U05B-8: the trim player's colours are never copies of a preview colour (reuse the one).
-    #[test]
-    fn the_trim_colours_copy_no_preview_white() {
-        let whites = [PREVIEW_WHITE_20, PREVIEW_WHITE_22, PREVIEW_WHITE_38];
-        let trim = [TRIM_LINE, TRIM_RING, TRIM_BORDER, TRIM_WAVE_BG];
-        for t in trim {
-            assert!(!whites.contains(&t), "{t:?} is a preview white");
-        }
-    }
-}

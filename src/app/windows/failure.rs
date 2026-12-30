@@ -3,14 +3,13 @@
 //! window, for a capture or a step that could not be made. One at a time; a new
 //! failure replaces the open one; Esc or the fix closes it.
 use crate::shared::kit::scale::{half, len};
-use crate::shared::kit::tile;
-use iced::widget::container;
+use crate::shared::kit::surface::{Material, hanging};
 use iced::window::{self, Position};
 use iced::{Element, Fill, Size, Task};
 
 use super::host::{self, WidgetKind};
 use super::{Msg, Windows, appear, close, spoken, spoken_as};
-use crate::shared::kit::error_card::{ErrorCard, error_card};
+use crate::shared::kit::error_card::{ErrorCard, bare};
 use crate::shared::kit::text;
 use crate::shared::kit::tokens::{Role, radius, size};
 use crate::shared::widget::spawn;
@@ -52,7 +51,7 @@ impl Failure {
     }
 
     fn view(&self, open: bool) -> Element<'_, Msg> {
-        let card = error_card(ErrorCard {
+        let card = bare(ErrorCard {
             headline: self.headline.clone(),
             hint: self.hint.clone(),
             detail: self.detail.clone(),
@@ -66,10 +65,10 @@ impl Failure {
             retry: None,
             words: crate::shared::theme::error_words(),
         });
-        container(card)
+        hanging(Material::Tray, RADIUS, card)
+            .reading()
             .width(Fill)
             .height(Fill)
-            .style(|_| container::Style::default().background(tile::raised()))
             .into()
     }
 }

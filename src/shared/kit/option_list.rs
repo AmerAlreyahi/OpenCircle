@@ -20,7 +20,7 @@ use super::chip::badge as tag;
 use super::divider::divider;
 use super::glass;
 use super::icon::{Icon, icon};
-use super::surface::{Material, Tray, hanging, surface};
+use super::surface::{Material, Tray, hanging};
 use super::text::font;
 use super::themes::c;
 use super::tokens::{Role, radius, size, space, widget_e};
@@ -500,7 +500,7 @@ pub fn tray_surface<'a, Message: 'a>(
     width: f32,
     rows: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    surface(Material::Widget, half(radius::DROPDOWN), column(rows))
+    hanging(Material::Widget, radius::DROPDOWN, column(rows))
         .padding(len(widget_e::MENU_PAD))
         .width(width)
         .into()
