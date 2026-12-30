@@ -94,6 +94,8 @@ pub struct Tables<'a> {
     pub open: &'static str,
     pub copy: &'static str,
     pub ready: bool,
+    /// The answer's width: a table takes no more of it (its cells wrap).
+    pub room: f32,
 }
 
 impl<'a> Viewer<'a, Act> for Answer<'a> {
@@ -276,7 +278,8 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
 }
 
 /// A table as the design draws it: a muted header, a line between rows, numbers
-/// at the end; up to four columns fill the answer's width, more scroll across.
+/// at the end; its columns share the answer's width and their texts wrap. Only where not even the
+/// words fit does it scroll across.
 fn table<'a>(
     settings: Settings,
     columns: &[markdown::Column],
@@ -294,9 +297,18 @@ fn table<'a>(
         iced_selection::text(line)
             .size(size)
             .font(font)
+            .wrapping(iced::advanced::text::Wrapping::WordOrGlyph)
             .style(selectable)
     };
-    let columns_ = head.iter().enumerate().map(|(i, name)| {
+    let (widths, fits) = shares(cells, size.0, tables.room);
+    // (an Arabic table reads from the right)
+    let rtl = first_strong_rtl(&head.join(" "));
+    let mut order: Vec<usize> = (0..head.len()).collect();
+    if rtl {
+        order.reverse();
+    }
+    let columns_ = order.into_iter().map(|i| {
+        let name = &head[i];
         let end = match columns.get(i).map(|c| c.alignment) {
             Some(pulldown_cmark::Alignment::Right) => true,
             Some(pulldown_cmark::Alignment::None) => {
@@ -304,28 +316,32 @@ fn table<'a>(
             }
             _ => false,
         };
-        let header = container(cell(name, weight(Weight::Medium)))
-            .style(|_| container::Style::default().color(c().text_sub));
-        let column = grid::column(header, move |row: &'a Vec<String>| {
-            cell(row.get(i).map_or("", String::as_str), ui_font())
-        })
-        .align_x(match end {
+        let side = match end != rtl {
             true => Horizontal::Right,
             false => Horizontal::Left,
-        });
-        match i == 0 && head.len() <= 4 {
-            true => column.width(Fill),
-            false => column,
+        };
+        let header = container(cell(name, weight(Weight::Medium)).align_x(side))
+            .align_x(side)
+            .style(|_| container::Style::default().color(c().text_sub));
+        let column = grid::column(header, move |row: &'a Vec<String>| {
+            cell(row.get(i).map_or("", String::as_str), ui_font()).align_x(side)
+        })
+        .align_x(side);
+        match &widths {
+            Some(widths) => column.width(widths[i]),
+            None if i == 0 => column.width(Fill),
+            None => column,
         }
     });
     let shown = grid::table(columns_, body)
-        .padding_x(10)
+        .padding_x(CELL_X)
         .padding_y(7)
         .separator_x(0)
         .separator_y(1);
-    let shown: Element<'a, Act> = match head.len() <= 4 {
+    let shown: Element<'a, Act> = match fits {
         true => shown.width(Fill).into(),
-        false => super::scroll::across(shown).into(),
+        // (the bar lies under the rows)
+        false => super::scroll::across(container(shown).padding(Padding::ZERO.bottom(8))).into(),
     };
     let mut actions = Vec::new();
     if tables.ready {
@@ -339,6 +355,55 @@ fn table<'a>(
         ]);
     }
     super::chat::table_box(shown, actions)
+}
+
+/// A table cell's room on each side.
+const CELL_X: f32 = 10.0;
+
+/// How wide each of a table's columns is (`None`: as wide as its texts, they all fit) in an answer
+/// `room` wide, and whether the table fits there. Each column gets its longest word, and what is
+/// left goes to those whose texts need more.
+fn shares(cells: &[Vec<String>], size: f32, room: f32) -> (Option<Vec<f32>>, bool) {
+    let n = cells.first().map_or(0, Vec::len);
+    let avail = room - 2.0 * CELL_X * n as f32;
+    // (the few with the most letters are measured, not every one: a view is built often)
+    let widest = |texts: &mut dyn Iterator<Item = &str>| {
+        let mut texts: Vec<(usize, &str)> = texts.map(|t| (t.chars().count(), t)).collect();
+        texts.sort_unstable_by(|a, b| b.cmp(a));
+        texts.dedup();
+        let font = weight(Weight::Medium);
+        let width = |(_, t): &(usize, &str)| super::text::width(t, size, font);
+        (texts.iter().take(4).map(width)).fold(0.0, f32::max) + 2.0
+    };
+    let column = |i: usize| {
+        cells
+            .iter()
+            .filter_map(move |r| r.get(i).map(String::as_str))
+    };
+    let whole: Vec<f32> = (0..n)
+        .map(|i| widest(&mut column(i).flat_map(str::lines)))
+        .collect();
+    if whole.iter().sum::<f32>() <= avail {
+        return (None, true);
+    }
+    let words: Vec<f32> = (0..n)
+        .map(|i| widest(&mut column(i).flat_map(str::split_whitespace)).min(whole[i]))
+        .collect();
+    // (a very long word, a file's name, gives way before the table scrolls)
+    let capped = |share: f32| -> Vec<f32> { words.iter().map(|w| w.min(avail * share)).collect() };
+    let left = |least: &[f32]| avail - least.iter().sum::<f32>();
+    let least = [0.45, 0.33, 0.25].map(capped);
+    let least = (least.iter().find(|l| left(l) >= avail * 0.15))
+        .or(least.iter().rfind(|l| left(l) >= 0.0))
+        .unwrap_or(&words);
+    let left = left(least);
+    if left < 0.0 {
+        let each = |i: usize| whole[i].min(160.0).max(least[i]);
+        return (Some((0..n).map(each).collect()), false);
+    }
+    let more: f32 = (0..n).map(|i| whole[i] - least[i]).sum();
+    let each = |i: usize| (least[i] + left * (whole[i] - least[i]) / more).floor();
+    (Some((0..n).map(each).collect()), true)
 }
 
 /// What a bullet holds.

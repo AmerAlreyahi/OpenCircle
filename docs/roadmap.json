@@ -885,6 +885,11 @@
           "status": "done"
         },
         {
+          "id": "B-27",
+          "title": "A table in the AI chat was cut off at the side and its first column had no width (owner, 2026-12-30): the columns share the chat's width and wrap; an Arabic table reads from the right",
+          "status": "done"
+        },
+        {
           "id": "B-26",
           "title": "A drawer, list or menu over another tray let its text show through over other apps (owner, 2026-12-30: the pinned chat's drawer): a glass tray now takes the place of what is under it, and has a fine edge there. The Store copy's update message names the Store, not a package manager",
           "status": "done"
@@ -914,6 +919,16 @@
         {
           "id": "R-14",
           "title": "Right-click menus v2b (moved from 0.6.0)",
+          "status": "todo"
+        },
+        {
+          "id": "A-04",
+          "title": "The Store copy updates from inside the app (owner, 2026-12-30): \"Update now\" on the notice and under the bell, Windows asks, installs and the app comes back; \"Open Store\" when that fails",
+          "status": "todo"
+        },
+        {
+          "id": "A-05",
+          "title": "Our own signed apt and dnf repository (owner, 2026-12-30): the .deb and .rpm add it, so the system's normal updates update OpenCircle; copies from before install the new package once by hand",
           "status": "todo"
         },
         {

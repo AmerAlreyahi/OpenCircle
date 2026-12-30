@@ -262,6 +262,7 @@ impl AiChat {
                     open: t!(chat_open_excel),
                     copy: t!(chat_copy_table),
                     ready: !busy,
+                    room: at.width - 2.0 * frame::CHAT_SIDE,
                 };
                 answer = answer.push(markdown::answer(t!(c_copy), tables).map(Msg::Answer));
             } else if busy {

@@ -665,6 +665,18 @@ fn the_chat_matches_its_golden_images() {
             }),
         ),
         (
+            "table-long",
+            Box::new(move || answered("Sum this in a table", LONG_TABLE, Some(Ok(())))),
+        ),
+        (
+            "table-ar",
+            Box::new(move || answered("لخّصها في جدول", ARABIC_TABLE, Some(Ok(())))),
+        ),
+        (
+            "table-many",
+            Box::new(move || answered("Which printer?", MANY_COLUMNS, Some(Ok(())))),
+        ),
+        (
             "followup",
             Box::new(move || answered("What is this?", "A **cat** on a mat.", Some(Ok(())))),
         ),
@@ -1045,6 +1057,37 @@ fn l02_no_more_files_are_opened_than_the_free_places() {
 
 const TABLE: &str = "| Item | Qty | Total |\n|---|---|---|\n| Desk lamp | 4 | 180.00 |\n\
     | Monitor arm | 2 | 150.00 |\n| =cmd | 10 | 60.00 |\n";
+
+/// The owner's (2026-12-30): its first column had no width at all, its last was cut off.
+const LONG_TABLE: &str = "| File name | Version | What it means | Recommended action |\n|---|---|---|---|\n\
+    | OpenCircle-1.2.0-dev2-portable.exe | Dev Build 2 | An older test version of the software. | Safe to delete (outdated). |\n\
+    | OpenCircle-1.2.0-dev5-portable.exe | Dev Build 5 | The newest test version in this folder (contains the latest bug fixes). | Keep and use this one if you want to run the program. |\n";
+const ARABIC_TABLE: &str = "| الإصدار | ما يعنيه | الإجراء المقترح |\n|---|---|---|\n\
+    | 2 | إصدار تجريبي قديم من البرنامج | يمكن حذفه بأمان لأنه لم يعد محدّثًا |\n\
+    | 5 | أحدث إصدار تجريبي في هذا المجلد | احتفظ به واستخدمه لتشغيل البرنامج |\n";
+const MANY_COLUMNS: &str = "| Printer | Price | Colour | Speed | Paper | Wireless | Warranty | Weight |\n|---|---|---|---|---|---|---|---|\n\
+    | Office Laser | 180 | Monochrome | 30 pages | Automatic | Included | 24 months | 9.5 kg |\n\
+    | Home Inkjet | 95 | Photographic | 12 pages | Manual | Included | 12 months | 5.1 kg |\n";
+
+/// Every cell of a table is inside the answer, and none has a column with no width.
+#[test]
+fn a_long_table_shows_all_of_it() {
+    for (table, width) in [
+        (LONG_TABLE, 504.0),
+        (LONG_TABLE, 420.0),
+        (ARABIC_TABLE, 504.0),
+    ] {
+        let mut p = api_chat();
+        ask(&mut p, "Sum this");
+        answer(&mut p, table);
+        let size = Size::new(width, 900.0);
+        let bad = crate::shared::kit::testing::shot::unreadable(
+            || p.view(Rectangle::with_size(size), SCREEN, false),
+            size,
+        );
+        assert!(bad.is_empty(), "{width}: {bad:#?}");
+    }
+}
 
 /// R-22: a table in an answer has "Open in Excel" and "Copy table" once the
 /// answer is whole; "Table to Excel" sends the picture only when pressed, and
