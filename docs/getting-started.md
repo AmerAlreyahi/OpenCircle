@@ -34,7 +34,7 @@ in **Settings > General**.
 A short setup asks your language first (it becomes the translate target, and
 the step names the local model your first translation downloads; pick one of
 the app's languages and the rest of the setup, and the app, switch at once), then shows
-your shortcut, an optional AI provider, a theme (12 to pick from) and whether
+your shortcut, an optional AI provider, a theme (15 to pick from) and whether
 OpenCircle starts with Windows. On Linux under Wayland it also asks the desktop
 for screenshot permission once. A **Try it** step lets you press your own
 shortcuts for Circle to Search, Snip and Translate and ticks each one (the
@@ -71,8 +71,7 @@ and messages. M is the usual size.
 3. Choose in the bottom bar: **Search in browser**, **Copy text**,
    **Translate**, or ask OpenCircle AI. `Esc` closes everything.
 
-Settings > Circle to Search can change this: keep the shape you drew instead of
-a box. Nothing is sent until you pick an action.
+Nothing is sent until you pick an action.
 
 <p align="center">
   <img src="images/circle-to-search.png" alt="A picture circled on the frozen screen: it snaps to a rounded box, with the bottom bar below." width="800">
@@ -94,7 +93,6 @@ then the rest:
 | Search in browser | Opens the selection in your default browser: a picture goes to Google Lens, selected text to a Google search | `L` |
 | Copy text | Copies the selection's text straight to the clipboard (there is no text panel) | `Ctrl+C` |
 | Translate | Translates the selection in place (no selection: the whole screen) | |
-| Music | Finds a song from a short clip (Settings > Labs; see [Song search](song-search.md)) | |
 | Snip | Starts Snip over the frozen screen: pick an area or a window, then annotate | `E` |
 
 `Ctrl+C` copies the selection as an image only (picked words are copied as text) and
@@ -145,7 +143,7 @@ on (the default) the selected area goes with it; off sends only your question.
 
 - With no key, the question opens in your browser: with the circled picture
   through Google Lens (Include screen on), or in Google AI Mode (off).
-- With a provider set up (Settings > AI and Search), the answer streams into a chat card
+- With a provider set up (Settings > AI and Search), you can add pictures and files to a question (see [AI setup](ai-setup.md#files-in-a-question)), and the answer streams into a chat card
   with markdown. The bar stays beside the open chat, so Translate and Copy text
   still work. Ask a follow-up and the chat pins: it is its own window, the
   overlay closes by itself, and the chat stays open above other apps; a new
@@ -165,7 +163,7 @@ on (the default) the selected area goes with it; off sends only your question.
 ## Translate
 
 - `Alt+Shift+T` translates the whole screen once, in place. `Esc` closes it.
-- Hold `Alt` to see the original; release to see the translation again.
+- **Original** on the translate pill shows the page as it was; click it again for the translation.
 
 Pick the languages in **Settings > Translate**. The target is the language you
 chose in the first-run setup. The translate pill's Snip button takes the
@@ -190,8 +188,6 @@ ready to paste into an AI chat.
   *Progressive* are looks, not for secrets); Redact is a solid box, for when you
   want no trace at all.
   The active tool's options show in a slim row under the toolbar.
-- Song search and pins are in
-  **Settings > Labs**, off by default.
 
 <p align="center">
   <img src="images/snip-toolbar.png" alt="Snip: a picked area with the grouped toolbar beside it." width="800">
@@ -207,7 +203,6 @@ one picture).
 
 **Settings > Circle to Search**:
 
-- **Selection**: snap to a box, or keep the shape you drew.
 - **Text reading**: choose the text-reading engine and options.
 
 **Settings > Appearance** has 15 themes (5 light, 10 dark) (pick a card: it sets the theme and its light or dark mode; until you pick one, OpenCircle follows Windows) and the Active Look screen borders shown while OpenCircle is open (Sapphire Glow is the default; the same colours outline a snip area), or Custom: your own colours, glow, dim, corners and a screen edge per mode.
@@ -226,11 +221,8 @@ The **bell** in the title bar lists a waiting update, downloads and the files yo
 Feature pages in Settings open with a live preview clip at the top; click **Bigger** for a larger view. **Settings > Translate** lists your installed language pairs with **Update** and **Add a language pair**.
 
 <p align="center">
-  <img src="images/settings-appearance.png" alt="Settings > Appearance: the theme cards and the Active Look screen borders, Sapphire Glow marked Default." width="700">
+  <img src="images/settings-appearance.png" alt="Appearance in the main window: light, dark or system, and the theme cards." width="700">
 </p>
-
-**Settings > Labs** switches the unfinished features on (Song search,
-Pins). They are off by default.
 
 Changes save by themselves. Nothing needs a restart.
 
@@ -249,7 +241,7 @@ when you press Restart now, when you quit OpenCircle or sign out, or after
 your screen has been locked for a minute. If you installed OpenCircle with the
 Setup, it installs only when you press Restart now: Windows asks once for
 permission. After Restart now, OpenCircle comes back in a few seconds and
-shows what's new.
+shows what's new: a small window with the tools that changed and what is new in each (**Open OpenCircle** goes to that tool's page). After any other update a pill offers it once.
 
 On Linux packages (`.deb`, `.rpm`), OpenCircle does not replace itself. The
 pill offers **Get it**, which opens the release page.

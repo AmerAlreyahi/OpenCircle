@@ -123,6 +123,22 @@ with the last 20 messages and one short summary of older ones. Chats are saved o
 this PC as text only (**Keep chat history** turns that off). With **Browser**,
 asking opens Google in your browser instead, with the picture (see above).
 
+### Files in a question
+
+Drop files on the chat, paste them, or press **+**. They wait beside the question until you send it.
+
+| File | What the AI gets |
+|---|---|
+| Pictures (PNG, JPEG, WebP) | The picture |
+| GIF | Four moments of it in one picture |
+| Text, Markdown, code, Word (`.docx`), PDF | Its words, up to about 120,000 characters; a scanned PDF has none |
+| Saved web page (`.html`, `.mhtml`) | Its words |
+| Music (MP3, WAV, M4A, AAC, FLAC, OGG, Opus, AIFF; up to 15 MB) | The sound, if the model can listen |
+
+When a model can't read a file, the chat says so and offers **Go on without** or **Pick another
+model**. Files are never kept in the chat's history. A table in an answer has **Open in Excel** and
+**Copy table**.
+
 **Web search**: a new chat asks once whether the AI may search the web
 (**Settings → AI and Search → Web search** changes it later). When on, the AI sends only
 search words to DuckDuckGo (Wikipedia if DuckDuckGo has no answer) and may open the result

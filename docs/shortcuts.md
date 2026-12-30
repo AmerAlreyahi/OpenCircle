@@ -2,9 +2,6 @@
 
 ## Defaults
 
-The Song search shortcut is hidden (not registered) until you turn Song search on in
-**Settings > Labs**.
-
 | Action | Default | What it does |
 |---|---|---|
 | Circle to Search | `Ctrl+Shift+Space` | Freeze the screen, then select and act |

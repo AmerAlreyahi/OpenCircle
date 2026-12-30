@@ -62,12 +62,13 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 **Ask AI** (`Ctrl+Shift+E`)
 - No key needed: Google AI Mode in your browser. Or chat in OpenCircle with your own key (OpenRouter, OpenAI, Anthropic,
   Gemini, Groq, Mistral, DeepSeek, xAI, Ollama, LM Studio, your own server).
+- Add pictures, text files, Word, PDF, music, GIFs and saved web pages to a question; formulas are drawn as in a book, and a table opens in Excel.
 - One-click OpenRouter sign-in, optional web search, a chat that pins beside your work, history kept on your PC.
 
 **Snip** (`Alt+A`)
 - Pick a window, an area or the full screen (several screens too); copy at the original size or drag it into another app.
 - Mark up: shapes, arrows, pen, text, callouts, numbered steps, spotlight, magnifier, Hide (frost or pixelate) and Redact.
-- Long capture that grows up and down from anywhere in the page, Steps strip, pins, colour picker, screen ruler, Share (Windows).
+- Long capture that grows up and down from anywhere in the page, Steps strip, pins (live ones on Windows), colour picker, screen ruler, Share (Windows).
 - Save the full screen with one key (`Alt+Shift+S`); HDR screens keep their colours (Windows).
 - From the picked area: Copy text, Ask AI, Translate, Open in Studio.
 
@@ -81,11 +82,10 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 - Turn steps into a guide: images, Markdown, HTML, or a GIF / MP4 / WebM walkthrough.
 
 **Everywhere**
-- English, Arabic (right to left), Spanish, French, German, Portuguese (Brazil), Korean and Bangla; 12 themes, Sapphire Glow, widget sizes S to XL.
+- English, Arabic (right to left), Spanish, French, German, Portuguese (Brazil), Korean and Bangla; 15 themes, Sapphire Glow, widget sizes S to XL.
 - Glass bars and menus in your theme's colour, from see-through to solid (over other apps too on Windows), and short, soft motion.
-- Every action can have its own key; `F1` shows what OpenCircle can do; search Settings with `Ctrl+K`.
+- Every action can have its own key; `F1` opens Help, with short steps, a clip and **Try it now** for each task; `Ctrl+K` searches it and the settings.
 - Signed automatic updates (opt-in); the Microsoft Store copy updates through the Store.
-- Labs (off by default): song search and live pins.
 
 ## Coming soon
 
@@ -95,7 +95,6 @@ Click a clip to watch the whole feature. More in the [gallery](docs/gallery/READ
 
 **Extensions** (off by default, installed only when you want one)
 - A fast launcher: apps, files and folders (its own quick index), calculator and units, web search and every OpenCircle action.
-- Paste or drop an image into the AI chat.
 - Meeting captions: a live transcript of a call, translated as it runs.
 - A better, lighter text reader, if tests show a real gain.
 
