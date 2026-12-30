@@ -8,7 +8,7 @@ scrolling; arrows, text, blur, steps; copy, save, pin). Stack: **pure Rust,
 one binary, UI in `iced`** (no web view — lightweight is a hard
 requirement). Spikes live in `spikes/` (throwaway). The plan is the private
 master roadmap (see CLAUDE.local.md; older docs/internal plans are superseded), the UI/UX spec in `docs/internal/DESIGN.md`
-(both local only). Status: **v1.1.0 "Glass, motion and fixes for new users" published (2026-12-25); next: 1.2.0 Normaliser (docs/roadmap.json).**
+(both local only). Status: **v1.2.0 published (2026-12-30); next: 1.3.0 (docs/roadmap.json).**
 
 **Start of every session: read `AGENTS.local.md`** (gitignored, beside this
 file): logins and machine-specific notes. Then `docs/internal/NEXT_SESSION.md`,
@@ -138,6 +138,11 @@ where they differ.
   1.0.0 / 1.0.1 -> test package PASS, Ubuntu GNOME Wayland basic pass (AppImage of the dry run). Published assets byte-identical to
   the gated draft, SHA256SUMS + minisig OK, latest = v1.1.0. ci on the tag green on its second try (one test's own clock). NOT run:
   recording and long capture on Ubuntu, KDE, X11. The Store served 1.0.1 since the same day; 1.1.0's package was handed to the owner.
+  v1.2.0 (new main window, files in the AI chat, Korean and Bangla) published 2026-12-30 21:03 UTC on tag v1.2.0 (37d7699a) by the
+  lead on the owner's "Publish". CI green on the tag's commit. Windows 10 update gate on the signed draft PASS (Setup + portable
+  1.1.0 -> 1.2.0, What's new opens by itself, Snip, main window, About, uninstall). Published assets byte-identical to the gated
+  draft, SHA256SUMS + minisig OK, latest = v1.2.0. NOT run: a Linux desktop, the .rpm, Windows 11 from the final files, the Store
+  test package. The Store package was handed to the owner.
 - Frozen contracts (since v0.1.0): the CLI (`opencircle capture …`, `run …`,
   `quit`) and the config file format: migrate, never break. The update channel
   (GitHub release assets, SHA256SUMS.txt + .minisig, trusted comment

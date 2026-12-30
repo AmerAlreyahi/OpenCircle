@@ -2,8 +2,8 @@
 
 Pictures and short recordings of OpenCircle on Windows. The screenshots use a
 local demo page with original text; nothing in the app is mocked up. The
-recordings are the clips bundled in the app (`assets/previews`): each plays at
-the top of its Settings page. Third-party material in them is credited in
+first four recordings are clips bundled in the app (`assets/previews`), which play at
+the top of their pages. Third-party material in them is credited in
 [NOTICE](../NOTICE.md) and in Settings > About.
 
 ![OpenCircle banner](OpenCircleCoverIMG.png)
@@ -21,10 +21,9 @@ the top of its Settings page. Third-party material in them is credited in
 
 | | |
 |---|---|
-| ![Circle anything, then choose.](../../assets/previews/circle-1.webp)<br>Circle anything ([also 2](../../assets/previews/circle-2.webp), [3](../../assets/previews/circle-3.webp)) | ![Select text and copy it.](../../assets/previews/text.webp)<br>Select text |
-| ![Snip, then hide text with Blur.](../../assets/previews/snip-blur.webp)<br>Snip and Blur | ![Add a comment with a callout.](../../assets/previews/snip-comment.webp)<br>Snip with a comment |
-| ![Long capture of a page.](../../assets/previews/snip-long.webp)<br>Long capture | ![Ask AI with a provider: a chat with markdown.](../../assets/previews/ai-chat.webp)<br>AI chat |
-| ![Ask AI with the browser provider.](../../assets/previews/ai-browser.webp)<br>Ask AI in your browser | |
+| ![Circle anything, then choose.](../../assets/previews/circle-1.webp)<br>Circle anything | ![Select text and copy it.](../../assets/previews/text.webp)<br>Select text |
+| ![Snip, then hide text with Blur.](../../assets/previews/snip-blur.webp)<br>Snip and Blur | ![Long capture of a page.](../../assets/previews/snip-long.webp)<br>Long capture |
+| ![Circle anything and ask AI about it.](readme/05-ask-ai.webp)<br>[Ask AI](full/05-ask-ai.webp) | ![Snip step after step.](readme/09-steps.webp)<br>[Steps](full/09-steps.webp) |
 
 ## Microsoft Store set (1.0)
 

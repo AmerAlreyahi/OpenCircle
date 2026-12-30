@@ -719,8 +719,8 @@
     },
     {
       "version": "1.2.0",
-      "name": "Normaliser: what users expect",
-      "status": "planned",
+      "name": "New main window, files in the AI chat, Korean and Bangla",
+      "status": "shipped",
       "why": "Owner 2026-12-13: after 0.6.3, study every feature against what is normal for users before changing UX; stability stays first.",
       "outcome": "One study per feature (how established tools do it on Windows and Linux, expected behaviour, what is not normal in OpenCircle today, options); the owner picks the adjustments.",
       "items": [
@@ -908,7 +908,17 @@
           "id": "B-26",
           "title": "A drawer, list or menu over another tray let its text show through over other apps (owner, 2026-12-30: the pinned chat's drawer): a glass tray now takes the place of what is under it, and has a fine edge there. The Store copy's update message names the Store, not a package manager",
           "status": "done"
-        },
+        }
+      ],
+      "shipped": "2026-12-30"
+    },
+    {
+      "version": "1.3.0",
+      "name": "Right-click menus + tips",
+      "status": "planned",
+      "why": "Owner 2026-12-17: before the Extensions phase.",
+      "outcome": "Richer right-click menus and one tip per main feature.",
+      "items": [
         {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
@@ -921,16 +931,7 @@
           "depends": [
             "U-01"
           ]
-        }
-      ]
-    },
-    {
-      "version": "1.3.0",
-      "name": "Right-click menus + tips",
-      "status": "planned",
-      "why": "Owner 2026-12-17: before the Extensions phase.",
-      "outcome": "Richer right-click menus and one tip per main feature.",
-      "items": [
+        },
         {
           "id": "R-14",
           "title": "Right-click menus v2b (moved from 0.6.0)",

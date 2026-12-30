@@ -630,6 +630,12 @@ impl AiChat {
         let State::Ask { chat, .. } = &self.state;
         let now = crate::features::ask_ai::chats::now();
         let offset = utc_offset(&crate::features::circle::date_time().1, now);
+        // (a test's own `now` has no local time beside it: the real clock's would move its days)
+        #[cfg(test)]
+        let offset = match crate::features::ask_ai::chats::NOW.get() {
+            Some(_) => 0,
+            None => offset,
+        };
         let mut rows = column![].spacing(len(2.0)).width(Fill);
         let mut said = None;
         for entry in &self.listed {
