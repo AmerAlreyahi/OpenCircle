@@ -5,8 +5,9 @@
 use iced::widget::{Space, column, container};
 use iced::{Center, Element, Fill, Size};
 
+use crate::features::settings::Section;
 use crate::shared::app_language::{S, fmt, tr};
-use crate::shared::kit::button::{Kind as Button, button, label};
+use crate::shared::kit::button::{Kind as Button, button, dialog, dialog_width, label};
 use crate::shared::kit::icon::{Icon, icon};
 use crate::shared::kit::icon_button::{State as IconState, pill_icon};
 use crate::shared::kit::nav_card::{Between, Entry, ITEM, tools};
@@ -44,6 +45,8 @@ pub enum Msg {
     /// The heading was pressed: the window follows the pointer.
     Drag,
     Open(Page),
+    /// "Open OpenCircle": the main window, at the open tool's page.
+    App,
     /// "Full release notes".
     Notes,
     Close,
@@ -56,6 +59,11 @@ impl News {
             open,
             seen: vec![open],
         })
+    }
+
+    /// The main window's page of the open tool.
+    pub fn section(&self) -> Section {
+        section(self.open)
     }
 
     pub fn open(&mut self, page: Page) {
@@ -87,18 +95,24 @@ impl News {
     }
 }
 
+fn section(page: Page) -> Section {
+    match page {
+        Page::General => Section::General,
+        Page::Appearance => Section::Appearance,
+        Page::Circle => Section::Look,
+        Page::Ai => Section::Ai,
+        Page::Translate => Section::Translate,
+        Page::Capture => Section::Capture,
+        Page::Help => Section::Help,
+    }
+}
+
 /// The tool's name and glyph, as the main window's sidebar has them.
 fn named(page: Page) -> (&'static str, char) {
-    let id = match page {
-        Page::General => crate::features::settings::Section::General,
-        Page::Appearance => crate::features::settings::Section::Appearance,
-        Page::Circle => crate::features::settings::Section::Look,
-        Page::Ai => crate::features::settings::Section::Ai,
-        Page::Translate => crate::features::settings::Section::Translate,
-        Page::Capture => crate::features::settings::Section::Capture,
-        Page::Help => return (t!(nav_help), Icon::Help.glyph()),
-    };
-    crate::features::settings::named(id)
+    match page {
+        Page::Help => (t!(nav_help), Icon::Help.glyph()),
+        page => crate::features::settings::named(section(page)),
+    }
 }
 
 pub fn view(news: &News, radius: f32) -> Element<'_, Msg> {
@@ -147,10 +161,13 @@ pub fn view(news: &News, radius: f32) -> Element<'_, Msg> {
         .spacing(MORE_GAP)
         .align_y(Center);
     let more = button(more, Button::Quiet, Some(Msg::Notes));
+    let words = t!(wn_open);
+    let app = dialog(words, dialog_width(&[words]), Button::Accent, Msg::App);
+    let foot = dir::row([more, app]).spacing(GAP).align_y(Center);
     let right = column![
         motion::chat_in(card, news.open as u64),
         Space::new().height(Fill),
-        container(more).width(Fill).height(FOOT).align_x(dir::end()),
+        container(foot).width(Fill).height(FOOT).align_x(dir::end()),
     ]
     .width(Fill);
 
@@ -193,6 +210,9 @@ mod tests {
         assert_eq!(news.size(), size, "it stays put");
         let x = iced::Point::new(size.width - PAD - 14.0, PAD + HEAD / 2.0);
         assert_eq!(shot::click(view(&news, RADIUS), size, x), [Msg::Close]);
+        let app = iced::Point::new(size.width - PAD - 30.0, size.height - PAD - FOOT / 2.0);
+        assert_eq!(shot::click(view(&news, RADIUS), size, app), [Msg::App]);
+        assert_eq!(news.section(), Section::Capture, "at the open tool's page");
     }
 
     #[test]

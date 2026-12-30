@@ -5477,6 +5477,14 @@ strings! {
         | "Concluído"
         | "완료"
         | "হয়েছে";
+    wn_open: "Open OpenCircle"
+        | "افتح OpenCircle"
+        | "Abrir OpenCircle"
+        | "Ouvrir OpenCircle"
+        | "OpenCircle öffnen"
+        | "Abrir OpenCircle"
+        | "OpenCircle 열기"
+        | "OpenCircle খুলুন";
     wn_full: "Full release notes"
         | "ملاحظات الإصدار الكاملة"
         | "Notas completas de la versión"

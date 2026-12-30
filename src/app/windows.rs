@@ -2444,6 +2444,10 @@ impl Windows {
                             crate::shared::update::RELEASES
                         ));
                     }
+                    whats_new::Msg::App => {
+                        let (id, section) = (*id, news.section());
+                        return Task::batch([self.open_page(section), leave(id)]);
+                    }
                     whats_new::Msg::Close => return leave(*id),
                 }
             }

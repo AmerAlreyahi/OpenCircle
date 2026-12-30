@@ -891,7 +891,7 @@
         },
         {
           "id": "S-27",
-          "title": "What's new after an update (owner, 2026-12-30: design 7, a widget of its own): an 'Updated' pill opens it; the changed tools with dots on the left, their changes on the right; it fades in and out; the version's own list in every language (shared/whats_new.rs)",
+          "title": "What's new after an update (owner, 2026-12-30: design 7, a widget of its own): an 'Updated' pill opens it; the changed tools with dots on the left, their changes on the right, a button that opens the app at that tool; it fades in and out; the version's own list in every language (shared/whats_new.rs)",
           "status": "done"
         },
         {
