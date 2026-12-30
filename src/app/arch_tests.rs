@@ -1143,3 +1143,12 @@ fn one_esc_router_for_widget_windows() {
     let host = std::fs::read_to_string("src/app/windows.rs").unwrap();
     assert_eq!(host.matches("esc::pressed()").count(), 1);
 }
+
+/// A fault in the formula library is no crash of the app: its thread has the name the hook lets go.
+#[test]
+fn a_formulas_thread_is_the_contained_one() {
+    assert_eq!(
+        crate::shared::log::CONTAINED,
+        crate::shared::kit::formula::THREAD
+    );
+}

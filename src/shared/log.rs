@@ -166,11 +166,18 @@ fn civil(secs: u64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(month <= 2), month, day)
 }
 
+/// The thread whose panic is no crash: the one that lays out a formula (`kit::formula::THREAD`).
+pub const CONTAINED: &str = "formula";
+
 /// Panics write a crash file into `dir`, then the previous hook runs (the
 /// message on stderr, the tray icon cleanup, the default behaviour).
 pub fn install_panic_hook(dir: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // (a formula drawn by a thread that may fail: it shows as text, nothing crashed)
+        if std::thread::current().name() == Some(CONTAINED) {
+            return;
+        }
         let lines = tail_for_crash();
         let thread = std::thread::current();
         let report = format!(

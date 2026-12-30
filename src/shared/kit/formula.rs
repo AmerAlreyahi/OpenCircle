@@ -16,6 +16,8 @@ const MAX_LEN: usize = 4_000;
 const MAX_SIDE: f32 = 400.0;
 /// KaTeX's formulas are this much bigger than the text round them.
 const BIGGER: f32 = 1.21;
+/// The thread a formula is laid out on: a fault there is no crash (`log`).
+pub const THREAD: &str = "formula";
 /// Formulas kept laid out.
 const KEPT: usize = 128;
 
@@ -78,7 +80,7 @@ fn lay_out(latex: &str) -> Option<Laid> {
     let latex = latex.to_string();
     let work = move || shapes(&latex);
     let thread = std::thread::Builder::new()
-        .name("formula".into())
+        .name(THREAD.into())
         .stack_size(16 << 20)
         .spawn(work);
     let (outlines, width, height) = thread.ok()?.join().ok()??;

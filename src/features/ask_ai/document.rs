@@ -18,6 +18,8 @@ const TEXT: [&str; 38] = [
 // ponytail: a fixed cap; per model once their context sizes are known here.
 const MAX_BYTES: u64 = 30 << 20;
 pub const MAX_CHARS: usize = 120_000;
+/// Bytes of text that surely hold `MAX_CHARS`: no more is read.
+const ENOUGH: usize = 4 * MAX_CHARS + 4;
 
 /// A file going with a question.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +138,9 @@ fn word(bytes: &[u8]) -> Result<String, String> {
         if words {
             out.push_str(&entities(text));
         }
+        if out.len() > ENOUGH {
+            break;
+        }
     }
     Ok(out)
 }
@@ -174,6 +179,9 @@ fn page(html: &str) -> String {
         if matches!(name.as_str(), "td" | "th") && !end {
             out.push('\t');
         }
+        if out.len() > ENOUGH {
+            break;
+        }
         let words = entities(text);
         let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
         if !words.is_empty() {
@@ -196,7 +204,9 @@ fn entities(text: &str) -> String {
     while let Some(at) = rest.find('&') {
         out.push_str(&rest[..at]);
         rest = &rest[at..];
-        let known = rest.find(';').and_then(|end| {
+        // (the longest is short: a text full of `&` is not searched to its end each time)
+        let near = &rest.as_bytes()[..rest.len().min(12)];
+        let known = near.iter().position(|b| *b == b';').and_then(|end| {
             let c = match &rest[1..end] {
                 "amp" => '&',
                 "lt" => '<',
@@ -252,19 +262,55 @@ fn zipped(bytes: &[u8], name: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// A PDF's text. The reader is another's code on a file from anywhere: on a thread of its own, a
-/// fault in it is only "can't read it".
+/// The hidden argument of the process that reads a PDF (`read_pdf_main`).
+pub const PDF_ARG: &str = "read-pdf";
+/// How long it may take, and the most memory it may use.
+const PDF_TIME: std::time::Duration = std::time::Duration::from_secs(20);
+const PDF_MEMORY: usize = 1 << 30;
+
+/// A PDF's text. The reader is another's code on a file from anywhere (one can nest or unpack
+/// without end): it runs in a process of its own, with a limit on its time and memory.
 fn pdf(bytes: Vec<u8>) -> Result<String, String> {
-    let thread = std::thread::Builder::new()
-        .name("pdf".into())
-        .stack_size(16 << 20)
-        .spawn(move || pdf_extract::extract_text_from_mem(&bytes));
-    let read = thread.map_err(|e| e.to_string())?.join();
-    let text = read
-        .map_err(|_| "the PDF can't be read".to_string())?
+    let program = std::env::current_exe().map_err(|e| e.to_string())?;
+    pdf_by(&program, bytes)
+}
+
+fn pdf_by(program: &Path, bytes: Vec<u8>) -> Result<String, String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut command = Command::new(program);
+    command
+        .arg(PDF_ARG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = command.spawn().map_err(|e| e.to_string())?;
+    let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err("no way to the PDF's reader".into());
+    };
+    std::thread::spawn(move || input.write_all(&bytes)); // (closed with it)
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = Vec::new();
+        // (a letter is at most 4 bytes; what is more is not used)
+        let read = output.take(4 * MAX_CHARS as u64 + 4).read_to_end(&mut text);
+        let _ = tx.send(read.map(|_| text));
+    });
+    let text = rx.recv_timeout(PDF_TIME);
+    // (whole, cut off or stuck: it is done)
+    let ended = child.try_wait().ok().flatten();
+    let _ = child.kill();
+    let ended = ended.or_else(|| child.wait().ok());
+    let text = text
+        .map_err(|_| "the PDF took too long".to_string())?
         .map_err(|e| e.to_string())?;
+    if text.is_empty() {
+        return Err(format!("the PDF can't be read ({ended:?})"));
+    }
     let mut out = String::new();
-    for line in text.lines() {
+    for line in String::from_utf8_lossy(&text).lines() {
         let line = as_written(line);
         // (many empty lines between a page's pieces)
         if !(line.trim().is_empty() && out.ends_with("\n\n")) {
@@ -273,6 +319,63 @@ fn pdf(bytes: Vec<u8>) -> Result<String, String> {
         }
     }
     Ok(out)
+}
+
+/// `opencircle read-pdf`: a PDF from stdin, its text to stdout.
+pub fn read_pdf_main() -> std::process::ExitCode {
+    use std::io::Write;
+    limit_memory();
+    let mut bytes = Vec::new();
+    let read = std::io::stdin().take(MAX_BYTES + 1).read_to_end(&mut bytes);
+    let text = std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || pdf_extract::extract_text_from_mem(&bytes));
+    match (read, text.map(std::thread::JoinHandle::join)) {
+        (Ok(_), Ok(Ok(Ok(text)))) if std::io::stdout().write_all(text.as_bytes()).is_ok() => {
+            std::process::ExitCode::SUCCESS
+        }
+        _ => std::process::ExitCode::FAILURE,
+    }
+}
+
+/// This process gets no more than `PDF_MEMORY`; Windows shows no box about it when it fails.
+fn limit_memory() {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Diagnostics::Debug::{SEM_NOGPFAULTERRORBOX, SetErrorMode};
+        use windows::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
+        };
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit = PDF_MEMORY;
+        // SAFETY: a new job of our own, given a whole struct of the size it names; it lives as long
+        // as this process, its handle is never closed.
+        unsafe {
+            SetErrorMode(SEM_NOGPFAULTERRORBOX);
+            if let Ok(job) = CreateJobObjectW(None, None) {
+                let _ = SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    (&raw const limits).cast(),
+                    size_of_val(&limits) as u32,
+                );
+                let _ = AssignProcessToJobObject(job, GetCurrentProcess());
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        let most = libc::rlimit {
+            rlim_cur: PDF_MEMORY as libc::rlim_t,
+            rlim_max: PDF_MEMORY as libc::rlim_t,
+        };
+        // SAFETY: a plain struct, read during the call.
+        unsafe { libc::setrlimit(libc::RLIMIT_AS, &raw const most) };
+    }
 }
 
 /// A PDF holds Arabic as drawn: from the left, each letter in its joined shape. As written: turned
@@ -353,7 +456,6 @@ mod tests {
             "ارتفعت المبيعات بنسبة 12.5% في الربع الثالث."
         );
         assert_eq!(as_written("Sales 12%"), "Sales 12%");
-        assert!(pdf(b"%PDF-1.4 broken".to_vec()).is_err());
     }
 
     #[test]

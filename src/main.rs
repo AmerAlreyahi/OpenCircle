@@ -144,6 +144,10 @@ fn main() -> ExitCode {
         Some(crate::features::text_reading::WORKER_ARG) => {
             return crate::features::text_reading::worker_main();
         } // hidden: spawned by the app
+        // hidden: reads a PDF for the AI chat, spawned by the app
+        Some(crate::features::ask_ai::document::PDF_ARG) => {
+            return crate::features::ask_ai::document::read_pdf_main();
+        }
         // hidden: Wayland's long capture pop-up, spawned by the app on XWayland
         Some(crate::features::snip::screens::long_capture_popup::ARG) => {
             return crate::features::snip::screens::long_capture_popup::main();

@@ -455,17 +455,19 @@ const MAX_PICTURE_BYTES: u64 = 512 << 20;
 pub fn gif_moments(path: &std::path::Path) -> Result<Option<Crop>, String> {
     use image::AnimationDecoder;
     const SIDE: u32 = 768;
-    /// Frames looked at (a long one by its beginning).
-    const MOST: usize = 600;
+    /// Pixels looked at over all its frames (a long or big one by its beginning).
+    const MOST: u64 = 300_000_000;
     let frames = || {
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
         let gif = image::codecs::gif::GifDecoder::new(std::io::BufReader::new(file))
             .map_err(|e| e.to_string())?;
         let (w, h) = image::ImageDecoder::dimensions(&gif);
-        if u64::from(w) * u64::from(h) * 4 > MAX_PICTURE_BYTES / 8 {
+        let one = (u64::from(w) * u64::from(h)).max(1);
+        if one * 4 > MAX_PICTURE_BYTES / 8 {
             return Err("the GIF is too big".to_string());
         }
-        Ok(gif.into_frames().take(MOST).map_while(Result::ok))
+        let most = (MOST / one).clamp(4, 600) as usize;
+        Ok(gif.into_frames().take(most).map_while(Result::ok))
     };
     let count = frames()?.count();
     if count < 2 {
