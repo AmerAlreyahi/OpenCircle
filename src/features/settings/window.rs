@@ -7,11 +7,12 @@ use iced::widget::tooltip::Position;
 use iced::widget::{Space, column, container, row};
 use iced::{Center, Element, Fill, Padding};
 
-use super::state::{Message, Section, State};
+use super::state::{Message, Panel, Section, State};
 use super::{notices, pages, previews};
 use crate::shared::app_language::{S, count, tr};
 use crate::shared::kit::button::{Kind, button, cancel, label};
 use crate::shared::kit::chip::{Tone, status, tag};
+use crate::shared::kit::crossfade;
 use crate::shared::kit::floating_card::floating_card;
 use crate::shared::kit::header::{regular_with_chip, tools};
 use crate::shared::kit::icon_button::{State as Look, icon_button};
@@ -95,16 +96,24 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     let body: Element<'_, Message> = container(cards).padding(pad).height(Fill).into();
     // the bell's or the flag's panel hangs over the page, in one place (owner, 2026-12-30); a press
     // anywhere else closes it
-    let panel = match (state.notices_open, state.reporting) {
-        (true, _) => Some(notices::view(state)),
-        (_, true) => Some(notices::hang(report_panel())),
-        _ => None,
-    };
+    let panel = state.panel().map(|(which, open)| {
+        let panel = match which {
+            Panel::Notices => notices::view(state),
+            Panel::Report => notices::hang(report_panel()),
+        };
+        crossfade::dropping(panel, open, state.scale)
+    });
     // (always a stack: a page that changes its place in the tree is scrolled back to its top)
     let mut layers = iced::widget::stack![body];
     if let Some(panel) = panel {
-        let away = iced::widget::mouse_area(Space::new().width(Fill).height(Fill))
-            .on_press(Message::Dismiss);
+        let away = Space::new().width(Fill).height(Fill);
+        // (on its way out it holds nothing back any more)
+        let away: Element<'_, Message> = match state.notices_open || state.reporting {
+            true => iced::widget::mouse_area(away)
+                .on_press(Message::Dismiss)
+                .into(),
+            false => away.into(),
+        };
         layers = layers.push(away).push(panel);
     }
     let body = layers;

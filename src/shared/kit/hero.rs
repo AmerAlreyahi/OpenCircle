@@ -19,7 +19,8 @@ use super::icon_button::{self, icon_button};
 use super::keycap::keycap;
 use super::progress;
 use super::text::{accent, muted, paragraph, sub, text};
-use super::themes::{c, current};
+use super::themes::{c, current, on};
+use super::tile;
 use super::tokens::{Role, fixed, radius, settings, size, space};
 use super::tooltip::{Why, hint};
 
@@ -186,7 +187,7 @@ pub fn hero<'a, Message: Clone + 'a>(h: Hero<'a, Message>) -> Element<'a, Messag
             let bg = if current().light {
                 c().bg
             } else {
-                fixed::DEMO_DARK_BG
+                c().card_idle
             };
             container::Style {
                 background: Some(bg.into()),
@@ -340,7 +341,7 @@ fn format_mm_ss(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
 }
 
-/// Crisp Play triangle or two-bar Pause mark drawn in `PREVIEW_PANEL_BG` on the white button.
+/// Crisp Play triangle or two-bar Pause mark on the accent button.
 struct PlayPauseMark {
     playing: bool,
 }
@@ -368,7 +369,7 @@ impl<Message> canvas::Program<Message> for PlayPauseMark {
             for x in [x0, x0 + bw + gap] {
                 frame.fill(
                     &Path::rounded_rectangle(Point::new(x, y), Size::new(bw, bh), 1.2.into()),
-                    fixed::PREVIEW_PANEL_BG,
+                    on(c().accent),
                 );
             }
         } else {
@@ -380,7 +381,7 @@ impl<Message> canvas::Program<Message> for PlayPauseMark {
                 b.line_to(Point::new(cx - 5.0, cy + 6.5));
                 b.close();
             });
-            frame.fill(&tri, fixed::PREVIEW_PANEL_BG);
+            frame.fill(&tri, on(c().accent));
         }
         vec![frame.into_geometry()]
     }
@@ -399,7 +400,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
                     if current().light {
                         fixed::PREVIEW_DIM_LIGHT
                     } else {
-                        fixed::PREVIEW_DIM_DARK
+                        super::button::faded(c().track, 0.7)
                     }
                     .into(),
                 ),
@@ -428,15 +429,15 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         })
         .size(super::text::size(Role::SECTION))
         .font(super::text::font(Role::SECTION))
-        .color(fixed::PREVIEW_EYEBROW),
+        .color(c().accent),
         iced::widget::text(m.title)
             .size(super::text::size(Role::PREVIEW_MAX_TITLE))
             .font(super::text::font(Role::PREVIEW_MAX_TITLE))
-            .color(Color::WHITE),
+            .color(c().text),
         iced::widget::text(m.desc)
             .size(super::text::size(Role::ROW_TITLE))
             .font(super::text::font(Role::ROW_DESC))
-            .color(fixed::PREVIEW_WHITE_78),
+            .color(c().text_sub),
     ]
     .spacing(3)
     .width(Fill)
@@ -446,20 +447,20 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         iced::widget::text("Esc")
             .size(10.5)
             .font(super::text::MONO)
-            .color(fixed::PREVIEW_WHITE_82),
+            .color(c().text_sub),
     )
     .padding([3, 7])
     .style(|_| container::Style {
-        background: Some(fixed::PREVIEW_WHITE_12.into()),
+        background: Some(c().keycap.into()),
         border: Border::default()
             .rounded(radius::KEYCAP)
             .width(1)
-            .color(fixed::PREVIEW_WHITE_20),
+            .color(c().keycap_border),
         ..container::Style::default()
     });
     let close_btn = super::focus::press(
         super::tile::button(
-            container(glyph(Icon::Close.glyph(), 16.0).color(Color::WHITE)).center(Fill),
+            container(glyph(Icon::Close.glyph(), 16.0).color(c().text)).center(Fill),
         )
         .width(settings::PREVIEW_MAX_CLOSE)
         .height(settings::PREVIEW_MAX_CLOSE)
@@ -470,22 +471,11 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
                 iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
             );
             iced::widget::button::Style {
-                background: Some(
-                    if hot {
-                        fixed::PREVIEW_CLOSE_HOT
-                    } else {
-                        fixed::PREVIEW_CLOSE_BG
-                    }
-                    .into(),
-                ),
+                background: Some(if hot { tile::hover() } else { tile::veil() }.into()),
                 border: Border::default()
                     .rounded(settings::DEMO_MEDIA_RADIUS)
                     .width(1)
-                    .color(if hot {
-                        fixed::PREVIEW_WHITE_42
-                    } else {
-                        fixed::PREVIEW_WHITE_22
-                    }),
+                    .color(c().rim),
                 ..iced::widget::button::Style::default()
             }
         }),
@@ -516,7 +506,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         .height(settings::PREVIEW_MAX_PLAY)
         .padding(0)
         .style(|_, _| iced::widget::button::Style {
-            background: Some(Color::WHITE.into()),
+            background: Some(c().accent.into()),
             border: Border::default().rounded(radius::FULL),
             ..iced::widget::button::Style::default()
         }),
@@ -527,9 +517,9 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         iced::widget::text(format_mm_ss(secs))
             .size(12.0)
             .font(super::text::MONO)
-            .color(fixed::PREVIEW_WHITE_86)
+            .color(c().text_sub)
     };
-    let bar = progress::bar_on(m.share, fixed::PREVIEW_WHITE_28);
+    let bar = progress::bar_on(m.share, super::button::faded(c().text, 0.18));
     let bar: Element<'a, Message> = match m.on_seek {
         Some(to) => Element::new(Seek { track: bar, to }),
         None => bar,
@@ -545,13 +535,13 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
         let nav_btn = |ic: Icon, tip_text: &'a str, msg: Message| {
             let b = super::focus::press(
                 super::tile::button(
-                    container(glyph(ic.directed().glyph(), 14.0).color(Color::WHITE)).center(Fill),
+                    container(glyph(ic.directed().glyph(), 14.0).color(c().text)).center(Fill),
                 )
                 .width(30.0)
                 .height(30.0)
                 .padding(0)
                 .style(|_, _| iced::widget::button::Style {
-                    background: Some(fixed::PREVIEW_WHITE_14.into()),
+                    background: Some(tile::veil().into()),
                     border: Border::default().rounded(radius::CONTROL),
                     ..iced::widget::button::Style::default()
                 }),
@@ -566,7 +556,7 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
                 iced::widget::text(of_text)
                     .size(12.0)
                     .font(super::text::MONO)
-                    .color(fixed::PREVIEW_WHITE_86)
+                    .color(c().text_sub)
                     .into(),
                 nav_btn(Icon::Forward, m.next_tip, next),
             ])
@@ -610,11 +600,11 @@ pub fn maximised<'a, Message: Clone + 'a>(m: Maximised<'a, Message>) -> Element<
     let panel = container(player)
         .id(Id::new(MAX_PANEL_ID))
         .style(|_| container::Style {
-            background: Some(fixed::PREVIEW_PANEL_BG.into()),
+            background: Some(c().widget.into()),
             border: Border::default()
                 .rounded(settings::PREVIEW_MAX_RADIUS)
                 .width(1)
-                .color(fixed::PREVIEW_WHITE_12),
+                .color(c().rim),
             ..container::Style::default()
         });
 

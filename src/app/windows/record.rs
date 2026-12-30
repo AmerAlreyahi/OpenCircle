@@ -594,7 +594,7 @@ impl Windows {
             0.0,
             POPUP,
         );
-        let pieces = ring.pieces.clone();
+        let pieces = [&ring.pieces[..], &ring.edge].concat();
         self.area_border = Some((id, ring));
         // placed, then cut to the ring, then shown: never a filled box for a frame
         let shown = open
@@ -677,7 +677,7 @@ impl Windows {
         if let Some((_, ring)) = self.area_border.as_ref().filter(|(w, _)| *w == window) {
             return Some(crate::shared::kit::recording::area_border(
                 ring.paused,
-                &ring.pieces,
+                (&ring.pieces, &ring.edge),
                 ring.at.scale,
             ));
         }

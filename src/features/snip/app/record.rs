@@ -1108,13 +1108,13 @@ impl App {
             false => Vec::new(),
         };
         tasks.push(self.windows.show_zone_outlines(&areas));
-        // R-19: the ring around an area that records (gone at stop, discard, whole screen)
+        // R-19: the ring around what is recorded, from the pick on (gone at stop, discard)
         let ring = area_border::shown(
-            self.rec.target,
             self.rec.region,
             self.rec.place,
             phase.filter(|_| !self.rec.bar.audio_only),
             self.rec.border_cut,
+            platform::windows::keeps_out(),
         );
         tasks.push(self.windows.show_area_border(ring));
         match self.rec.state {
@@ -4993,8 +4993,8 @@ mod tests {
         assert_eq!(app.windows.zone_outlines().len(), can, "paused");
     }
 
-    /// R19-7: an area recording has a ring while it records (solid), while paused (dashed) and none
-    /// at Ready, after Stop or Discard; a whole screen never has one.
+    /// R19-7: what is recorded has a ring from the pick (Ready) on, dashed while paused, and none
+    /// after Stop or Discard.
     #[test]
     fn r19_7_the_ring_follows_the_recording() {
         let can = 1; // (the host's own ability is `rec.border_cut`: set here, so Wayland hosts test it too)
@@ -5004,7 +5004,7 @@ mod tests {
         app.rec.border_cut = true;
         app.rec.region = Some((100, 100, 300, 200));
         let _ = app.record_show(Instant::now());
-        assert_eq!(ring(&app), 0, "Ready: no ring yet");
+        assert_eq!(ring(&app), can, "Ready: what will be recorded");
         let _ = app.on_record_bar(B::Record);
         let _ = app.record_show(Instant::now());
         assert_eq!(ring(&app), can, "recording");
@@ -5025,12 +5025,6 @@ mod tests {
         let _ = app.on_record_bar(B::Discard);
         let _ = app.record_show(Instant::now());
         assert_eq!(ring(&app), 0, "discarded");
-        // a whole screen
-        let _ = app.record_start_on(false, Target::WholeScreen, true);
-        app.rec.border_cut = true;
-        let _ = app.on_record_bar(B::Record);
-        let _ = app.record_show(Instant::now());
-        assert_eq!(ring(&app), 0, "whole screen: no ring");
     }
 
     /// R06-25: outlines: Ready and paused where windows can be placed; while recording only where

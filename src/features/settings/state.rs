@@ -303,6 +303,7 @@ impl KeyField {
         self.input = Secret::new("");
         self.replacing = false;
         self.error = None;
+        self.status = KeyStatus::NotSet; // (the one before was another provider's)
         self.start(slot, Busy::Checking, Work::Check)
     }
 
@@ -324,6 +325,11 @@ impl KeyField {
     /// True while the keyring is being asked (the status is not known yet).
     pub fn busy(&self) -> bool {
         self.busy.is_some()
+    }
+
+    /// Whether a key is saved is still being asked: nothing says "not connected" yet.
+    pub(super) fn checking(&self) -> bool {
+        self.busy == Some(Busy::Checking)
     }
 
     /// Save / Remove start a job for the caller to run off the UI thread.
@@ -525,6 +531,13 @@ pub enum Section {
     Labs,
     About,
     Help,
+}
+
+/// What the title bar's icons open, in one place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Panel {
+    Notices,
+    Report,
 }
 
 /// The Appearance page's tabs.
@@ -786,6 +799,8 @@ pub struct State {
     pub(super) resetting: bool,
     /// The Report a problem dialog is open (F9).
     pub(super) reporting: bool,
+    /// The panel under the title bar's icons opening, or closing (and which).
+    panel: Option<(Panel, Shown)>,
     pub(super) reset_undo: Option<(String, Vec<String>)>,
     /// Ask AI's Model list.
     pub(super) model_list: super::model_list::ModelList,
@@ -1472,6 +1487,7 @@ impl State {
             clearing_all: false,
             resetting: false,
             reporting: false,
+            panel: None,
             reset_undo: None,
             model_list: Default::default(),
             models: super::pages::translate::Models::count(),
@@ -2067,6 +2083,7 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::Wheel(_)
     );
     let before = super::pages::tab_at(state);
+    let panel = state.panel_open();
     let out = apply(state, message);
     // another option of the page's tabs, however it was picked: what stands under them turns
     if let (Some((page, was)), Some((now_page, now))) = (before, super::pages::tab_at(state))
@@ -2076,6 +2093,7 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
         state.turn_to(now > was, true);
     }
     state.was = None;
+    state.move_panel(panel);
     if change {
         state.refresh_clips();
     }
@@ -2665,6 +2683,9 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
                 state.turn = None;
             }
             let now = Instant::now();
+            if state.panel.is_some_and(|(_, s)| !s.moving(now)) {
+                state.panel = None;
+            }
             if state.demo.is_some_and(|(_, s)| !s.moving(now)) {
                 state.settle_demo();
             }
@@ -3022,6 +3043,53 @@ impl State {
         }
     }
 
+    /// The panel under the title bar's icons, one at a time.
+    fn panel_open(&self) -> Option<Panel> {
+        match (self.notices_open, self.reporting) {
+            (true, _) => Some(Panel::Notices),
+            (_, true) => Some(Panel::Report),
+            _ => None,
+        }
+    }
+
+    /// The panel `was` open before the last message: another one opens, or it closes.
+    fn move_panel(&mut self, was: Option<Panel>) {
+        let (is, now) = (self.panel_open(), Instant::now());
+        if is == was || motion::reduced() {
+            return;
+        }
+        self.panel = match (is, was, self.panel) {
+            // (turned while it moved: on from where it is)
+            (Some(p), None, Some((q, mut shown))) if p == q => {
+                shown.open(now);
+                Some((p, shown))
+            }
+            (None, Some(p), Some((q, mut shown))) if p == q => {
+                shown.close(now);
+                Some((p, shown))
+            }
+            (Some(p), ..) => Some((p, Shown::opening(motion::DROP, now))),
+            (None, Some(p), _) => Some((p, Shown::closing(motion::DROP, now))),
+            (None, None, _) => None,
+        };
+    }
+
+    /// The panel to draw, and how open it is (1: at rest, open).
+    pub(super) fn panel(&self) -> Option<(Panel, f32)> {
+        match (self.panel, self.panel_open()) {
+            (Some((p, shown)), open) if open.is_none_or(|o| o == p) => {
+                Some((p, shown.at(Instant::now())))
+            }
+            (_, open) => open.map(|p| (p, 1.0)),
+        }
+    }
+
+    /// Any motion of the panel over (the tests' windows at rest).
+    #[cfg(test)]
+    pub(super) fn settle_panel(&mut self) {
+        self.panel = None;
+    }
+
     fn turn_to(&mut self, after: bool, tab: bool) {
         self.turn = Some(page_turn::Turn::new(after, self.was.take()));
         self.turn_tab = tab;
@@ -3035,6 +3103,7 @@ impl State {
     /// Something moves by the clock: a glide, a preview.
     pub fn animating(&self) -> bool {
         self.turn.is_some()
+            || self.panel.is_some()
             || self.demo.is_some()
             || (self.played.is_some() && !self.preview_paused)
             || self.seek_waiting()
@@ -3089,6 +3158,13 @@ impl State {
         let then = Instant::now() - Duration::from_millis(ms);
         if let Some(t) = &self.turn {
             t.age(ms);
+        }
+        if let Some((panel, shown)) = self.panel {
+            let shown = match shown.is_open() {
+                true => Shown::opening(motion::DROP, then),
+                false => Shown::closing(motion::DROP, then),
+            };
+            self.panel = Some((panel, shown));
         }
         if let Some((key, _)) = self.demo {
             let shown = match self.opened.contains(&key) {

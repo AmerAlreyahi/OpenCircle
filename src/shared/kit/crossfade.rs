@@ -10,8 +10,8 @@ use iced::advanced::graphics::Viewport;
 use iced::advanced::image::{FilterMethod, Handle, Image, Renderer as _};
 use iced::advanced::layout::Layout;
 use iced::advanced::widget::Tree;
-use iced::advanced::{Clipboard, Shell, renderer};
-use iced::{Color, Element, Event, Pixels, Rectangle, Size, mouse, window};
+use iced::advanced::{Clipboard, Renderer as _, Shell, renderer};
+use iced::{Color, Element, Event, Pixels, Point, Rectangle, Size, Vector, mouse, window};
 
 use super::motion::{self, Curve};
 use super::wrap;
@@ -132,6 +132,79 @@ impl<Message> wrap::Hook<Message> for Fade {
             lay(new, 1.0);
         }
         lay(inner.old.clone(), 1.0 - shown);
+    }
+}
+
+/// `content` (a panel over a page) on its way in or out, `open` (0..1): so far clear, and so far
+/// above its place. It is drawn into a picture a frame; at 1 it is itself.
+pub fn dropping<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    open: f32,
+    scale: f32,
+) -> Element<'a, Message> {
+    match open < 1.0 {
+        true => wrap::wrap(content, Dropping { open, scale }),
+        false => content.into(),
+    }
+}
+
+struct Dropping {
+    open: f32,
+    scale: f32,
+}
+
+impl<Message> wrap::Hook<Message> for Dropping {
+    fn draw(
+        &self,
+        content: &Element<'_, Message>,
+        tree: &Tree,
+        renderer: &mut iced::Renderer,
+        theme: &iced::Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        // (what it draws is its first child's: the panel in its full-width row)
+        let k = self.scale;
+        let panel = layout.children().next().unwrap_or(layout).bounds();
+        let Some(seen) = panel.expand(24.0).intersection(viewport) else {
+            return;
+        };
+        let whole = |v: f32| (v * k).round() / k;
+        let at = Point::new(whole(seen.x), whole(seen.y));
+        let size = (
+            (seen.width * k).round() as u32,
+            (seen.height * k).round() as u32,
+        );
+        if self.open <= 0.0 || size.0 == 0 || size.1 == 0 {
+            return;
+        }
+        let mut apart = iced::Renderer::new(super::text::ui_font(), Pixels(16.0));
+        apart.with_translation(Vector::new(-at.x, -at.y), |apart| {
+            (content.as_widget()).draw(tree, apart, theme, style, layout, cursor, viewport);
+        });
+        let mut px = pixels(&mut apart, size, k, Color::TRANSPARENT);
+        // (a picture's colours are not multiplied by its alpha)
+        for p in px.as_chunks_mut::<4>().0 {
+            let a = u16::from(p[3]);
+            if a != 0 && a != 255 {
+                for v in &mut p[..3] {
+                    *v = (u16::from(*v) * 255 / a).min(255) as u8;
+                }
+            }
+        }
+        let image = Image {
+            filter_method: FilterMethod::Nearest,
+            opacity: self.open,
+            ..Image::new(Handle::from_rgba(size.0, size.1, px))
+        };
+        let up = whole(motion::DROP_BY * (1.0 - self.open));
+        let to = Rectangle::new(
+            Point::new(at.x, at.y - up),
+            Size::new(size.0 as f32 / k, size.1 as f32 / k),
+        );
+        renderer.with_layer(to, |renderer| renderer.draw_image(image, to, to));
     }
 }
 

@@ -54,6 +54,13 @@ pub const FOLD: Pace = Pace {
     open: (Duration::from_millis(220), Curve::Standard),
     close: (Duration::from_millis(180), Curve::Standard),
 };
+/// A panel under a title bar's icon (`crossfade::dropping`): it comes clear and `DROP_BY` px up,
+/// down into its place, and goes the same way.
+pub const DROP: Pace = Pace {
+    open: (Duration::from_millis(200), Curve::Out),
+    close: (Duration::from_millis(130), Curve::In),
+};
+pub const DROP_BY: f32 = 14.0;
 /// How a menu, list, panel or popover opens (M-01): `MENU_RISE` px up into its place in
 /// `MENU_OPEN`. It moves only (no fade: the CPU renderer has no alpha for a group) and closes at
 /// once: a move back down with nothing fading reads as a twitch.

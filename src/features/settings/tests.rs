@@ -34,6 +34,7 @@ fn update(state: &mut State, message: Message) -> Outcome {
     let out = moving_update(state, message);
     (state.turn, state.played) = (None, None);
     state.settle_demo();
+    state.settle_panel();
     out
 }
 
@@ -5064,6 +5065,84 @@ fn another_page_starts_at_its_top() {
     let off = fresh.iter().zip(&after);
     let off = off.filter(|(a, b)| a.abs_diff(**b) > 40).count();
     assert!(off < 4000, "{off} off");
+}
+
+/// Owner, 2026-12-30: "Not connected" flashed at someone signed in while the keyring was read. The
+/// account's rows stand there meanwhile, saying so, with nothing to press.
+#[test]
+fn a_key_still_being_read_is_not_called_missing() {
+    for saved in [true, false] {
+        let (mut s, _) = state(None);
+        if saved {
+            let owner = AiKey(PRESETS[0].id);
+            s.store.set(owner, &Secret::new("x")).unwrap();
+        }
+        update(&mut s, Message::Section(Section::Ai));
+        super::update(&mut s, Message::Preset(PRESETS[0]));
+        let has = |s: &State, want: &str| shot::texts(view(s)).iter().any(|t| t == want);
+        assert!(has(&s, "Checking…") && has(&s, "Sign out"));
+        assert!(!has(&s, "Not connected"), "not known yet");
+        for (_, job) in s.take_key_jobs() {
+            super::update(&mut s, Message::ApiKey(job.run()));
+        }
+        assert!(!has(&s, "Checking…"));
+        assert_eq!(has(&s, "Not connected"), !saved);
+    }
+}
+
+/// Owner, 2026-12-30: the notifications and the report come down from the title bar and go back up,
+/// one at a time; closed again half way they go from there; the clock stops; with reduced motion
+/// they are simply there.
+#[test]
+fn the_title_bars_panels_move_in_and_out() {
+    motion::set_reduced(false);
+    let (mut s, _) = state(None);
+    s.scale = 1.0;
+    let shown = |s: &State| s.panel().map(|(_, open)| open);
+    let light = |s: &State| {
+        let px = shot::render(view(s), WINDOW_SIZE.width as u32, WINDOW_SIZE.height as u32);
+        let w = WINDOW_SIZE.width as usize;
+        // (the panel's title and check, over the page's empty top end)
+        let rows = 60..200usize;
+        rows.flat_map(|y| (w - 380..w - 30).map(move |x| (y, x)))
+            .map(|(y, x)| u64::from(px[(y * w + x) * 4 + 1]))
+            .sum::<u64>()
+    };
+    for open in [Message::Notices, Message::ReportOpen] {
+        s.settle_panel();
+        let closed = light(&s);
+        super::update(&mut s, open.clone());
+        assert_eq!(s.clock(), super::state::Clock::Frames);
+        assert!(shown(&s).unwrap() < 0.5);
+        s.age(60);
+        let half = shown(&s).unwrap();
+        assert!((0.05..0.95).contains(&half), "{half}");
+        let coming = light(&s);
+        super::update(&mut s, open.clone()); // closed half way: from there
+        assert!(shown(&s).is_some(), "still on its way out");
+        super::update(&mut s, open.clone());
+        s.age(1000);
+        super::update(&mut s, Message::Tick);
+        assert_eq!(
+            (shown(&s), s.clock()),
+            (Some(1.0), super::state::Clock::None)
+        );
+        let there = light(&s);
+        assert!(
+            closed != coming && coming != there,
+            "{closed} {coming} {there}"
+        );
+        super::update(&mut s, Message::Dismiss);
+        assert!(shown(&s).is_some_and(|o| o > 0.5), "on its way out");
+        s.age(1000);
+        super::update(&mut s, Message::Tick);
+        assert_eq!(shown(&s), None);
+        assert_eq!(light(&s), closed, "gone");
+    }
+    motion::set_reduced(true);
+    super::update(&mut s, Message::Notices);
+    assert_eq!(shown(&s), Some(1.0), "at once");
+    motion::set_reduced(false);
 }
 
 /// W108 (owner round 3): the Report a problem popup's buttons are centred inside it, in both

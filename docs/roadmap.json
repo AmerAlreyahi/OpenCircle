@@ -865,6 +865,21 @@
           "status": "done"
         },
         {
+          "id": "R-24",
+          "title": "What is recorded is marked from the pick until the stop, not only while it records (owner, 2026-12-30): 3 px in the accent and a thin line of the other tone, on every side also at the screen's edge, a whole screen too on Windows; never in the video. SUPERSEDES R-19's 2 px and its \"whole screen: no ring\"",
+          "status": "done"
+        },
+        {
+          "id": "B-25",
+          "title": "\"Not connected\" flashed at someone signed in to OpenRouter while the saved key was read (owner, 2026-12-30): the page says \"Checking...\" meanwhile",
+          "status": "done"
+        },
+        {
+          "id": "S-25",
+          "title": "The big preview, the demo box and the sign-in card follow the theme; the notifications and the report fade and slide in and out (owner, 2026-12-30)",
+          "status": "done"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"

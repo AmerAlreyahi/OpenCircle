@@ -436,7 +436,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
             let bg = if current().light {
                 c().bg
             } else {
-                fixed::DEMO_DARK_BG
+                c().card_idle
             };
             (bg, c().divider, settings::CONCARD_PAD, row.into())
         }
@@ -505,7 +505,7 @@ pub fn connection_card<'a, Message: Clone + 'a>(
             let bg = if current().light {
                 c().bg
             } else {
-                fixed::DEMO_DARK_BG
+                c().card_idle
             };
             (bg, c().divider, settings::CONCARD_PAD, row.into())
         }

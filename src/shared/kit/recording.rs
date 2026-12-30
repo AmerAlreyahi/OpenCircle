@@ -160,13 +160,16 @@ pub fn zone_outline<'a, M: 'a>(corners: f32) -> Element<'a, M> {
         .into()
 }
 
+/// A piece of the ring, window px: x, y, width, height.
+type Piece = (i32, i32, u32, u32);
+
 /// R-19: the recorded area's ring: only its `pieces` (window px at `scale`) are painted, the
 /// rest of the window stays clear (per-pixel alpha), so the ring shows whether or not the window
-/// is also cut to it. The theme's accent while recording; while paused the accent mixed 40 % into
+/// is also cut to it. The theme's accent, a thin line of its background round it (`edge`); while paused the accent mixed 40 % into
 /// the surface tone (dimmed, not darker; its pieces are dashes as well).
 pub fn area_border<'a, M: 'a>(
     paused: bool,
-    pieces: &[(i32, i32, u32, u32)],
+    (pieces, edge): (&[Piece], &[Piece]),
     scale: f32,
 ) -> Element<'a, M> {
     let accent = current().c.accent;
@@ -176,7 +179,8 @@ pub fn area_border<'a, M: 'a>(
         accent
     };
     let s = scale.max(0.01);
-    let layers = pieces.iter().map(|&(x, y, w, h)| {
+    let all = (pieces.iter().map(|p| (p, colour))).chain(edge.iter().map(|p| (p, c().bg)));
+    let layers = all.map(|(&(x, y, w, h), colour)| {
         let piece = container(Space::new())
             .width(w as f32 / s)
             .height(h as f32 / s)
@@ -2237,7 +2241,7 @@ mod ring_tests {
     #[test]
     fn w_f_the_ring_paints_its_pieces_and_nothing_inside() {
         let pieces = [(0, 0, 40, 2), (0, 2, 2, 26), (38, 2, 2, 26), (0, 28, 40, 2)];
-        let px = shot::render(area_border::<()>(false, &pieces, 1.0), 40, 30);
+        let px = shot::render(area_border::<()>(false, (&pieces, &[]), 1.0), 40, 30);
         let at = |x: usize, y: usize| px[(y * 40 + x) * 4..][..4].to_vec();
         let accent = current().c.accent;
         let want = [accent.r, accent.g, accent.b].map(|v| (v * 255.0).round() as u8);

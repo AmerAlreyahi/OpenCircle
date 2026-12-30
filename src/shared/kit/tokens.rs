@@ -309,26 +309,14 @@ pub mod fixed {
     pub const LOOK_MINI_WIN: Color = Color::from_rgb8(0xe8, 0xed, 0xf6);
     pub const LOOK_MINI_BAR: Color = Color::from_rgb8(0x9a, 0xa7, 0xbd);
     /// Preview demo block (dark theme) and Variant A maximised panel surfaces (`hero`).
-    pub const DEMO_DARK_BG: Color = Color::from_rgba8(5, 12, 28, 0.35);
     pub const PREVIEW_DIM_LIGHT: Color = Color::from_rgba8(15, 23, 42, 0.34);
-    pub const PREVIEW_DIM_DARK: Color = Color::from_rgba8(3, 8, 20, 0.56);
-    pub const PREVIEW_PANEL_BG: Color = Color::from_rgb8(0x0b, 0x12, 0x26);
     pub const PREVIEW_EYEBROW: Color = Color::from_rgb8(0x7d, 0xd3, 0xfc);
     pub const PREVIEW_BTN_BG: Color = Color::from_rgba8(8, 14, 30, 0.46);
     pub const PREVIEW_BTN_HOT: Color = Color::from_rgba8(8, 14, 30, 0.72);
-    pub const PREVIEW_CLOSE_BG: Color = Color::from_rgba8(8, 14, 30, 0.50);
-    pub const PREVIEW_CLOSE_HOT: Color = Color::from_rgba8(8, 14, 30, 0.78);
     pub const PREVIEW_RM_BG: Color = Color::from_rgba8(8, 14, 30, 0.78);
-    pub const PREVIEW_WHITE_12: Color = Color::from_rgba8(255, 255, 255, 0.12);
-    pub const PREVIEW_WHITE_14: Color = Color::from_rgba8(255, 255, 255, 0.14);
     pub const PREVIEW_WHITE_20: Color = Color::from_rgba8(255, 255, 255, 0.20);
     pub const PREVIEW_WHITE_22: Color = Color::from_rgba8(255, 255, 255, 0.22);
-    pub const PREVIEW_WHITE_28: Color = Color::from_rgba8(255, 255, 255, 0.28);
     pub const PREVIEW_WHITE_38: Color = Color::from_rgba8(255, 255, 255, 0.38);
-    pub const PREVIEW_WHITE_42: Color = Color::from_rgba8(255, 255, 255, 0.42);
-    pub const PREVIEW_WHITE_78: Color = Color::from_rgba8(255, 255, 255, 0.78);
-    pub const PREVIEW_WHITE_82: Color = Color::from_rgba8(255, 255, 255, 0.82);
-    pub const PREVIEW_WHITE_86: Color = Color::from_rgba8(255, 255, 255, 0.86);
     /// Simple trim player (D-07 B: same dark panel family as Settings preview popup).
     pub const TRIM_PANEL_TOP: Color = Color::from_rgb8(0x12, 0x1b, 0x33);
     pub const TRIM_PANEL_BOT: Color = Color::from_rgb8(0x0c, 0x13, 0x26);
@@ -479,18 +467,7 @@ mod tests {
     /// U05B-8: the trim player's colours are never copies of a preview colour (reuse the one).
     #[test]
     fn the_trim_colours_copy_no_preview_white() {
-        let whites = [
-            PREVIEW_WHITE_12,
-            PREVIEW_WHITE_14,
-            PREVIEW_WHITE_20,
-            PREVIEW_WHITE_22,
-            PREVIEW_WHITE_28,
-            PREVIEW_WHITE_38,
-            PREVIEW_WHITE_42,
-            PREVIEW_WHITE_78,
-            PREVIEW_WHITE_82,
-            PREVIEW_WHITE_86,
-        ];
+        let whites = [PREVIEW_WHITE_20, PREVIEW_WHITE_22, PREVIEW_WHITE_38];
         let trim = [TRIM_LINE, TRIM_RING, TRIM_BORDER, TRIM_WAVE_BG];
         for t in trim {
             assert!(!whites.contains(&t), "{t:?} is a preview white");

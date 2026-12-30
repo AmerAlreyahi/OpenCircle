@@ -164,7 +164,8 @@ fn answer_rows(state: &State) -> Vec<Element<'_, Message>> {
     let mut rows = Vec::new();
     match path(ai) {
         // connected: plain rows (the key is never shown)
-        Some(1) if saved && state.sign_in.is_none() => {
+        // (still being asked: the same rows, for "not connected" would flash at who is)
+        Some(1) if (saved || state.key.checking()) && state.sign_in.is_none() => {
             rows.push(account_row(state));
             rows.push(model_row(state, preset));
         }
@@ -173,17 +174,20 @@ fn answer_rows(state: &State) -> Vec<Element<'_, Message>> {
             rows.push(own_preset_row(state));
             rows.extend(url_row(state));
             // a free tier's key page (A 1.7), while no key is saved
-            let free = preset.free_key_page().filter(|_| !saved).map(|url| {
-                crate::dir_row![
-                    Space::new().width(Fill),
-                    button(
-                        label(t!(ai_key_free)),
-                        Kind::Quiet,
-                        Some(Message::OpenLink(url.into()))
-                    )
-                ]
-                .into()
-            });
+            let free = preset
+                .free_key_page()
+                .filter(|_| !saved && !state.key.checking())
+                .map(|url| {
+                    crate::dir_row![
+                        Space::new().width(Fill),
+                        button(
+                            label(t!(ai_key_free)),
+                            Kind::Quiet,
+                            Some(Message::OpenLink(url.into()))
+                        )
+                    ]
+                    .into()
+                });
             rows.push(model_row(state, preset));
             rows.push(key_row_with(state, free));
         }
@@ -193,19 +197,27 @@ fn answer_rows(state: &State) -> Vec<Element<'_, Message>> {
 
 /// OpenRouter, signed in: Test and Sign out (a problem with the key under them).
 fn account_row(state: &State) -> Element<'_, Message> {
+    let asked = !state.key.checking();
     let buttons = crate::dir_row![
-        setting_row::action(t!(or_test), Kind::Elevated, Some(Message::LoadModels)),
+        setting_row::action(
+            t!(or_test),
+            Kind::Elevated,
+            asked.then_some(Message::LoadModels)
+        ),
         setting_row::action(
             t!(ai_sign_out),
             Kind::Elevated,
-            Some(Message::ApiKey(KeyMessage::Remove))
+            asked.then_some(Message::ApiKey(KeyMessage::Remove))
         ),
     ]
     .spacing(space::GAP);
     let problem = state.key.problem().map(|e| error(Role::ROW_DESC, e));
     setting_row::row(
         title(t!(ai_account)),
-        t!(ai_account_d),
+        match asked {
+            true => t!(ai_account_d),
+            false => t!(key_checking),
+        },
         column![buttons].push(problem).spacing(space::GAP),
     )
 }
