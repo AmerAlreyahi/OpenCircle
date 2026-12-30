@@ -271,6 +271,7 @@ fn page(state: &State) -> Element<'_, Message> {
             };
             let page = quiet(container(page_col).padding(pad_beside).width(Fill))
                 .id(super::search::PAGE)
+                .shows(state.section as u64)
                 .width(page_w + side)
                 .height(Fill);
             let group = crate::dir_row![
@@ -308,6 +309,7 @@ fn page(state: &State) -> Element<'_, Message> {
             .width(Fill);
             quiet(centered)
                 .id(super::search::PAGE)
+                .shows(state.section as u64)
                 .width(Fill)
                 .height(Fill)
                 .into()

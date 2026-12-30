@@ -923,8 +923,7 @@ fn a_scrolled_page_is_copied_and_right() {
         for (i, (a, b)) in copied.iter().zip(&afresh).enumerate() {
             let off = a.rgba.iter().zip(&b.rgba);
             let off = off.filter(|(a, b)| a.abs_diff(**b) > 24).count();
-            // (a few edge pixels of a shape cut by the strip)
-            assert!(off < 300, "{section:?} @{k} frame {i}: {off} off");
+            assert!(off < 60, "{section:?} @{k} frame {i}: {off} off");
             if b.damage.iter().any(|r| r.height > 300.0) {
                 let area: f32 = a.damage.iter().map(|r| r.width * r.height).sum();
                 least = least.min(area / (size.width * size.height));

@@ -37,6 +37,21 @@ pub fn hint(scale: f32) -> Option<(Rectangle, f32)> {
     SCROLLED.take()
 }
 
+/// The moves of some frames as one: of the same area, some of them none.
+pub(crate) fn since<'a>(
+    moves: impl Iterator<Item = &'a Option<(Rectangle, f32)>>,
+) -> Option<(Rectangle, f32)> {
+    let mut all: Option<(Rectangle, f32)> = None;
+    for (area, by) in moves.flatten() {
+        match &mut all {
+            None => all = Some((*area, *by)),
+            Some((same, sum)) if same == area => *sum += by,
+            Some(_) => return None,
+        }
+    }
+    all.filter(|(_, by)| *by != 0.0)
+}
+
 /// The area's sides that are never copied, logical px: the round corners of the card it fills
 /// reach a little into them.
 const SIDE: f32 = 4.0;

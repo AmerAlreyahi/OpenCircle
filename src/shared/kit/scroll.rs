@@ -131,6 +131,7 @@ fn area<'a, Message: 'a>(
         rtl: left,
         glides: true,
         id: None,
+        what: 0,
         notch,
     }
 }
@@ -144,6 +145,7 @@ pub struct Scroll<'a, Message> {
     rtl: bool,
     glides: bool,
     id: Option<Id>,
+    what: u64,
     notch: Rc<Notch>,
 }
 
@@ -179,25 +181,28 @@ impl<Message> super::wrap::Hook<Message> for Taken {
             tree, event, layout, cursor, renderer, clipboard, shell, viewport,
         );
         let (up, down) = self.0.can.get();
-        if let Some(y) = lines(event)
+        if let Some(y) = turned(event)
             && !shell.is_event_captured()
             && (if y > 0.0 { up } else { down })
         {
-            self.0.by.set(-y * LINE);
+            self.0.by.set(-y);
             shell.capture_event();
         }
     }
 }
 
-/// The wheel's lines, up or down (a touchpad's pixels are smooth already).
-fn lines(event: &iced::Event) -> Option<f32> {
+/// How far the wheel or a touchpad turned, logical px (up: positive). GNOME and KDE on Wayland say
+/// a notch of the wheel in px, too.
+fn turned(event: &iced::Event) -> Option<f32> {
     use iced::mouse::{Event as Mouse, ScrollDelta};
-    match event {
-        iced::Event::Mouse(Mouse::WheelScrolled {
-            delta: ScrollDelta::Lines { y, .. },
-        }) if *y != 0.0 => Some(*y),
-        _ => None,
-    }
+    let y = match event {
+        iced::Event::Mouse(Mouse::WheelScrolled { delta }) => match delta {
+            ScrollDelta::Lines { y, .. } => y * LINE,
+            ScrollDelta::Pixels { y, .. } => *y,
+        },
+        _ => return None,
+    };
+    (y != 0.0).then_some(y)
 }
 
 /// Glides the area `area` by `y` px (the wheel, turned beside it; infinite: to its end).
@@ -232,6 +237,11 @@ impl<'a, Message: 'a> Scroll<'a, Message> {
         let id = id.into();
         self.id = Some(id.clone());
         self.inner = self.inner.id(id);
+        self
+    }
+    /// Which thing it shows: another one starts at its top.
+    pub fn shows(mut self, what: u64) -> Self {
+        self.what = what;
         self
     }
     pub fn on_scroll(mut self, f: impl Fn(scrollable::Viewport) -> Message + 'a) -> Self {
@@ -276,6 +286,7 @@ mod left_bar {
     /// layout or event; the area's place comes from the layout drawn); the grab.
     #[derive(Default)]
     pub struct State {
+        what: u64,
         content: f32,
         down: f32,
         /// The press's distance from the scroller's top while it is held.
@@ -392,12 +403,24 @@ mod left_bar {
             tree::Tag::of::<State>()
         }
         fn state(&self) -> tree::State {
-            tree::State::new(State::default())
+            tree::State::new(State {
+                what: self.what,
+                ..State::default()
+            })
         }
         fn children(&self) -> Vec<Tree> {
             vec![Tree::new(&self.inner as &dyn Widget<Message, T, R>)]
         }
         fn diff(&self, tree: &mut Tree) {
+            let state = tree.state.downcast_mut::<State>();
+            if state.what != self.what {
+                *state = State {
+                    what: self.what,
+                    ..State::default()
+                };
+                tree.children = self.children();
+                return;
+            }
             tree.diff_children(&[&self.inner as &dyn Widget<Message, T, R>]);
         }
         fn layout(
@@ -490,7 +513,7 @@ mod left_bar {
                 }
             }
             let glides = self.glides && !super::super::motion::reduced();
-            if super::lines(event).is_some() && glides && cursor.is_over(area) {
+            if super::turned(event).is_some() && glides && cursor.is_over(area) {
                 self.probe(tree, layout, renderer, None);
                 let state = tree.state.downcast_mut::<State>();
                 let most = state.content - area.height;
@@ -500,13 +523,8 @@ mod left_bar {
             }
             let state = tree.state.downcast_mut::<State>();
             match event {
-                // (held, or moved by the fingers: from here)
+                // (held: from here)
                 Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(_) => state.rest = 0.0,
-                Event::Mouse(mouse::Event::WheelScrolled { .. })
-                    if super::lines(event).is_none() =>
-                {
-                    state.rest = 0.0;
-                }
                 _ => {}
             }
             match event {
@@ -1159,7 +1177,6 @@ mod tests {
         assert!(scroller(&wheeled, 8).unwrap().0 > 0, "the wheel moved it");
     }
 
-    /// A page card scrolled by `quiet` inside `floating`, 240 wide: the card takes `240 - LANE`.
     /// A notch of the wheel glides: on its way at first, there in the end, whole px all along; at
     /// the end of an area nothing is left over, and reduced motion is there at once.
     #[test]
@@ -1212,6 +1229,7 @@ mod tests {
         crate::shared::kit::motion::set_reduced(false);
     }
 
+    /// A page card scrolled by `quiet` inside `floating`, 240 wide: the card takes `240 - LANE`.
     fn floating_area(rtl: bool) -> Element<'static, ()> {
         let _dir = super::super::dir::scope(rtl);
         let rows = (0..40).map(|i| {

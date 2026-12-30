@@ -593,6 +593,12 @@ impl Engine {
                 let bands = clip_mask
                     .and_then(|_| ring(path, stroke.width, t, clip_bounds))
                     .filter(|bands| bands.iter().all(|b| is_small(*b, physical_bounds)));
+                // (a line at most a pixel wide: tiny-skia draws none of a straight side that
+                // starts and ends outside the target, so not into a small part of it)
+                if stroke.width * t.sx.max(t.sy) <= 1.0 {
+                    pixels.stroke_path(path, paint, stroke, t, clip_mask);
+                    return;
+                }
                 let whole = [clip_bounds];
                 for &clip in bands.as_deref().unwrap_or(&whole) {
                     within(pixels, clip_mask, clip, physical_bounds, t, |p, t, m| {

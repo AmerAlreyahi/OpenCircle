@@ -5001,6 +5001,7 @@ fn w107_3_the_title_bar_is_never_mirrored() {
 /// Owner, 2026-12-30: opening the notifications (or the report) sent the page back to its top.
 #[test]
 fn a_panel_of_the_title_bar_leaves_the_page_where_it_is() {
+    let _still = shot::still(); // (the wheel at once)
     use crate::shared::kit::testing::shot::Window;
     use iced::mouse::{Event as M, ScrollDelta};
     for open in [Message::Notices, Message::ReportOpen] {
@@ -5038,6 +5039,31 @@ fn a_panel_of_the_title_bar_leaves_the_page_where_it_is() {
         let off = off.count();
         assert!(off < 100, "still where it was: {off} off");
     }
+}
+
+/// Another page starts at its top, however far down the one before was (Help opened half way down).
+#[test]
+fn another_page_starts_at_its_top() {
+    let _still = shot::still(); // (the wheel at once)
+    use crate::shared::kit::testing::shot::Window;
+    use iced::mouse::{Event as M, ScrollDelta};
+    let at = Some(iced::Point::new(WINDOW_SIZE.width * 0.6, 500.0));
+    let (mut s, _) = state(None);
+    update(&mut s, Message::Section(Section::Shortcuts));
+    let mut w = Window::new(WINDOW_SIZE, 1.0);
+    let fresh = w.frame(view(&s), 0, at, &[]).px;
+    update(&mut s, Message::Section(Section::General));
+    w.frame(view(&s), 100, at, &[]);
+    let wheel = [iced::Event::Mouse(M::WheelScrolled {
+        delta: ScrollDelta::Pixels { x: 0.0, y: -300.0 },
+    })];
+    w.frame(view(&s), 200, at, &wheel);
+    update(&mut s, Message::Section(Section::Shortcuts));
+    w.frame(view(&s), 300, at, &[]);
+    let after = w.frame(view(&s), 2000, at, &[]).px;
+    let off = fresh.iter().zip(&after);
+    let off = off.filter(|(a, b)| a.abs_diff(**b) > 40).count();
+    assert!(off < 4000, "{off} off");
 }
 
 /// W108 (owner round 3): the Report a problem popup's buttons are centred inside it, in both

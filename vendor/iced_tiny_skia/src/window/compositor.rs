@@ -52,6 +52,8 @@ pub struct Surface {
     >,
     clip_mask: tiny_skia::Mask,
     layer_stack: VecDeque<Vec<Layer>>,
+    /// OpenCircle patch: what each of those frames had scrolled (`crate::scroll`).
+    moves: VecDeque<Option<(Rectangle, f32)>>,
     background_color: Color,
     max_age: u8,
 }
@@ -103,6 +105,7 @@ impl crate::graphics::Compositor for Compositor {
             window,
             clip_mask: tiny_skia::Mask::new(1, 1).expect("Create clip mask"),
             layer_stack: VecDeque::new(),
+            moves: VecDeque::new(),
             background_color: Color::BLACK,
             max_age: 0,
         };
@@ -220,7 +223,10 @@ pub fn present(
     };
 
     // OpenCircle patch: a scrolled area's pixels are copied to their new place
-    let hint = crate::scroll::hint(viewport.scale_factor());
+    // (with two buffers in turn, as on Wayland, this one is two frames old: moved by both)
+    surface.moves.push_front(crate::scroll::hint(viewport.scale_factor()));
+    surface.moves.truncate(4);
+    let hint = crate::scroll::since(surface.moves.iter().take(buffer.age() as usize));
     let copied = match (last_layers, hint) {
         (Some(last), Some(hint)) if surface.background_color == background_color => {
             crate::scroll::copy(
