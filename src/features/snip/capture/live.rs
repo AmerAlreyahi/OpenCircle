@@ -20,10 +20,10 @@ pub const SUPPORTED: bool = cfg!(windows);
 
 /// Live pin is offered: this desktop has it (R-10: the Pin button's row and its routing).
 pub fn offered() -> bool {
+    // (tests: only where one asks for it, the same on every system)
     #[cfg(test)]
-    if FORCED.get() {
-        return true;
-    }
+    return FORCED.get();
+    #[cfg(not(test))]
     SUPPORTED
 }
 
