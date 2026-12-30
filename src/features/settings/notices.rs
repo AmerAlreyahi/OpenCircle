@@ -93,7 +93,11 @@ pub(super) fn view(state: &State) -> Element<'_, Message> {
     };
     let clear = (!notices::all().is_empty()).then_some(Message::NoticesClear);
     let most = (state.win_h - 260.0).max(120.0);
-    let panel = panel(list(state), words, clear, most);
+    hang(panel(list(state), words, clear, most))
+}
+
+/// Where a panel of the title bar's icons stands, the notifications' and the report's.
+pub(super) fn hang<'a>(panel: Element<'a, Message>) -> Element<'a, Message> {
     // (the title bar is never mirrored, so the panel hangs at the right in every language)
     let gap = match crate::shared::kit::dir::rtl() {
         true => GUTTER,

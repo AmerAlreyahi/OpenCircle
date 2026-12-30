@@ -740,6 +740,11 @@ pub struct State {
     pub(super) closing: bool,
     /// The page that opened is coming in (S-18).
     pub(super) turn: Option<page_turn::Turn>,
+    /// It is what stands under the page's tabs that turns, not the page.
+    pub(super) turn_tab: bool,
+    /// The window's picture just before the message being handled (the shell takes it when
+    /// `turns` says so): what was there goes out of view with it.
+    was: Option<iced::window::Screenshot>,
     /// When the page's preview clips began playing (`previews`); `None` =
     /// at rest (each on its last frame, or its first with reduced motion).
     pub(super) played: Option<Instant>,
@@ -1447,6 +1452,8 @@ impl State {
             queued_labs: Vec::new(),
             closing: false,
             turn: None,
+            turn_tab: false,
+            was: None,
             played: None,
             players: Vec::new(),
             stage: Default::default(),
@@ -2059,7 +2066,16 @@ pub fn update(state: &mut State, message: Message) -> Outcome {
             | Message::PageKey(..)
             | Message::Wheel(_)
     );
+    let before = super::pages::tab_at(state);
     let out = apply(state, message);
+    // another option of the page's tabs, however it was picked: what stands under them turns
+    if let (Some((page, was)), Some((now_page, now))) = (before, super::pages::tab_at(state))
+        && page == now_page
+        && was != now
+    {
+        state.turn_to(now > was, true);
+    }
+    state.was = None;
     if change {
         state.refresh_clips();
     }
@@ -2108,6 +2124,7 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::Try(entry) => return Outcome::Try(entry),
         Message::Notices => {
             state.notices_open = !state.notices_open;
+            state.reporting = false;
             if state.notices_open {
                 super::notices::seen(state);
             }
@@ -2122,11 +2139,11 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::SearchPick(i) => return open_hit(state, Some(i)),
         Message::Section(s) => {
             state.marked = None;
-            (state.search, state.notices_open) = (None, false);
+            (state.search, state.notices_open, state.reporting) = (None, false, false);
             if s != state.section {
                 // (from the side it lies on in the sidebar; Help is its last row)
                 let at = |s: Section| super::pages::PAGES.iter().position(|p| p.id == s);
-                state.turn = Some(page_turn::Turn::new(at(s) > at(state.section)));
+                state.turn_to(at(s) > at(state.section), false);
             }
             state.section = s;
             if s == Section::General {
@@ -2521,7 +2538,11 @@ pub(super) fn apply(state: &mut State, message: Message) -> Outcome {
         Message::RecSaveOnStop(on) => state.draft.snip.recording.save_on_stop = on,
         Message::OpenLink(url) => return Outcome::OpenLink(url),
         Message::CopyDiagnostics => return Outcome::CopyDiagnostics,
-        Message::ReportOpen => state.reporting = true,
+        // (in the notifications' place: one of the two at a time)
+        Message::ReportOpen => {
+            state.reporting = !state.reporting;
+            state.notices_open = false;
+        }
         Message::ReportProblem => {
             state.reporting = false;
             return Outcome::OpenLink(crate::shared::diagnostics::issue_url());
@@ -2979,6 +3000,36 @@ impl State {
     #[cfg(test)]
     pub fn shows(&self, page: Section) -> bool {
         self.section == page
+    }
+
+    /// `was`: how the window looked just before the next message.
+    pub fn looked(&mut self, was: iced::window::Screenshot) {
+        // (another scale meanwhile: a picture of a window that is gone)
+        self.was = (was.scale_factor == self.scale).then_some(was);
+    }
+
+    /// `msg` turns to another page, or to another option of the page's tabs.
+    pub fn turns(&self, msg: &Message) -> bool {
+        match msg {
+            Message::Section(s) => *s != self.section,
+            Message::LookTab(t) => *t != self.look_tab,
+            Message::CaptureTab(t) => *t != self.capture_tab,
+            Message::HelpTask(i) => *i != self.help_task,
+            // (only what the AI page's tabs send)
+            Message::Provider(p) => *p != self.draft.ai.provider,
+            Message::Preset(p) => Some(*p) != Preset::of(&self.draft.ai),
+            _ => false,
+        }
+    }
+
+    fn turn_to(&mut self, after: bool, tab: bool) {
+        self.turn = Some(page_turn::Turn::new(after, self.was.take()));
+        self.turn_tab = tab;
+    }
+
+    /// The turn under way of the page, or of what stands under its tabs.
+    pub(super) fn turning(&self, tab: bool) -> Option<page_turn::Turn> {
+        self.turn.clone().filter(|_| self.turn_tab == tab)
     }
 
     /// Something moves by the clock: a glide, a preview.

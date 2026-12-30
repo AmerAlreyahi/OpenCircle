@@ -234,7 +234,7 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
                 .clip(true)
                 .style(|_| container::Style {
                     background: Some(tile::veil().into()),
-                    border: Border::default().rounded(radius::CARD),
+                    border: Border::default().rounded(radius::CHAT),
                     ..container::Style::default()
                 })
                 .into();
@@ -250,7 +250,12 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
         );
         let strip = container(row![container(name).width(Fill), copy])
             .padding(STRIP)
-            .style(|_| container::Style::default().background(tile::veil()));
+            .style(|_| container::Style {
+                background: Some(tile::veil().into()),
+                // (the block's own corners: a strip with square ones stood out of them)
+                border: Border::default().rounded(iced::border::top(radius::CHAT)),
+                ..container::Style::default()
+            });
         let code = rich_text(code_spans(language, code, lines, settings.style, kinds))
             .font(settings.style.code_block_font)
             .size(settings.code_size)
@@ -263,7 +268,7 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
             .clip(true)
             .style(move |_| container::Style {
                 background: Some(fill.into()),
-                border: Border::default().rounded(radius::CARD),
+                border: Border::default().rounded(radius::CHAT),
                 ..container::Style::default()
             })
             .into()

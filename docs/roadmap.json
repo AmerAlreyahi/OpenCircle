@@ -840,6 +840,31 @@
           "status": "done"
         },
         {
+          "id": "B-23",
+          "title": "The app closed by itself while the pointer was over a card (owner's laptop, 2026-12-30): a hover fade's share was a rounding over 1, white left the colours and the renderer panicked. The blend is held to 0..1, and the renderer draws an impossible colour as the nearest one",
+          "status": "done"
+        },
+        {
+          "id": "B-24",
+          "title": "Opening the notifications, the report or a bigger preview sent the page back to its top (owner, 2026-12-30)",
+          "status": "done"
+        },
+        {
+          "id": "S-22",
+          "title": "Scrolling is smooth (owner, 2026-12-30: laggy): a notch of the wheel glides, and a scrolled area's pixels are copied, only what is new is drawn (31 -> 10 ms a frame at 3200x2000)",
+          "status": "done"
+        },
+        {
+          "id": "S-23",
+          "title": "Five light and ten dark themes in rows of five (Lavender, Sage and Mocha are new), their pictures twice as wide as high (owner, 2026-12-30)",
+          "status": "done"
+        },
+        {
+          "id": "S-24",
+          "title": "One motion for another page and another option of a page's tabs: what was there goes, then the new comes; the report opens where the notifications do; the AI chat's pieces come in, and all of it has one roundness (owner, 2026-12-30)",
+          "status": "done"
+        },
+        {
           "id": "U-01",
           "title": "Normaliser studies: every feature compared with established tools and user expectations, findings + options for the owner (no UX change before his decisions)",
           "status": "todo"

@@ -163,6 +163,8 @@ impl AiChat {
             true => self.history_view(),
             false => self.ask_view(setup.as_ref(), chat, answers, *include, at),
         };
+        // (the chat and History, one coming in for the other)
+        let body = motion::chat_in(body, u64::from(self.history));
         // files held over the chat: the drop zone takes the log's place
         let body = match self.held_files.is_empty() {
             true => body,
@@ -212,7 +214,7 @@ impl AiChat {
         match self.drawer {
             true => {
                 let inside = self.drawer_view();
-                stack![card, frame::drawer(inside, at)]
+                stack![card, motion::chat_in(frame::drawer(inside, at), 0)]
                     .width(Fill)
                     .height(Fill)
                     .into()
@@ -242,7 +244,8 @@ impl AiChat {
         let mut log = column![].spacing(len(TURN_GAP)).width(Fill);
         for (i, turn) in chat.turns.iter().enumerate() {
             let last = i + 1 == chat.turns.len();
-            log = log.push(self.question(i, turn, !streaming && !browser));
+            let question = self.question(i, turn, !streaming && !browser);
+            log = log.push(motion::chat_in(question, 0));
             let mut answer = column![].spacing(len(STACK)).width(Fill);
             if let Some(thought) = turn.thought {
                 let line = fmt(
@@ -273,7 +276,8 @@ impl AiChat {
                 });
             }
             if !turn.sources.is_empty() {
-                answer = answer.push(sources(i, &turn.sources, self.all_sources == Some(i)));
+                let line = sources(i, &turn.sources, self.all_sources == Some(i));
+                answer = answer.push(motion::chat_in(line, 0));
             }
             if turn.web_down {
                 answer = answer.push(note(t!(chat_web_down)));
@@ -304,11 +308,12 @@ impl AiChat {
                 answer = answer.push(card.spacing(len(STACK)));
             }
             if !turn.answer.is_empty() && !busy && !browser {
-                answer = answer.push(tools(i, last));
+                answer = answer.push(motion::chat_in(tools(i, last), 0));
             }
             // nothing answered (a failed turn): no empty block, so no second gap
             if turn.thought.is_some() || !turn.answer.is_empty() || busy {
-                log = log.push(answer);
+                // (the logo while it thinks, then the words: each comes in)
+                log = log.push(motion::chat_in(answer, u64::from(!turn.answer.is_empty())));
             }
         }
         // Questions about the picture itself: Lens takes the crop (browser provider).
@@ -398,7 +403,7 @@ impl AiChat {
                 .width(Fill)
                 .height(room.min(tall))
                 .content_fit(iced::ContentFit::Contain)
-                .border_radius(14);
+                .border_radius(crate::shared::kit::tokens::radius::CHAT);
             top = top.push(picture);
         }
         let words = column![
@@ -494,7 +499,7 @@ impl AiChat {
         let shown: Vec<_> = screen.into_iter().chain(added).collect();
         let top = (!shown.is_empty()).then(|| {
             let shown = iced::widget::row(dir::order(shown));
-            shown.spacing(len(7.0)).wrap().into()
+            motion::chat_in(shown.spacing(len(7.0)).wrap(), 0)
         });
         let add =
             (!browser).then(|| icon_action(Icon::Plus, t!(chat_add_pictures), Msg::AddPictures));

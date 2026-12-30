@@ -210,7 +210,7 @@ one picture).
 - **Selection**: snap to a box, or keep the shape you drew.
 - **Text reading**: choose the text-reading engine and options.
 
-**Settings > Appearance** has 12 theme cards (pick a card: it sets the theme and its light or dark mode; until you pick one, OpenCircle follows Windows) and the Active Look screen borders shown while OpenCircle is open (Sapphire Glow is the default; the same colours outline a snip area), or Custom: your own colours, glow, dim, corners and a screen edge per mode.
+**Settings > Appearance** has 15 themes (5 light, 10 dark) (pick a card: it sets the theme and its light or dark mode; until you pick one, OpenCircle follows Windows) and the Active Look screen borders shown while OpenCircle is open (Sapphire Glow is the default; the same colours outline a snip area), or Custom: your own colours, glow, dim, corners and a screen edge per mode.
 
 **Glass** (same page): the bars, menus and cards show a soft blur of what is behind them, in your theme's colour. **How solid**
 goes from 0 % (see-through) to 100 % (solid colour); **Widget style** shows the buttons in groups or the whole bar as one piece.
@@ -226,7 +226,7 @@ The **bell** in the title bar lists a waiting update, downloads and the files yo
 Feature pages in Settings open with a live preview clip at the top; click **Bigger** for a larger view. **Settings > Translate** lists your installed language pairs with **Update** and **Add a language pair**.
 
 <p align="center">
-  <img src="images/settings-appearance.png" alt="Settings > Appearance: 12 theme cards and the Active Look screen borders, Sapphire Glow marked Default." width="700">
+  <img src="images/settings-appearance.png" alt="Settings > Appearance: the theme cards and the Active Look screen borders, Sapphire Glow marked Default." width="700">
 </p>
 
 **Settings > Labs** switches the unfinished features on (Song search,

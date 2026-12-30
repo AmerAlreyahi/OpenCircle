@@ -129,6 +129,12 @@ pub(super) fn starts_pinned(stays: StaysOpen) -> bool {
     stays == StaysOpen::Always
 }
 
+/// The log glides to its end.
+fn to_end() -> Task<Msg> {
+    let glide = crate::shared::kit::scroll::glide::<Msg>(LOG, f32::INFINITY);
+    iced::advanced::widget::operate(glide)
+}
+
 /// The log is at its end (within a few pixels): `content` tall, `view` shown, scrolled `y`.
 fn at_end(content: f32, view: f32, y: f32) -> bool {
     content - view - y <= 24.0
@@ -338,6 +344,8 @@ pub struct AiChat {
     /// The log shows its end: a growing answer is followed. Scrolled up, the
     /// view stays put and "Jump to latest" shows (#128).
     following: bool,
+    /// How far down the log was at its last scroll.
+    down: f32,
     /// The text zoom, percent (`[ai] chat_zoom`).
     zoom: u16,
     /// The turn count when "Not now" was clicked: no card under that turn.
@@ -492,6 +500,7 @@ impl AiChat {
             details: false,
             all_sources: None,
             following: true,
+            down: 0.0,
             zoom: config::current().ai.chat_zoom,
             web_hidden: usize::MAX,
             web_now: false,
@@ -904,19 +913,19 @@ impl AiChat {
                 // Follow the answer while the view is at its end. (anchor_bottom() hid
                 // short content in iced 0.14, and would move text being read.)
                 if self.following {
-                    return operation::snap_to_end(LOG);
+                    return to_end();
                 }
             }
             (_, Msg::Scrolled(v)) => {
-                self.following = at_end(
-                    v.content_bounds().height,
-                    v.bounds().height,
-                    v.absolute_offset().y,
-                )
+                let y = v.absolute_offset().y;
+                // (gliding down to the end, it is still followed)
+                self.following = at_end(v.content_bounds().height, v.bounds().height, y)
+                    || (self.following && y >= self.down);
+                self.down = y;
             }
             (_, Msg::JumpToLatest) => {
                 self.following = true;
-                return operation::snap_to_end(LOG);
+                return to_end();
             }
             (State::Ask { chat, .. }, Msg::Web(web)) => chat.web(web),
             (State::Ask { .. }, Msg::WebAgain) => {

@@ -219,12 +219,29 @@ pub fn present(
         }
     };
 
-    let damage = last_layers
+    // OpenCircle patch: a scrolled area's pixels are copied to their new place
+    let hint = crate::scroll::hint(viewport.scale_factor());
+    let copied = match (last_layers, hint) {
+        (Some(last), Some(hint)) if surface.background_color == background_color => {
+            crate::scroll::copy(
+                bytemuck::cast_slice_mut(&mut buffer),
+                physical_size.width as usize,
+                last,
+                renderer.layers(),
+                viewport.scale_factor(),
+                hint,
+            )
+        }
+        _ => None,
+    };
+    let (copied, moved) = copied.unzip();
+
+    let damage = copied.or_else(|| last_layers
         .and_then(|last_layers| {
             (surface.background_color == background_color).then(|| {
                 Layer::frame_damage(last_layers, renderer.layers())
             })
-        })
+        }))
         .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
 
     // OpenCircle patch (#23): on Windows only the redrawn rectangles go to
@@ -265,7 +282,9 @@ pub fn present(
         );
 
         if cfg!(windows) || CHANGES_ONLY.load(Ordering::Relaxed) {
-            shown = Some(physical(&damage, viewport));
+            let mut all = damage;
+            all.extend(moved);
+            shown = Some(physical(&all, viewport));
         }
     }
 

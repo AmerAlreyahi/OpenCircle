@@ -29,13 +29,15 @@ fn off_on() -> [&'static str; 2] {
 }
 
 pub fn view(state: &State) -> Element<'_, Message> {
-    column![
-        tabs(state),
+    let gap = crate::shared::kit::tokens::settings::SECTION_GAP;
+    let under = column![
         tab(state, state.capture_tab),
         saving(state, state.capture_tab)
     ]
-    .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
-    .into()
+    .spacing(gap);
+    column![tabs(state), super::under_tabs(state, under)]
+        .spacing(gap)
+        .into()
 }
 
 /// Every tab's rows (the Settings search indexes each, whichever tab is showing).

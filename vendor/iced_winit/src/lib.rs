@@ -1849,6 +1849,9 @@ fn run_action<'a, P, C>(
                 for (id, ui) in interfaces.iter_mut() {
                     if let Some(window) = window_manager.get_mut(*id) {
                         ui.operate(&window.renderer, operation.as_mut());
+                        // OpenCircle patch: what it changed (a scroll area
+                        // told to glide) is drawn now, not at the next event
+                        window.raw.request_redraw();
                     }
                 }
 

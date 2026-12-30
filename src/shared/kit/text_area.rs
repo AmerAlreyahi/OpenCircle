@@ -1,4 +1,4 @@
-//! The AI chat's composer (owner 2026-12-28): one box (a veil, radius 18, 12 px
+//! The AI chat's composer (owner 2026-12-28): one box (a veil, radius 16, 12 px
 //! in, its parts 10 px apart) holding, top to
 //! bottom, an optional line over the field (the attached pictures), the
 //! message field (13 px, borderless, growing with its text up to `LINES`
@@ -116,7 +116,7 @@ pub fn text_area<'a, M: Clone + 'a>(
         .width(Fill)
         .style(|_| container::Style {
             background: Some(super::glass::well(tile::veil()).into()),
-            border: Border::default().rounded(radius::DRAWER),
+            border: Border::default().rounded(radius::CHAT),
             ..container::Style::default()
         });
     mouse_area(boxed)

@@ -127,7 +127,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
         .on_submit(Message::SearchGo);
     let both = crate::dir_row![
         container(list(state, query)).width(size::HELP_LIST),
-        steps(state)
+        super::under_tabs(state, steps(state))
     ]
     .spacing(size::SECTION_GAP);
     let stuck = section::section(None, None, || {

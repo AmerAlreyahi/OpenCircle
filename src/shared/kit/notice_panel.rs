@@ -106,17 +106,6 @@ pub fn panel<'a, Message: Clone + 'a>(
     clear: Option<Message>,
     most: f32,
 ) -> Element<'a, Message> {
-    let head = dir::row([
-        icon_glyph(Icon::Bell.glyph(), size::ICON)
-            .color(c().text_sub)
-            .into(),
-        text(Role::ROW_TITLE, words.title).into(),
-        Space::new().width(Fill).into(),
-    ])
-    .push(clear.map(|m| page_head::link(words.clear, m)))
-    .height(super::segmented::TRACK_H)
-    .spacing(ICON_GAP)
-    .align_y(Center);
     let body: Element<'a, Message> = match notices.is_empty() {
         true => container(
             column![
@@ -132,7 +121,34 @@ pub fn panel<'a, Message: Clone + 'a>(
         .into(),
         false => super::scroll::scroll(column(notices.into_iter().map(entry)).spacing(GAP)).into(),
     };
-    let all = column![head, container(body).max_height(most)].spacing(space::PAGE[0].min(12.0));
+    let clear = clear.map(|m| page_head::link(words.clear, m));
+    framed(
+        Icon::Bell,
+        words.title,
+        clear,
+        container(body).max_height(most),
+    )
+}
+
+/// A panel under one of the title bar's icons: its `mark` and `title` (`tail` at the end), then `body`.
+pub fn framed<'a, Message: Clone + 'a>(
+    mark: Icon,
+    title: &'a str,
+    tail: Option<Element<'a, Message>>,
+    body: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let head = dir::row([
+        icon_glyph(mark.glyph(), size::ICON)
+            .color(c().text_sub)
+            .into(),
+        text(Role::ROW_TITLE, title).into(),
+        Space::new().width(Fill).into(),
+    ])
+    .push(tail)
+    .height(super::segmented::TRACK_H)
+    .spacing(ICON_GAP)
+    .align_y(Center);
+    let all = column![head, body.into()].spacing(space::PAGE[0].min(12.0));
     iced::widget::opaque(
         surface(Material::Menu, radius::DROPDOWN, all)
             .padding(PAD)

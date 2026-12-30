@@ -238,9 +238,12 @@ impl Picture {
     }
 }
 
+/// A thumbnail's corners at 2x: the chat's own roundness (`kit::tokens::radius::CHAT`; a test).
+pub const THUMB_CORNER: f32 = 32.0;
+
 /// `crop` as the chat's 64x46 thumbnail (at 2x, its corners round).
 pub fn thumbnail(crop: &Crop) -> Option<iced::widget::image::Handle> {
-    let small = crate::shared::picture::cover_thumbnail(crop, (128, 92), 18.0)?;
+    let small = crate::shared::picture::cover_thumbnail(crop, (128, 92), THUMB_CORNER)?;
     Some(iced::widget::image::Handle::from_rgba(
         small.width,
         small.height,

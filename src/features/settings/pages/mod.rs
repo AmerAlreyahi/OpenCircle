@@ -4,7 +4,7 @@
 use crate::shared::kit::icon::Icon;
 use iced::Element;
 
-use super::state::{Message, Section, State};
+use super::state::{CaptureTab, LookTab, Message, Section, State};
 use crate::features::settings::labs::{Feature, Labs};
 use crate::shared::app_language::S;
 
@@ -269,6 +269,23 @@ fn names_only(state: &State, n: usize) -> bool {
     const BESIDE: f32 = 420.0;
     const LEAST: f32 = 190.0;
     (state.win_w - BESIDE) / (n as f32) < LEAST
+}
+
+/// What a page with tabs shows under them now: the page and the option's place.
+pub(super) fn tab_at(state: &State) -> Option<(Section, usize)> {
+    let at = match state.section {
+        Section::Appearance => LookTab::ALL.iter().position(|t| *t == state.look_tab),
+        Section::Capture => (CaptureTab::ALL.iter()).position(|t| *t == state.capture_tab),
+        Section::Ai => ai::path(&state.draft.ai),
+        Section::Help => Some(state.help_task),
+        _ => None,
+    };
+    at.map(|i| (state.section, i))
+}
+
+/// `content`, what stands under a page's tabs: another option's comes in by the one motion.
+fn under_tabs<'a>(state: &State, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    crate::shared::kit::page_turn::through(content, state.turning(true), state.scale)
 }
 
 /// `id`'s page.

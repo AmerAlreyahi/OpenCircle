@@ -1015,6 +1015,70 @@ mod tests {
         themes::set(&SAPPHIRE);
     }
 
+    /// Every hover fade of every theme stays a colour (0..=1): rounding took Midnight's white tint
+    /// over a quiet card to 1.0000001, and the renderer panicked (the laptop crashes, 2026-12-30).
+    #[test]
+    fn a_hover_fade_never_leaves_the_colours() {
+        let mut bad = Vec::new();
+        for theme in themes::THEMES {
+            themes::set(theme);
+            let k = c();
+            let clear = Color::TRANSPARENT;
+            let fills = [
+                k.card_idle,
+                k.card_selected,
+                k.widget,
+                k.elevated,
+                k.elevated_hover,
+                k.track,
+                k.hover,
+                k.keycap,
+                k.accent,
+                k.accent_soft,
+                k.rim,
+                k.divider,
+                k.text,
+                k.text_sub,
+                k.text_muted,
+                hover(),
+                tint_hover(),
+                chosen(),
+                chosen_hover(),
+                chosen_edge(),
+                focus(),
+                themes::soft(),
+                clear,
+            ];
+            let look = |f: Color| iced::widget::button::Style {
+                background: Some(f.into()),
+                text_color: f,
+                border: Border::default().width(1).color(f),
+                ..Default::default()
+            };
+            for (i, a) in fills.iter().enumerate() {
+                for (j, b) in fills.iter().enumerate() {
+                    for t in 0..=64 {
+                        let s = blend(look(*a), look(*b), t as f32 / 64.0);
+                        let v = s.text_color;
+                        if [v.r, v.g, v.b, v.a]
+                            .iter()
+                            .any(|v| !(0.0..=1.0).contains(v))
+                        {
+                            bad.push(format!("{} {i}->{j} at {t}: {v:?}", theme.id));
+                        }
+                    }
+                }
+            }
+        }
+        themes::set(&SAPPHIRE);
+        assert!(
+            bad.is_empty(),
+            "{} bad: {:#?}",
+            bad.len(),
+            &bad[..bad.len().min(400)]
+        );
+    }
+
     /// Two icon buttons in a row; the pointer on the first is `ON`, away from both `AWAY`.
     fn two() -> Element<'static, ()> {
         let one = || icon_button('\u{e0a2}', Button::default(), Some(()));

@@ -155,9 +155,11 @@ pub fn pixels(
         background,
     );
     // iced draws B, G, R, A.
-    (pixmap.data().as_chunks::<4>().0.iter())
-        .flat_map(|p| [p[2], p[1], p[0], p[3]])
-        .collect()
+    let mut px = pixmap.take();
+    for p in px.as_chunks_mut::<4>().0 {
+        p.swap(0, 2);
+    }
+    px
 }
 
 #[cfg(test)]

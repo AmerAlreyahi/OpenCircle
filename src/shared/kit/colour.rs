@@ -11,8 +11,10 @@ use iced::{Border, Color, Element, Fill};
 use super::themes::c;
 use super::tokens::{radius, size, space};
 
-/// Linear blend from a toward b by t (0..=1).
+/// Linear blend from a toward b by t, held to 0..=1: a share worked out by a division can be a
+/// rounding over 1, and white then leaves the colours.
 pub(super) fn mix(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0.0, 1.0);
     Color {
         r: a.r + (b.r - a.r) * t,
         g: a.g + (b.g - a.g) * t,

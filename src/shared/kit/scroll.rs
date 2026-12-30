@@ -1,6 +1,9 @@
 //! The one scroll area and the one scrollbar: a 5 px round scroller in `rim`
 //! on no rail (the design's `::-webkit-scrollbar`), down or across. Every
 //! scroll area (pages, panels, code blocks, a dropdown's menu) is one of these.
+use std::cell::Cell;
+use std::rc::Rc;
+
 use iced::advanced::widget::{Id, Operation, operation};
 use iced::widget::scrollable::{
     self, AbsoluteOffset, Direction, Rail, RelativeOffset, Scrollbar, Scroller,
@@ -112,22 +115,107 @@ pub fn scroll<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Scro
         true => Scrollbar::hidden(),
         false => bar(),
     };
+    area(content, bar, rtl)
+}
+
+fn area<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    bar: Scrollbar,
+    left: bool,
+) -> Scroll<'a, Message> {
+    let notch = Rc::new(Notch::default());
     Scroll {
-        inner: iced::widget::scrollable(content)
+        inner: iced::widget::scrollable(super::wrap::wrap(content, Taken(notch.clone())))
             .direction(Direction::Vertical(bar))
             .style(style),
-        rtl,
+        rtl: left,
+        glides: true,
+        id: None,
+        notch,
     }
 }
 
-/// iced's scroll area, which draws its bar on the right only. Left to right
-/// it is just that area. Right to left the area's own bar is hidden and this
-/// draws the same 5 px scroller on the left edge, where a press grabs it and
-/// a drag moves the page (the wheel, the keys and the page's own redraws stay
-/// the area's: a scroll redraws what it redrew before, plus the scroller).
+/// iced's scroll area, gliding: a notch of the wheel moves it there over some frames, not in one
+/// jump (owner, 2026-12-30: scrolling felt laggy). iced draws the bar on the right only: right to
+/// left the area's own is hidden and this draws the same 5 px scroller on the left edge, where a
+/// press grabs it and a drag moves the page.
 pub struct Scroll<'a, Message> {
     inner: scrollable::Scrollable<'a, Message>,
     rtl: bool,
+    glides: bool,
+    id: Option<Id>,
+    notch: Rc<Notch>,
+}
+
+/// A notch of the wheel on its way through an area: the area says whether it can move up or down,
+/// its content (nothing in it wanted the notch) takes it.
+#[derive(Default)]
+struct Notch {
+    can: Cell<(bool, bool)>,
+    /// How far down it goes, logical px.
+    by: Cell<f32>,
+}
+
+/// The px a line of the wheel is, as iced's own.
+const LINE: f32 = 60.0;
+
+/// Round an area's content: takes a notch that nothing in it did.
+struct Taken(Rc<Notch>);
+
+impl<Message> super::wrap::Hook<Message> for Taken {
+    fn update(
+        &mut self,
+        content: &mut Element<'_, Message>,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, Message>,
+        viewport: &Rectangle,
+    ) {
+        content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+        let (up, down) = self.0.can.get();
+        if let Some(y) = lines(event)
+            && !shell.is_event_captured()
+            && (if y > 0.0 { up } else { down })
+        {
+            self.0.by.set(-y * LINE);
+            shell.capture_event();
+        }
+    }
+}
+
+/// The wheel's lines, up or down (a touchpad's pixels are smooth already).
+fn lines(event: &iced::Event) -> Option<f32> {
+    use iced::mouse::{Event as Mouse, ScrollDelta};
+    match event {
+        iced::Event::Mouse(Mouse::WheelScrolled {
+            delta: ScrollDelta::Lines { y, .. },
+        }) if *y != 0.0 => Some(*y),
+        _ => None,
+    }
+}
+
+/// Glides the area `area` by `y` px (the wheel, turned beside it; infinite: to its end).
+pub fn glide<T: Send + 'static>(area: &'static str, y: f32) -> impl Operation<T> {
+    struct Push(Id, f32);
+    impl<T> Operation<T> for Push {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<T>)) {
+            operate(self);
+        }
+        fn custom(&mut self, id: Option<&Id>, _: Rectangle, state: &mut dyn std::any::Any) {
+            if id == Some(&self.0)
+                && let Some(state) = state.downcast_mut::<left_bar::State>()
+            {
+                state.push(self.1);
+            }
+        }
+    }
+    Push(area.into(), y)
 }
 
 impl<'a, Message: 'a> Scroll<'a, Message> {
@@ -141,17 +229,26 @@ impl<'a, Message: 'a> Scroll<'a, Message> {
     }
     /// For `operation::snap_to` / `scroll_to`.
     pub fn id(mut self, id: impl Into<iced::widget::Id>) -> Self {
+        let id = id.into();
+        self.id = Some(id.clone());
         self.inner = self.inner.id(id);
+        self
+    }
+    pub fn on_scroll(mut self, f: impl Fn(scrollable::Viewport) -> Message + 'a) -> Self {
+        self.inner = self.inner.on_scroll(f);
+        self
+    }
+    /// Its end stays in place as it grows. (Its offsets then count from the end: no glide.)
+    pub fn anchor_bottom(mut self) -> Self {
+        self.inner = self.inner.anchor_bottom();
+        self.glides = false;
         self
     }
 }
 
 impl<'a, Message: 'a> From<Scroll<'a, Message>> for Element<'a, Message> {
     fn from(scroll: Scroll<'a, Message>) -> Self {
-        match scroll.rtl {
-            true => Element::new(scroll),
-            false => scroll.inner.into(),
-        }
+        Element::new(scroll)
     }
 }
 
@@ -160,7 +257,8 @@ mod left_bar {
     use iced::advanced::widget::{Operation, Tree, operation, tree};
     use iced::advanced::{Clipboard, Shell, Widget, overlay, renderer};
     use iced::widget::scrollable::AbsoluteOffset;
-    use iced::{Border, Event, Rectangle, Size, Vector, mouse};
+    use iced::{Border, Event, Rectangle, Size, Vector, mouse, window};
+    use std::time::{Duration, Instant};
 
     use super::super::themes::c;
     use super::super::tokens::radius;
@@ -177,14 +275,57 @@ mod left_bar {
     /// How tall the content is and how far it is scrolled (from the last
     /// layout or event; the area's place comes from the layout drawn); the grab.
     #[derive(Default)]
-    struct State {
+    pub struct State {
         content: f32,
         down: f32,
         /// The press's distance from the scroller's top while it is held.
         grab: Option<f32>,
+        /// How far the wheel still has to take it, and when it last moved.
+        rest: f32,
+        moved: Option<Instant>,
     }
 
+    /// Two thirds of what is left of a glide are done in this long, a step at most this often
+    /// (a 120 Hz screen's frame).
+    const EASE: Duration = Duration::from_millis(45);
+    const STEP: Duration = Duration::from_millis(8);
+
     impl State {
+        /// The wheel turned: `by` px further (the other way: from here).
+        pub fn push(&mut self, by: f32) {
+            self.rest = match self.rest * by < 0.0 {
+                true => by,
+                false => self.rest + by,
+            };
+        }
+        /// The next piece of the glide, whole px so the text stays sharp.
+        fn step(&mut self, now: Instant) -> f32 {
+            let since = self
+                .moved
+                .map_or(STEP, |t| now.saturating_duration_since(t));
+            let part = match super::super::motion::reduced() {
+                true => 1.0,
+                false => 1.0 - (-since.as_secs_f32() / EASE.as_secs_f32()).exp(),
+            };
+            // whole px (a scroll area stands on those) that are whole pixels of the screen, too: 4 px
+            // at 125 %, 2 at 150. The renderer then copies what is there already
+            let k = iced_tiny_skia::scroll::scale();
+            let whole = |n: &f32| (n * k - (n * k).round()).abs() < 0.01;
+            let unit = [1.0, 2.0, 3.0, 4.0].into_iter().find(whole).unwrap_or(1.0);
+            let piece = (self.rest * part / unit).round() * unit;
+            let piece = match piece == 0.0 {
+                true => unit.copysign(self.rest),
+                false => piece,
+            };
+            let by = if piece.abs() >= self.rest.abs() {
+                self.rest
+            } else {
+                piece
+            };
+            self.rest -= by;
+            self.moved = (self.rest != 0.0).then_some(now);
+            by
+        }
         /// The scroller (as iced places it on the right, here on the left,
         /// `INSET` in).
         fn scroller(&self, area: Rectangle) -> Option<Rectangle> {
@@ -290,7 +431,7 @@ mod left_bar {
                 viewport,
             );
             let state = tree.state.downcast_ref::<State>();
-            let Some(bar) = state.scroller(layout.bounds()) else {
+            let Some(bar) = state.scroller(layout.bounds()).filter(|_| self.rtl) else {
                 return;
             };
             // on its own layer: over the page, as iced draws its own bar
@@ -312,6 +453,8 @@ mod left_bar {
             renderer: &R,
             operation: &mut dyn Operation,
         ) {
+            let state = tree.state.downcast_mut::<State>();
+            operation.custom(self.id.as_ref(), layout.bounds(), state);
             self.inner
                 .operate(&mut tree.children[0], layout, renderer, operation);
         }
@@ -327,8 +470,47 @@ mod left_bar {
             viewport: &Rectangle,
         ) {
             let area = layout.bounds();
+            if let Event::Window(window::Event::RedrawRequested(now)) = event
+                && tree.state.downcast_ref::<State>().rest != 0.0
+            {
+                self.probe(tree, layout, renderer, None);
+                let state = tree.state.downcast_mut::<State>();
+                let (from, most) = (state.down, (state.content - area.height).max(0.0));
+                state.rest = state.rest.clamp(-from, (most - from).max(0.0));
+                let to = match state.rest == 0.0 {
+                    true => from,
+                    false => (from + state.step(*now)).clamp(0.0, most),
+                };
+                if to == from {
+                    (state.rest, state.moved) = (0.0, None); // an end
+                } else {
+                    self.probe(tree, layout, renderer, Some(to));
+                    iced_tiny_skia::scroll::scrolled(area, from - to);
+                    shell.request_redraw_at(*now + STEP);
+                }
+            }
+            let glides = self.glides && !super::super::motion::reduced();
+            if super::lines(event).is_some() && glides && cursor.is_over(area) {
+                self.probe(tree, layout, renderer, None);
+                let state = tree.state.downcast_mut::<State>();
+                let most = state.content - area.height;
+                let can = (state.down > 0.0, state.down < most - 0.5);
+                self.notch.can.set(can);
+                self.notch.by.set(0.0);
+            }
             let state = tree.state.downcast_mut::<State>();
             match event {
+                // (held, or moved by the fingers: from here)
+                Event::Mouse(mouse::Event::ButtonPressed(_)) | Event::Touch(_) => state.rest = 0.0,
+                Event::Mouse(mouse::Event::WheelScrolled { .. })
+                    if super::lines(event).is_none() =>
+                {
+                    state.rest = 0.0;
+                }
+                _ => {}
+            }
+            match event {
+                _ if !self.rtl => {}
                 Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                     // the bar's column, as iced's: a press on it never reaches the page
                     let column = Rectangle {
@@ -379,6 +561,15 @@ mod left_bar {
                 shell,
                 viewport,
             );
+            self.notch.can.set((false, false));
+            let by = self.notch.by.take();
+            if by != 0.0 {
+                tree.state.downcast_mut::<State>().push(by);
+                shell.request_redraw();
+            }
+            if !self.rtl {
+                return;
+            }
             // the wheel, the keys or a page change may have scrolled it
             let before = tree.state.downcast_ref::<State>().down;
             self.probe(tree, layout, renderer, None);
@@ -395,8 +586,9 @@ mod left_bar {
             renderer: &R,
         ) -> mouse::Interaction {
             let state = tree.state.downcast_ref::<State>();
-            let on_bar = (state.scroller(layout.bounds()).zip(cursor.position()))
-                .is_some_and(|(b, p)| b.contains(p));
+            let on_bar = self.rtl
+                && (state.scroller(layout.bounds()).zip(cursor.position()))
+                    .is_some_and(|(b, p)| b.contains(p));
             match state.grab.is_some() || on_bar {
                 true => mouse::Interaction::Idle,
                 false => self.inner.mouse_interaction(
@@ -809,12 +1001,8 @@ mod floating_bar {
 /// Scrolls down with no scrollbar (the AI chat's log: the wheel and the
 /// keys scroll it; a bar on its edge read as a line in the border, owner
 /// 2026-10-29).
-pub fn quiet<'a, Message: 'a>(
-    content: impl Into<Element<'a, Message>>,
-) -> scrollable::Scrollable<'a, Message> {
-    iced::widget::scrollable(content)
-        .direction(Direction::Vertical(Scrollbar::hidden()))
-        .style(style)
+pub fn quiet<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Scroll<'a, Message> {
+    area(content, Scrollbar::hidden(), false)
 }
 
 /// Scrolls across (a code block's long lines).
@@ -972,6 +1160,58 @@ mod tests {
     }
 
     /// A page card scrolled by `quiet` inside `floating`, 240 wide: the card takes `240 - LANE`.
+    /// A notch of the wheel glides: on its way at first, there in the end, whole px all along; at
+    /// the end of an area nothing is left over, and reduced motion is there at once.
+    #[test]
+    fn a_notch_of_the_wheel_glides() {
+        use crate::shared::kit::testing::shot::Window;
+        let view = || -> Element<'static, ()> {
+            let row = |i: u32| {
+                let grey = (i % 250) as u8;
+                iced::widget::container(iced::widget::Space::new())
+                    .width(iced::Fill)
+                    .height(1)
+                    .style(move |_| {
+                        iced::widget::container::background(iced::Color::from_rgb8(grey, 0, 0))
+                    })
+                    .into()
+            };
+            super::quiet(iced::widget::column((0..240).map(row)))
+                .height(100)
+                .into()
+        };
+        let at = Some(Point::new(20.0, 50.0));
+        let wheel = |y: f32| {
+            [Event::Mouse(M::WheelScrolled {
+                delta: ScrollDelta::Lines { x: 0.0, y },
+            })]
+        };
+        let mut w = Window::new(Size::new(60.0, 100.0), 1.0);
+        let top = |w: &mut Window, t: u64, events: &[Event]| {
+            let f = w.frame(view(), t, at, events);
+            (f.px[10 * 4], f.moving)
+        };
+        assert_eq!(top(&mut w, 0, &[]), (0, false));
+        top(&mut w, 1000, &wheel(-1.0));
+        let (mid, moving) = top(&mut w, 1030, &[]);
+        assert!((1..60).contains(&mid) && moving, "on its way: {mid}");
+        for t in 0..30 {
+            top(&mut w, 1040 + t * 16, &[]);
+        }
+        assert_eq!(top(&mut w, 1600, &[]), (60, false), "there");
+        for i in 0..5 {
+            top(&mut w, 2000 + i, &wheel(-1.0));
+        }
+        for t in 0..60 {
+            top(&mut w, 2020 + t * 16, &[]);
+        }
+        assert_eq!(top(&mut w, 3100, &[]), (140, false), "the end");
+        crate::shared::kit::motion::set_reduced(true);
+        top(&mut w, 4000, &wheel(1.0));
+        assert_eq!(top(&mut w, 4001, &[]).0, 80, "at once");
+        crate::shared::kit::motion::set_reduced(false);
+    }
+
     fn floating_area(rtl: bool) -> Element<'static, ()> {
         let _dir = super::super::dir::scope(rtl);
         let rows = (0..40).map(|i| {

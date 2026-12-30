@@ -167,7 +167,7 @@ mod tests {
         for (i, l) in looks::LOOKS.iter().enumerate() {
             assert!(looks::LOOKS[..i].iter().all(|o| o.id != l.id), "{}", l.id);
         }
-        assert_eq!(THEMES.iter().filter(|t| t.light).count(), 3);
+        assert_eq!(THEMES.iter().filter(|t| t.light).count(), 5);
     }
 
     /// The setup's tokens (before the kit) are the kit's Sapphire and Daylight.

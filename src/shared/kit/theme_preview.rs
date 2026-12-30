@@ -6,6 +6,8 @@
 //! Both mini-windows and look previews draw true rounded contours (`radius::CONTROL`) so corners
 //! stay soft on the CPU renderer.
 use super::tile;
+use iced::advanced::layout;
+use iced::advanced::widget::Tree;
 use iced::widget::canvas::{self, Frame, Geometry, Path, Stroke};
 use iced::widget::{Space, button, column, container};
 use iced::{Border, Color, Element, Fill, Padding, Point, Rectangle, Size};
@@ -303,21 +305,40 @@ impl<Message> canvas::Program<Message> for MiniWindow {
     }
 }
 
+/// A mini-window as wide as its card, `MINI_RATIO` times as wide as high.
+struct Ratio;
+
+impl<Message> super::wrap::Hook<Message> for Ratio {
+    fn layout(
+        &mut self,
+        content: &mut Element<'_, Message>,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        let w = limits.max().width;
+        let size = Size::new(w, (w / settings::MINI_RATIO).round());
+        let limits = layout::Limits::new(size, size);
+        content.as_widget_mut().layout(tree, renderer, &limits)
+    }
+}
+
+fn in_ratio<'a, Message: 'a>(mini: impl canvas::Program<Message> + 'a) -> Element<'a, Message> {
+    // (its height is the hook's; a filling one would take the card's words' room)
+    super::wrap::wrap(iced::widget::canvas(mini).width(Fill).height(1), Ratio)
+}
+
 /// A tiny window: single theme when `side.id == panel.id`, or diagonally split (light upper-left,
 /// dark lower-right) for System.
 pub fn mini_window<'a, Message: 'a>(
     side: &'static Theme,
     panel: &'static Theme,
-    h: f32,
 ) -> Element<'a, Message> {
     let split = (side.id != panel.id).then_some(panel);
-    iced::widget::canvas(MiniWindow {
+    in_ratio(MiniWindow {
         primary: side,
         split,
     })
-    .width(Fill)
-    .height(h)
-    .into()
 }
 
 struct LookMini {
@@ -411,11 +432,8 @@ impl<Message> canvas::Program<Message> for LookMini {
 }
 
 /// A screen-border look's mini desktop preview (`.mw.lk`).
-pub fn look_mini_window<'a, Message: 'a>(a: Color, b: Color, h: f32) -> Element<'a, Message> {
-    iced::widget::canvas(LookMini { a, b })
-        .width(Fill)
-        .height(h)
-        .into()
+pub fn look_mini_window<'a, Message: 'a>(a: Color, b: Color) -> Element<'a, Message> {
+    in_ratio(LookMini { a, b })
 }
 
 fn ring<'a, Message: 'a>(chosen: bool) -> Element<'a, Message> {
@@ -494,9 +512,7 @@ pub fn mode_card<'a, Message: Clone + 'a>(
     )
     .padding(Padding::from([0.0, 4.0]).bottom(2.0));
     frame(
-        column![mini_window(side, panel, settings::MINI_MODE_H), words]
-            .spacing(10)
-            .into(),
+        column![mini_window(side, panel), words].spacing(10).into(),
         Padding::new(settings::MODE_CARD_PAD),
         false,
         chosen,
@@ -525,7 +541,7 @@ pub fn theme_mini_card<'a, Message: Clone + 'a>(
     )
     .padding([0.0, 3.0]);
     frame(
-        column![mini_window(theme, theme, settings::MINI_THEME_H), words]
+        column![mini_window(theme, theme), words]
             .spacing(settings::MINI_CARD_GAP)
             .into(),
         Padding::new(settings::MINI_CARD_PAD).bottom(settings::MINI_CARD_PAD_BOTTOM),
@@ -558,7 +574,7 @@ pub fn look_mini_card<'a, Message: Clone + 'a>(
     )
     .padding([0.0, 3.0]);
     frame(
-        column![look_mini_window(a, b, settings::MINI_THEME_H), words]
+        column![look_mini_window(a, b), words]
             .spacing(settings::MINI_CARD_GAP)
             .into(),
         Padding::new(settings::MINI_CARD_PAD).bottom(settings::MINI_CARD_PAD_BOTTOM),

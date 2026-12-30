@@ -1,4 +1,4 @@
-//! The design's 12 app themes as data (`newdesing/styles/tokens.css`, solid
+//! The app themes as data, ten dark and five light: the design's 12 (`newdesing/styles/tokens.css`, solid
 //! values; names from `core/theme-context.js`), and the theme in use.
 //! Glass values and shadows are not ported: the CPU renderer draws neither
 //! (glass returns with the GPU renderer). Field names follow the design's
@@ -772,10 +772,125 @@ pub const SANDSTONE: Theme = Theme {
     },
 };
 
-/// Sapphire first: the default and the owner's pick to lead the list (2026-10-28).
-pub const THEMES: [&Theme; 12] = [
-    &SAPPHIRE, &OBSIDIAN, &MICA, &TITANIUM, &AMETHYST, &EMERALD, &ROSE, &GRAPHITE, &MIDNIGHT,
-    &FROST, &DAYLIGHT, &SANDSTONE,
+pub const LAVENDER: Theme = Theme {
+    id: "lavender",
+    name: "Lavender",
+    desc: "Soft lilac & violet",
+    light: true,
+    swatch: [
+        Color::from_rgb8(0xee, 0xea, 0xf8),
+        Color::from_rgb8(0xff, 0xff, 0xff),
+        Color::from_rgb8(0x7c, 0x3a, 0xed),
+    ],
+    c: Colours {
+        bg: Color::from_rgb8(0xee, 0xea, 0xf8),
+        sidebar: Color::from_rgb8(0xe3, 0xdd, 0xf2),
+        widget: Color::from_rgb8(0xf8, 0xf6, 0xfd),
+        dropdown: Color::from_rgb8(0xf7, 0xf4, 0xfd),
+        track: Color::from_rgb8(0xdb, 0xd4, 0xec),
+        track_glass: Color::from_rgba8(36, 24, 64, 0.075),
+        canvas_dark: Color::from_rgb8(22, 24, 30),
+        elevated: Color::from_rgb8(0xff, 0xff, 0xff),
+        elevated_hover: Color::from_rgb8(0xfa, 0xf8, 0xff),
+        elevated_hi: Color::from_rgba8(255, 255, 255, 0.95),
+        elevated_border: Color::from_rgba8(36, 24, 64, 0.08),
+        card_idle: Color::from_rgba8(36, 24, 64, 0.035),
+        card_selected: Color::from_rgb8(0xff, 0xff, 0xff),
+        rim: Color::from_rgba8(36, 24, 64, 0.12),
+        divider: Color::from_rgba8(36, 24, 64, 0.08),
+        hover: Color::from_rgba8(36, 24, 64, 0.045),
+        keycap: Color::from_rgb8(0xff, 0xff, 0xff),
+        keycap_border: Color::from_rgba8(36, 24, 64, 0.14),
+        text: Color::from_rgb8(0x1a, 0x15, 0x28),
+        text_sub: Color::from_rgba8(26, 21, 40, 0.65),
+        text_muted: Color::from_rgba8(26, 21, 40, 0.44),
+        accent: Color::from_rgb8(0x7c, 0x3a, 0xed),
+        accent_soft: Color::from_rgba8(124, 58, 237, 0.12),
+        card_ring: Some(Color::from_rgba8(124, 58, 237, 0.18)),
+    },
+};
+
+pub const SAGE: Theme = Theme {
+    id: "sage",
+    name: "Sage",
+    desc: "Quiet garden green",
+    light: true,
+    swatch: [
+        Color::from_rgb8(0xe8, 0xef, 0xe7),
+        Color::from_rgb8(0xff, 0xff, 0xff),
+        Color::from_rgb8(0x04, 0x78, 0x57),
+    ],
+    c: Colours {
+        bg: Color::from_rgb8(0xe8, 0xef, 0xe7),
+        sidebar: Color::from_rgb8(0xdb, 0xe5, 0xda),
+        widget: Color::from_rgb8(0xf5, 0xf9, 0xf4),
+        dropdown: Color::from_rgb8(0xf3, 0xf8, 0xf2),
+        track: Color::from_rgb8(0xd1, 0xdd, 0xd0),
+        track_glass: Color::from_rgba8(18, 40, 26, 0.075),
+        canvas_dark: Color::from_rgb8(22, 24, 30),
+        elevated: Color::from_rgb8(0xff, 0xff, 0xff),
+        elevated_hover: Color::from_rgb8(0xf8, 0xfb, 0xf7),
+        elevated_hi: Color::from_rgba8(255, 255, 255, 0.95),
+        elevated_border: Color::from_rgba8(18, 40, 26, 0.08),
+        card_idle: Color::from_rgba8(18, 40, 26, 0.035),
+        card_selected: Color::from_rgb8(0xff, 0xff, 0xff),
+        rim: Color::from_rgba8(18, 40, 26, 0.12),
+        divider: Color::from_rgba8(18, 40, 26, 0.08),
+        hover: Color::from_rgba8(18, 40, 26, 0.045),
+        keycap: Color::from_rgb8(0xff, 0xff, 0xff),
+        keycap_border: Color::from_rgba8(18, 40, 26, 0.14),
+        text: Color::from_rgb8(0x13, 0x1c, 0x16),
+        text_sub: Color::from_rgba8(19, 28, 22, 0.65),
+        text_muted: Color::from_rgba8(19, 28, 22, 0.44),
+        accent: Color::from_rgb8(0x04, 0x78, 0x57),
+        accent_soft: Color::from_rgba8(4, 120, 87, 0.12),
+        card_ring: Some(Color::from_rgba8(4, 120, 87, 0.18)),
+    },
+};
+
+pub const MOCHA: Theme = Theme {
+    id: "mocha",
+    name: "Mocha",
+    desc: "Dark roast & apricot",
+    light: false,
+    swatch: [
+        Color::from_rgb8(0x1f, 0x16, 0x13),
+        Color::from_rgb8(0x46, 0x30, 0x2a),
+        Color::from_rgb8(0xfb, 0x9a, 0x5b),
+    ],
+    c: Colours {
+        bg: Color::from_rgb8(0x1f, 0x16, 0x13),
+        sidebar: Color::from_rgb8(0x17, 0x10, 0x0e),
+        widget: Color::from_rgb8(0x28, 0x1c, 0x18),
+        dropdown: Color::from_rgb8(0x2b, 0x1e, 0x1a),
+        track: Color::from_rgb8(0x11, 0x0b, 0x09),
+        track_glass: Color::from_rgba8(14, 8, 6, 0.46),
+        canvas_dark: Color::from_rgb8(22, 24, 30),
+        elevated: Color::from_rgb8(0x46, 0x30, 0x2a),
+        elevated_hover: Color::from_rgb8(0x54, 0x3a, 0x32),
+        elevated_hi: Color::from_rgba8(255, 226, 204, 0.12),
+        elevated_border: Color::TRANSPARENT,
+        card_idle: Color::from_rgba8(14, 8, 6, 0.40),
+        card_selected: Color::from_rgb8(0x46, 0x30, 0x2a),
+        rim: Color::from_rgba8(255, 226, 204, 0.16),
+        divider: Color::from_rgba8(255, 226, 204, 0.08),
+        hover: Color::from_rgba8(255, 226, 204, 0.06),
+        keycap: Color::from_rgb8(0x33, 0x24, 0x1f),
+        keycap_border: Color::from_rgba8(255, 226, 204, 0.18),
+        text: Color::from_rgb8(0xfd, 0xf5, 0xf0),
+        text_sub: Color::from_rgba8(244, 222, 208, 0.65),
+        text_muted: Color::from_rgba8(244, 222, 208, 0.42),
+        accent: Color::from_rgb8(0xfb, 0x9a, 0x5b),
+        accent_soft: Color::from_rgba8(251, 154, 91, 0.18),
+        card_ring: None,
+    },
+};
+
+/// Ten dark, then five light, a row of five each: the dark colours round the wheel, then the dark
+/// neutrals; Sapphire, the default, leads (owner, 2026-10-28 and 2026-12-30).
+pub const THEMES: [&Theme; 15] = [
+    &SAPPHIRE, &AMETHYST, &ROSE, &MOCHA, &EMERALD, &MICA, &OBSIDIAN, &MIDNIGHT, &GRAPHITE,
+    &TITANIUM, &DAYLIGHT, &FROST, &LAVENDER, &SAGE, &SANDSTONE,
 ];
 
 #[cfg(test)]
@@ -786,7 +901,7 @@ mod tests {
     /// rest take their own `track`.
     #[test]
     fn f04_every_theme_has_a_studio_canvas() {
-        assert_eq!(super::THEMES.len(), 12);
+        assert_eq!(super::THEMES.len(), 15);
         for t in super::THEMES {
             super::set(t);
             let want = match t.id {

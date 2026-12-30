@@ -18,7 +18,7 @@ use crate::shared::kit::icon_button::{State as Look, icon_button};
 use crate::shared::kit::modal;
 use crate::shared::kit::motion;
 use crate::shared::kit::nav_card::{Between, Entry, Foot, nav_card};
-use crate::shared::kit::notice_panel::bell;
+use crate::shared::kit::notice_panel::{self, bell};
 use crate::shared::kit::page_head::page_head;
 use crate::shared::kit::scroll::{floating, quiet};
 use crate::shared::kit::text::sub;
@@ -49,7 +49,10 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
     // (what they opened says its name: no tooltip over it)
     let report = icon_button(
         Icon::Flag.glyph(),
-        Look::default(),
+        Look {
+            active: state.reporting,
+            focused: false,
+        },
         Some(Message::ReportOpen),
     );
     let header = regular_with_chip(
@@ -90,58 +93,49 @@ pub fn view(state: &State, maximised: bool) -> Element<'_, Message> {
         false => pad.right(0.0),
     };
     let body: Element<'_, Message> = container(cards).padding(pad).height(Fill).into();
-    // the bell's panel hangs over the page; a press anywhere else closes it
-    let body = match state.notices_open {
-        true => {
-            let away = iced::widget::mouse_area(Space::new().width(Fill).height(Fill))
-                .on_press(Message::Notices);
-            iced::widget::stack![body, away, notices::view(state)].into()
-        }
-        false => body,
+    // the bell's or the flag's panel hangs over the page, in one place (owner, 2026-12-30); a press
+    // anywhere else closes it
+    let panel = match (state.notices_open, state.reporting) {
+        (true, _) => Some(notices::view(state)),
+        (_, true) => Some(notices::hang(report_panel())),
+        _ => None,
     };
+    // (always a stack: a page that changes its place in the tree is scrolled back to its top)
+    let mut layers = iced::widget::stack![body];
+    if let Some(panel) = panel {
+        let away = iced::widget::mouse_area(Space::new().width(Fill).height(Fill))
+            .on_press(Message::Dismiss);
+        layers = layers.push(away).push(panel);
+    }
+    let body = layers;
     let mut main = column![body];
     if state.asking_close {
         main = main.push(close_question());
     }
     let rim = if maximised { 0.0 } else { RIM };
     // Tab / Shift+Tab walk the sidebar, then the page (`kit::focus`)
-    let window = crate::shared::kit::focus::scope(
+    crate::shared::kit::focus::scope(
         crate::shared::kit::floating_card::pane(column![header, main], 0.0)
             .padding(rim)
             .width(Fill)
             .height(Fill),
-    );
-    match state.reporting {
-        true => modal::over(
-            window,
-            report_dialog(),
-            settings::REPORT_W,
-            Message::Dismiss,
-        ),
-        false => window,
-    }
+    )
 }
 
 /// "Report a problem" (owner, 2026-11-18): copy the diagnostics (the accent: the report
 /// needs them), then report; nothing is sent.
-fn report_dialog<'a>() -> Element<'a, Message> {
-    modal::pad(vec![
-        // the flag, then the title and the x (never mirrored, like the header)
-        row![
-            crate::shared::kit::icon::glyph(Icon::Flag.glyph(), settings::FLAG)
-                .color(crate::shared::kit::themes::c().accent),
-            modal::header(t!(ab_trouble), None, Message::Dismiss),
-        ]
-        .spacing(space::GAP)
-        .align_y(Center)
-        .into(),
-        sub(Role::ROW_DESC, t!(ab_trouble_desc)).into(),
+fn report_panel<'a>() -> Element<'a, Message> {
+    let body = column![
+        sub(Role::ROW_DESC, t!(ab_trouble_desc)).line_height(1.5),
         // the buttons sit in the middle of the popup (owner, 2026-11-25)
         modal::buttons(vec![
             crate::shared::kit::button::regular(t!(ab_diag), true, Some(Message::CopyDiagnostics)),
             crate::shared::kit::button::regular(t!(ab_report), false, Some(Message::ReportProblem)),
         ]),
-    ])
+    ]
+    .spacing(space::PAGE[1])
+    .align_x(crate::shared::kit::dir::start());
+    notice_panel::framed(Icon::Flag, t!(ab_trouble), None, body)
 }
 
 /// The header pill, only when something needs the user (owner, 2026-10-29:
@@ -326,15 +320,13 @@ fn page(state: &State) -> Element<'_, Message> {
         false => inside,
     };
     // (another page: it comes in from its side)
-    let turn = crate::shared::kit::page_turn::through(inside, state.turn.clone(), state.scale);
+    let turn = crate::shared::kit::page_turn::through(inside, state.turning(false), state.scale);
     let inside: Element<'_, Message> = turn;
-    let content: Element<'_, Message> = match previews::maximised(state) {
-        Some(ov) => iced::widget::stack![inside, ov]
-            .width(Fill)
-            .height(Fill)
-            .into(),
-        None => inside,
-    };
+    // (always a stack, as above)
+    let content = iced::widget::stack![inside]
+        .push(previews::maximised(state))
+        .width(Fill)
+        .height(Fill);
     // the bar floats in the window margin beside the card (`scroll::floating`)
     // the wheel scrolls the page from anywhere in its area: what the scroll area itself
     // doesn't cover (the margins, a wide window's preview column) passes it on

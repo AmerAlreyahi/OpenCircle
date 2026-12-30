@@ -153,10 +153,10 @@ pub fn suggestion<'a, M: Clone + 'a>(
                     .into(),
                 ),
                 text_color: c().text,
-                border: Border::default().rounded(radius::DROPDOWN),
+                border: Border::default().rounded(radius::CHAT),
                 ..iced_button::Style::default()
             }),
-        radius::DROPDOWN,
+        radius::CHAT,
         Some(press),
     )
     .into()
@@ -251,7 +251,7 @@ pub fn search_box<'a, M: Clone + 'a>(field: iced::widget::TextInput<'a, M>) -> E
         .width(Fill)
         .style(|_| container::Style {
             background: Some(super::glass::well(tile::veil()).into()),
-            border: Border::default().rounded(radius::DROPDOWN),
+            border: Border::default().rounded(radius::CHAT),
             ..container::Style::default()
         })
         .into()
@@ -288,7 +288,7 @@ pub fn history_row<'a, M: Clone + 'a>(row: Row<'a, M>) -> Element<'a, M> {
                 text_color: c().text,
                 ..iced_button::Style::default()
             }),
-        radius::CARD,
+        radius::CHAT,
         Some(row.open),
     );
     let mut parts: Vec<Element<'a, M>> = vec![open.into()];
@@ -299,7 +299,7 @@ pub fn history_row<'a, M: Clone + 'a>(row: Row<'a, M>) -> Element<'a, M> {
         .width(Fill)
         .style(move |_| container::Style {
             background: lit.then(|| tile::veil().into()),
-            border: Border::default().rounded(radius::CARD),
+            border: Border::default().rounded(radius::CHAT),
             ..container::Style::default()
         });
     mouse_area(filled)
@@ -325,7 +325,7 @@ pub fn table_box<'a, M: 'a>(
         .clip(true)
         .style(|_| container::Style {
             background: Some(super::glass::well(tile::veil()).into()),
-            border: Border::default().rounded(radius::CARD),
+            border: Border::default().rounded(radius::CHAT),
             ..container::Style::default()
         })
         .into()
@@ -359,7 +359,7 @@ impl<M> canvas::Program<M> for Dashes {
         let path = Path::rounded_rectangle(
             Point::new(LINE / 2.0, LINE / 2.0),
             inner,
-            radius::DRAWER.into(),
+            radius::CHAT.into(),
         );
         frame.fill(&path, super::button::faded(c().accent, 0.10));
         frame.stroke(

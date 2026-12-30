@@ -4998,6 +4998,48 @@ fn w107_3_the_title_bar_is_never_mirrored() {
     app_language::set(Lang::En);
 }
 
+/// Owner, 2026-12-30: opening the notifications (or the report) sent the page back to its top.
+#[test]
+fn a_panel_of_the_title_bar_leaves_the_page_where_it_is() {
+    use crate::shared::kit::testing::shot::Window;
+    use iced::mouse::{Event as M, ScrollDelta};
+    for open in [Message::Notices, Message::ReportOpen] {
+        let (mut s, _) = state(None);
+        update(&mut s, Message::Section(Section::General));
+        let mut w = Window::new(WINDOW_SIZE, 1.0);
+        let at = Some(iced::Point::new(
+            WINDOW_SIZE.width * 0.6,
+            WINDOW_SIZE.height * 0.6,
+        ));
+        let top = w.frame(view(&s), 0, at, &[]).px;
+        let wheel = [iced::Event::Mouse(M::WheelScrolled {
+            delta: ScrollDelta::Pixels { x: 0.0, y: -300.0 },
+        })];
+        w.frame(view(&s), 100, at, &wheel);
+        let down = w.frame(view(&s), 200, at, &[]).px;
+        assert_ne!(top, down);
+        update(&mut s, open);
+        w.frame(view(&s), 300, at, &[]);
+        update(&mut s, Message::Dismiss);
+        // (the floating scrollbar comes and goes at the edge)
+        let after = w.frame(view(&s), 400, at, &[]).px;
+        let part = |px: &[u8]| {
+            let w = WINDOW_SIZE.width as usize;
+            let rows = 200..WINDOW_SIZE.height as usize - 40;
+            rows.flat_map(|y| px[(y * w + 260) * 4..(y * w + w - 60) * 4].to_vec())
+                .collect::<Vec<_>>()
+        };
+        // (a part redrawn differs by a hair at its edges)
+        let (down, after) = (part(&down), part(&after));
+        let off = down
+            .iter()
+            .zip(&after)
+            .filter(|(a, b)| a.abs_diff(**b) > 40);
+        let off = off.count();
+        assert!(off < 100, "still where it was: {off} off");
+    }
+}
+
 /// W108 (owner round 3): the Report a problem popup's buttons are centred inside it, in both
 /// languages and themes.
 #[test]
@@ -5602,15 +5644,21 @@ fn a_flush_that_runs_first_never_lets_the_older_write_land_last() {
 #[test]
 fn appearance_uses_mini_theme_cards_and_design_tokens() {
     use crate::shared::kit::tokens::settings as tok;
-    assert_eq!(tok::MINI_MODE_H, 140.0);
-    assert_eq!(tok::MINI_THEME_H, 82.0);
+    assert_eq!(tok::MINI_RATIO, 2.0);
     assert_eq!(tok::CARD_GAP, 12.0);
     assert_eq!(tok::SECTION_RADIUS, 14.0);
     let (mut s, _) = state(None);
     update(&mut s, Message::Section(Section::Appearance));
     let texts = shot::texts(view(&s));
     for want in [
-        "Mode", "Light", "Dark", "System", "3 themes", "9 themes", "Daylight", "Sapphire",
+        "Mode",
+        "Light",
+        "Dark",
+        "System",
+        "5 themes",
+        "10 themes",
+        "Daylight",
+        "Sapphire",
     ] {
         assert!(
             texts.iter().any(|t| t == want),
@@ -5827,11 +5875,7 @@ fn theme_mini_card_and_mode_card_have_rounded_corners() {
         118,
     );
     let mw_px = shot::render(
-        crate::shared::kit::theme_preview::mini_window::<()>(
-            &themes::DAYLIGHT,
-            &themes::SAPPHIRE,
-            140.0,
-        ),
+        crate::shared::kit::theme_preview::mini_window::<()>(&themes::DAYLIGHT, &themes::SAPPHIRE),
         225,
         140,
     );
@@ -5844,7 +5888,6 @@ fn theme_mini_card_and_mode_card_have_rounded_corners() {
         crate::shared::kit::theme_preview::look_mini_window::<()>(
             iced::Color::from_rgb8(0x0a, 0x84, 0xff),
             iced::Color::from_rgb8(0x5e, 0x5c, 0xe6),
-            82.0,
         ),
         130,
         82,
@@ -8139,7 +8182,17 @@ fn f01_every_page_reaches_its_last_row_by_wheel_and_keys() {
                 delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
             });
             let mut clipboard = iced::advanced::clipboard::Null;
-            ui.update(&vec![notch; 100], over, &mut r, &mut clipboard, &mut vec![]);
+            let mut events = vec![notch; 100];
+            // (the glide's one step, with the system's motion off)
+            let now = std::time::Instant::now();
+            events.push(iced::Event::Window(iced::window::Event::RedrawRequested(
+                now,
+            )));
+            motion::set_reduced(false);
+            ui.update(&events[..100], over, &mut r, &mut clipboard, &mut vec![]);
+            motion::set_reduced(true);
+            ui.update(&events[100..], over, &mut r, &mut clipboard, &mut vec![]);
+            motion::set_reduced(false);
             let mut p = PageProbe::default();
             ui.operate(&r, &mut p);
             assert!(

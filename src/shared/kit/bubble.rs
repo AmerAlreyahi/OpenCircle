@@ -12,15 +12,14 @@ use iced::{Border, Element, Fill};
 use super::dir;
 use super::text::{font, size};
 use super::themes::c;
-use super::tokens::{Role, fixed};
+use super::tokens::{Role, fixed, radius};
 
-const RADIUS: f32 = 16.0;
 const TAIL: f32 = 4.0;
 
 pub fn bubble<'a, Message: 'a>(line: &'a str) -> Element<'a, Message> {
     let corners = match dir::rtl() {
-        true => Radius::new(RADIUS).bottom_left(TAIL),
-        false => Radius::new(RADIUS).bottom_right(TAIL),
+        true => Radius::new(radius::CHAT).bottom_left(TAIL),
+        false => Radius::new(radius::CHAT).bottom_right(TAIL),
     };
     let line = iced_selection::text(line)
         .size(size(Role::CHAT))

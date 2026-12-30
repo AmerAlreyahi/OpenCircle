@@ -11,6 +11,14 @@ fn at(screen: Size) -> Rectangle {
     panel_frame::place(screen, None, None)
 }
 
+/// One roundness for all of the chat: the pictures' corners are cut at twice their size.
+#[test]
+fn a_thumbnail_has_the_chats_corners() {
+    use crate::shared::kit::tokens::radius;
+    let corner = crate::features::ask_ai::ask::THUMB_CORNER;
+    assert_eq!(corner, 2.0 * radius::CHAT);
+}
+
 #[test]
 fn include_screen_on_opens_the_lens_page_with_the_question_and_never_ai_mode() {
     let (mut lens, mut ai_mode) = (None, false);

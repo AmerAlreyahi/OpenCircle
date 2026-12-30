@@ -1,5 +1,5 @@
 //! Appearance (`settings-window.js` "APPEARANCE"): reduced animations, the
-//! 12 theme cards (a card is a theme and its mode: owner, 2026-10-28, no OS
+//! 15 theme cards (a card is a theme and its mode: owner, 2026-10-28, no OS
 //! mode or logo colour rows; a config that never picked one follows the OS)
 //! and the active look cards (the design's 10, or the user's own: its rows
 //! under the cards), and the floating widgets with the motion: one tab each (owner, 2026-12-28).
@@ -56,7 +56,7 @@ pub fn view(state: &State) -> Element<'_, Message> {
     let tabs = choice_tabs(&cards, at.unwrap_or(0), super::names_only(state, 3), |i| {
         Message::LookTab(LookTab::ALL[i])
     });
-    column![tabs, tab(state, state.look_tab)]
+    column![tabs, super::under_tabs(state, tab(state, state.look_tab))]
         .spacing(crate::shared::kit::tokens::settings::SECTION_GAP)
         .into()
 }
@@ -279,7 +279,7 @@ fn themes_group<'a>(state: &'a State, light: bool, name: &'a str) -> Element<'a,
     .into()
 }
 
-/// The 12 theme cards (Settings, and onboarding's Look step).
+/// The 15 theme cards (Settings, and onboarding's Look step).
 pub fn themes_row(state: &State) -> Element<'_, Message> {
     let d = &state.draft;
     // the chosen card: the theme showing now
@@ -348,6 +348,9 @@ fn theme_words(id: &str) -> Option<(S, S)> {
         "frost" => (S::th_frost, S::th_frost_d),
         "daylight" => (S::th_daylight, S::th_daylight_d),
         "sandstone" => (S::th_sandstone, S::th_sandstone_d),
+        "lavender" => (S::th_lavender, S::th_lavender_d),
+        "sage" => (S::th_sage, S::th_sage_d),
+        "mocha" => (S::th_mocha, S::th_mocha_d),
         _ => return None,
     })
 }

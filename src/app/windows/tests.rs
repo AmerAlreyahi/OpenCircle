@@ -147,7 +147,10 @@ fn closing_settings_stops_a_playing_preview() {
     let id = window::Id::unique();
     windows.settings = Some((id, settings_state()));
     let section = settings::Message::Section(settings::Section::Translate);
-    let _ = windows.update(Msg::Settings(section));
+    let _ = windows.update(Msg::Settings(section.clone()));
+    // (its picture first, then the page)
+    let shot = window::Screenshot::new(vec![0u8; 4], Size::new(1, 1), 1.0);
+    let _ = windows.update(Msg::Turn(shot, Box::new(section)));
     assert!(
         windows
             .settings
@@ -3052,6 +3055,15 @@ fn scrolled(
             }
         }
     }
+    // (a glide's one step, with the system's motion off)
+    crate::shared::kit::motion::set_reduced(true);
+    let now = [iced::Event::Window(window::Event::RedrawRequested(
+        Instant::now(),
+    ))];
+    let mut clipboard = iced::advanced::clipboard::Null;
+    let away = iced::mouse::Cursor::Unavailable;
+    let _ = ui.update(&now, away, &mut r, &mut clipboard, &mut Vec::new());
+    crate::shared::kit::motion::set_reduced(false);
     let mut probe = Probe::default();
     ui.operate(&r, &mut probe);
     (probe.view, probe.down, probe.marked)

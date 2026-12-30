@@ -244,12 +244,12 @@ pub enum Theme {
 
 /// The dark themes `[appearance] dark` may name (`shared::kit::themes`; a test there keeps
 /// both lists equal to its own).
-pub const DARK_THEMES: [&str; 9] = [
-    "sapphire", "obsidian", "mica", "titanium", "amethyst", "emerald", "rose", "graphite",
-    "midnight",
+pub const DARK_THEMES: [&str; 10] = [
+    "sapphire", "amethyst", "rose", "mocha", "emerald", "mica", "obsidian", "midnight", "graphite",
+    "titanium",
 ];
 /// The light themes `[appearance] light` may name.
-pub const LIGHT_THEMES: [&str; 3] = ["frost", "daylight", "sandstone"];
+pub const LIGHT_THEMES: [&str; 5] = ["daylight", "frost", "lavender", "sage", "sandstone"];
 
 /// `[appearance]` (schema 4): the app theme picked for each OS mode.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

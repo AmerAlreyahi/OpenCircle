@@ -101,6 +101,8 @@ pub enum Msg {
     Maximised(window::Id, bool),
     /// Settings as it looked, before the change that gives it another look.
     Restyle(window::Id, window::Screenshot, Box<settings::Message>),
+    /// Settings as it looked, then the message that turns it to another page or option.
+    Turn(window::Screenshot, Box<settings::Message>),
     /// The new look is there (the `n`th change's): its pictures are freed.
     Restyled(u32),
     /// A normal window's scale (asked when it opens, again when it moves to another monitor).
@@ -1753,9 +1755,15 @@ impl Windows {
 
     /// Help (F1 in any of our windows, the tray row): the main window on its Help page.
     pub fn open_help(&mut self) -> Task<Msg> {
+        let was = self.id(Kind::Settings).is_some();
         let open = self.open(Kind::Settings);
         let page = settings::Message::Section(settings::Section::Help);
-        Task::batch([open, self.update(Msg::Settings(page))])
+        let page = match was {
+            true => self.update(Msg::Settings(page)),
+            // (a window just opening has no picture to turn from)
+            false => self.settings_message(page),
+        };
+        Task::batch([open, page])
     }
 
     /// Whether Help shows (tests).
@@ -2178,6 +2186,12 @@ impl Windows {
         another && !crate::shared::kit::motion::reduced()
     }
 
+    /// `msg` turns Settings to another page or option (`kit::page_turn`).
+    fn turns(&self, msg: &settings::Message) -> bool {
+        let settings = self.settings.as_ref();
+        settings.is_some_and(|(_, s)| s.turns(msg)) && !crate::shared::kit::motion::reduced()
+    }
+
     fn handle(&mut self, msg: Msg) -> Task<Msg> {
         match msg {
             Msg::HistoryTidied(kept, _) => {
@@ -2204,6 +2218,25 @@ impl Windows {
                         .unwrap_or_else(|| Box::new(settings::Message::Tick));
                     Msg::Restyle(id, shot, msg)
                 });
+            }
+            // another page, or another option of a page's tabs: a picture first, which goes out
+            Msg::Settings(msg) if self.turns(&msg) => {
+                let Some(id) = self.id(Kind::Settings) else {
+                    return Task::none();
+                };
+                let mut msg = Some(Box::new(msg));
+                return window::screenshot(id).map(move |shot| {
+                    let msg = msg
+                        .take()
+                        .unwrap_or_else(|| Box::new(settings::Message::Tick));
+                    Msg::Turn(shot, msg)
+                });
+            }
+            Msg::Turn(shot, msg) => {
+                if let Some((_, s)) = &mut self.settings {
+                    s.looked(shot);
+                }
+                return self.settings_message(*msg);
             }
             Msg::Restyle(id, shot, msg) => {
                 self.restyle = Some((id, crossfade::Fade::from(shot)));
@@ -3431,10 +3464,9 @@ impl Windows {
                     return Task::batch([keys, reveal_hit(y)]);
                 }
                 settings::Outcome::ScrollBy(y) => {
-                    let by = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
                     let page = crate::features::settings::search::PAGE;
-                    let by = iced::widget::operation::scroll_by(page, by);
-                    return Task::batch([keys, by]);
+                    let by = crate::shared::kit::scroll::glide::<Msg>(page, y);
+                    return Task::batch([keys, iced::advanced::widget::operate(by)]);
                 }
                 settings::Outcome::Page(views) => {
                     let page = crate::features::settings::search::PAGE;

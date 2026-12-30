@@ -63,8 +63,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
     );
     // (the search finds the page by the question it answers)
     setting_row::indexed(t!(ai_from), t!(ai_from_desc));
-    let mut all = column![setting_row::found(&[t!(ai_from)], tabs)]
-        .spacing(crate::shared::kit::tokens::settings::SECTION_GAP);
+    let gap = crate::shared::kit::tokens::settings::SECTION_GAP;
+    let tabs = setting_row::found(&[t!(ai_from)], tabs);
+    let mut all = column![].spacing(gap);
     if let Some(e) = issue(&state.problems, "ai.provider") {
         all = all.push(error(Role::ROW_DESC, e));
     }
@@ -77,7 +78,9 @@ pub fn view(state: &State) -> Element<'_, Message> {
     if !rows.is_empty() {
         all = all.push(section(Some(label), None, || rows));
     }
-    all.push(section(Some(t!(sec_chat)), None, || chat_rows(state)))
+    let all = all.push(section(Some(t!(sec_chat)), None, || chat_rows(state)));
+    column![tabs, super::under_tabs(state, all)]
+        .spacing(gap)
         .into()
 }
 
@@ -138,7 +141,7 @@ fn chat_rows(state: &State) -> Vec<Element<'_, Message>> {
 }
 
 /// Which of the three setup paths the config is on (`None`: an unreadable value, none chosen).
-fn path(ai: &crate::shared::config::AiConfig) -> Option<usize> {
+pub(super) fn path(ai: &crate::shared::config::AiConfig) -> Option<usize> {
     match (&ai.provider, Preset::of(ai)) {
         (Provider::Browser, _) => Some(0),
         (Provider::Invalid(_) | Provider::Unreadable, _) => None,

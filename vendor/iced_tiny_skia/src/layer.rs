@@ -434,7 +434,7 @@ fn finite(r: Rectangle) -> bool {
 }
 
 /// OpenCircle patch: what `a` or `b` covers but not both, as rectangles.
-fn apart(a: Rectangle, b: Rectangle) -> Vec<Rectangle> {
+pub(crate) fn apart(a: Rectangle, b: Rectangle) -> Vec<Rectangle> {
     let Some(both) = a.intersection(&b) else {
         return vec![a, b];
     };
@@ -461,7 +461,7 @@ fn apart(a: Rectangle, b: Rectangle) -> Vec<Rectangle> {
 /// draws only along its path: the bounds of its runs of segments
 /// (`stroke_runs`), not of all of it (a selection box's outline covered the
 /// whole box, so any change to it redrew the box's inside too).
-fn drawn_primitive(primitive: &Primitive) -> Vec<Rectangle> {
+pub(crate) fn drawn_primitive(primitive: &Primitive) -> Vec<Rectangle> {
     match primitive {
         Primitive::Fill { .. } => vec![primitive.visible_bounds().expand(1.0)],
         Primitive::Stroke { path, stroke, .. } => {
@@ -561,7 +561,7 @@ pub(crate) fn same_look(a: &core::Image, b: &core::Image) -> bool {
 /// every `pick_list`). A quarter of the font size wider on every side: glyphs
 /// overhang their box (a "J" reaches left of its origin, accents above);
 /// a paragraph's too (below).
-fn drawn_bounds(text: &Text) -> Option<Rectangle> {
+pub(crate) fn drawn_bounds(text: &Text) -> Option<Rectangle> {
     use crate::core::{alignment::Vertical, text::Alignment};
     let Text::Cached {
         content,

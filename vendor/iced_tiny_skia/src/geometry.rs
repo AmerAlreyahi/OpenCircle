@@ -428,8 +428,7 @@ pub fn into_paint(style: Style) -> tiny_skia::Paint<'static> {
     tiny_skia::Paint {
         shader: match style {
             Style::Solid(color) => tiny_skia::Shader::SolidColor(
-                tiny_skia::Color::from_rgba(color.b, color.g, color.r, color.a)
-                    .expect("Create color"),
+                crate::engine::into_color(color),
             ),
             Style::Gradient(gradient) => match gradient {
                 Gradient::Linear(linear) => {
@@ -440,13 +439,7 @@ pub fn into_paint(style: Style) -> tiny_skia::Paint<'static> {
                         .map(|stop| {
                             tiny_skia::GradientStop::new(
                                 stop.offset,
-                                tiny_skia::Color::from_rgba(
-                                    stop.color.b,
-                                    stop.color.g,
-                                    stop.color.r,
-                                    stop.color.a,
-                                )
-                                .expect("Create color"),
+                                crate::engine::into_color(stop.color),
                             )
                         })
                         .collect();

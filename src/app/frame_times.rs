@@ -108,9 +108,19 @@ pub fn drawn<S, M>(
         cache = ui.into_cache();
         let layers = renderer.layers().to_vec();
         let all = Rectangle::with_size(size);
-        let changed = match &last {
-            Some(last) => iced_tiny_skia::Layer::frame_damage(last, &layers),
-            None => vec![all],
+        // (a scrolled area's pixels are copied, as the window's compositor does)
+        let copied =
+            (last.as_ref().zip(iced_tiny_skia::scroll::hint(k))).and_then(|(last, hint)| {
+                if AFRESH.get() {
+                    return None;
+                }
+                iced_tiny_skia::scroll::copy(pixmap.data_mut(), w as usize, last, &layers, k, hint)
+            });
+        let changed = match (&last, copied) {
+            _ if AFRESH.get() => vec![all],
+            (_, Some((changed, _))) => changed,
+            (Some(last), None) => iced_tiny_skia::Layer::frame_damage(last, &layers),
+            (None, None) => vec![all],
         };
         let changed = damage::group(changed, all);
         let rastering = Instant::now();
@@ -837,7 +847,7 @@ fn settings_frame_times() {
             still,
         );
         report(&format!("page switch{lang}"), size, k, &t);
-        // the Appearance page at rest, scrolled 40 px a frame
+        // the Appearance page at rest, a notch of the wheel every fourth frame
         let mut s = settings_at(Section::Appearance);
         arabic(&mut s, ar);
         std::thread::sleep(Duration::from_millis(300));
@@ -845,12 +855,13 @@ fn settings_frame_times() {
         let at = Point::new(size.width * 0.6, size.height * 0.5);
         let wheel = |i: u32| {
             let e = iced::mouse::Event::WheelScrolled {
-                delta: iced::mouse::ScrollDelta::Pixels { x: 0.0, y: -40.0 },
+                delta: iced::mouse::ScrollDelta::Lines { x: 0.0, y: -1.0 },
             };
             let moved = iced::mouse::Event::CursorMoved { position: at };
             let events = match i {
                 0 => vec![iced::Event::Mouse(moved)],
-                _ => vec![iced::Event::Mouse(e)],
+                i if i % 4 == 1 => vec![iced::Event::Mouse(e)],
+                _ => Vec::new(),
             };
             (iced::mouse::Cursor::Available(at), events)
         };
@@ -867,6 +878,68 @@ fn settings_frame_times() {
         report(&format!("appearance scroll{lang}"), size, k, &t);
     }
     crate::shared::app_language::set(crate::shared::app_language::Lang::En);
+}
+
+/// A scrolled page's pixels are copied and only what is new drawn (`iced_tiny_skia::scroll`): far
+/// less than the page, and what stands there is the page drawn afresh, on every page, in both
+/// directions, at the scales screens have.
+#[test]
+fn a_scrolled_page_is_copied_and_right() {
+    use settings::Section;
+    let size = settings::WINDOW_SIZE;
+    let pages = [
+        (Section::Appearance, 1.0),
+        (Section::General, 2.0),
+        (Section::Shortcuts, 1.25),
+        (Section::Capture, 1.5),
+    ];
+    for (section, k) in pages {
+        let mut s = settings_at(section);
+        std::thread::sleep(Duration::from_millis(300));
+        let _ = settings::update(&mut s, settings::Message::Tick);
+        let at = Point::new(size.width * 0.6, size.height * 0.5);
+        let run = |s: &mut settings::State, afresh: bool| {
+            let input = |i: u32| {
+                let y = if i < 14 { -1.0 } else { 1.0 };
+                let delta = iced::mouse::ScrollDelta::Lines { x: 0.0, y };
+                let event = match i {
+                    0 => iced::mouse::Event::CursorMoved { position: at },
+                    _ => iced::mouse::Event::WheelScrolled { delta },
+                };
+                let turned = [0, 1, 2, 7, 14, 17].contains(&i);
+                let events = turned.then_some(iced::Event::Mouse(event));
+                (
+                    iced::mouse::Cursor::Available(at),
+                    events.into_iter().collect(),
+                )
+            };
+            AFRESH.set(afresh);
+            let t = drawn(s, size, k, settings_view, 22, true, |_, _, _| {}, input);
+            AFRESH.set(false);
+            t
+        };
+        let (copied, afresh) = (run(&mut s, false), run(&mut s, true));
+        let mut least = f32::INFINITY;
+        for (i, (a, b)) in copied.iter().zip(&afresh).enumerate() {
+            let off = a.rgba.iter().zip(&b.rgba);
+            let off = off.filter(|(a, b)| a.abs_diff(**b) > 24).count();
+            // (a few edge pixels of a shape cut by the strip)
+            assert!(off < 300, "{section:?} @{k} frame {i}: {off} off");
+            if b.damage.iter().any(|r| r.height > 300.0) {
+                let area: f32 = a.damage.iter().map(|r| r.width * r.height).sum();
+                least = least.min(area / (size.width * size.height));
+            }
+        }
+        assert!(
+            least < 0.15,
+            "{section:?} @{k}: {least} of the window drawn"
+        );
+    }
+}
+
+thread_local! {
+    /// `drawn` draws every frame whole.
+    static AFRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// M-01's motions, frame by frame, at 1920x1080 and 3440x1440, 100 and 200 %, three runs

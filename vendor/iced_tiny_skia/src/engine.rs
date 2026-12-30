@@ -212,13 +212,7 @@ impl Engine {
                             .map(|stop| {
                                 tiny_skia::GradientStop::new(
                                     stop.offset,
-                                    tiny_skia::Color::from_rgba(
-                                        stop.color.b,
-                                        stop.color.g,
-                                        stop.color.r,
-                                        stop.color.a,
-                                    )
-                                    .expect("Create color"),
+                                    into_color(stop.color),
                                 )
                             })
                             .collect();
@@ -772,9 +766,18 @@ impl Engine {
     }
 }
 
+/// OpenCircle patch: a part outside 0..=1 (a rounding, NaN) is drawn as the nearest colour; it
+/// used to panic and close the app.
 pub fn into_color(color: Color) -> tiny_skia::Color {
-    tiny_skia::Color::from_rgba(color.b, color.g, color.r, color.a)
-        .expect("Convert color from iced to tiny_skia")
+    #[allow(clippy::manual_clamp)] // (`clamp` keeps a NaN)
+    let part = |v: f32| v.max(0.0).min(1.0);
+    tiny_skia::Color::from_rgba(
+        part(color.b),
+        part(color.g),
+        part(color.r),
+        part(color.a),
+    )
+    .unwrap_or(tiny_skia::Color::TRANSPARENT)
 }
 
 fn into_transform(transformation: Transformation) -> tiny_skia::Transform {

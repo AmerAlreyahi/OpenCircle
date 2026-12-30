@@ -141,6 +141,8 @@ fn a_dragged_glass_toolbar_leaves_no_trail() {
 /// The glass chat, too: moved (drawn a little bigger while held) and resized.
 #[test]
 fn a_dragged_glass_chat_leaves_no_trail() {
+    // (its content at rest: the drag is what is checked)
+    let _still = shot::still();
     glass::set(Some(Pieces::Groups));
     let (w, h) = (1280, 720);
     for how in [Drag::Move, Drag::Resize] {

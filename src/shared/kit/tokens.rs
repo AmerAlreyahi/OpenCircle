@@ -18,6 +18,9 @@ pub mod radius {
     pub const CARD: f32 = 12.0;
     pub const DROPDOWN: f32 = 14.0;
     pub const WINDOW: f32 = 16.0;
+    /// Everything in the AI chat's log and its composer: the bubble, pictures, tables, code, cards
+    /// (owner, 2026-12-30: one roundness).
+    pub const CHAT: f32 = 16.0;
     pub const DRAWER: f32 = 18.0;
     pub const FULL: f32 = 999.0;
 }
@@ -73,9 +76,6 @@ pub mod settings {
     pub const CLIP_GAP: f32 = 24.0;
     /// Help: the task list beside the steps.
     pub const HELP_LIST: f32 = 325.0;
-    /// The Report a problem dialog's width, and its flag.
-    pub const REPORT_W: f32 = 420.0;
-    pub const FLAG: f32 = 18.0;
     /// An empty state's glyph and its vertical padding (Extensions).
     pub const EMPTY_GLYPH: f32 = 20.0;
     pub const EMPTY_PAD_Y: f32 = 24.0;
@@ -99,9 +99,8 @@ pub mod settings {
     pub const CHOICE_TALL_H: f32 = 136.0;
     /// A view switch's tab (owner, 2026-12-28).
     pub const CHOICE_TAB_H: f32 = 64.0;
-    /// Appearance mini-window heights (16:10 at 3-col mode and 5-col theme/look widths) and card padding.
-    pub const MINI_MODE_H: f32 = 140.0;
-    pub const MINI_THEME_H: f32 = 82.0;
+    /// Appearance's mini-windows: twice as wide as high (owner, 2026-12-30), and their cards' padding.
+    pub const MINI_RATIO: f32 = 2.0;
     pub const MODE_CARD_PAD: f32 = 10.0;
     pub const MINI_CARD_PAD: f32 = 6.0;
     pub const MINI_CARD_PAD_BOTTOM: f32 = 8.0;

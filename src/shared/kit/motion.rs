@@ -59,6 +59,9 @@ pub const FOLD: Pace = Pace {
 /// once: a move back down with nothing fading reads as a twitch.
 pub const MENU_RISE: f32 = 12.0;
 pub const MENU_OPEN: Duration = Duration::from_millis(170);
+/// A piece of the AI chat coming in: a question, its answer, what stands under it, History.
+pub const CHAT_IN: Duration = Duration::from_millis(260);
+pub const CHAT_RISE: f32 = 22.0;
 /// The options row's contents coming in for another tool.
 pub const ROW_CROSS: Duration = Duration::from_millis(120);
 
@@ -524,6 +527,22 @@ pub fn appear<'a, Message: 'a>(
         open: 1.0,
         live: true,
         appear: Some((key, long)),
+        rise: MENU_RISE,
+    })
+}
+
+/// `appear` for a piece of the AI chat: from further down, and slower.
+pub fn chat_in<'a, Message: 'a>(
+    content: impl Into<Element<'a, Message>>,
+    key: u64,
+) -> Element<'a, Message> {
+    Element::new(Moved {
+        content: content.into(),
+        by: 0.0,
+        open: 1.0,
+        live: true,
+        appear: Some((key, CHAT_IN)),
+        rise: CHAT_RISE,
     })
 }
 
@@ -580,6 +599,8 @@ struct Moved<'a, Message> {
     open: f32,
     live: bool,
     appear: Option<(u64, Duration)>,
+    /// How far below its place `appear` starts.
+    rise: f32,
 }
 
 /// What `appear` keeps: what it shows, since when, and how far below its place (the last
@@ -644,7 +665,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for Moved<'_, Message
             }
             shown.by = 0.0;
             if let Some(start) = shown.start {
-                shown.by = MENU_RISE * (1.0 - progress(start, *now, long, Curve::Standard));
+                shown.by = self.rise * (1.0 - progress(start, *now, long, Curve::Standard));
                 match done(start, *now, long) < 1.0 {
                     true => shell.request_redraw_at(*now + FRAME),
                     false => shown.start = None,
