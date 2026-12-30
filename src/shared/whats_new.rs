@@ -87,7 +87,9 @@ fn updated_in(file: &Path, new_user: bool) -> bool {
     if told.lines().next() == Some(VERSION) {
         return false;
     }
-    if let Err(e) = std::fs::write(file, VERSION) {
+    // (a fresh Linux profile has no folder yet)
+    let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
+    if let Err(e) = folder.and_then(|()| std::fs::write(file, VERSION)) {
         crate::log!("[opencircle] what's new was not kept: {e}");
     }
     !new_user
@@ -101,7 +103,7 @@ mod tests {
     #[test]
     fn an_update_is_told_once() {
         let dir = crate::shared::paths::test_dir("whats-new");
-        let file = dir.join("whats-new");
+        let file = dir.join("not made yet").join("whats-new");
         assert!(!updated_in(&file, true), "new here");
         assert!(!updated_in(&file, false), "still nothing new");
         std::fs::write(&file, "1.1.0").unwrap();
