@@ -890,6 +890,21 @@
           "status": "done"
         },
         {
+          "id": "S-27",
+          "title": "What's new after an update (owner's pick, 2026-12-30: design 7): an 'Updated' pill, a dot in the sidebar where something changed, a card on that page; the version's own list in every language (shared/whats_new.rs)",
+          "status": "done"
+        },
+        {
+          "id": "L-15",
+          "title": "The AI chat takes files (owner, 2026-12-30): text files, Word .docx and PDF, dropped, pasted or picked like pictures; their text goes with the question, not into History",
+          "status": "done"
+        },
+        {
+          "id": "S-28",
+          "title": "Formulas in the AI chat are drawn as in a book (owner, 2026-12-30; RaTeX, KaTeX fonts); a pressed Copy says 'Copied'; an amount in a formula keeps its dollar sign",
+          "status": "done"
+        },
+        {
           "id": "B-26",
           "title": "A drawer, list or menu over another tray let its text show through over other apps (owner, 2026-12-30: the pinned chat's drawer): a glass tray now takes the place of what is under it, and has a fine edge there. The Store copy's update message names the Store, not a package manager",
           "status": "done"

@@ -868,9 +868,9 @@ impl App {
             }
             ai_chat::Msg::Card(card::Event::Grab(_) | card::Event::Hover(_)) => {}
             // the file dialog, owned by the window the chat is drawn in (it opens above it)
-            ai_chat::Msg::AddPictures => {
+            ai_chat::Msg::AddFiles => {
                 let over = self.chat_win.as_ref().map_or(self.overlay, |w| w.id);
-                return pick_pictures(over)
+                return pick_files(over)
                     .map(move |files| Message::AiChat(id, ai_chat::Msg::Files(files)));
             }
             ai_chat::Msg::Search if open => return self.run(&search_in_browser::ACTION),
@@ -1207,16 +1207,13 @@ fn dock_side(r: Rectangle, screen: Size) -> card::Side {
     }
 }
 
-/// The picture files the user picks, in a dialog owned by `over` (it blocks: its own thread).
-fn pick_pictures(over: window::Id) -> Task<Vec<std::path::PathBuf>> {
+/// The pictures and files the user picks, in a dialog owned by `over` (it blocks: its own thread).
+fn pick_files(over: window::Id) -> Task<Vec<std::path::PathBuf>> {
     let dialog = window::run(over, |parent| {
         rfd::FileDialog::new()
             .set_parent(&parent)
-            .set_title(crate::t!(chat_add_pictures))
-            .add_filter(
-                crate::t!(st_pictures),
-                &["png", "jpg", "jpeg", "webp", "bmp"],
-            )
+            .set_title(crate::t!(chat_add_files))
+            .add_filter(crate::t!(chat_files), &ai_chat::endings())
     });
     dialog.then(|dialog| {
         background(move |tx| {

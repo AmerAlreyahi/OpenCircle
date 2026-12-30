@@ -817,6 +817,45 @@ fn bubble_sheet() {
     sheet("bubble", Size::new(220.0, 52.0), &rows);
 }
 
+/// `news_card`: what a version changed on a page.
+#[test]
+fn news_card_sheet() {
+    let rows = [row("card", Act::Rest, |ar| {
+        let (title, ok, lines) = match ar {
+            true => (
+                "الجديد هنا في 1.2.0",
+                "حسنًا",
+                ["توهّج ناعم يحدّد المنطقة", "سحب أسرع"],
+            ),
+            false => (
+                "New here in 1.2.0",
+                "Got it",
+                ["A soft glow marks it", "Faster drags"],
+            ),
+        };
+        let line = |text: &'static str, new| super::super::news_card::Line { text, new };
+        let lines = [line(lines[0], true), line(lines[1], false)];
+        super::super::news_card::news_card(title.into(), &lines, (ok, ()))
+    })];
+    sheet("news_card", Size::new(340.0, 130.0), &rows);
+}
+
+/// `formula`: a root in a fraction, a sum with its limits, a matrix.
+#[test]
+fn formula_sheet() {
+    let rows = [
+        ("root", r"x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}"),
+        ("sum", r"\mu = \frac{1}{N} \sum_{i=1}^{N} x_i"),
+        ("matrix", r"\begin{bmatrix} 1 & 2 \\ 3 & 4 \end{bmatrix}"),
+    ]
+    .map(|(state, tex)| {
+        row(state, Act::Rest, move |_| {
+            super::super::formula::formula(tex, 13.0).unwrap()
+        })
+    });
+    sheet("formula", Size::new(240.0, 70.0), &rows);
+}
+
 /// `markdown`: an AI answer. Latin and Arabic: inline styles and a link,
 /// a heading with lists, mixed directions, a table, a code block.
 #[test]
@@ -2151,18 +2190,21 @@ fn nav_card_sheet() {
                     label: s(ar, "General", "عام"),
                     glyph: '\u{e157}',
                     tail: None,
+                    dot: false,
                     group: 0,
                 },
                 nav_card::Entry {
                     label: s(ar, "Snip", "لقطة الشاشة"),
                     glyph: '\u{e151}',
                     tail: None,
+                    dot: true,
                     group: 1,
                 },
                 nav_card::Entry {
                     label: s(ar, "Labs", "ميزات تجريبية"),
                     glyph: '\u{e0da}',
                     tail: Some(s(ar, "Exp", "تجريبي")),
+                    dot: false,
                     group: 2,
                 },
             ];
@@ -2170,6 +2212,7 @@ fn nav_card_sheet() {
                 label: s(ar, "Help", "المساعدة"),
                 glyph: '\u{e082}',
                 keys: &["F1"],
+                dot: false,
                 active: false,
                 on_press: (),
             };

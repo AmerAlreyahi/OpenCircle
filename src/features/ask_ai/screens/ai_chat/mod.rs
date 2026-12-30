@@ -21,7 +21,8 @@ use iced::{Task, task};
 use crate::app::background::background;
 use crate::app::keys;
 use crate::features::ask_ai;
-use crate::features::ask_ai::ask::{self, Chat, PRESETS, Picture, Setup, Status};
+use crate::features::ask_ai::ask::{self, Added, Chat, PRESETS, Picture, Setup, Status};
+use crate::features::ask_ai::document;
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list::{self, ModelList};
 use crate::features::ask_ai::sheet;
@@ -49,7 +50,7 @@ const SHOT: u32 = 856;
 
 /// The most pictures one question takes.
 // ponytail: a fixed cap (providers take 20 to 100 of them, each held in memory).
-const MAX_PICTURES: usize = 8;
+const MAX_ADDED: usize = 8;
 /// What a drop takes, by its name (the decoder checks what is in it).
 const PICTURE_FILES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "bmp"];
 
@@ -63,10 +64,26 @@ fn one_at_a_time<T>(path: &Path, fit: impl FnOnce(Crop) -> Result<T, String>) ->
 }
 
 /// The first `places` of `files`, each fitted to `edge` before the next is opened.
-fn fit_files(files: &[PathBuf], places: usize, edge: u32) -> Result<Vec<Picture>, String> {
-    (files.iter().take(places))
-        .map(|f| one_at_a_time(f, |c| Picture::new(&c, edge)))
+fn fit_files(files: &[PathBuf], places: usize, edge: u32) -> Result<Vec<Added>, String> {
+    (files.iter().filter(|f| takes(f)).take(places))
+        .map(|f| match is_picture(f) {
+            true => one_at_a_time(f, |c| Picture::new(&c, edge)).map(Added::Picture),
+            false => document::read(f).map(Added::File),
+        })
         .collect()
+}
+
+/// The endings of the files that can go with a question (the dialog's filter).
+pub fn endings() -> Vec<&'static str> {
+    PICTURE_FILES
+        .into_iter()
+        .chain(document::endings())
+        .collect()
+}
+
+/// Whether a file of this name can go with a question.
+fn takes(path: &Path) -> bool {
+    is_picture(path) || document::takes(path)
 }
 
 fn is_picture(path: &Path) -> bool {
@@ -183,21 +200,23 @@ pub enum Msg {
     Search,
     /// What a link's click did (its note).
     Acted(Result<Said, Said>),
+    /// Copied: its button says so for a moment (`false`: that moment is over).
+    Copied(Copied, bool),
     /// A focused field gave a key back (`keys`); the App handles it.
     Key(keys::Keyed),
     /// Ask AI: send the selection with the next question, or not.
     IncludeScreen,
     /// The composer's "+": pick picture files (the App, over this window).
-    AddPictures,
+    AddFiles,
     /// Ctrl+V: the clipboard's pictures, if it holds no text.
-    PastePictures,
+    PasteFiles,
     /// Picture files, picked or dropped.
     Files(Vec<PathBuf>),
     /// Pictures read and fitted (`Err`: one could not be), and the places
     /// held for them while they were read.
-    Pictures(usize, Result<Vec<Picture>, ()>),
+    Added(usize, Result<Vec<Added>, ()>),
     /// The x on the composer's picture `i`.
-    RemovePicture(usize),
+    RemoveAdded(usize),
     /// A file is held over the chat's window, was let go of it, or left.
     FileHovered(PathBuf),
     FileDropped(PathBuf),
@@ -315,7 +334,7 @@ pub struct AiChat {
     hover_turn: Option<usize>,
     hover_row: Option<String>,
     /// The pictures the user added to the next question.
-    pictures: Vec<Picture>,
+    added: Vec<Added>,
     /// "Table to Excel" was pressed: the answer's table opens as a sheet.
     sheet_next: bool,
     /// Each answer's tables, as cells (`sheet::tables`).
@@ -334,6 +353,8 @@ pub struct AiChat {
     work: Option<task::Handle>,
     /// What the last link click did (or why it could not).
     note: Option<Result<Said, Said>>,
+    /// What was copied a moment ago.
+    copied: Option<Copied>,
     /// The logo spinner while the AI has not answered yet: since when, and
     /// how far through its turn at the latest frame (`tick`).
     spin: Option<(Instant, f32)>,
@@ -485,7 +506,7 @@ impl AiChat {
             listed: Vec::new(),
             hover_turn: None,
             hover_row: None,
-            pictures: Vec::new(),
+            added: Vec::new(),
             reading: 0,
             sheet_next: false,
             tables: Vec::new(),
@@ -496,6 +517,7 @@ impl AiChat {
             summarizing: None,
             work: None,
             note: None,
+            copied: None,
             spin: None,
             details: false,
             all_sources: None,
@@ -599,7 +621,7 @@ impl AiChat {
             }
             seen[i] = now;
             let (parsed, md) = &mut answers[i];
-            let text = ask_ai::math::readable(&turn.answer);
+            let text = ask_ai::math::readable(&turn.answer, crate::shared::kit::formula::draws);
             if !text.starts_with(parsed.as_str()) {
                 (*parsed, *md) = (String::new(), markdown::Content::new());
             }
@@ -611,7 +633,7 @@ impl AiChat {
     }
 
     fn on(&mut self, msg: Msg) -> Task<Msg> {
-        let takes = self.takes_pictures();
+        let takes = self.takes_files();
         match (&mut self.state, msg) {
             (_, Msg::Edit(action)) => self.input.perform(action),
             (_, Msg::FocusInput) => return operation::focus(INPUT),
@@ -631,39 +653,41 @@ impl AiChat {
                     return list_saved(&self.find);
                 }
             }
-            (_, Msg::PastePictures) if takes && !self.history && !self.drawer => {
-                return self.read_pictures(MAX_PICTURES, |places, edge| {
+            (_, Msg::PasteFiles) if takes && !self.history && !self.drawer => {
+                return self.read_added(MAX_ADDED, |places, edge| {
                     let (picture, files) = crate::features::circle::clipboard::read_pictures();
                     match picture {
-                        Some(c) if places > 0 => Picture::new(&c, edge).map(|p| vec![p]),
+                        Some(c) if places > 0 => {
+                            Picture::new(&c, edge).map(|p| vec![Added::Picture(p)])
+                        }
                         _ => fit_files(&files, places, edge),
                     }
                 });
             }
             (_, Msg::Files(files)) if takes => {
-                return self.read_pictures(files.len(), move |places, edge| {
+                return self.read_added(files.len(), move |places, edge| {
                     fit_files(&files, places, edge)
                 });
             }
-            (_, Msg::Pictures(places, result)) => {
+            (_, Msg::Added(places, result)) => {
                 self.reading = self.reading.saturating_sub(places);
                 match result {
                     Ok(mut new) if takes => {
-                        new.truncate(MAX_PICTURES.saturating_sub(self.pictures.len()));
-                        self.pictures.append(&mut new);
+                        new.truncate(MAX_ADDED.saturating_sub(self.added.len()));
+                        self.added.append(&mut new);
                     }
                     Ok(_) => {}
-                    Err(()) => self.note = Some(Err(Said(S::chat_picture_failed))),
+                    Err(()) => self.note = Some(Err(Said(S::chat_file_failed))),
                 }
             }
-            (_, Msg::RemovePicture(i)) if i < self.pictures.len() => {
-                self.pictures.remove(i);
+            (_, Msg::RemoveAdded(i)) if i < self.added.len() => {
+                self.added.remove(i);
             }
-            (_, Msg::FileHovered(path)) if takes && is_picture(&path) => {
+            (_, Msg::FileHovered(path)) if takes && self::takes(&path) => {
                 (self.history, self.drawer) = (false, false);
                 self.held_files.push((path.clone(), None));
                 // (two thumbnails are drawn)
-                if self.held_files.len() <= 2 {
+                if self.held_files.len() <= 2 && is_picture(&path) {
                     return background(move |tx| {
                         let small = one_at_a_time(&path, |c| Ok(shots(&c)));
                         if let Ok(Some((_, small))) = small {
@@ -680,7 +704,7 @@ impl AiChat {
             (_, Msg::FilesLeft) => self.held_files.clear(),
             (_, Msg::FileDropped(path)) => {
                 self.held_files.clear();
-                if is_picture(&path) {
+                if self::takes(&path) {
                     return self.on(Msg::Files(vec![path]));
                 }
             }
@@ -728,7 +752,7 @@ impl AiChat {
                 (*chat, *editing) = (Chat::from_saved(saved), None);
                 (self.work, self.summarizing) = (None, None);
                 (self.drawer, self.history) = (false, false);
-                self.pictures.clear();
+                self.added.clear();
             }
             (_, Msg::Loaded(Err(e))) => {
                 crate::log!("[opencircle] a saved chat did not open: {e}");
@@ -845,7 +869,7 @@ impl AiChat {
                 (self.work, self.summarizing) = (None, None);
                 (self.drawer, self.history) = (false, false);
                 self.input = text_editor::Content::new();
-                self.pictures.clear();
+                self.added.clear();
                 self.note = None;
             }
             (State::Ask { .. }, Msg::Answer(act)) => {
@@ -860,17 +884,21 @@ impl AiChat {
                             });
                         let _ = tx.unbounded_send(Msg::Acted(done));
                     }),
-                    Act::Copy(code) => copy(code),
+                    Act::Copy(ref code) => copy(code.clone(), Copied::Act(act)),
                     Act::Table { rows, open: true } => open_sheet(rows),
-                    Act::Table { rows, open: false } => copy_table(rows),
+                    Act::Table {
+                        ref rows,
+                        open: false,
+                    } => copy_table(rows.clone(), Copied::Act(act)),
                 };
             }
             (State::Ask { chat, .. }, Msg::CopyTurn(i, answer)) => {
                 if let Some(turn) = chat.turns.get(i) {
-                    return copy(match answer {
+                    let text = match answer {
                         true => turn.answer.clone(),
                         false => turn.question.clone(),
-                    });
+                    };
+                    return copy(text, Copied::Turn(i, answer));
                 }
             }
             (State::Ask { chat, editing, .. }, Msg::EditTurn(i))
@@ -878,7 +906,7 @@ impl AiChat {
             {
                 if let Some(turn) = chat.turns.get(i) {
                     self.input = text_editor::Content::with_text(&turn.question);
-                    self.pictures = turn.pictures.clone();
+                    self.added = turn.added.clone();
                     *editing = Some(i);
                     return operation::focus(INPUT);
                 }
@@ -958,6 +986,11 @@ impl AiChat {
                 };
             }
             (_, Msg::Acted(note)) => self.note = Some(note),
+            (_, Msg::Copied(what, true)) => (self.copied, self.note) = (Some(what), None),
+            (_, Msg::Copied(what, false)) => {
+                // (another one since: its own moment)
+                self.copied.take_if(|now| *now == what);
+            }
             (_, Msg::SheetSaved(saved)) => {
                 self.note = Some(match saved {
                     true => Ok(Said(S::chat_sheet_saved)),
@@ -1008,18 +1041,18 @@ impl AiChat {
 
     /// Pictures can go with a question: the API providers take them; the
     /// browser hand-off carries the screen alone.
-    fn takes_pictures(&self) -> bool {
+    fn takes_files(&self) -> bool {
         matches!(&self.state, State::Ask { setup: Some(Ok(s)), .. } if !s.browser())
     }
 
     /// Reads up to `want` pictures on a thread (`read` gets the places free for
     /// them and the size to fit), holding those places until they arrive.
-    fn read_pictures(
+    fn read_added(
         &mut self,
         want: usize,
-        read: impl FnOnce(usize, u32) -> Result<Vec<Picture>, String> + Send + 'static,
+        read: impl FnOnce(usize, u32) -> Result<Vec<Added>, String> + Send + 'static,
     ) -> Task<Msg> {
-        let free = MAX_PICTURES.saturating_sub(self.pictures.len() + self.reading);
+        let free = MAX_ADDED.saturating_sub(self.added.len() + self.reading);
         let places = want.min(free);
         if places == 0 {
             return Task::none();
@@ -1028,9 +1061,9 @@ impl AiChat {
         background(move |tx| {
             let edge = ask::ai_edge(&config::current().ai.provider);
             let fitted = read(places, edge).map_err(|e| {
-                crate::log!("[opencircle] a picture was not read: {e}");
+                crate::log!("[opencircle] a picture or file was not read: {e}");
             });
-            let _ = tx.unbounded_send(Msg::Pictures(places, fitted));
+            let _ = tx.unbounded_send(Msg::Added(places, fitted));
         })
     }
 
@@ -1043,13 +1076,13 @@ impl AiChat {
         let Some(i) = chat.turns.len().checked_sub(1) else {
             return Task::none();
         };
-        let pictures = chat.turns[i].pictures.clone();
+        let added = chat.turns[i].added.clone();
         let Some(question) = chat.take_back(i) else {
             return Task::none();
         };
-        let draft = std::mem::replace(&mut self.pictures, pictures);
+        let draft = std::mem::replace(&mut self.added, added);
         let task = self.send(&question);
-        self.pictures = draft;
+        self.added = draft;
         task
     }
 
@@ -1084,10 +1117,10 @@ impl AiChat {
         }
         // Include screen off: the question goes without the picture.
         let png: &[u8] = if *include { &setup.png } else { &[] };
-        let Some(messages) = chat.ask_with(question, png, &self.pictures) else {
+        let Some(messages) = chat.ask_with(question, png, &self.added) else {
             return Task::none();
         };
-        self.pictures.clear();
+        self.added.clear();
         if let Some(turn) = chat.turns.last_mut().filter(|t| t.screen) {
             turn.shot = Some(size);
             turn.thumb = self.shot.as_ref().map(|(_, small)| small.clone());
@@ -1244,26 +1277,42 @@ fn open_sheet(rows: sheet::Rows) -> Task<Msg> {
 }
 
 /// Puts `rows` on the clipboard as a table (on a thread); its note says so.
-fn copy_table(rows: sheet::Rows) -> Task<Msg> {
+fn copy_table(rows: sheet::Rows, what: Copied) -> Task<Msg> {
     background(move |tx| {
-        let done = crate::features::circle::clipboard::table(sheet::html(&rows), sheet::tsv(&rows))
-            .map(|()| Said(S::chat_copied_dot))
-            .map_err(|_| Said(S::pill_copy_failed));
-        let _ = tx.unbounded_send(Msg::Acted(done));
+        let done = crate::features::circle::clipboard::table(sheet::html(&rows), sheet::tsv(&rows));
+        say_copied(tx, done.is_ok(), what);
     })
 }
 
-/// Puts `text` on the clipboard (on a thread); its note says so.
-fn copy(text: String) -> Task<Msg> {
+/// Puts `text` on the clipboard (on a thread); `what`'s button says so.
+fn copy(text: String, what: Copied) -> Task<Msg> {
     background(move |tx| {
-        let done = actions::copy::text(text)
-            .map(|()| Said(S::chat_copied_dot))
-            .map_err(|e| {
-                crate::log!("[opencircle] copy failed: {e}");
-                Said(S::pill_copy_failed)
-            });
-        let _ = tx.unbounded_send(Msg::Acted(done));
+        let done =
+            actions::copy::text(text).map_err(|e| crate::log!("[opencircle] copy failed: {e}"));
+        say_copied(tx, done.is_ok(), what);
     })
+}
+
+/// What was copied: whose button says "Copied".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Copied {
+    /// A code block or a table of an answer.
+    Act(Act),
+    /// A turn's question or whole answer (`true`).
+    Turn(usize, bool),
+}
+
+/// How long a button says "Copied".
+const COPIED_FOR: std::time::Duration = std::time::Duration::from_millis(1600);
+
+fn say_copied(tx: &iced::futures::channel::mpsc::UnboundedSender<Msg>, done: bool, what: Copied) {
+    if !done {
+        let _ = tx.unbounded_send(Msg::Acted(Err(Said(S::pill_copy_failed))));
+        return;
+    }
+    let _ = tx.unbounded_send(Msg::Copied(what.clone(), true));
+    std::thread::sleep(COPIED_FOR);
+    let _ = tx.unbounded_send(Msg::Copied(what, false));
 }
 
 /// Browser provider (no key): Ask AI only hands the question to the user's

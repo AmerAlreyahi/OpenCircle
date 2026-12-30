@@ -178,7 +178,7 @@ pub fn xlsx(rows: &[Vec<String>]) -> Vec<u8> {
 
 /// A zip with its files stored as they are (a table is a few KB: no need to
 /// compress, and no zip crate for it).
-fn zip(files: &[(&str, &str)]) -> Vec<u8> {
+pub(super) fn zip(files: &[(&str, &str)]) -> Vec<u8> {
     let (mut out, mut index) = (Vec::new(), Vec::new());
     let u16s = |out: &mut Vec<u8>, values: &[u16]| {
         values.iter().for_each(|v| out.extend(v.to_le_bytes()));

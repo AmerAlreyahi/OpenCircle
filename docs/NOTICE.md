@@ -25,6 +25,8 @@ Downloaded on first use, under their own licences. Settings > About > Credits op
 | Noto Sans KR | Google, Adobe | OFL-1.1 |
 | Noto Sans Bengali | Google | OFL-1.1 |
 | JetBrains Mono | JetBrains | OFL-1.1 |
+| Formulas | RaTeX, erweixin | MIT |
+| Formula fonts | KaTeX, Khan Academy and contributors | OFL-1.1 |
 | HDR screen capture code | Piik, TNTcraft and Piik contributors | MIT |
 
 ## Offline translation

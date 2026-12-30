@@ -12,13 +12,16 @@ use std::borrow::Cow;
 
 /// The code block language a display formula is given (`kit::markdown`).
 pub const LANGUAGE: &str = "math";
+/// And the one of a formula that is drawn (`kit::formula`): its LaTeX.
+pub const DRAWN: &str = "tex-formula";
 
 // Tests: how many times `readable` ran on this thread.
 #[cfg(test)]
 thread_local!(pub(crate) static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
-/// `md` with its formulas made readable (borrowed when it has none).
-pub fn readable(md: &str) -> Cow<'_, str> {
+/// `md` with its formulas made readable (borrowed when it has none); one on lines of its own that
+/// `draws` can draw keeps its LaTeX.
+pub fn readable(md: &str, draws: fn(&str) -> bool) -> Cow<'_, str> {
     #[cfg(test)]
     CALLS.with(|c| c.set(c.get() + 1));
     if !md.contains('$') && !md.contains("\\(") && !md.contains("\\[") {
@@ -31,7 +34,7 @@ pub fn readable(md: &str) -> Cow<'_, str> {
         let marker = fence_marker(line);
         match (fence, marker) {
             (None, Some(m)) => {
-                out.push_str(&formulas(&std::mem::take(&mut prose)));
+                out.push_str(&formulas(&std::mem::take(&mut prose), draws));
                 fence = Some(m);
                 out.push_str(line);
             }
@@ -43,7 +46,7 @@ pub fn readable(md: &str) -> Cow<'_, str> {
             (None, None) => prose.push_str(line),
         }
     }
-    out.push_str(&formulas(&prose));
+    out.push_str(&formulas(&prose, draws));
     Cow::Owned(out)
 }
 
@@ -59,7 +62,7 @@ fn fence_marker(line: &str) -> Option<(char, usize)> {
 }
 
 /// Prose (no fenced code) with its formulas converted; inline code kept.
-fn formulas(text: &str) -> String {
+fn formulas(text: &str, draws: fn(&str) -> bool) -> String {
     let cs: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -98,12 +101,13 @@ fn formulas(text: &str) -> String {
         };
         let end = match close {
             // a single `$` closes on its line, after a non-space, not before a digit
-            ['$'] => (i + 2..cs.len()).take_while(|&j| cs[j] != '\n').find(|&j| {
-                cs[j] == '$'
-                    && cs[j - 1] != '\\'
-                    && !cs[j - 1].is_whitespace()
-                    && !cs.get(j + 1).is_some_and(|d| d.is_ascii_digit())
-            }),
+            // (one that opens another first: this was a price)
+            ['$'] => (i + 2..cs.len())
+                .take_while(|&j| cs[j] != '\n')
+                .find(|&j| cs[j] == '$' && cs[j - 1] != '\\')
+                .filter(|&j| {
+                    !cs[j - 1].is_whitespace() && !cs.get(j + 1).is_some_and(|d| d.is_ascii_digit())
+                }),
             _ => find(i + open, close),
         };
         let Some(end) = end else {
@@ -114,13 +118,28 @@ fn formulas(text: &str) -> String {
         let source: String = cs[i + open..end].iter().collect();
         let lines = latex(&source);
         i = end + close.len();
-        if display || lines.len() > 1 {
+        // alone on its line: as if it were marked so
+        let blank = |s: &str| s.trim().is_empty();
+        let rest = cs[i..]
+            .iter()
+            .take_while(|c| **c != '\n')
+            .collect::<String>();
+        let alone =
+            source.contains('\\') && blank(out.rsplit('\n').next().unwrap_or("")) && blank(&rest);
+        let drawn = (display || lines.len() > 1 || alone)
+            .then(|| to_draw(&source))
+            .filter(|tex| !tex.contains("```") && draws(tex));
+        if display || lines.len() > 1 || drawn.is_some() {
             out.truncate(out.trim_end_matches([' ', '\t']).len());
             if !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
             }
             out.push_str("```");
-            out.push_str(LANGUAGE);
+            let (language, lines) = match drawn {
+                Some(tex) => (DRAWN, vec![tex]),
+                None => (LANGUAGE, lines),
+            };
+            out.push_str(language);
             out.push('\n');
             for line in &lines {
                 out.push_str(line.trim_end());
@@ -145,11 +164,34 @@ fn formulas(text: &str) -> String {
     out
 }
 
+/// A display formula's LaTeX for `kit::formula`: on one line, its equations without numbers.
+fn to_draw(source: &str) -> String {
+    let mut tex = source.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (name, plain) in [
+        ("align", "aligned"),
+        ("gather", "gathered"),
+        ("equation", ""),
+    ] {
+        for (edge, name) in [("begin", name), ("end", name)] {
+            let to = match plain {
+                "" => String::new(),
+                plain => format!("\\{edge}{{{plain}}}"),
+            };
+            for star in ["", "*"] {
+                tex = tex.replace(&format!("\\{edge}{{{name}{star}}}"), &to);
+            }
+        }
+    }
+    tex.trim().to_string()
+}
+
 /// Groups, arguments and commands nested deeper than this, or a formula
 /// longer than `MAX_LEN` characters: the formula is left as written (a model's
 /// answer is untrusted: no stack overflow, no runaway work).
 const MAX_DEPTH: usize = 64;
 const MAX_LEN: usize = 20_000;
+/// A dollar sign inside a formula's text, while its own formulas are looked for (a private letter).
+const DOLLAR: &str = "\u{E000}";
 
 /// A formula's LaTeX as Unicode lines (one, unless it has rows).
 pub fn latex(source: &str) -> Vec<String> {
@@ -497,6 +539,7 @@ impl Parser<'_> {
             "tilde" | "widetilde" => accent(self.arg().flat(), '\u{303}'),
             "dot" => accent(self.arg().flat(), '\u{307}'),
             "ddot" => accent(self.arg().flat(), '\u{308}'),
+            "boxed" | "fbox" => self.arg(),
             "pmod" => Block::text(format!(" (mod {})", self.arg().flat().trim())),
             "left" | "right" | "bigl" | "bigr" | "Bigl" | "Bigr" | "biggl" | "biggr" | "big"
             | "Big" | "bigg" | "Bigg" | "middle" => {
@@ -517,7 +560,8 @@ impl Parser<'_> {
 
     /// A `{...}` read as text (`\text{if }`: its spaces kept, `$..$` inside converted).
     fn raw_text(&mut self) -> String {
-        let raw = self.raw_group();
+        // (`\$` is a dollar sign, no formula's start: a bold `\$1,071` lost it, owner, 2026-12-30)
+        let raw = self.raw_group().replace("\\$", DOLLAR);
         let mut out = String::new();
         let mut parts = raw.split('$');
         if let Some(first) = parts.next() {
@@ -529,7 +573,10 @@ impl Parser<'_> {
                 _ => out.push_str(part),
             }
         }
-        out.replace('~', " ")
+        for c in ['%', '&', '#', '_', '{', '}'] {
+            out = out.replace(&format!("\\{c}"), &c.to_string());
+        }
+        out.replace('~', " ").replace(DOLLAR, "$")
     }
 
     /// `\begin{name} ... \end{name}`: rows of cells, aligned; cases behind a brace.
@@ -993,7 +1040,7 @@ mod tests {
         let begins = r"\begin{cases}".repeat(5_000);
         assert_eq!(latex(&begins), std::slice::from_ref(&begins));
         let md = format!("$${braces}$$");
-        assert!(readable(&md).contains(&braces));
+        assert!(readable(&md, |_| false).contains(&braces));
         let long = "x+".repeat(MAX_LEN);
         assert_eq!(latex(&long), std::slice::from_ref(&long));
         // shallow nesting still converts
@@ -1002,19 +1049,43 @@ mod tests {
 
     #[test]
     fn formulas_in_markdown_and_code_left_alone() {
+        let readable = |md| super::readable(md, crate::shared::kit::formula::draws).into_owned();
         // (the block the kit draws as a quiet one)
         assert_eq!(LANGUAGE, crate::shared::kit::markdown::MATH);
+        assert_eq!(DRAWN, crate::shared::kit::markdown::TEX);
         let md = "Let $s = c_1 c_2$. Then:\n$$F(n) = F(n-1) + F(n-2)$$\nDone.";
         assert_eq!(
             readable(md),
-            "Let s = c₁ c₂. Then:\n```math\nF(n) = F(n-1) + F(n-2)\n```\nDone."
+            "Let s = c₁ c₂. Then:\n```tex-formula\nF(n) = F(n-1) + F(n-2)\n```\nDone."
         );
         // prices, code and inline code stay as written
         let plain = "It costs $5 and $10.\n```sh\necho $HOME $x$\n```\nRun `$PATH$` now.";
         assert_eq!(readable(plain), plain);
         assert_eq!(
             readable(r"\(a \le b\) and \[x^2\]"),
-            "a ≤ b and\n```math\nx²\n```\n"
+            "a ≤ b and\n```tex-formula\nx^2\n```\n"
+        );
+        // one alone on its line is drawn too; what can't be drawn is text as before
+        assert_eq!(
+            readable("$\\frac{a}{b}$\n"),
+            "```tex-formula\n\\frac{a}{b}\n```\n"
+        );
+        assert_eq!(
+            readable("$$\\text{سعر} = x^2$$"),
+            "```math\nسعر = x²\n```\n"
+        );
+        assert_eq!(
+            readable("$$\\begin{align*}a&=b\\\\&=c\\end{align*}$$"),
+            "```tex-formula\n\\begin{aligned}a&=b\\\\&=c\\end{aligned}\n```\n"
+        );
+        // amounts of money keep their dollar sign (the owner's: "\1,071")
+        assert_eq!(
+            readable(r"$\$1,020 + \$51 = \mathbf{\$1,071}$ (Final)"),
+            "$1,020 + $51 = $1,071 (Final)"
+        );
+        assert_eq!(
+            readable(r"$1,020 + $51 = $\$1,071$ (Final)"),
+            "$1,020 + $51 = $1,071 (Final)"
         );
         // an unfinished formula (still streaming) stays as it came
         assert_eq!(readable("so $$x = \\alpha"), "so $$x = \\alpha");

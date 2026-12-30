@@ -19,6 +19,8 @@ and signs everything and creates a **draft**; it never publishes.
    shortcuts, network actions, install steps). Add the version to the `<releases>`
    list of `packaging/com.opencircle.app.metainfo.xml` (AppStream; in the AppImage,
    .deb and .rpm) and run `appstreamcli validate --no-net` on it.
+   Replace the list in `src/shared/whats_new.rs` (`VERSION` and `CHANGES`: a page, new / better /
+   fixed, one short line in every language): the app tells it after the update.
 2. **CI is green on `main`**, including the installer job (`gh run list -b main`).
 3. **Test machine pass.** Install the build on a clean Windows 10 test machine
    without WebView2 and run the release gate (capture, search, copy text,

@@ -3,6 +3,7 @@
 //! (`previews`, one list).
 pub(crate) mod labs;
 mod model_list;
+pub mod news;
 mod notices;
 mod pages;
 pub(crate) mod previews;

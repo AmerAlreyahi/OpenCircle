@@ -11,9 +11,10 @@ use iced::widget::tooltip::Position;
 use iced::widget::{column, container, markdown as md, mouse_area, stack};
 use iced::{Center, Element, Fill, Rectangle, Size};
 
-use super::{AiChat, LOG, Msg, PICKS, State, classifier, picked};
+use super::{AiChat, Copied, LOG, Msg, PICKS, State, classifier, picked};
 use crate::app::keys;
-use crate::features::ask_ai::ask::{Chat, PRESETS, Setup, Status, Turn};
+use crate::features::ask_ai::ask::{Added, Chat, PRESETS, Setup, Status, Turn};
+use crate::features::ask_ai::document;
 use crate::features::ask_ai::providers::{self, Preset};
 use crate::features::ask_ai::screens::model_list;
 use crate::features::ask_ai::{AiError, Fix};
@@ -261,6 +262,11 @@ impl AiChat {
                     cells: self.tables.get(i).map_or(&[][..], Vec::as_slice),
                     open: t!(chat_open_excel),
                     copy: t!(chat_copy_table),
+                    copied: t!(pill_copied),
+                    done: match &self.copied {
+                        Some(Copied::Act(act)) => Some(act),
+                        _ => None,
+                    },
                     ready: !busy,
                     room: at.width - 2.0 * frame::CHAT_SIDE,
                 };
@@ -309,7 +315,7 @@ impl AiChat {
                 answer = answer.push(card.spacing(len(STACK)));
             }
             if !turn.answer.is_empty() && !busy && !browser {
-                answer = answer.push(motion::chat_in(tools(i, last), 0));
+                answer = answer.push(motion::chat_in(tools(self.copy_turn(i, true), last), 0));
             }
             // nothing answered (a failed turn): no empty block, so no second gap
             if turn.thought.is_some() || !turn.answer.is_empty() || busy {
@@ -374,9 +380,19 @@ impl AiChat {
 
     /// "Drop to add N pictures", over two of them.
     fn drop_view(&self) -> Element<'_, Msg> {
-        let thumbs = self.held_files.iter().filter_map(|(_, t)| t.clone());
-        let thumbs = dir::row(thumbs.map(|t| kit_chat::picture(t, None))).spacing(len(6.0));
+        let held = self.held_files.iter().filter_map(|(path, thumb)| {
+            let picture = thumb.clone().map(|t| kit_chat::picture(t, None));
+            // (a picture's thumbnail is on its way; a file has its name)
+            picture.or_else(|| {
+                let name = path.file_name()?.to_string_lossy();
+                document::takes(path).then(|| kit_chat::file(&name, None))
+            })
+        });
+        let thumbs = dir::row(held.take(2)).spacing(len(6.0));
+        let files = self.held_files.iter().any(|(p, _)| document::takes(p));
         let title = match self.held_files.len() {
+            1 if files => t!(chat_drop_file).to_string(),
+            n if files => fmt(S::chat_drop_files, &[&n]),
             1 => t!(chat_drop_one).to_string(),
             n => fmt(S::chat_drop_many, &[&n]),
         };
@@ -444,11 +460,13 @@ impl AiChat {
     /// an answer streams).
     fn question<'a>(&'a self, i: usize, turn: &'a Turn, editable: bool) -> Element<'a, Msg> {
         let mut side = column![].spacing(len(6.0)).align_x(dir::end()).width(Fill);
-        let added = turn.pictures.iter().map(|p| p.thumb.clone());
-        let thumbs: Vec<_> = turn.thumb.iter().cloned().chain(added).collect();
+        let screen = turn.thumb.iter();
+        let screen = screen.map(|t| kit_chat::picture(t.clone(), None));
+        let thumbs: Vec<_> = screen
+            .chain(turn.added.iter().map(|a| added(a, None)))
+            .collect();
         if !thumbs.is_empty() {
-            let thumbs = thumbs.into_iter().map(|t| kit_chat::picture(t, None));
-            let thumbs = iced::widget::row(dir::order(thumbs.collect()));
+            let thumbs = iced::widget::row(dir::order(thumbs));
             side = side.push(thumbs.spacing(len(6.0)).wrap());
         } else if turn.screen && turn.image.is_none() {
             // (opened from History: the pictures were not kept)
@@ -457,7 +475,7 @@ impl AiChat {
         }
         let mut line = dir::row([]).align_y(Center).spacing(len(2.0));
         if self.hover_turn == Some(i) {
-            line = line.push(icon_action(Icon::Copy, t!(c_copy), Msg::CopyTurn(i, false)));
+            line = line.push(self.copy_turn(i, false));
             if editable {
                 line = line.push(icon_action(Icon::Pencil, t!(c_edit), Msg::EditTurn(i)));
             }
@@ -495,15 +513,14 @@ impl AiChat {
             kit_chat::picture(handle.clone(), Some(remove))
         };
         let screen = thumbs.map(|(_, small)| thumb(small, Msg::IncludeScreen));
-        let added = self.pictures.iter().enumerate();
-        let added = added.map(|(i, p)| thumb(&p.thumb, Msg::RemovePicture(i)));
-        let shown: Vec<_> = screen.into_iter().chain(added).collect();
+        let mine = self.added.iter().enumerate();
+        let mine = mine.map(|(i, a)| added(a, Some(Msg::RemoveAdded(i))));
+        let shown: Vec<_> = screen.into_iter().chain(mine).collect();
         let top = (!shown.is_empty()).then(|| {
             let shown = iced::widget::row(dir::order(shown));
             motion::chat_in(shown.spacing(len(7.0)).wrap(), 0)
         });
-        let add =
-            (!browser).then(|| icon_action(Icon::Plus, t!(chat_add_pictures), Msg::AddPictures));
+        let add = (!browser).then(|| icon_action(Icon::Plus, t!(chat_add_files), Msg::AddFiles));
         let round = |icon: Icon, msg| compact_round(icon.glyph(), len(widget_e::SEND), msg);
         let send = match streaming {
             true => hint(
@@ -558,7 +575,8 @@ impl AiChat {
             .align_y(Center);
         let composer = text_area(
             super::INPUT,
-            match self.pictures.len() + self.held_files.len() {
+            match self.added.len() + self.held_files.len() {
+                _ if self.added.iter().any(|a| a.file().is_some()) => t!(chat_ph_files),
                 0 | 1 => placeholder(chat),
                 _ => t!(chat_ph_pictures),
             },
@@ -732,13 +750,32 @@ fn icon_action<'a>(glyph: Icon, tip: &'a str, msg: Msg) -> Element<'a, Msg> {
     hint(button, tip, Why::Icon, Position::Top)
 }
 
+/// What was added to a question, as its thumbnail (`remove`: with a round x).
+fn added<'a>(what: &Added, remove: Option<Msg>) -> Element<'a, Msg> {
+    match what {
+        Added::Picture(p) => kit_chat::picture(
+            p.thumb.clone(),
+            remove.map(|msg| (msg, t!(chat_remove_pic))),
+        ),
+        Added::File(f) => kit_chat::file(&f.name, remove.map(|msg| (msg, t!(chat_remove_file)))),
+    }
+}
+
+impl AiChat {
+    /// Copy a turn's question, or its answer: a tick once it is.
+    fn copy_turn(&self, i: usize, answer: bool) -> Element<'_, Msg> {
+        let msg = Msg::CopyTurn(i, answer);
+        match self.copied == Some(Copied::Turn(i, answer)) {
+            true => icon_action(Icon::Check, t!(pill_copied), msg),
+            false if answer => icon_action(Icon::Copy, t!(chat_copy_answer), msg),
+            false => icon_action(Icon::Copy, t!(c_copy), msg),
+        }
+    }
+}
+
 /// Under an answer: copy it, and for the last one try again, or with the web.
-fn tools<'a>(turn: usize, last: bool) -> Element<'a, Msg> {
-    let mut tools = vec![icon_action(
-        Icon::Copy,
-        t!(chat_copy_answer),
-        Msg::CopyTurn(turn, true),
-    )];
+fn tools<'a>(copy: Element<'a, Msg>, last: bool) -> Element<'a, Msg> {
+    let mut tools = vec![copy];
     if last {
         tools.push(icon_action(
             Icon::Refresh,
@@ -918,7 +955,7 @@ impl Hook<Msg> for ZoomKeys {
             let key = key.to_latin(*physical_key);
             // the field pasted its text already; a picture is added beside it
             if key == Some('v') {
-                shell.publish(Msg::PastePictures);
+                shell.publish(Msg::PasteFiles);
             } else if !shell.is_event_captured()
                 && let Some(zoom) = zoom_key(key)
             {

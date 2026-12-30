@@ -38,6 +38,8 @@ pub enum Act {
 
 /// The code block language of a formula made readable (the chat's maths).
 pub const MATH: &str = "math";
+/// And of one to draw (`formula`): its LaTeX.
+pub const TEX: &str = "tex-formula";
 /// Between blocks (`space-y-2.5`).
 const SPACING: f32 = 10.0;
 /// Code (`text-[11.5px]`) and its padding (`p-3`); the header strip (`px-3 py-1.5`).
@@ -79,9 +81,12 @@ fn settings() -> Settings {
     }
 }
 
-/// The answer viewer; `copy` is the code blocks' Copy button (the app's language).
+/// The answer viewer; `copy` is the code blocks' Copy button (the app's language), `copied` what it
+/// says once `done` (what was copied last) is its own.
 struct Answer<'a> {
     copy: &'static str,
+    copied: &'static str,
+    done: Option<&'a Act>,
     tables: Option<Tables<'a>>,
 }
 
@@ -93,6 +98,9 @@ pub struct Tables<'a> {
     pub cells: &'a [Vec<Vec<String>>],
     pub open: &'static str,
     pub copy: &'static str,
+    pub copied: &'static str,
+    /// What was copied a moment ago: its button says so.
+    pub done: Option<&'a Act>,
     pub ready: bool,
     /// The answer's width: a table takes no more of it (its cells wrap).
     pub room: f32,
@@ -220,6 +228,11 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
             true => super::glass::over(fill, page),
             false => fill,
         };
+        if language == Some(TEX)
+            && let Some(drawn) = super::formula::formula(code.trim_end(), settings.text_size.0)
+        {
+            return super::scroll::across(container(drawn).padding([6.0 * zoom(), 2.0])).into();
+        }
         // a formula (`ask_ai::math`): a quiet monospace block, no strip
         if language == Some(MATH) {
             let maths = rich_text([iced::advanced::text::Span::<markdown::Uri>::new(
@@ -245,10 +258,15 @@ impl<'a> Viewer<'a, Act> for Answer<'a> {
             .size(STRIP_TEXT * zoom())
             .font(mono(Weight::Normal))
             .color(c().text_sub);
+        let act = Act::Copy(code.trim_end().to_string());
+        let words = match self.done == Some(&act) {
+            true => self.copied,
+            false => self.copy,
+        };
         let copy = button(
-            label(self.copy).size(STRIP_TEXT * zoom()),
+            label(words).size(STRIP_TEXT * zoom()),
             Kind::Quiet,
-            Some(Act::Copy(code.trim_end().to_string())),
+            Some(act),
         );
         let strip = container(row![container(name).width(Fill), copy])
             .padding(STRIP)
@@ -351,7 +369,13 @@ fn table<'a>(
         };
         actions = super::dir::order(vec![
             super::chat::accent_pill(super::icon::Icon::Table, tables.open, act(true)),
-            super::chat::plain_pill(tables.copy, act(false)),
+            super::chat::plain_pill(
+                match tables.done == Some(&act(false)) {
+                    true => tables.copied,
+                    false => tables.copy,
+                },
+                act(false),
+            ),
         ]);
     }
     super::chat::table_box(shown, actions)
@@ -560,7 +584,15 @@ fn upright(line: &Text, style: Style) -> Vec<iced::advanced::text::Span<'static,
 /// `items` (parsed with `markdown::Content`) in the theme's text colour, one
 /// selection over all its blocks (`selection`).
 pub fn markdown<'a>(items: &'a [Item], copy: &'static str) -> Element<'a, Act> {
-    shown(items, Answer { copy, tables: None })
+    shown(
+        items,
+        Answer {
+            copy,
+            copied: copy,
+            done: None,
+            tables: None,
+        },
+    )
 }
 
 /// `markdown`, its tables boxed with their actions (the AI chat).
@@ -568,6 +600,8 @@ pub fn answer<'a>(copy: &'static str, tables: Tables<'a>) -> Element<'a, Act> {
     shown(
         tables.items,
         Answer {
+            copied: tables.copied,
+            done: tables.done,
             copy,
             tables: Some(tables),
         },

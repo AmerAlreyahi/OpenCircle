@@ -86,6 +86,13 @@ impl App {
         let locked = crate::shared::platform::sys::session::locked();
         let away =
             crate::shared::update::away(locked, crate::shared::platform::sys::session::idle_for());
+        // (nor over what the user is in the middle of: a pill there covers it)
+        let away = away
+            || !self.o.is_none()
+            || self.chat.is_some()
+            || self.capturing.is_some()
+            || self.live.is_some()
+            || self.rec.state != crate::features::snip::record::state::State::Idle;
         let mut tasks = Vec::new();
         let idle = self.is_idle();
         if let Some(w) = &mut self.update {
@@ -191,11 +198,16 @@ impl App {
                     return Task::none();
                 };
                 pill.dismiss();
-                let card = update_card::Card::installed(&i.version, &i.notes, &i.url);
-                Task::batch([
-                    self.windows.update_pill(None).map(Message::Windows),
-                    self.windows.update_card(card).map(Message::Windows),
-                ])
+                // (a version with no list of its own shows its release notes)
+                let own = i.version == crate::shared::whats_new::VERSION;
+                let open = match crate::features::settings::news::first().filter(|_| own) {
+                    Some(section) => self.windows.open_page(section),
+                    None => {
+                        let card = update_card::Card::installed(&i.version, &i.notes, &i.url);
+                        self.windows.update_card(card)
+                    }
+                };
+                Task::batch([self.windows.update_pill(None), open]).map(Message::Windows)
             }
         }
     }
@@ -249,20 +261,25 @@ impl App {
     /// pill a moment longer, then What's new; after a quiet install (a quit, a
     /// lock, a reboot) its "Updated" pill once, when the user is there.
     pub(crate) fn on_installed(&mut self, installed: Installed) -> Task<Message> {
-        if installed.quiet {
-            self.updated = Some((Default::default(), installed));
+        let quiet = installed.quiet;
+        self.updated = Some((Default::default(), installed));
+        if quiet {
             return self.start_ticks();
         }
-        let card =
-            update_card::Card::installed(&installed.version, &installed.notes, &installed.url);
         let pill = self.windows.update_pill(Some(Pill::new(Kind::Updating)));
-        Task::batch([
-            pill.map(Message::Windows),
-            after(
-                UPDATING_FOR,
-                Message::Windows(windows::Msg::ShowCard(Box::new(card))),
-            ),
-        ])
+        // (the "Updated" pill takes its place)
+        let ticks = after(UPDATING_FOR, Message::UpdateTick);
+        Task::batch([pill.map(Message::Windows), ticks])
+    }
+
+    /// This version runs for the first time, however it came (`whats_new::start`).
+    pub(crate) fn on_updated(&mut self) -> Task<Message> {
+        self.on_installed(Installed {
+            version: crate::shared::whats_new::VERSION.into(),
+            notes: String::new(),
+            url: String::new(),
+            quiet: true,
+        })
     }
 }
 

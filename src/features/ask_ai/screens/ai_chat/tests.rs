@@ -274,13 +274,12 @@ fn an_answers_latex_shows_as_readable_maths() {
     assert!(
         items.iter().any(
             |i| matches!(i, Item::CodeBlock { language: Some(l), code, .. }
-            if l == "math" && code.contains("⎧ 1") && code.contains("n · f(n-1)"))
+            if l == crate::shared::kit::markdown::TEX && code.contains("cases"))
         ),
-        "a math block: {items:?}"
+        "a drawn formula: {items:?}"
     );
     let parsed = &answers[0].0;
     assert!(parsed.starts_with("Let n ≥ 1."), "inline: {parsed}");
-    assert!(!parsed.contains(r"\begin"), "{parsed}");
 }
 
 const ANSWER: &str = "## Shortcuts\n\n| Key | Action |\n|---|---|\n| Ctrl+C | Copy |\n\n\
@@ -665,6 +664,30 @@ fn the_chat_matches_its_golden_images() {
             }),
         ),
         (
+            "files",
+            Box::new(move || {
+                let mut p = api_chat();
+                let file = |name: &str| {
+                    Added::File(crate::features::ask_ai::document::Document {
+                        name: name.into(),
+                        text: "Desk lamp 180.00".into(),
+                        cut: false,
+                    })
+                };
+                let _ = p.update(Msg::Added(0, Ok(vec![file("Report.pdf")])));
+                ask(&mut p, "What sold best?");
+                answer(&mut p, "The **desk lamp**.");
+                added(&mut p, [215, 190, 160, 255]);
+                let more = vec![file("Meeting notes of December.docx"), file("todo.md")];
+                let _ = p.update(Msg::Added(0, Ok(more)));
+                p
+            }),
+        ),
+        (
+            "maths",
+            Box::new(move || answered("Show me maths", MATHS, Some(Ok(())))),
+        ),
+        (
             "table-long",
             Box::new(move || answered("Sum this in a table", LONG_TABLE, Some(Ok(())))),
         ),
@@ -931,7 +954,7 @@ fn flat(width: u32, height: u32, colour: [u8; 4]) -> Crop {
 
 fn added(panel: &mut AiChat, colour: [u8; 4]) {
     let picture = Picture::new(&flat(96, 64, colour), 2048).unwrap();
-    let _ = panel.update(Msg::Pictures(0, Ok(vec![picture])));
+    let _ = panel.update(Msg::Added(0, Ok(vec![Added::Picture(picture)])));
 }
 
 /// L-02: added pictures show in the composer with a remove button, go with
@@ -948,17 +971,17 @@ fn l02_added_pictures_go_with_the_question() {
     added(&mut panel, [30, 80, 200, 255]);
     assert_eq!(crosses(&panel), 3, "the header's and one per picture");
     assert!(chat(&panel).turns.is_empty(), "nothing is sent by adding");
-    let _ = panel.update(Msg::RemovePicture(0));
-    assert_eq!(panel.pictures.len(), 1);
+    let _ = panel.update(Msg::RemoveAdded(0));
+    assert_eq!(panel.added.len(), 1);
     ask(&mut panel, "What is this?");
     let turn = &chat(&panel).turns[0];
-    assert_eq!((turn.screen, turn.pictures.len()), (true, 1));
-    assert!(panel.pictures.is_empty(), "they left the composer");
+    assert_eq!((turn.screen, turn.added.len()), (true, 1));
+    assert!(panel.added.is_empty(), "they left the composer");
     answer(&mut panel, "A square");
     added(&mut panel, [1, 2, 3, 255]); // a draft for the next question
     let _ = panel.update(Msg::Regenerate);
-    assert_eq!(chat(&panel).turns[0].pictures.len(), 1, "its own picture");
-    assert_eq!(panel.pictures.len(), 1, "the draft stays");
+    assert_eq!(chat(&panel).turns[0].added.len(), 1, "its own picture");
+    assert_eq!(panel.added.len(), 1, "the draft stays");
 }
 
 #[test]
@@ -968,7 +991,7 @@ fn l02_a_message_carries_the_screen_then_the_pictures() {
     assert_eq!((read.width(), read.height()), (2048, 1024), "fitted");
     let mut chat = Chat::default();
     let sent = chat
-        .ask_with("Which?", b"png", std::slice::from_ref(&picture))
+        .ask_with("Which?", b"png", &[Added::Picture(picture.clone())])
         .unwrap();
     let images = &sent.last().unwrap().images;
     assert_eq!(images.len(), 2);
@@ -978,7 +1001,9 @@ fn l02_a_message_carries_the_screen_then_the_pictures() {
     );
     // Screen off: the pictures alone, and History notes there was one (text only)
     let mut chat = Chat::default();
-    let sent = chat.ask_with("Which?", &[], &[picture]).unwrap();
+    let sent = chat
+        .ask_with("Which?", &[], &[Added::Picture(picture)])
+        .unwrap();
     assert_eq!(sent.last().unwrap().images.len(), 1);
     assert!(chat.saved().turns[0].screen);
 }
@@ -992,9 +1017,18 @@ fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
     let mut panel = api_chat();
     let plus = Icon::Plus.glyph().to_string();
     let pluses = |t: &[String]| t.iter().filter(|t| **t == plus).count();
-    assert_eq!(pluses(&texts(&panel)), 2, "New chat and Add pictures");
+    assert_eq!(
+        pluses(&texts(&panel)),
+        2,
+        "New chat and Add pictures or files"
+    );
+    let _ = panel.update(Msg::FileHovered("tool.exe".into()));
+    assert!(panel.held_files.is_empty(), "no picture and no text");
     let _ = panel.update(Msg::FileHovered("notes.txt".into()));
-    assert!(panel.held_files.is_empty(), "not a picture");
+    let t = texts(&panel);
+    assert!(t.iter().any(|t| t == "Drop to add 1 file"), "{t:?}");
+    assert!(t.iter().any(|t| t == "notes"), "its name: {t:?}");
+    let _ = panel.update(Msg::FilesLeft);
     for name in ["a.PNG", "b.jpg", "c.webp"] {
         let _ = panel.update(Msg::FileHovered(name.into()));
     }
@@ -1008,7 +1042,31 @@ fn l02_held_files_show_the_drop_zone_and_the_browser_takes_none() {
     assert_eq!(pluses(&texts(&panel)), 1, "New chat only");
     added(&mut panel, [0, 0, 0, 255]);
     let _ = panel.update(Msg::FileHovered("a.png".into()));
-    assert!(panel.pictures.is_empty() && panel.held_files.is_empty());
+    assert!(panel.added.is_empty() && panel.held_files.is_empty());
+}
+
+/// A file goes with its question, its text to the model only; asked again it goes again, and
+/// History keeps the question alone.
+#[test]
+fn a_files_text_goes_to_the_model_and_not_into_the_chat() {
+    let dir = crate::shared::paths::test_dir("chat-file");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("notes.txt");
+    std::fs::write(&path, "The code is 4711.").unwrap();
+    let files = fit_files(&[dir.join("tool.exe"), path], 2, 2048).unwrap();
+    let mut chat = Chat::default();
+    let sent = chat.ask_with("What is the code?", &[], &files).unwrap();
+    let last = sent.last().unwrap();
+    assert!(last.text.starts_with("What is the code?") && last.text.contains("4711"));
+    assert!(last.images.is_empty());
+    chat.delta("4711");
+    chat.finish(Ok(()));
+    let again = chat.ask("Sure?", &[]).unwrap();
+    assert!(again.iter().any(|m| m.text.contains("The code is 4711.")));
+    let saved = chat.saved();
+    assert_eq!(saved.turns[0].question, "What is the code?");
+    assert!(!saved.turns[0].screen, "no screenshot went");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A page can title itself after another site: the chip's tooltip still names
@@ -1049,14 +1107,56 @@ fn l02_no_more_files_are_opened_than_the_free_places() {
     for _ in 0..200 {
         let _ = panel.update(Msg::FileDropped("photo.jpg".into()));
     }
-    assert_eq!(panel.reading, MAX_PICTURES - 1);
-    let _ = panel.update(Msg::Pictures(MAX_PICTURES - 1, Ok(Vec::new())));
+    assert_eq!(panel.reading, MAX_ADDED - 1);
+    let _ = panel.update(Msg::Added(MAX_ADDED - 1, Ok(Vec::new())));
     assert_eq!(panel.reading, 0);
     let _ = std::fs::remove_dir_all(dir);
 }
 
 const TABLE: &str = "| Item | Qty | Total |\n|---|---|---|\n| Desk lamp | 4 | 180.00 |\n\
     | Monitor arm | 2 | 150.00 |\n| =cmd | 10 | 60.00 |\n";
+
+/// The owner's formulas (2026-12-30), one in a sentence, one its fonts can't write.
+const MATHS: &str = r"Inline: $x^2 + y^2 = r^2$. The quadratic formula:
+
+$$x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$$
+
+$$\int_a^b f(x)\,dx = F(b) - F(a)$$
+
+$$\begin{bmatrix} 1 & 2 & 3 \\ 4 & 5 & 6 \end{bmatrix} \begin{bmatrix} x \\ y \\ z \end{bmatrix} = \begin{bmatrix} 14 \\ 32 \end{bmatrix}$$
+
+$$\mu = \frac{1}{N} \sum_{i=1}^{N} x_i$$
+
+- $\$1,020 + \$51 = \mathbf{\$1,071}$ (final total)
+
+$$\text{السعر} = 5 \times 3$$
+
+```python
+print(1)
+```";
+
+/// The pressed Copy says "Copied" for a moment, and only that one (owner, 2026-12-30: the note was
+/// at the chat's end, out of sight).
+#[test]
+fn a_pressed_copy_says_copied_and_only_that_one() {
+    let mut p = api_chat();
+    ask(&mut p, "Two?");
+    answer(&mut p, "```sh\nls\n```\n\n```sh\npwd\n```\n");
+    let said = |p: &AiChat, what: &str| {
+        let t = crate::shared::kit::testing::shot::texts(p.view(at(SCREEN), SCREEN, false));
+        t.iter().filter(|t| *t == what).count()
+    };
+    assert_eq!((said(&p, "Copy"), said(&p, "Copied")), (2, 0));
+    let first = Copied::Act(crate::shared::kit::markdown::Act::Copy("ls".into()));
+    let _ = p.update(Msg::Copied(first.clone(), true));
+    assert_eq!((said(&p, "Copy"), said(&p, "Copied")), (1, 1));
+    // another one is pressed before the first one's moment is over
+    let _ = p.update(Msg::Copied(Copied::Turn(0, true), true));
+    let _ = p.update(Msg::Copied(first, false));
+    assert_eq!(p.copied, Some(Copied::Turn(0, true)));
+    let _ = p.update(Msg::Copied(Copied::Turn(0, true), false));
+    assert_eq!((p.copied.clone(), said(&p, "Copy")), (None, 2));
+}
 
 /// The owner's (2026-12-30): its first column had no width at all, its last was cut off.
 const LONG_TABLE: &str = "| File name | Version | What it means | Recommended action |\n|---|---|---|---|\n\

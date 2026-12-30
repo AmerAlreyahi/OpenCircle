@@ -3,10 +3,12 @@
 //! problem and the caption buttons), the sidebar of `PAGES` with Help at its foot, and the page on the
 //! one card. No lines: a fill or a gap parts things.
 use crate::shared::kit::icon::Icon;
+use crate::shared::whats_new;
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, column, container, row};
 use iced::{Center, Element, Fill, Padding};
 
+use super::news;
 use super::state::{Message, Panel, Section, State};
 use super::{notices, pages, previews};
 use crate::shared::app_language::{S, count, tr};
@@ -190,6 +192,7 @@ fn nav(state: &State) -> Element<'_, Message> {
             label: tr(p.title),
             glyph: p.glyph,
             tail: p.badge.map(tr),
+            dot: news::page(p.id).is_some_and(whats_new::waits),
             group: p.group,
         })
         .collect();
@@ -215,6 +218,7 @@ fn nav(state: &State) -> Element<'_, Message> {
             label: t!(nav_help),
             glyph: Icon::Help.glyph(),
             keys: &["F1"],
+            dot: whats_new::waits(whats_new::Page::Help),
             active: state.section == Section::Help,
             on_press: Message::Section(Section::Help),
         },
@@ -243,6 +247,7 @@ fn page(state: &State) -> Element<'_, Message> {
     };
     let body = column![]
         .push((!page.splash && !page.own_head).then_some(head))
+        .push(news::card(state))
         .push(column![
             // (with its gap, so what is under it moves in one go)
             above.map(|clip| {

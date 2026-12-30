@@ -23,6 +23,8 @@ pub struct Entry<'a> {
     pub glyph: char,
     /// A small chip at the row's end: a count, "Exp".
     pub tail: Option<&'a str>,
+    /// An accent dot at its end: something new on its page.
+    pub dot: bool,
     /// Rows of one group sit together.
     pub group: u8,
 }
@@ -41,6 +43,7 @@ pub struct Foot<'a, Message> {
     pub label: &'a str,
     pub glyph: char,
     pub keys: &'a [&'a str],
+    pub dot: bool,
     pub active: bool,
     pub on_press: Message,
 }
@@ -61,10 +64,12 @@ const BAR_H: f32 = 18.0;
 const ICON_GAP: f32 = 12.0;
 const PAD: f32 = 8.0;
 
+#[allow(clippy::too_many_arguments)]
 fn item<'a, Message: Clone + 'a>(
     glyph: char,
     label: &'a str,
     tail: Option<&'a str>,
+    dot: bool,
     keys: &'a [&'a str],
     active: bool,
     on_press: Message,
@@ -94,6 +99,7 @@ fn item<'a, Message: Clone + 'a>(
         Space::new().width(Fill).into(),
     ];
     parts.extend(tail.map(super::chip::badge));
+    parts.extend(dot.then(|| super::news_card::dot(c().accent)));
     // (a plain row: keys read left to right in every language)
     if !keys.is_empty() {
         parts.push(
@@ -167,6 +173,7 @@ pub fn entry_list<'a, Message: Clone + 'a>(
             e.glyph,
             e.label,
             e.tail,
+            e.dot,
             &[],
             Some(i) == active,
             on(i),
@@ -200,6 +207,7 @@ pub fn nav_card<'a, Message: Clone + 'a>(
         foot.glyph,
         foot.label,
         None,
+        foot.dot,
         foot.keys,
         foot.active,
         foot.on_press,
@@ -223,6 +231,7 @@ mod tests {
             label,
             glyph: '\u{e0a2}',
             tail: None,
+            dot: false,
             group: 0,
         };
         let view = |active| {
@@ -231,6 +240,7 @@ mod tests {
                 label: "Foot",
                 glyph: '\u{e0a2}',
                 keys: &[],
+                dot: false,
                 active: false,
                 on_press: (),
             };

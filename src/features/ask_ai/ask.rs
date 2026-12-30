@@ -5,6 +5,7 @@ use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
 use crate::features::ask_ai::chats;
+use crate::features::ask_ai::document::{self, Document};
 use crate::features::ask_ai::{self, Role};
 use crate::features::circle::actions::{Action, Key, Run};
 use crate::shared::app_language::{S, fmt as say, tr};
@@ -27,7 +28,8 @@ pub const ACTION: Action = Action {
 const SYSTEM: &str = "The image is part of the user's screen that they selected. \
 Answer their questions about it briefly and plainly, in the language they write in. \
 Use Markdown only where it helps: short lists, tables, fenced code blocks. \
-Write maths in plain Unicode (x², √2, ½, α, ≤), not LaTeX, unless the user asks for LaTeX.";
+Write a formula as LaTeX: $...$ inside a sentence, $$...$$ on lines of its own for one with a \
+fraction, a root, a sum, an integral or a matrix. Write amounts of money as plain text ($5).";
 
 /// A suggested question: a chip in the Ask panel. ONE list for every provider: the
 /// API providers send `prompt` with the picture, the browser provider puts it in
@@ -238,6 +240,30 @@ impl Picture {
     }
 }
 
+/// What the user added to a question.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Added {
+    Picture(Picture),
+    /// A file: its text goes under the question.
+    File(Document),
+}
+
+impl Added {
+    pub fn picture(&self) -> Option<&Picture> {
+        match self {
+            Added::Picture(p) => Some(p),
+            Added::File(_) => None,
+        }
+    }
+
+    pub fn file(&self) -> Option<&Document> {
+        match self {
+            Added::File(f) => Some(f),
+            Added::Picture(_) => None,
+        }
+    }
+}
+
 /// A thumbnail's corners at 2x: the chat's own roundness (`kit::tokens::radius::CHAT`; a test).
 pub const THUMB_CORNER: f32 = 32.0;
 
@@ -261,8 +287,8 @@ pub struct Turn {
     /// The picture first sent with this question (a pinned chat asks about
     /// several captures, each going once, with the question it came with).
     pub image: Option<std::sync::Arc<[u8]>>,
-    /// The pictures the user added to this question.
-    pub pictures: Vec<Picture>,
+    /// The pictures and files the user added to this question.
+    pub added: Vec<Added>,
     /// How long the model thought before answering, if it sent its reasoning.
     pub thought: Option<Duration>,
     /// The crop's size (physical px) when one went; `None` for a chat opened
@@ -292,10 +318,17 @@ impl Turn {
     /// The pictures that went with this question: the screen's first.
     fn sent(&self) -> Vec<Vec<u8>> {
         let screen = self.image.iter().map(|i| i.to_vec());
-        screen
-            .chain(self.pictures.iter().map(|p| p.bytes.to_vec()))
-            .collect()
+        screen.chain(pictures(&self.added)).collect()
     }
+
+    /// The question with its files' texts.
+    fn asked(&self) -> String {
+        document::with_files(&self.question, self.added.iter().filter_map(Added::file))
+    }
+}
+
+fn pictures(added: &[Added]) -> impl Iterator<Item = Vec<u8>> {
+    (added.iter().filter_map(Added::picture)).map(|p| p.bytes.to_vec())
 }
 
 /// How many earlier messages (questions and answers) go with a question in
@@ -352,12 +385,12 @@ impl Chat {
         self.ask_with(question, png, &[])
     }
 
-    /// `ask`, with the `pictures` the user added to this question.
+    /// `ask`, with what the user `added` to this question.
     pub fn ask_with(
         &mut self,
         question: &str,
         png: &[u8],
-        pictures: &[Picture],
+        added: &[Added],
     ) -> Option<Vec<ask_ai::Message>> {
         let question = question.trim();
         if question.is_empty() || self.status == Status::Streaming {
@@ -372,25 +405,24 @@ impl Chat {
             messages.push(ask_ai::Message::new(Role::System, text));
         }
         for turn in &answered[skip..] {
-            let mut asked = ask_ai::Message::user(&turn.question);
+            let mut asked = ask_ai::Message::user(turn.asked());
             asked.images = turn.sent();
             messages.push(asked);
             messages.push(ask_ai::Message::new(Role::Assistant, &turn.answer));
         }
         let new = self.takes(png);
-        let mut asked = ask_ai::Message::user(question);
+        let files = added.iter().filter_map(Added::file);
+        let mut asked = ask_ai::Message::user(document::with_files(question, files));
         // (the screen: none for a plain question, or sent already)
         asked.images = new.then(|| png.to_vec()).into_iter().collect();
-        asked
-            .images
-            .extend(pictures.iter().map(|p| p.bytes.to_vec()));
+        asked.images.extend(pictures(added));
         messages.push(asked);
         self.turns.push(Turn {
             question: question.into(),
             answer: String::new(),
             screen: new, // only the message that carries the picture gets its chip
             image: new.then(|| png.into()),
-            pictures: pictures.to_vec(),
+            added: added.to_vec(),
             thought: None,
             shot: None,
             thumb: None,
@@ -438,7 +470,7 @@ impl Chat {
                 .map(|t| chats::Turn {
                     question: t.question.clone(),
                     answer: t.answer.clone(),
-                    screen: t.screen || !t.pictures.is_empty(),
+                    screen: t.screen || t.added.iter().any(|a| a.picture().is_some()),
                 })
                 .collect(),
             summary: self.summary.clone(),
@@ -455,7 +487,7 @@ impl Chat {
                     answer: t.answer,
                     screen: t.screen,
                     image: None,
-                    pictures: Vec::new(),
+                    added: Vec::new(),
                     thought: None,
                     shot: None,
                     thumb: None,

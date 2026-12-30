@@ -329,8 +329,12 @@ impl App {
         let start = app.windows.start().map(Message::Windows);
         // Started by an update: it is confirmed (the old program goes), then
         // What's new (after Restart now) or its small pill (after a quiet install).
+        let first_run = app.windows.first_run();
+        let updated = crate::shared::whats_new::start(first_run);
         let notes = match crate::shared::update::confirm() {
             Some(installed) => app.on_installed(installed),
+            // (another kind of install was updated: a package, the Store)
+            None if updated => app.on_updated(),
             None => Task::none(),
         };
         // what a crash left of a recording: offered once on the thumbnail

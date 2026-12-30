@@ -75,6 +75,17 @@ rav1d = { version = "1.1", default-features = false, features = ["bitdepth_8"] }
 iced_selection = "0.5.0"
 # The parser iced's Markdown already uses: the AI chat reads an answer's tables with it (R-22).
 pulldown-cmark = { version = "0.12", default-features = false }
+# The AI chat's formulas (MIT, pure Rust): LaTeX read and laid out with KaTeX's own measures and
+# fonts (OFL); drawn by `kit::formula`.
+ratex-parser = { version = "0.1.16", default-features = false }
+ratex-layout = { version = "0.1.16", default-features = false }
+ratex-types = "0.1.16"
+ratex-font = "0.1.16"
+ratex-katex-fonts = "0.1.16"
+ttf-parser = "0.25"
+# A PDF added to a question, as text (MIT, pure Rust).
+pdf-extract = "0.12"
+unicode-normalization = "0.1"
 syntect = { version = "5.3", default-features = false, features = ["default-syntaxes", "regex-fancy"] }
 
 [target.'cfg(unix)'.dependencies]

@@ -15,7 +15,7 @@ use crate::shared::kit::icon::{Icon, icon};
 use crate::shared::kit::logo::logo;
 use crate::shared::kit::spinner::spinner;
 use crate::shared::kit::text::{font, width};
-use crate::shared::kit::toast::{Tone, banner, banner_size, size_with_action, with_action};
+use crate::shared::kit::toast::{banner, banner_size};
 use crate::shared::kit::tokens::{Role, radius, size, space};
 use crate::shared::update::How;
 use crate::t;
@@ -79,7 +79,7 @@ impl Pill {
                 how: How::Store, ..
             } => t!(up_line_store),
             Kind::Updating => t!(up_line_back),
-            Kind::Updated { .. } => "",
+            Kind::Updated { .. } => t!(up_line_dots),
         }
     }
 
@@ -103,16 +103,14 @@ impl Pill {
                 );
                 later + len(ACTION_GAP) + labelled_width(Pill::main(how).1)
             }
-            _ => 0.0,
+            Kind::Updated { .. } => labelled_width(t!(g_whats_new)),
+            Kind::Updating => 0.0,
         }
     }
 
     /// The window's size (logical px, whole).
     pub fn size(&self) -> Size {
-        match self.kind {
-            Kind::Updated { .. } => size_with_action(&self.title, t!(g_whats_new)),
-            _ => banner_size(&self.title, self.line(), self.actions_width()),
-        }
+        banner_size(&self.title, self.line(), self.actions_width())
     }
 
     /// The logo spins only on the Updating pill.
@@ -127,7 +125,17 @@ pub fn view(p: &Pill, radius: f32, turn: f32, still: bool) -> Element<'_, Msg> {
     let at = p.size();
     match p.kind {
         Kind::Updated { .. } => {
-            with_action(&p.title, Tone::Ok, radius, t!(g_whats_new), Msg::WhatsNew)
+            let words = t!(g_whats_new);
+            let open = labelled(
+                Icon::List.glyph(),
+                words,
+                labelled_width(words),
+                Button::Accent,
+                false,
+                Some(Msg::WhatsNew),
+            );
+            let lead = icon(Icon::Check, size::ICON);
+            banner(lead, &p.title, p.line(), Some(open), radius, at)
         }
         Kind::Updating => banner(
             spinner(logo(32), len(size::ICON), turn, still),

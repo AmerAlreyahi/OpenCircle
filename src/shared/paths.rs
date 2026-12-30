@@ -109,6 +109,11 @@ pub fn update_marker() -> Option<PathBuf> {
     lower().map(|d| d.join("update.json"))
 }
 
+/// `<data>/opencircle/whats-new`: the version last told about, the pages looked at since.
+pub fn whats_new() -> Option<PathBuf> {
+    lower().map(|d| d.join("whats-new"))
+}
+
 /// `<config>/opencircle/config.toml`.
 pub fn config_file() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join(LOWER).join("config.toml"))

@@ -27,4 +27,5 @@ pub(crate) mod theme;
 pub(crate) mod tips;
 pub(crate) mod touch;
 pub(crate) mod update;
+pub(crate) mod whats_new;
 pub(crate) mod widget;

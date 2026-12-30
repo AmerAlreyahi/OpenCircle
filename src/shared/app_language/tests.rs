@@ -391,6 +391,7 @@ const UI_SOURCES: &[&str] = &[
 
 /// Files of the UI that hold no user-visible words, and why.
 const EXEMPT_FILES: &[&str] = &[
+    "kit/formula.rs", // font files
     // tests and their harness
     "/tests.rs",
     "/arch_tests.rs",

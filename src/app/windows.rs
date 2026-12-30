@@ -121,8 +121,6 @@ pub enum Msg {
     UpdatePill(update_pill::Msg),
     /// A frame while the Updating pill's logo spins.
     PillFrame(Instant),
-    /// What's new after Restart now: the Updating pill goes, the card opens.
-    ShowCard(Box<update_card::Card>),
     /// The result of Settings > Check now.
     UpdateStatus(crate::shared::update::Answer),
     /// From the tray menu's window.
@@ -1755,9 +1753,19 @@ impl Windows {
 
     /// Help (F1 in any of our windows, the tray row): the main window on its Help page.
     pub fn open_help(&mut self) -> Task<Msg> {
+        self.open_page(settings::Section::Help)
+    }
+
+    /// Someone new to the app: its setup is open.
+    pub fn first_run(&self) -> bool {
+        self.onboarding.is_some()
+    }
+
+    /// The main window on `section`.
+    pub fn open_page(&mut self, section: settings::Section) -> Task<Msg> {
         let was = self.id(Kind::Settings).is_some();
         let open = self.open(Kind::Settings);
-        let page = settings::Message::Section(settings::Section::Help);
+        let page = settings::Message::Section(section);
         let page = match was {
             true => self.update(Msg::Settings(page)),
             // (a window just opening has no picture to turn from)
@@ -2405,13 +2413,6 @@ impl Windows {
             Msg::F1 => return self.open_help(),
             Msg::Esc(window) => return self.on_esc(window),
             Msg::UpdatePill(_) => {} // the App's (`App::on_update_pill`)
-            Msg::ShowCard(card) => {
-                let pill = match self.update_pill.as_ref().is_some_and(|(_, p, _)| p.spins()) {
-                    true => self.update_pill(None),
-                    false => Task::none(),
-                };
-                return Task::batch([pill, self.update_card(*card)]);
-            }
             Msg::PillFrame(now) => {
                 if let Some((_, _, opened)) = &self.update_pill {
                     self.pill_turn = crate::shared::kit::spinner::turn(now.duration_since(*opened));

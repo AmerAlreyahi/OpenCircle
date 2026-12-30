@@ -365,6 +365,7 @@ impl Dialog {
             label: t.name(),
             glyph: t.icon(),
             tail: None,
+            dot: false,
             group: 0,
         });
         let active = Tab::ALL.iter().position(|t| *t == self.tab);

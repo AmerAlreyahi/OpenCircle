@@ -227,7 +227,7 @@ mod tests {
     use super::*;
 
     /// What the Credits link opens: docs/NOTICE.md must hold each row (what, made by, licence).
-    const MADE_BY: [(&str, &str, &str); 14] = [
+    const MADE_BY: [(&str, &str, &str); 16] = [
         (
             "Text recognition",
             "PaddleOCR PP-OCRv5, Baidu",
@@ -249,6 +249,12 @@ mod tests {
         ("Noto Sans KR", "Google, Adobe", "OFL-1.1"),
         ("Noto Sans Bengali", "Google", "OFL-1.1"),
         ("JetBrains Mono", "JetBrains", "OFL-1.1"),
+        ("Formulas", "RaTeX, erweixin", "MIT"),
+        (
+            "Formula fonts",
+            "KaTeX, Khan Academy and contributors",
+            "OFL-1.1",
+        ),
         (
             "HDR screen capture code",
             "Piik, TNTcraft and Piik contributors",

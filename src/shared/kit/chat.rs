@@ -20,6 +20,11 @@ const SOURCE: f32 = 28.0;
 /// A thumbnail, and its remove button.
 const THUMB: Size = Size::new(64.0, 46.0);
 const REMOVE: f32 = 22.0;
+/// A file's card.
+const FILE_WIDTH: f32 = 150.0;
+const FILE_PAD: f32 = 10.0;
+const FILE_ICON: f32 = 20.0;
+const FILE_GAP: f32 = 8.0;
 /// The History search box's height.
 const SEARCH: f32 = 42.0;
 
@@ -193,8 +198,50 @@ pub fn picture<'a, M: Clone + 'a>(
         .width(THUMB.width)
         .height(THUMB.height)
         .content_fit(iced::ContentFit::Fill);
+    removable(picture.into(), THUMB.width, remove)
+}
+
+/// A file's thumbnail, as high as a picture's: its sheet, its name (cut) and its kind.
+pub fn file<'a, M: Clone + 'a>(name: &str, remove: Option<(M, &'a str)>) -> Element<'a, M> {
+    use super::text::{self, cut};
+    let (stem, kind) = name.rsplit_once('.').unwrap_or((name, ""));
+    let room = FILE_WIDTH - 2.0 * FILE_PAD - FILE_ICON - FILE_GAP;
+    let stem = cut(stem, text::size(Role::NOTE), font(Role::NOTE), room);
+    let words = column![
+        text::text(Role::NOTE, stem).wrapping(iced::advanced::text::Wrapping::None),
+        text::sub(Role::NOTE, kind.to_uppercase()),
+    ]
+    .align_x(dir::start());
+    let sheet = container(icon(Icon::FileText, FILE_ICON)).style(|_| container::Style {
+        text_color: Some(super::glass::link()),
+        ..container::Style::default()
+    });
+    let card = container(
+        dir::row([sheet.into(), words.into()])
+            .spacing(FILE_GAP)
+            .align_y(Center),
+    )
+    .width(FILE_WIDTH)
+    .height(THUMB.height)
+    .padding([0.0, FILE_PAD])
+    .align_x(dir::start())
+    .align_y(Center)
+    .style(|_| container::Style {
+        background: Some(super::glass::well(tile::veil()).into()),
+        border: Border::default().rounded(radius::CHAT),
+        ..container::Style::default()
+    });
+    removable(card.into(), FILE_WIDTH, remove)
+}
+
+/// `thumb`, `width` wide, with `remove`'s round x over its top corner.
+fn removable<'a, M: Clone + 'a>(
+    thumb: Element<'a, M>,
+    width: f32,
+    remove: Option<(M, &'a str)>,
+) -> Element<'a, M> {
     let Some((msg, tip)) = remove else {
-        return picture.into();
+        return thumb;
     };
     let x = super::focus::press(
         tile::button(container(icon(Icon::Close, 11.0)).center(Fill))
@@ -215,15 +262,13 @@ pub fn picture<'a, M: Clone + 'a>(
     );
     let x = super::tooltip::hint(x, tip, super::tooltip::Why::Icon, Position::Top);
     let out = REMOVE / 3.0;
-    let under = container(picture).padding(iced::Padding {
+    let under = container(thumb).padding(iced::Padding {
         top: out,
         left: out,
         right: out,
         bottom: 0.0,
     });
-    let over = container(x)
-        .width(THUMB.width + 2.0 * out)
-        .align_x(dir::end());
+    let over = container(x).width(width + 2.0 * out).align_x(dir::end());
     stack![under, over].into()
 }
 
